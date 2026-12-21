@@ -59,16 +59,20 @@ function invokePoolTask(fn: (usize) => void, ctx: usize): void {
 }
 
 function threadEntry(ctx: usize): void {
-  let st = ctx as ThreadStart;
-  invokePoolTask(st.fn, st.arg);
+  unsafe {
+    let st = ctx as ThreadStart;
+    invokePoolTask(st.fn, st.arg);
+  }
 }
 
 function poolWorkerEntry(arg: usize): void {
-  let shared = arg as PoolShared;
-  while (true) {
-    if (shared.runNext()) continue;
-    if (shared.isShutdown()) break;
-    threadYield();
+  unsafe {
+    let shared = arg as PoolShared;
+    while (true) {
+      if (shared.runNext()) continue;
+      if (shared.isShutdown()) break;
+      threadYield();
+    }
   }
 }
 

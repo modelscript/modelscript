@@ -16,7 +16,9 @@ export class DataReader {
     this.data = data;
     this.len = len if len >= 0 else 0;
     this.pos = 0;
-    this.scratch = alloc(8) as u8*;
+    unsafe {
+      this.scratch = alloc(8) as u8*;
+    }
   }
 
   static fromBuffer(buffer: ByteBuffer): DataReader {
@@ -59,7 +61,10 @@ export class DataReader {
 
   readU8(): u8 throws Error {
     this.ensureAvailable(1);
-    let b = this.data[this.pos];
+    let b: u8 = 0u8;
+    unsafe {
+      b = this.data[this.pos];
+    }
     this.pos += 1;
     return b;
   }
@@ -69,7 +74,9 @@ export class DataReader {
     let p = this.data;
     let i = this.pos;
     this.pos = i + 2;
-    return (((p[i] as u32) << (8 as u32)) | (p[i + 1] as u32)) as u16;
+    unsafe {
+      return (((p[i] as u32) << (8 as u32)) | (p[i + 1] as u32)) as u16;
+    }
   }
 
   readU16LE(): u16 throws Error {
@@ -77,7 +84,9 @@ export class DataReader {
     let p = this.data;
     let i = this.pos;
     this.pos = i + 2;
-    return ((p[i] as u32) | ((p[i + 1] as u32) << (8 as u32))) as u16;
+    unsafe {
+      return ((p[i] as u32) | ((p[i + 1] as u32) << (8 as u32))) as u16;
+    }
   }
 
   readU32BE(): u32 throws Error {
@@ -85,10 +94,12 @@ export class DataReader {
     let p = this.data;
     let i = this.pos;
     this.pos = i + 4;
-    return ((p[i] as u32) << (24 as u32))
-      | ((p[i + 1] as u32) << (16 as u32))
-      | ((p[i + 2] as u32) << (8 as u32))
-      | (p[i + 3] as u32);
+    unsafe {
+      return ((p[i] as u32) << (24 as u32))
+        | ((p[i + 1] as u32) << (16 as u32))
+        | ((p[i + 2] as u32) << (8 as u32))
+        | (p[i + 3] as u32);
+    }
   }
 
   readU32LE(): u32 throws Error {
@@ -96,10 +107,12 @@ export class DataReader {
     let p = this.data;
     let i = this.pos;
     this.pos = i + 4;
-    return (p[i] as u32)
-      | ((p[i + 1] as u32) << (8 as u32))
-      | ((p[i + 2] as u32) << (16 as u32))
-      | ((p[i + 3] as u32) << (24 as u32));
+    unsafe {
+      return (p[i] as u32)
+        | ((p[i + 1] as u32) << (8 as u32))
+        | ((p[i + 2] as u32) << (16 as u32))
+        | ((p[i + 3] as u32) << (24 as u32));
+    }
   }
 
   readU64BE(): u64 throws Error {
@@ -137,16 +150,18 @@ export class DataReader {
     let p = this.data;
     let i = this.pos;
     let s = this.scratch;
-    s[0] = p[i + 7];
-    s[1] = p[i + 6];
-    s[2] = p[i + 5];
-    s[3] = p[i + 4];
-    s[4] = p[i + 3];
-    s[5] = p[i + 2];
-    s[6] = p[i + 1];
-    s[7] = p[i];
     this.pos = i + 8;
-    return load<f64>(s as usize);
+    unsafe {
+      s[0] = p[i + 7];
+      s[1] = p[i + 6];
+      s[2] = p[i + 5];
+      s[3] = p[i + 4];
+      s[4] = p[i + 3];
+      s[5] = p[i + 2];
+      s[6] = p[i + 1];
+      s[7] = p[i];
+      return load<f64>(s as usize);
+    }
   }
 
   readF64LE(): f64 throws Error {
@@ -154,16 +169,18 @@ export class DataReader {
     let p = this.data;
     let i = this.pos;
     let s = this.scratch;
-    s[0] = p[i];
-    s[1] = p[i + 1];
-    s[2] = p[i + 2];
-    s[3] = p[i + 3];
-    s[4] = p[i + 4];
-    s[5] = p[i + 5];
-    s[6] = p[i + 6];
-    s[7] = p[i + 7];
     this.pos = i + 8;
-    return load<f64>(s as usize);
+    unsafe {
+      s[0] = p[i];
+      s[1] = p[i + 1];
+      s[2] = p[i + 2];
+      s[3] = p[i + 3];
+      s[4] = p[i + 4];
+      s[5] = p[i + 5];
+      s[6] = p[i + 6];
+      s[7] = p[i + 7];
+      return load<f64>(s as usize);
+    }
   }
 
   // Returns a borrowed view of the next `count` bytes.
@@ -212,8 +229,10 @@ export class DataWriter {
     let p = this.buf.data;
     let off = this.buf.len;
     let x = v as u32;
-    p[off] = ((x >> (8 as u32)) & (255 as u32)) as u8;
-    p[off + 1] = (x & (255 as u32)) as u8;
+    unsafe {
+      p[off] = ((x >> (8 as u32)) & (255 as u32)) as u8;
+      p[off + 1] = (x & (255 as u32)) as u8;
+    }
     this.buf.len = off + 2;
   }
 
@@ -222,8 +241,10 @@ export class DataWriter {
     let p = this.buf.data;
     let off = this.buf.len;
     let x = v as u32;
-    p[off] = (x & (255 as u32)) as u8;
-    p[off + 1] = ((x >> (8 as u32)) & (255 as u32)) as u8;
+    unsafe {
+      p[off] = (x & (255 as u32)) as u8;
+      p[off + 1] = ((x >> (8 as u32)) & (255 as u32)) as u8;
+    }
     this.buf.len = off + 2;
   }
 
@@ -231,10 +252,12 @@ export class DataWriter {
     this.buf.ensure(4);
     let p = this.buf.data;
     let off = this.buf.len;
-    p[off] = ((v >> (24 as u32)) & (255 as u32)) as u8;
-    p[off + 1] = ((v >> (16 as u32)) & (255 as u32)) as u8;
-    p[off + 2] = ((v >> (8 as u32)) & (255 as u32)) as u8;
-    p[off + 3] = (v & (255 as u32)) as u8;
+    unsafe {
+      p[off] = ((v >> (24 as u32)) & (255 as u32)) as u8;
+      p[off + 1] = ((v >> (16 as u32)) & (255 as u32)) as u8;
+      p[off + 2] = ((v >> (8 as u32)) & (255 as u32)) as u8;
+      p[off + 3] = (v & (255 as u32)) as u8;
+    }
     this.buf.len = off + 4;
   }
 
@@ -242,10 +265,12 @@ export class DataWriter {
     this.buf.ensure(4);
     let p = this.buf.data;
     let off = this.buf.len;
-    p[off] = (v & (255 as u32)) as u8;
-    p[off + 1] = ((v >> (8 as u32)) & (255 as u32)) as u8;
-    p[off + 2] = ((v >> (16 as u32)) & (255 as u32)) as u8;
-    p[off + 3] = ((v >> (24 as u32)) & (255 as u32)) as u8;
+    unsafe {
+      p[off] = (v & (255 as u32)) as u8;
+      p[off + 1] = ((v >> (8 as u32)) & (255 as u32)) as u8;
+      p[off + 2] = ((v >> (16 as u32)) & (255 as u32)) as u8;
+      p[off + 3] = ((v >> (24 as u32)) & (255 as u32)) as u8;
+    }
     this.buf.len = off + 4;
   }
 
@@ -279,19 +304,21 @@ export class DataWriter {
     this.buf.ensure(8);
     let p = this.buf.data;
     let off = this.buf.len;
-    store<f64>((p as usize) + (off as usize), v);
-    let b0 = p[off];
-    let b1 = p[off + 1];
-    let b2 = p[off + 2];
-    let b3 = p[off + 3];
-    p[off] = p[off + 7];
-    p[off + 1] = p[off + 6];
-    p[off + 2] = p[off + 5];
-    p[off + 3] = p[off + 4];
-    p[off + 4] = b3;
-    p[off + 5] = b2;
-    p[off + 6] = b1;
-    p[off + 7] = b0;
+    unsafe {
+      store<f64>((p as usize) + (off as usize), v);
+      let b0 = p[off];
+      let b1 = p[off + 1];
+      let b2 = p[off + 2];
+      let b3 = p[off + 3];
+      p[off] = p[off + 7];
+      p[off + 1] = p[off + 6];
+      p[off + 2] = p[off + 5];
+      p[off + 3] = p[off + 4];
+      p[off + 4] = b3;
+      p[off + 5] = b2;
+      p[off + 6] = b1;
+      p[off + 7] = b0;
+    }
     this.buf.len = off + 8;
   }
 

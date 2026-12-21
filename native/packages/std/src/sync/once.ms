@@ -15,9 +15,11 @@ export class Once {
   private state: i32*;
 
   constructor() {
-    let p = alloc(4) as i32*;
-    atomicStore(p, OnceState.Uninit as i32, 0);
-    this.state = p;
+    unsafe {
+      let p = alloc(4) as i32*;
+      atomicStore(p, OnceState.Uninit as i32, 0);
+      this.state = p;
+    }
   }
 
   begin(): bool {

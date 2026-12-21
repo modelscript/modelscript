@@ -36,7 +36,9 @@ export function args(): Vector<String> {
     let len: isize = (n as isize) if n > 0 else 0;
     let copy = alloc((len + 1) as usize);
     if (len > 0) copyBytes(copy, buf, len as usize);
-    (copy as u8*)[len] = 0u8;
+    unsafe {
+      (copy as u8*)[len] = 0u8;
+    }
     result.push(String.new(copy, len));
   }
   scratchReset(mark);

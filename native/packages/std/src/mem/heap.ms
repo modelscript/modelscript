@@ -14,24 +14,28 @@ const HEAP_SPIN_LIMIT: i32 = 64;
 // Futex-backed lock matching `sync/mutex.ms`: bounded spinning (`threadYield`) then `atomicWait32`
 // on contention (`0 = unlocked`, `1 = locked`), and `atomicExchange` + `atomicNotify` on release.
 function acquireHeapLock(): void {
-  let lockPtr = HEAP_LOCK_ADDR as i32*;
-  if (atomicCas<i32>(lockPtr, 0, 1, 0) == 0) return;
-  let spins: i32 = 0;
-  while (atomicCas<i32>(lockPtr, 0, 1, 0) != 0) {
-    if (spins < HEAP_SPIN_LIMIT) {
-      spins += 1;
-      threadYield();
-    } else {
-      atomicWait32(lockPtr, 1, -1);
-      spins = 0;
+  unsafe {
+    let lockPtr = HEAP_LOCK_ADDR as i32*;
+    if (atomicCas<i32>(lockPtr, 0, 1, 0) == 0) return;
+    let spins: i32 = 0;
+    while (atomicCas<i32>(lockPtr, 0, 1, 0) != 0) {
+      if (spins < HEAP_SPIN_LIMIT) {
+        spins += 1;
+        threadYield();
+      } else {
+        atomicWait32(lockPtr, 1, -1);
+        spins = 0;
+      }
     }
   }
 }
 
 function releaseHeapLock(): void {
-  let lockPtr = HEAP_LOCK_ADDR as i32*;
-  if (atomicExchange<i32>(lockPtr, 0, 0) != 0) {
-    atomicNotify(lockPtr, 1);
+  unsafe {
+    let lockPtr = HEAP_LOCK_ADDR as i32*;
+    if (atomicExchange<i32>(lockPtr, 0, 0) != 0) {
+      atomicNotify(lockPtr, 1);
+    }
   }
 }
 
@@ -64,32 +68,46 @@ function controlSize(): usize {
 }
 
 function ctrlFlBitmap(ctrl: usize): u32 {
-  return (ctrl as u32*)[0];
+  unsafe {
+    return (ctrl as u32*)[0];
+  }
 }
 
 function setCtrlFlBitmap(ctrl: usize, bm: u32): void {
-  (ctrl as u32*)[0] = bm;
+  unsafe {
+    (ctrl as u32*)[0] = bm;
+  }
 }
 
 function ctrlSlBitmap(ctrl: usize, fl: i32): u32 {
-  return ((ctrl + CTRL_SL_OFFSET + ((fl as usize) << 2)) as u32*)[0];
+  unsafe {
+    return ((ctrl + CTRL_SL_OFFSET + ((fl as usize) << 2)) as u32*)[0];
+  }
 }
 
 function setCtrlSlBitmap(ctrl: usize, fl: i32, bm: u32): void {
-  ((ctrl + CTRL_SL_OFFSET + ((fl as usize) << 2)) as u32*)[0] = bm;
+  unsafe {
+    ((ctrl + CTRL_SL_OFFSET + ((fl as usize) << 2)) as u32*)[0] = bm;
+  }
 }
 
 function ctrlHeadPtr(ctrl: usize, fl: i32, sl: i32): usize* {
   let idx = ((fl * SL_INDEX_COUNT + sl) as usize);
-  return (ctrl + CTRL_HEADS_OFFSET + idx * (sizeof(usize) as usize)) as usize*;
+  unsafe {
+    return (ctrl + CTRL_HEADS_OFFSET + idx * (sizeof(usize) as usize)) as usize*;
+  }
 }
 
 function ctrlHead(ctrl: usize, fl: i32, sl: i32): usize {
-  return ctrlHeadPtr(ctrl, fl, sl)[0];
+  unsafe {
+    return ctrlHeadPtr(ctrl, fl, sl)[0];
+  }
 }
 
 function setCtrlHead(ctrl: usize, fl: i32, sl: i32, hdr: usize): void {
-  ctrlHeadPtr(ctrl, fl, sl)[0] = hdr;
+  unsafe {
+    ctrlHeadPtr(ctrl, fl, sl)[0] = hdr;
+  }
 }
 
 // Strictly O(1) 5-step bit scans (no loops, no external builtins required).
@@ -144,19 +162,27 @@ function blockHeaderSize(): usize {
 }
 
 function blockPrevPhys(hdr: usize): usize {
-  return (hdr as usize*)[0];
+  unsafe {
+    return (hdr as usize*)[0];
+  }
 }
 
 function setBlockPrevPhys(hdr: usize, prv: usize): void {
-  (hdr as usize*)[0] = prv;
+  unsafe {
+    (hdr as usize*)[0] = prv;
+  }
 }
 
 function blockSizeAndFlags(hdr: usize): usize {
-  return ((hdr + (sizeof(usize) as usize)) as usize*)[0];
+  unsafe {
+    return ((hdr + (sizeof(usize) as usize)) as usize*)[0];
+  }
 }
 
 function setBlockSizeAndFlags(hdr: usize, val: usize): void {
-  ((hdr + (sizeof(usize) as usize)) as usize*)[0] = val;
+  unsafe {
+    ((hdr + (sizeof(usize) as usize)) as usize*)[0] = val;
+  }
 }
 
 function blockSize(hdr: usize): usize {
@@ -176,19 +202,27 @@ function blockNextPhys(hdr: usize, hdrSize: usize): usize {
 }
 
 function blockNextFree(hdr: usize, hdrSize: usize): usize {
-  return ((hdr + hdrSize) as usize*)[0];
+  unsafe {
+    return ((hdr + hdrSize) as usize*)[0];
+  }
 }
 
 function setBlockNextFree(hdr: usize, hdrSize: usize, nxt: usize): void {
-  ((hdr + hdrSize) as usize*)[0] = nxt;
+  unsafe {
+    ((hdr + hdrSize) as usize*)[0] = nxt;
+  }
 }
 
 function blockPrevFree(hdr: usize, hdrSize: usize): usize {
-  return ((hdr + hdrSize + (sizeof(usize) as usize)) as usize*)[0];
+  unsafe {
+    return ((hdr + hdrSize + (sizeof(usize) as usize)) as usize*)[0];
+  }
 }
 
 function setBlockPrevFree(hdr: usize, hdrSize: usize, prv: usize): void {
-  ((hdr + hdrSize + (sizeof(usize) as usize)) as usize*)[0] = prv;
+  unsafe {
+    ((hdr + hdrSize + (sizeof(usize) as usize)) as usize*)[0] = prv;
+  }
 }
 
 // Packs `(fl, sl)` into `(fl << 8) | sl`.
@@ -512,13 +546,16 @@ export class HeapAllocator implements Allocator {
 export class Heap {
   static allocate(bytes: usize): usize {
     acquireHeapLock();
-    let heapPtr = (atomicLoad<i32>(HEAP_DEFAULT_ADDR as i32*, 0) as u32) as usize;
-    if (heapPtr == 0) {
-      let h = new HeapAllocator();
-      heapPtr = h as usize;
-      atomicStore<i32>(HEAP_DEFAULT_ADDR as i32*, heapPtr as i32, 0);
+    let res: usize = 0;
+    unsafe {
+      let heapPtr = (atomicLoad<i32>(HEAP_DEFAULT_ADDR as i32*, 0) as u32) as usize;
+      if (heapPtr == 0) {
+        let h = new HeapAllocator();
+        heapPtr = h as usize;
+        atomicStore<i32>(HEAP_DEFAULT_ADDR as i32*, heapPtr as i32, 0);
+      }
+      res = (heapPtr as HeapAllocator).allocate(bytes);
     }
-    let res = (heapPtr as HeapAllocator).allocate(bytes);
     releaseHeapLock();
     return res;
   }
@@ -526,22 +563,27 @@ export class Heap {
   static deallocate(ptr: usize): void {
     if (ptr == 0) return;
     acquireHeapLock();
-    let heapPtr = (atomicLoad<i32>(HEAP_DEFAULT_ADDR as i32*, 0) as u32) as usize;
-    if (heapPtr != 0) {
-      (heapPtr as HeapAllocator).free(ptr);
+    unsafe {
+      let heapPtr = (atomicLoad<i32>(HEAP_DEFAULT_ADDR as i32*, 0) as u32) as usize;
+      if (heapPtr != 0) {
+        (heapPtr as HeapAllocator).free(ptr);
+      }
     }
     releaseHeapLock();
   }
 
   static reallocate(ptr: usize, newBytes: usize): usize {
     acquireHeapLock();
-    let heapPtr = (atomicLoad<i32>(HEAP_DEFAULT_ADDR as i32*, 0) as u32) as usize;
-    if (heapPtr == 0) {
-      let h = new HeapAllocator();
-      heapPtr = h as usize;
-      atomicStore<i32>(HEAP_DEFAULT_ADDR as i32*, heapPtr as i32, 0);
+    let res: usize = 0;
+    unsafe {
+      let heapPtr = (atomicLoad<i32>(HEAP_DEFAULT_ADDR as i32*, 0) as u32) as usize;
+      if (heapPtr == 0) {
+        let h = new HeapAllocator();
+        heapPtr = h as usize;
+        atomicStore<i32>(HEAP_DEFAULT_ADDR as i32*, heapPtr as i32, 0);
+      }
+      res = (heapPtr as HeapAllocator).reallocate(ptr, newBytes);
     }
-    let res = (heapPtr as HeapAllocator).reallocate(ptr, newBytes);
     releaseHeapLock();
     return res;
   }

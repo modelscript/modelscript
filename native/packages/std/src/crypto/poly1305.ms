@@ -155,7 +155,10 @@ export struct Poly1305 {
       let w2: u32 = 0 as u32;
       let w3: u32 = 0 as u32;
       for (let i: isize = 0; i < rem; i += 1) {
-        let bv = data[offset + i] as u32;
+        let bv: u32 = 0 as u32;
+        unsafe {
+          bv = data[offset + i] as u32;
+        }
         let wordIdx = i >> 2;
         let shift = ((i & 3) * 8) as u32;
         if (wordIdx == 0) w0 = w0 | (bv << shift);

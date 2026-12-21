@@ -101,10 +101,12 @@ const ERR_EINVAL: i32 = 22;
 
 export function writeDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
   let stream = descriptor;
-  if (descriptor == STDOUT_DESCRIPTOR) stream = wasip2GetStdout();
-  else if (descriptor == STDERR_DESCRIPTOR) stream = wasip2GetStderr();
-  wasip2StreamWrite(stream, ptr, len as i32, SCRATCH_RECORD);
-  if ((SCRATCH_RECORD as u8*)[0] != 0u8) return -ERR_EIO;
+  unsafe {
+    if (descriptor == STDOUT_DESCRIPTOR) stream = wasip2GetStdout();
+    else if (descriptor == STDERR_DESCRIPTOR) stream = wasip2GetStderr();
+    wasip2StreamWrite(stream, ptr, len as i32, SCRATCH_RECORD);
+    if ((SCRATCH_RECORD as u8*)[0] != 0u8) return -ERR_EIO;
+  }
   return len as i32;
 }
 
@@ -112,36 +114,43 @@ export function writeDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
 // `result<list<u8>, stream-error>` layout at `SCRATCH_RECORD` (tag u8 @0, ptr u32 @4, len u32 @8).
 export function readDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
   if (len == 0) return 0;
-  wasip2StreamRead(descriptor, len as i64, SCRATCH_RECORD);
-  if ((SCRATCH_RECORD as u8*)[0] != 0u8) return -ERR_EIO;
-  let retPtr = ((SCRATCH_RECORD + 4) as u32*)[0] as usize;
-  let retLen = ((SCRATCH_RECORD + 8) as u32*)[0] as usize;
-  let copyLen = retLen;
-  if (copyLen > len) copyLen = len;
-  if (copyLen > 0 && retPtr != 0) {
-    let src = retPtr as u8*;
-    let dst = ptr as u8*;
-    let i: usize = 0;
-    while (i < copyLen) {
-      dst[i] = src[i];
-      i += 1;
+  let copyLen: usize = 0;
+  unsafe {
+    wasip2StreamRead(descriptor, len as i64, SCRATCH_RECORD);
+    if ((SCRATCH_RECORD as u8*)[0] != 0u8) return -ERR_EIO;
+    let retPtr = ((SCRATCH_RECORD + 4) as u32*)[0] as usize;
+    let retLen = ((SCRATCH_RECORD + 8) as u32*)[0] as usize;
+    copyLen = retLen;
+    if (copyLen > len) copyLen = len;
+    if (copyLen > 0 && retPtr != 0) {
+      let src = retPtr as u8*;
+      let dst = ptr as u8*;
+      let i: usize = 0;
+      while (i < copyLen) {
+        dst[i] = src[i];
+        i += 1;
+      }
     }
   }
   return copyLen as i32;
 }
 
 export function closeDescriptor(descriptor: i32): i32 {
-  wasip2DropStream(descriptor);
+  unsafe {
+    wasip2DropStream(descriptor);
+  }
   return 0;
 }
 
 export function openPath(pathPtr: usize, pathLen: usize, flags: i32): i32 {
   let dirFd = PREOPEN_DIRECTORY_DESCRIPTOR;
-  wasip2GetDirectories(SCRATCH_RECORD);
-  let preopenListPtr = (SCRATCH_RECORD as u32*)[0] as usize;
-  let preopenCount = ((SCRATCH_RECORD + 4) as u32*)[0];
-  if (preopenCount > (0 as u32) && preopenListPtr != 0) {
-    dirFd = (preopenListPtr as i32*)[0];
+  unsafe {
+    wasip2GetDirectories(SCRATCH_RECORD);
+    let preopenListPtr = (SCRATCH_RECORD as u32*)[0] as usize;
+    let preopenCount = ((SCRATCH_RECORD + 4) as u32*)[0];
+    if (preopenCount > (0 as u32) && preopenListPtr != 0) {
+      dirFd = (preopenListPtr as i32*)[0];
+    }
   }
   let oflags = 0;
   let dflags = 0;
@@ -150,12 +159,14 @@ export function openPath(pathPtr: usize, pathLen: usize, flags: i32): i32 {
   if ((flags & OpenFlags.Create) != 0) oflags = oflags | P2_OPEN_CREATE;
   if ((flags & OpenFlags.Truncate) != 0) oflags = oflags | P2_OPEN_TRUNCATE;
   if ((flags & OpenFlags.Directory) != 0) oflags = oflags | P2_OPEN_DIRECTORY;
-  wasip2OpenAt(dirFd, P2_PATH_SYMLINK_FOLLOW, pathPtr, pathLen as i32, oflags, dflags, SCRATCH_RECORD);
-  if ((SCRATCH_RECORD as u8*)[0] != 0u8) {
-    let errCode = ((SCRATCH_RECORD + 4) as u8*)[0] as i32;
-    return -errCode if errCode > 0 else -ERR_EIO;
+  unsafe {
+    wasip2OpenAt(dirFd, P2_PATH_SYMLINK_FOLLOW, pathPtr, pathLen as i32, oflags, dflags, SCRATCH_RECORD);
+    if ((SCRATCH_RECORD as u8*)[0] != 0u8) {
+      let errCode = ((SCRATCH_RECORD + 4) as u8*)[0] as i32;
+      return -errCode if errCode > 0 else -ERR_EIO;
+    }
+    return ((SCRATCH_RECORD + 4) as i32*)[0];
   }
-  return ((SCRATCH_RECORD + 4) as i32*)[0];
 }
 
 export function writeStdout(ptr: usize, len: usize): i32 {
@@ -168,7 +179,9 @@ export function writeStderr(ptr: usize, len: usize): i32 {
 
 // Monotonic clock nanoseconds from `wasi:clocks/monotonic-clock@0.2.0.now`.
 export function monotonicNanoseconds(): i64 {
-  return wasip2MonotonicNow();
+  unsafe {
+    return wasip2MonotonicNow();
+  }
 }
 
 // Polls a WASI-P2 `pollable` handle via `wasi:io/poll@0.2.0.poll`.
@@ -177,17 +190,23 @@ export function monotonicNanoseconds(): i64 {
 export function pollDescriptor(fd: i32, events: i32, timeoutMs: i32): i32 {
   if (fd < 0) return -ERR_EINVAL;
   if (timeoutMs < 0) return -ERR_EINVAL;
-  (SCRATCH_WIDE as i32*)[0] = fd;
-  wasip2Poll(SCRATCH_WIDE, 1, SCRATCH_RECORD);
-  let readyCount = ((SCRATCH_RECORD + 4) as u32*)[0];
+  let readyCount: u32 = 0 as u32;
+  unsafe {
+    (SCRATCH_WIDE as i32*)[0] = fd;
+    wasip2Poll(SCRATCH_WIDE, 1, SCRATCH_RECORD);
+    readyCount = ((SCRATCH_RECORD + 4) as u32*)[0];
+  }
   if (readyCount > (0 as u32)) return events;
   return 0;
 }
 
 // Number of program arguments, excluding the program name (`argv[0]`).
 export function countArguments(): i32 {
-  wasip2GetArguments(SCRATCH_RECORD);
-  let count = ((SCRATCH_RECORD + 4) as u32*)[0] as i32;
+  let count: i32 = 0;
+  unsafe {
+    wasip2GetArguments(SCRATCH_RECORD);
+    count = ((SCRATCH_RECORD + 4) as u32*)[0] as i32;
+  }
   return (count - 1) if count > 0 else 0;
 }
 
@@ -195,29 +214,33 @@ export function countArguments(): i32 {
 // Returns the number of bytes copied (excluding the terminator), or 0 if absent.
 export function copyArgument(index: i32, outPtr: usize, maxLen: usize): i32 {
   if (index < 0 || maxLen == 0) return 0;
-  wasip2GetArguments(SCRATCH_RECORD);
-  let listPtr = (SCRATCH_RECORD as u32*)[0] as usize;
-  let count = ((SCRATCH_RECORD + 4) as u32*)[0] as i32;
-  let target = index + 1;
-  if (listPtr == 0 || target >= count) return 0;
-  // Canonical ABI `list<string>`: array of 8-byte `(ptr: u32, len: u32)` entries.
-  let entry = (listPtr + (target as usize) * 8) as u32*;
-  let srcPtr = entry[0] as usize;
-  let srcLen = entry[1] as usize;
-  if (srcPtr == 0 && srcLen > 0) return 0;
-  let copyLen = srcLen;
-  if (copyLen > maxLen) copyLen = maxLen;
-  let src = srcPtr as u8*;
-  let dst = outPtr as u8*;
-  let n: usize = 0;
-  while (n < copyLen) {
-    dst[n] = src[n];
-    n += 1;
+  unsafe {
+    wasip2GetArguments(SCRATCH_RECORD);
+    let listPtr = (SCRATCH_RECORD as u32*)[0] as usize;
+    let count = ((SCRATCH_RECORD + 4) as u32*)[0] as i32;
+    let target = index + 1;
+    if (listPtr == 0 || target >= count) return 0;
+    // Canonical ABI `list<string>`: array of 8-byte `(ptr: u32, len: u32)` entries.
+    let entry = (listPtr + (target as usize) * 8) as u32*;
+    let srcPtr = entry[0] as usize;
+    let srcLen = entry[1] as usize;
+    if (srcPtr == 0 && srcLen > 0) return 0;
+    let copyLen = srcLen;
+    if (copyLen > maxLen) copyLen = maxLen;
+    let src = srcPtr as u8*;
+    let dst = outPtr as u8*;
+    let n: usize = 0;
+    while (n < copyLen) {
+      dst[n] = src[n];
+      n += 1;
+    }
+    if (n < maxLen) dst[n] = 0u8;
+    return n as i32;
   }
-  if (n < maxLen) dst[n] = 0u8;
-  return n as i32;
 }
 
 export function exitProcess(code: i32): void {
-  wasip2Exit(0 if code == 0 else 1);
+  unsafe {
+    wasip2Exit(0 if code == 0 else 1);
+  }
 }

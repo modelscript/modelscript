@@ -6,68 +6,76 @@
 export function copyBytes(dst: usize, src: usize, len: usize): void {
   if (dst == 0 || src == 0 || len == 0) return;
   let i: usize = 0;
-  if (((dst | src) & 7usize) == 0usize) {
-    let wd = dst as u64*;
-    let ws = src as u64*;
-    let words = len >> 3;
-    for (let w: usize = 0; w < words; w++) {
-      wd[w] = ws[w];
+  unsafe {
+    if (((dst | src) & 7usize) == 0usize) {
+      let wd = dst as u64*;
+      let ws = src as u64*;
+      let words = len >> 3;
+      for (let w: usize = 0; w < words; w++) {
+        wd[w] = ws[w];
+      }
+      i = words << 3;
     }
-    i = words << 3;
-  }
-  let d = dst as u8*;
-  let s = src as u8*;
-  while (i < len) {
-    d[i] = s[i];
-    i += 1;
+    let d = dst as u8*;
+    let s = src as u8*;
+    while (i < len) {
+      d[i] = s[i];
+      i += 1;
+    }
   }
 }
 
 // Copies `len` bytes; correct when the ranges overlap.
 export function moveBytes(dst: usize, src: usize, len: usize): void {
   if (dst == 0 || src == 0 || len == 0 || dst == src) return;
-  let d = dst as u8*;
-  let s = src as u8*;
-  if (dst < src) {
-    let i: usize = 0;
-    while (i < len) {
-      d[i] = s[i];
-      i += 1;
-    }
-  } else {
-    let i = len;
-    while (i > 0) {
-      i -= 1;
-      d[i] = s[i];
+  unsafe {
+    let d = dst as u8*;
+    let s = src as u8*;
+    if (dst < src) {
+      let i: usize = 0;
+      while (i < len) {
+        d[i] = s[i];
+        i += 1;
+      }
+    } else {
+      let i = len;
+      while (i > 0) {
+        i -= 1;
+        d[i] = s[i];
+      }
     }
   }
 }
 
 export function fillBytes(dst: usize, value: u8, len: usize): void {
   if (dst == 0 || len == 0) return;
-  let d = dst as u8*;
-  let i: usize = 0;
-  while (i < len) {
-    d[i] = value;
-    i += 1;
+  unsafe {
+    let d = dst as u8*;
+    let i: usize = 0;
+    while (i < len) {
+      d[i] = value;
+      i += 1;
+    }
   }
 }
 
 export function zeroBytes(dst: usize, len: usize): void {
   if (dst == 0 || len == 0) return;
   let i: usize = 0;
-  if ((dst & 7usize) == 0usize) {
-    let wd = dst as u64*;
-    let words = len >> 3;
-    for (let w: usize = 0; w < words; w++) {
-      wd[w] = 0 as u64;
+  unsafe {
+    if ((dst & 7usize) == 0usize) {
+      let wd = dst as u64*;
+      let words = len >> 3;
+      for (let w: usize = 0; w < words; w++) {
+        wd[w] = 0 as u64;
+      }
+      i = words << 3;
     }
-    i = words << 3;
-  }
-  let d = dst as u8*;
-  while (i < len) {
-    d[i] = 0u8;
-    i += 1;
+    let d = dst as u8*;
+    while (i < len) {
+      d[i] = 0u8;
+      i += 1;
+    }
   }
 }
 
@@ -75,20 +83,22 @@ export function bytesEqual(a: usize, b: usize, len: usize): bool {
   if (len == 0) return true;
   if (a == 0 || b == 0) return false;
   let i: usize = 0;
-  if (((a | b) & 7usize) == 0usize) {
-    let wa = a as u64*;
-    let wb = b as u64*;
-    let words = len >> 3;
-    for (let w: usize = 0; w < words; w++) {
-      if (wa[w] != wb[w]) return false;
+  unsafe {
+    if (((a | b) & 7usize) == 0usize) {
+      let wa = a as u64*;
+      let wb = b as u64*;
+      let words = len >> 3;
+      for (let w: usize = 0; w < words; w++) {
+        if (wa[w] != wb[w]) return false;
+      }
+      i = words << 3;
     }
-    i = words << 3;
-  }
-  let ba = a as u8*;
-  let bb = b as u8*;
-  while (i < len) {
-    if (ba[i] != bb[i]) return false;
-    i += 1;
+    let ba = a as u8*;
+    let bb = b as u8*;
+    while (i < len) {
+      if (ba[i] != bb[i]) return false;
+      i += 1;
+    }
   }
   return true;
 }
@@ -120,12 +130,14 @@ export function isValidSliceRange(len: isize, start: isize, end: isize): bool {
 export function compareBytes(a: usize, aLen: usize, b: usize, bLen: usize): i32 {
   ensure result >= -1 && result <= 1;
   let n = aLen if aLen < bLen else bLen;
-  let pa = a as u8*;
-  let pb = b as u8*;
-  let i: usize = 0;
-  while (i < n) {
-    if (pa[i] != pb[i]) return -1 if pa[i] < pb[i] else 1;
-    i += 1;
+  unsafe {
+    let pa = a as u8*;
+    let pb = b as u8*;
+    let i: usize = 0;
+    while (i < n) {
+      if (pa[i] != pb[i]) return -1 if pa[i] < pb[i] else 1;
+      i += 1;
+    }
   }
   if (aLen < bLen) return -1;
   if (aLen > bLen) return 1;
@@ -134,31 +146,37 @@ export function compareBytes(a: usize, aLen: usize, b: usize, bLen: usize): i32 
 
 // Index of the first `value` in the range, or -1.
 export function findByte(ptr: usize, len: usize, value: u8): isize {
-  let p = ptr as u8*;
-  let i: usize = 0;
-  while (i < len) {
-    if (p[i] == value) return i as isize;
-    i += 1;
+  unsafe {
+    let p = ptr as u8*;
+    let i: usize = 0;
+    while (i < len) {
+      if (p[i] == value) return i as isize;
+      i += 1;
+    }
   }
   return -1;
 }
 
 export function swapBytes(a: usize, b: usize, len: usize): void {
-  let pa = a as u8*;
-  let pb = b as u8*;
-  let i: usize = 0;
-  while (i < len) {
-    let t = pa[i];
-    pa[i] = pb[i];
-    pb[i] = t;
-    i += 1;
+  unsafe {
+    let pa = a as u8*;
+    let pb = b as u8*;
+    let i: usize = 0;
+    while (i < len) {
+      let t = pa[i];
+      pa[i] = pb[i];
+      pb[i] = t;
+      i += 1;
+    }
   }
 }
 
 export function cStringLength(p: usize): usize {
   if (p == 0) return 0;
-  let s = p as u8*;
   let n: usize = 0;
-  while (s[n] != 0u8) n += 1;
+  unsafe {
+    let s = p as u8*;
+    while (s[n] != 0u8) n += 1;
+  }
   return n;
 }

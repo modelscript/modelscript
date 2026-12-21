@@ -7,5 +7,7 @@ declare function wasiRandomGet(bufPtr: usize, len: i32): i32;
 
 // Fills `[ptr, ptr+len)` with random bytes. Returns 0 or `-errno`.
 export function fillRandomBytes(ptr: usize, len: usize): i32 {
-  return -wasiRandomGet(ptr, len as i32);
+  unsafe {
+    return -wasiRandomGet(ptr, len as i32);
+  }
 }

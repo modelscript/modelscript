@@ -33,9 +33,11 @@ export class CancellationSource {
   private flag: i32*;
 
   constructor() {
-    let p = alloc(4) as i32*;
-    atomicStore(p, 0, 0);
-    this.flag = p;
+    unsafe {
+      let p = alloc(4) as i32*;
+      atomicStore(p, 0, 0);
+      this.flag = p;
+    }
   }
 
   token(): CancellationToken {
@@ -58,7 +60,9 @@ export class Future<T> {
 
   constructor() {
     let esz: usize = (sizeof(usize) as usize) if comptimeIsRefType<T>() else (sizeof(T) as usize);
-    this.slot = alloc(esz) as T*;
+    unsafe {
+      this.slot = alloc(esz) as T*;
+    }
     this.lock = new Mutex();
     atomicStore(&this.stateVal, FutureState.Pending as i32, 0);
   }
@@ -80,7 +84,9 @@ export class Future<T> {
 
   poll(): T? {
     if (atomicLoad(&this.stateVal, 0) != (FutureState.Ready as i32)) return null;
-    return this.slot[0];
+    unsafe {
+      return this.slot[0];
+    }
   }
 
   unwrap(): T {
@@ -91,7 +97,9 @@ export class Future<T> {
     if (s != (FutureState.Ready as i32)) {
       panic("Future.unwrap: future is not ready" as u8*);
     }
-    return this.slot[0];
+    unsafe {
+      return this.slot[0];
+    }
   }
 
   // Internal state transition called by `Promise<T>.resolve`.
@@ -100,7 +108,9 @@ export class Future<T> {
     {
       let _guard = new MutexGuard(this.lock);
       if (atomicLoad(&this.stateVal, 0) == (FutureState.Pending as i32)) {
-        this.slot[0] = val;
+        unsafe {
+          this.slot[0] = val;
+        }
         atomicStore(&this.stateVal, FutureState.Ready as i32, 0);
         changed = true;
       }

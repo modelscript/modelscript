@@ -4,6 +4,12 @@
 const FNV_OFFSET_BASIS: u64 = 14695981039346656037 as u64;
 const FNV_PRIME: u64 = 1099511628211 as u64;
 
+function hashByteAt(data: u8*, idx: usize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 export interface Hasher {
   write(data: u8*, len: usize): void;
   finish(): u64;
@@ -20,7 +26,7 @@ export class FnvHasher implements Hasher {
   write(data: u8*, len: usize): void {
     let h = this.state;
     for (let i: usize = 0; i < len; i += 1) {
-      h = h ^ (data[i] as u64);
+      h = h ^ (hashByteAt(data, i) as u64);
       h = h * FNV_PRIME;
     }
     this.state = h;
@@ -53,7 +59,7 @@ export class FnvHasher implements Hasher {
 export function hashBytes(data: u8*, len: usize): u64 {
   let h = FNV_OFFSET_BASIS;
   for (let i: usize = 0; i < len; i += 1) {
-    h = h ^ (data[i] as u64);
+    h = h ^ (hashByteAt(data, i) as u64);
     h = h * FNV_PRIME;
   }
   return h;
@@ -106,14 +112,16 @@ function rotl64(x: u64, b: u64): u64 {
 }
 
 function loadLe64(p: u8*, off: usize): u64 {
-  return (p[off] as u64) |
-    ((p[off + 1] as u64) << (8 as u64)) |
-    ((p[off + 2] as u64) << (16 as u64)) |
-    ((p[off + 3] as u64) << (24 as u64)) |
-    ((p[off + 4] as u64) << (32 as u64)) |
-    ((p[off + 5] as u64) << (40 as u64)) |
-    ((p[off + 6] as u64) << (48 as u64)) |
-    ((p[off + 7] as u64) << (56 as u64));
+  unsafe {
+    return (p[off] as u64) |
+      ((p[off + 1] as u64) << (8 as u64)) |
+      ((p[off + 2] as u64) << (16 as u64)) |
+      ((p[off + 3] as u64) << (24 as u64)) |
+      ((p[off + 4] as u64) << (32 as u64)) |
+      ((p[off + 5] as u64) << (40 as u64)) |
+      ((p[off + 6] as u64) << (48 as u64)) |
+      ((p[off + 7] as u64) << (56 as u64));
+  }
 }
 
 export function sipHash24(k0: u64, k1: u64, data: u8*, len: usize): u64 {
@@ -140,13 +148,13 @@ export function sipHash24(k0: u64, k1: u64, data: u8*, len: usize): u64 {
   let remOff = blocks << 3;
   let left = len & (7 as usize);
   let b = (len as u64) << (56 as u64);
-  if (left >= 7) b = b | ((data[remOff + 6] as u64) << (48 as u64));
-  if (left >= 6) b = b | ((data[remOff + 5] as u64) << (40 as u64));
-  if (left >= 5) b = b | ((data[remOff + 4] as u64) << (32 as u64));
-  if (left >= 4) b = b | ((data[remOff + 3] as u64) << (24 as u64));
-  if (left >= 3) b = b | ((data[remOff + 2] as u64) << (16 as u64));
-  if (left >= 2) b = b | ((data[remOff + 1] as u64) << (8 as u64));
-  if (left >= 1) b = b | (data[remOff] as u64);
+  if (left >= 7) b = b | ((hashByteAt(data, remOff + 6) as u64) << (48 as u64));
+  if (left >= 6) b = b | ((hashByteAt(data, remOff + 5) as u64) << (40 as u64));
+  if (left >= 5) b = b | ((hashByteAt(data, remOff + 4) as u64) << (32 as u64));
+  if (left >= 4) b = b | ((hashByteAt(data, remOff + 3) as u64) << (24 as u64));
+  if (left >= 3) b = b | ((hashByteAt(data, remOff + 2) as u64) << (16 as u64));
+  if (left >= 2) b = b | ((hashByteAt(data, remOff + 1) as u64) << (8 as u64));
+  if (left >= 1) b = b | (hashByteAt(data, remOff) as u64);
 
   v3 = v3 ^ b;
   for (let r = 0; r < 2; r += 1) {
@@ -209,7 +217,7 @@ export class SipHasher implements Hasher {
   write(data: u8*, len: usize): void {
     for (let i: usize = 0; i < len; i += 1) {
       let sh = (this.bufLen as u64) << (3 as u64);
-      this.buf = this.buf | ((data[i] as u64) << sh);
+      this.buf = this.buf | ((hashByteAt(data, i) as u64) << sh);
       this.bufLen += 1;
       this.totalLen += 1;
       if (this.bufLen == 8) {

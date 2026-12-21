@@ -27,6 +27,12 @@ function cborErr(kind: i32, pos: isize, msg: u8*): Error {
   return Error.withMessage(kind, pos as i32, String.fromCString(msg as usize));
 }
 
+function byteAt(data: u8*, idx: isize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 // Canonical RFC 8949 CBOR encoder backed by an arena-growable `ByteBuffer`.
 export class CborWriter {
   private buf: ByteBuffer;
@@ -41,43 +47,51 @@ export class CborWriter {
       this.buf.writeByte(prefix | (arg as i32));
     } else if (arg <= 0xffu64) {
       this.buf.ensure(2);
-      let p = this.buf.data;
-      let off = this.buf.len;
-      p[off] = (prefix | 24) as u8;
-      p[off + 1] = arg as u8;
-      this.buf.len = off + 2;
+      unsafe {
+        let p = this.buf.data;
+        let off = this.buf.len;
+        p[off] = (prefix | 24) as u8;
+        p[off + 1] = arg as u8;
+        this.buf.len = off + 2;
+      }
     } else if (arg <= 0xffffu64) {
       this.buf.ensure(3);
-      let p = this.buf.data;
-      let off = this.buf.len;
-      p[off] = (prefix | 25) as u8;
-      p[off + 1] = (arg >> 8u64) as u8;
-      p[off + 2] = arg as u8;
-      this.buf.len = off + 3;
+      unsafe {
+        let p = this.buf.data;
+        let off = this.buf.len;
+        p[off] = (prefix | 25) as u8;
+        p[off + 1] = (arg >> 8u64) as u8;
+        p[off + 2] = arg as u8;
+        this.buf.len = off + 3;
+      }
     } else if (arg <= 0xffffffffu64) {
       this.buf.ensure(5);
-      let p = this.buf.data;
-      let off = this.buf.len;
-      p[off] = (prefix | 26) as u8;
-      p[off + 1] = (arg >> 24u64) as u8;
-      p[off + 2] = (arg >> 16u64) as u8;
-      p[off + 3] = (arg >> 8u64) as u8;
-      p[off + 4] = arg as u8;
-      this.buf.len = off + 5;
+      unsafe {
+        let p = this.buf.data;
+        let off = this.buf.len;
+        p[off] = (prefix | 26) as u8;
+        p[off + 1] = (arg >> 24u64) as u8;
+        p[off + 2] = (arg >> 16u64) as u8;
+        p[off + 3] = (arg >> 8u64) as u8;
+        p[off + 4] = arg as u8;
+        this.buf.len = off + 5;
+      }
     } else {
       this.buf.ensure(9);
-      let p = this.buf.data;
-      let off = this.buf.len;
-      p[off] = (prefix | 27) as u8;
-      p[off + 1] = (arg >> 56u64) as u8;
-      p[off + 2] = (arg >> 48u64) as u8;
-      p[off + 3] = (arg >> 40u64) as u8;
-      p[off + 4] = (arg >> 32u64) as u8;
-      p[off + 5] = (arg >> 24u64) as u8;
-      p[off + 6] = (arg >> 16u64) as u8;
-      p[off + 7] = (arg >> 8u64) as u8;
-      p[off + 8] = arg as u8;
-      this.buf.len = off + 9;
+      unsafe {
+        let p = this.buf.data;
+        let off = this.buf.len;
+        p[off] = (prefix | 27) as u8;
+        p[off + 1] = (arg >> 56u64) as u8;
+        p[off + 2] = (arg >> 48u64) as u8;
+        p[off + 3] = (arg >> 40u64) as u8;
+        p[off + 4] = (arg >> 32u64) as u8;
+        p[off + 5] = (arg >> 24u64) as u8;
+        p[off + 6] = (arg >> 16u64) as u8;
+        p[off + 7] = (arg >> 8u64) as u8;
+        p[off + 8] = arg as u8;
+        this.buf.len = off + 9;
+      }
     }
   }
 
@@ -97,25 +111,27 @@ export class CborWriter {
 
   writeF64(v: f64): void {
     this.buf.ensure(9);
-    let p = this.buf.data;
-    let off = this.buf.len;
-    p[off] = 0xfbu8;
-    let i0 = off + 1;
-    store<f64>((p as usize) + (i0 as usize), v);
-    // Little-endian host representation -> RFC 8949 big-endian network order.
-    let b0 = p[i0];
-    let b1 = p[i0 + 1];
-    let b2 = p[i0 + 2];
-    let b3 = p[i0 + 3];
-    p[i0] = p[i0 + 7];
-    p[i0 + 1] = p[i0 + 6];
-    p[i0 + 2] = p[i0 + 5];
-    p[i0 + 3] = p[i0 + 4];
-    p[i0 + 4] = b3;
-    p[i0 + 5] = b2;
-    p[i0 + 6] = b1;
-    p[i0 + 7] = b0;
-    this.buf.len = off + 9;
+    unsafe {
+      let p = this.buf.data;
+      let off = this.buf.len;
+      p[off] = 0xfbu8;
+      let i0 = off + 1;
+      store<f64>((p as usize) + (i0 as usize), v);
+      // Little-endian host representation -> RFC 8949 big-endian network order.
+      let b0 = p[i0];
+      let b1 = p[i0 + 1];
+      let b2 = p[i0 + 2];
+      let b3 = p[i0 + 3];
+      p[i0] = p[i0 + 7];
+      p[i0 + 1] = p[i0 + 6];
+      p[i0 + 2] = p[i0 + 5];
+      p[i0 + 3] = p[i0 + 4];
+      p[i0 + 4] = b3;
+      p[i0 + 5] = b2;
+      p[i0 + 6] = b1;
+      p[i0 + 7] = b0;
+      this.buf.len = off + 9;
+    }
   }
 
   writeBool(v: bool): void {
@@ -175,14 +191,16 @@ export class CborReader {
     this.data = data;
     this.len = len if (len > 0 && (data as usize) != 0) else 0;
     this.pos = 0;
-    this.scratch = alloc(8) as u8*;
+    unsafe {
+      this.scratch = alloc(8) as u8*;
+    }
   }
 
   peekKind(): CborKind {
     if (this.pos >= this.len || (this.data as usize) == 0) {
       return CborKind.Eof;
     }
-    let ib = this.data[this.pos] as i32;
+    let ib = byteAt(this.data, this.pos) as i32;
     let major = (ib >> 5) & 7;
     if (major == 0) return CborKind.Uint;
     if (major == 1) return CborKind.Nint;
@@ -203,7 +221,7 @@ export class CborReader {
     if (this.pos >= this.len) {
       throw cborErr(ErrorKind.UnexpectedEof, this.pos, "cbor: unexpected end of input" as u8*);
     }
-    let ib = this.data[this.pos] as i32;
+    let ib = byteAt(this.data, this.pos) as i32;
     let major = (ib >> 5) & 7;
     if (major != expectedMajor) {
       throw cborErr(ErrorKind.InvalidInput, this.pos, "cbor: unexpected major type" as u8*);
@@ -218,7 +236,7 @@ export class CborReader {
       if (rem < 2) {
         throw cborErr(ErrorKind.UnexpectedEof, this.pos, "cbor: truncated uint8 argument" as u8*);
       }
-      let v = this.data[this.pos + 1] as u64;
+      let v = byteAt(this.data, this.pos + 1) as u64;
       this.pos += 2;
       return v;
     }
@@ -228,9 +246,11 @@ export class CborReader {
       }
       let p = this.pos + 1;
       let d = this.data;
-      let v = ((d[p] as u64) << 8u64) | (d[p + 1] as u64);
-      this.pos += 3;
-      return v;
+      unsafe {
+        let v = ((d[p] as u64) << 8u64) | (d[p + 1] as u64);
+        this.pos += 3;
+        return v;
+      }
     }
     if (ai == 26) {
       if (rem < 5) {
@@ -238,12 +258,14 @@ export class CborReader {
       }
       let p = this.pos + 1;
       let d = this.data;
-      let v = ((d[p] as u64) << 24u64)
-        | ((d[p + 1] as u64) << 16u64)
-        | ((d[p + 2] as u64) << 8u64)
-        | (d[p + 3] as u64);
-      this.pos += 5;
-      return v;
+      unsafe {
+        let v = ((d[p] as u64) << 24u64)
+          | ((d[p + 1] as u64) << 16u64)
+          | ((d[p + 2] as u64) << 8u64)
+          | (d[p + 3] as u64);
+        this.pos += 5;
+        return v;
+      }
     }
     if (ai == 27) {
       if (rem < 9) {
@@ -251,16 +273,18 @@ export class CborReader {
       }
       let p = this.pos + 1;
       let d = this.data;
-      let v = ((d[p] as u64) << 56u64)
-        | ((d[p + 1] as u64) << 48u64)
-        | ((d[p + 2] as u64) << 40u64)
-        | ((d[p + 3] as u64) << 32u64)
-        | ((d[p + 4] as u64) << 24u64)
-        | ((d[p + 5] as u64) << 16u64)
-        | ((d[p + 6] as u64) << 8u64)
-        | (d[p + 7] as u64);
-      this.pos += 9;
-      return v;
+      unsafe {
+        let v = ((d[p] as u64) << 56u64)
+          | ((d[p + 1] as u64) << 48u64)
+          | ((d[p + 2] as u64) << 40u64)
+          | ((d[p + 3] as u64) << 32u64)
+          | ((d[p + 4] as u64) << 24u64)
+          | ((d[p + 5] as u64) << 16u64)
+          | ((d[p + 6] as u64) << 8u64)
+          | (d[p + 7] as u64);
+        this.pos += 9;
+        return v;
+      }
     }
     if (ai == 31) {
       throw cborErr(ErrorKind.InvalidInput, this.pos, "cbor: indefinite length not supported" as u8*);
@@ -277,7 +301,7 @@ export class CborReader {
       throw cborErr(ErrorKind.UnexpectedEof, this.pos, "cbor: unexpected end of input" as u8*);
     }
     let savedPos = this.pos;
-    let major = ((this.data[this.pos] as i32) >> 5) & 7;
+    let major = ((byteAt(this.data, this.pos) as i32) >> 5) & 7;
     if (major == 0) {
       let u = this.readArg(0);
       if (u > MAX_I64_AS_U64) {
@@ -301,39 +325,43 @@ export class CborReader {
     if (this.pos >= this.len) {
       throw cborErr(ErrorKind.UnexpectedEof, this.pos, "cbor: unexpected end of input" as u8*);
     }
-    let ib = this.data[this.pos] as i32;
+    let ib = byteAt(this.data, this.pos) as i32;
     let rem = this.len - this.pos;
     if (ib == 0xfb) {
       if (rem < 9) {
         throw cborErr(ErrorKind.UnexpectedEof, this.pos, "cbor: truncated float64" as u8*);
       }
       let p = this.pos + 1;
-      let d = this.data;
-      let s = this.scratch;
-      s[0] = d[p + 7];
-      s[1] = d[p + 6];
-      s[2] = d[p + 5];
-      s[3] = d[p + 4];
-      s[4] = d[p + 3];
-      s[5] = d[p + 2];
-      s[6] = d[p + 1];
-      s[7] = d[p];
-      this.pos += 9;
-      return load<f64>(s as usize);
+      unsafe {
+        let d = this.data;
+        let s = this.scratch;
+        s[0] = d[p + 7];
+        s[1] = d[p + 6];
+        s[2] = d[p + 5];
+        s[3] = d[p + 4];
+        s[4] = d[p + 3];
+        s[5] = d[p + 2];
+        s[6] = d[p + 1];
+        s[7] = d[p];
+        this.pos += 9;
+        return load<f64>(s as usize);
+      }
     }
     if (ib == 0xfa) {
       if (rem < 5) {
         throw cborErr(ErrorKind.UnexpectedEof, this.pos, "cbor: truncated float32" as u8*);
       }
       let p = this.pos + 1;
-      let d = this.data;
-      let s = this.scratch;
-      s[0] = d[p + 3];
-      s[1] = d[p + 2];
-      s[2] = d[p + 1];
-      s[3] = d[p];
-      this.pos += 5;
-      return (load<f32>(s as usize)) as f64;
+      unsafe {
+        let d = this.data;
+        let s = this.scratch;
+        s[0] = d[p + 3];
+        s[1] = d[p + 2];
+        s[2] = d[p + 1];
+        s[3] = d[p];
+        this.pos += 5;
+        return (load<f32>(s as usize)) as f64;
+      }
     }
     throw cborErr(ErrorKind.InvalidInput, this.pos, "cbor: expected float64 or float32" as u8*);
   }
@@ -342,7 +370,7 @@ export class CborReader {
     if (this.pos >= this.len) {
       throw cborErr(ErrorKind.UnexpectedEof, this.pos, "cbor: unexpected end of input" as u8*);
     }
-    let ib = this.data[this.pos] as i32;
+    let ib = byteAt(this.data, this.pos) as i32;
     if (ib == 0xf5) {
       this.pos += 1;
       return true;
@@ -358,7 +386,7 @@ export class CborReader {
     if (this.pos >= this.len) {
       throw cborErr(ErrorKind.UnexpectedEof, this.pos, "cbor: unexpected end of input" as u8*);
     }
-    if ((this.data[this.pos] as i32) != 0xf6) {
+    if ((byteAt(this.data, this.pos) as i32) != 0xf6) {
       throw cborErr(ErrorKind.InvalidInput, this.pos, "cbor: expected null" as u8*);
     }
     this.pos += 1;
@@ -373,9 +401,11 @@ export class CborReader {
       throw cborErr(ErrorKind.UnexpectedEof, this.pos, "cbor: truncated byte string" as u8*);
     }
     let n = nU64 as isize;
-    let ptr = ((this.data as usize) + (this.pos as usize)) as u8*;
-    this.pos += n;
-    return Slice<u8> { data: ptr, len: n };
+    unsafe {
+      let ptr = ((this.data as usize) + (this.pos as usize)) as u8*;
+      this.pos += n;
+      return Slice<u8> { data: ptr, len: n };
+    }
   }
 
   readText(): String throws Error {
@@ -387,7 +417,10 @@ export class CborReader {
       throw cborErr(ErrorKind.UnexpectedEof, this.pos, "cbor: truncated text string" as u8*);
     }
     let n = nU64 as isize;
-    let ptr = ((this.data as usize) + (this.pos as usize)) as u8*;
+    let ptr: u8* = 0 as u8*;
+    unsafe {
+      ptr = ((this.data as usize) + (this.pos as usize)) as u8*;
+    }
     if (n > 0 && !isValidUtf8Bytes(ptr, n)) {
       this.pos = savedPos;
       throw cborErr(ErrorKind.InvalidInput, this.pos, "cbor: invalid utf-8 text string" as u8*);
@@ -411,7 +444,7 @@ export class CborReader {
     if (this.pos >= this.len) {
       throw cborErr(ErrorKind.UnexpectedEof, this.pos, "cbor: unexpected end of input" as u8*);
     }
-    let ib = this.data[this.pos] as i32;
+    let ib = byteAt(this.data, this.pos) as i32;
     let major = (ib >> 5) & 7;
     if (major == 0 || major == 1) {
       let _v = this.readArg(major);

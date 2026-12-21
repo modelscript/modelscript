@@ -30,7 +30,10 @@ export class Random {
     let r = new Random();
     let buf = alloc(8);
     if (fillRandomBytes(buf, 8) == 0) {
-      let seed = (buf as u64*)[0];
+      let seed: u64 = 0 as u64;
+      unsafe {
+        seed = (buf as u64*)[0];
+      }
       if (seed != (0 as u64)) r.state = seed;
     }
     return r;

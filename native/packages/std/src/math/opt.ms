@@ -44,50 +44,60 @@ function isFiniteF64(x: f64): bool {
 }
 
 function vecDot(a: f64*, b: f64*, n: isize): f64 {
-  let sum = 0.0;
-  for (let i: isize = 0; i < n; i += 1) {
-    sum += a[i] * b[i];
+  unsafe {
+    let sum = 0.0;
+    for (let i: isize = 0; i < n; i += 1) {
+      sum += a[i] * b[i];
+    }
+    return sum;
   }
-  return sum;
 }
 
 function vecNorm(a: f64*, n: isize): f64 {
-  let maxAbs = 0.0;
-  for (let i: isize = 0; i < n; i += 1) {
-    let v = abs(a[i]);
-    if (isNaN(v)) return v;
-    if (v > maxAbs) maxAbs = v;
+  unsafe {
+    let maxAbs = 0.0;
+    for (let i: isize = 0; i < n; i += 1) {
+      let v = abs(a[i]);
+      if (isNaN(v)) return v;
+      if (v > maxAbs) maxAbs = v;
+    }
+    if (maxAbs == 0.0 || !isFiniteF64(maxAbs)) return maxAbs;
+    let inv = 1.0 / maxAbs;
+    let sumSq = 0.0;
+    for (let i: isize = 0; i < n; i += 1) {
+      let t = a[i] * inv;
+      sumSq += t * t;
+    }
+    return maxAbs * sqrt(sumSq);
   }
-  if (maxAbs == 0.0 || !isFiniteF64(maxAbs)) return maxAbs;
-  let inv = 1.0 / maxAbs;
-  let sumSq = 0.0;
-  for (let i: isize = 0; i < n; i += 1) {
-    let t = a[i] * inv;
-    sumSq += t * t;
-  }
-  return maxAbs * sqrt(sumSq);
 }
 
 function vecCopy(dst: f64*, src: f64*, n: isize): void {
-  for (let i: isize = 0; i < n; i += 1) {
-    dst[i] = src[i];
+  unsafe {
+    for (let i: isize = 0; i < n; i += 1) {
+      dst[i] = src[i];
+    }
   }
 }
 
 function setIdentity(h: f64*, n: isize): void {
-  for (let i: isize = 0; i < n; i += 1) {
-    let row = i * n;
-    for (let j: isize = 0; j < n; j += 1) {
-      h[row + j] = 1.0 if i == j else 0.0;
+  unsafe {
+    for (let i: isize = 0; i < n; i += 1) {
+      let row = i * n;
+      for (let j: isize = 0; j < n; j += 1) {
+        h[row + j] = 1.0 if i == j else 0.0;
+      }
     }
   }
 }
 
 function setScaledIdentity(h: f64*, scale: f64, n: isize): void {
-  for (let i: isize = 0; i < n; i += 1) {
-    let row = i * n;
-    for (let j: isize = 0; j < n; j += 1) {
-      h[row + j] = scale if i == j else 0.0;
+  unsafe {
+    for (let i: isize = 0; i < n; i += 1) {
+      let row = i * n;
+      for (let j: isize = 0; j < n; j += 1) {
+        h[row + j] = scale if i == j else 0.0;
+      }
     }
   }
 }
@@ -298,59 +308,179 @@ export function nelderMead(
   tol: f64,
   maxIter: isize
 ): MultiOptResult {
-  let nan = 0.0 / 0.0;
-  if (n <= 0 || !isFiniteF64(step) || !isFiniteF64(tol) || tol <= 0.0 || maxIter <= 0) {
-    return MultiOptResult { fx: nan, gradNorm: nan, iters: 0, evals: 0, converged: false };
-  }
-
-  let centroid = &scratchWork[0];
-  let xr = &scratchWork[n];
-  let xe = &scratchWork[2 * n];
-  let xc = &scratchWork[3 * n];
-  let initStep = NM_DEFAULT_STEP if step == 0.0 else step;
-  let numVerts = n + 1;
-
-  // Build initial simplex around xOut.
-  vecCopy(&simplexWork[0], xOut, n);
-  for (let k: isize = 1; k < numVerts; k += 1) {
-    let vk = &simplexWork[k * n];
-    vecCopy(vk, xOut, n);
-    vk[k - 1] += initStep;
-  }
-
-  let evals: isize = 0;
-  for (let k: isize = 0; k < numVerts; k += 1) {
-    let fk = f(&simplexWork[k * n], n, ctx);
-    evals += 1;
-    if (!isFiniteF64(fk)) {
-      return MultiOptResult { fx: fk, gradNorm: nan, iters: 0, evals: evals, converged: false };
+  unsafe {
+    let nan = 0.0 / 0.0;
+    if (n <= 0 || !isFiniteF64(step) || !isFiniteF64(tol) || tol <= 0.0 || maxIter <= 0) {
+      return MultiOptResult { fx: nan, gradNorm: nan, iters: 0, evals: 0, converged: false };
     }
-    fWork[k] = fk;
-  }
 
-  let invN = 1.0 / (n as f64);
+    let centroid = &scratchWork[0];
+    let xr = &scratchWork[n];
+    let xe = &scratchWork[2 * n];
+    let xc = &scratchWork[3 * n];
+    let initStep = NM_DEFAULT_STEP if step == 0.0 else step;
+    let numVerts = n + 1;
 
-  for (let iter: isize = 1; iter <= maxIter; iter += 1) {
-    // Identify best, worst, and second-worst vertices.
-    let iBest: isize = 0;
-    let iWorst: isize = 0;
+    // Build initial simplex around xOut.
+    vecCopy(&simplexWork[0], xOut, n);
     for (let k: isize = 1; k < numVerts; k += 1) {
-      if (fWork[k] < fWork[iBest]) iBest = k;
-      if (fWork[k] > fWork[iWorst]) iWorst = k;
+      let vk = &simplexWork[k * n];
+      vecCopy(vk, xOut, n);
+      vk[k - 1] += initStep;
     }
-    let iSecondWorst: isize = iBest;
+
+    let evals: isize = 0;
     for (let k: isize = 0; k < numVerts; k += 1) {
-      if (k != iWorst && fWork[k] > fWork[iSecondWorst]) {
-        iSecondWorst = k;
+      let fk = f(&simplexWork[k * n], n, ctx);
+      evals += 1;
+      if (!isFiniteF64(fk)) {
+        return MultiOptResult { fx: fk, gradNorm: nan, iters: 0, evals: evals, converged: false };
+      }
+      fWork[k] = fk;
+    }
+
+    let invN = 1.0 / (n as f64);
+
+    for (let iter: isize = 1; iter <= maxIter; iter += 1) {
+      // Identify best, worst, and second-worst vertices.
+      let iBest: isize = 0;
+      let iWorst: isize = 0;
+      for (let k: isize = 1; k < numVerts; k += 1) {
+        if (fWork[k] < fWork[iBest]) iBest = k;
+        if (fWork[k] > fWork[iWorst]) iWorst = k;
+      }
+      let iSecondWorst: isize = iBest;
+      for (let k: isize = 0; k < numVerts; k += 1) {
+        if (k != iWorst && fWork[k] > fWork[iSecondWorst]) {
+          iSecondWorst = k;
+        }
+      }
+
+      let fBest = fWork[iBest];
+      let fWorst = fWork[iWorst];
+      let fSecond = fWork[iSecondWorst];
+      let vBest = &simplexWork[iBest * n];
+      let vWorst = &simplexWork[iWorst * n];
+
+      let xSpread = 0.0;
+      for (let k: isize = 0; k < numVerts; k += 1) {
+        if (k == iBest) continue;
+        let vk = &simplexWork[k * n];
+        for (let i: isize = 0; i < n; i += 1) {
+          let d = abs(vk[i] - vBest[i]);
+          if (d > xSpread) xSpread = d;
+        }
+      }
+      let fSpread = fWorst - fBest;
+      if (fSpread <= tol && xSpread <= tol) {
+        vecCopy(xOut, vBest, n);
+        return MultiOptResult {
+          fx: fBest,
+          gradNorm: xSpread,
+          iters: iter - 1,
+          evals: evals,
+          converged: true,
+        };
+      }
+
+      // Centroid of all vertices except iWorst.
+      for (let i: isize = 0; i < n; i += 1) {
+        centroid[i] = 0.0;
+      }
+      for (let k: isize = 0; k < numVerts; k += 1) {
+        if (k == iWorst) continue;
+        let vk = &simplexWork[k * n];
+        for (let i: isize = 0; i < n; i += 1) {
+          centroid[i] += vk[i];
+        }
+      }
+      for (let i: isize = 0; i < n; i += 1) {
+        centroid[i] *= invN;
+      }
+
+      // Reflection: xr = c + alpha * (c - worst).
+      for (let i: isize = 0; i < n; i += 1) {
+        xr[i] = centroid[i] + NM_ALPHA * (centroid[i] - vWorst[i]);
+      }
+      let fr = f(xr, n, ctx);
+      evals += 1;
+
+      let needShrink = false;
+      if (isFiniteF64(fr) && fr < fBest) {
+        // Expansion: xe = c + gamma * (xr - c).
+        for (let i: isize = 0; i < n; i += 1) {
+          xe[i] = centroid[i] + NM_GAMMA * (xr[i] - centroid[i]);
+        }
+        let fe = f(xe, n, ctx);
+        evals += 1;
+        if (isFiniteF64(fe) && fe < fr) {
+          vecCopy(vWorst, xe, n);
+          fWork[iWorst] = fe;
+        } else {
+          vecCopy(vWorst, xr, n);
+          fWork[iWorst] = fr;
+        }
+      } else if (isFiniteF64(fr) && fr < fSecond) {
+        vecCopy(vWorst, xr, n);
+        fWork[iWorst] = fr;
+      } else if (isFiniteF64(fr) && fr < fWorst) {
+        // Outside contraction: xc = c + rho * (xr - c).
+        for (let i: isize = 0; i < n; i += 1) {
+          xc[i] = centroid[i] + NM_RHO * (xr[i] - centroid[i]);
+        }
+        let fc = f(xc, n, ctx);
+        evals += 1;
+        if (isFiniteF64(fc) && fc <= fr) {
+          vecCopy(vWorst, xc, n);
+          fWork[iWorst] = fc;
+        } else {
+          needShrink = true;
+        }
+      } else {
+        // Inside contraction: xc = c + rho * (worst - c).
+        for (let i: isize = 0; i < n; i += 1) {
+          xc[i] = centroid[i] + NM_RHO * (vWorst[i] - centroid[i]);
+        }
+        let fc = f(xc, n, ctx);
+        evals += 1;
+        if (isFiniteF64(fc) && fc < fWorst) {
+          vecCopy(vWorst, xc, n);
+          fWork[iWorst] = fc;
+        } else {
+          needShrink = true;
+        }
+      }
+
+      if (needShrink) {
+        for (let k: isize = 0; k < numVerts; k += 1) {
+          if (k == iBest) continue;
+          let vk = &simplexWork[k * n];
+          for (let i: isize = 0; i < n; i += 1) {
+            vk[i] = vBest[i] + NM_SIGMA * (vk[i] - vBest[i]);
+          }
+          let fk = f(vk, n, ctx);
+          evals += 1;
+          if (!isFiniteF64(fk)) {
+            vecCopy(xOut, vBest, n);
+            return MultiOptResult {
+              fx: fBest,
+              gradNorm: xSpread,
+              iters: iter,
+              evals: evals,
+              converged: false,
+            };
+          }
+          fWork[k] = fk;
+        }
       }
     }
 
-    let fBest = fWork[iBest];
-    let fWorst = fWork[iWorst];
-    let fSecond = fWork[iSecondWorst];
+    // Return best vertex found on iteration limit.
+    let iBest: isize = 0;
+    for (let k: isize = 1; k < numVerts; k += 1) {
+      if (fWork[k] < fWork[iBest]) iBest = k;
+    }
     let vBest = &simplexWork[iBest * n];
-    let vWorst = &simplexWork[iWorst * n];
-
     let xSpread = 0.0;
     for (let k: isize = 0; k < numVerts; k += 1) {
       if (k == iBest) continue;
@@ -360,133 +490,15 @@ export function nelderMead(
         if (d > xSpread) xSpread = d;
       }
     }
-    let fSpread = fWorst - fBest;
-    if (fSpread <= tol && xSpread <= tol) {
-      vecCopy(xOut, vBest, n);
-      return MultiOptResult {
-        fx: fBest,
-        gradNorm: xSpread,
-        iters: iter - 1,
-        evals: evals,
-        converged: true,
-      };
-    }
-
-    // Centroid of all vertices except iWorst.
-    for (let i: isize = 0; i < n; i += 1) {
-      centroid[i] = 0.0;
-    }
-    for (let k: isize = 0; k < numVerts; k += 1) {
-      if (k == iWorst) continue;
-      let vk = &simplexWork[k * n];
-      for (let i: isize = 0; i < n; i += 1) {
-        centroid[i] += vk[i];
-      }
-    }
-    for (let i: isize = 0; i < n; i += 1) {
-      centroid[i] *= invN;
-    }
-
-    // Reflection: xr = c + alpha * (c - worst).
-    for (let i: isize = 0; i < n; i += 1) {
-      xr[i] = centroid[i] + NM_ALPHA * (centroid[i] - vWorst[i]);
-    }
-    let fr = f(xr, n, ctx);
-    evals += 1;
-
-    let needShrink = false;
-    if (isFiniteF64(fr) && fr < fBest) {
-      // Expansion: xe = c + gamma * (xr - c).
-      for (let i: isize = 0; i < n; i += 1) {
-        xe[i] = centroid[i] + NM_GAMMA * (xr[i] - centroid[i]);
-      }
-      let fe = f(xe, n, ctx);
-      evals += 1;
-      if (isFiniteF64(fe) && fe < fr) {
-        vecCopy(vWorst, xe, n);
-        fWork[iWorst] = fe;
-      } else {
-        vecCopy(vWorst, xr, n);
-        fWork[iWorst] = fr;
-      }
-    } else if (isFiniteF64(fr) && fr < fSecond) {
-      vecCopy(vWorst, xr, n);
-      fWork[iWorst] = fr;
-    } else if (isFiniteF64(fr) && fr < fWorst) {
-      // Outside contraction: xc = c + rho * (xr - c).
-      for (let i: isize = 0; i < n; i += 1) {
-        xc[i] = centroid[i] + NM_RHO * (xr[i] - centroid[i]);
-      }
-      let fc = f(xc, n, ctx);
-      evals += 1;
-      if (isFiniteF64(fc) && fc <= fr) {
-        vecCopy(vWorst, xc, n);
-        fWork[iWorst] = fc;
-      } else {
-        needShrink = true;
-      }
-    } else {
-      // Inside contraction: xc = c + rho * (worst - c).
-      for (let i: isize = 0; i < n; i += 1) {
-        xc[i] = centroid[i] + NM_RHO * (vWorst[i] - centroid[i]);
-      }
-      let fc = f(xc, n, ctx);
-      evals += 1;
-      if (isFiniteF64(fc) && fc < fWorst) {
-        vecCopy(vWorst, xc, n);
-        fWork[iWorst] = fc;
-      } else {
-        needShrink = true;
-      }
-    }
-
-    if (needShrink) {
-      for (let k: isize = 0; k < numVerts; k += 1) {
-        if (k == iBest) continue;
-        let vk = &simplexWork[k * n];
-        for (let i: isize = 0; i < n; i += 1) {
-          vk[i] = vBest[i] + NM_SIGMA * (vk[i] - vBest[i]);
-        }
-        let fk = f(vk, n, ctx);
-        evals += 1;
-        if (!isFiniteF64(fk)) {
-          vecCopy(xOut, vBest, n);
-          return MultiOptResult {
-            fx: fBest,
-            gradNorm: xSpread,
-            iters: iter,
-            evals: evals,
-            converged: false,
-          };
-        }
-        fWork[k] = fk;
-      }
-    }
+    vecCopy(xOut, vBest, n);
+    return MultiOptResult {
+      fx: fWork[iBest],
+      gradNorm: xSpread,
+      iters: maxIter,
+      evals: evals,
+      converged: false,
+    };
   }
-
-  // Return best vertex found on iteration limit.
-  let iBest: isize = 0;
-  for (let k: isize = 1; k < numVerts; k += 1) {
-    if (fWork[k] < fWork[iBest]) iBest = k;
-  }
-  let vBest = &simplexWork[iBest * n];
-  let xSpread = 0.0;
-  for (let k: isize = 0; k < numVerts; k += 1) {
-    if (k == iBest) continue;
-    let vk = &simplexWork[k * n];
-    for (let i: isize = 0; i < n; i += 1) {
-      let d = abs(vk[i] - vBest[i]);
-      if (d > xSpread) xSpread = d;
-    }
-  }
-  vecCopy(xOut, vBest, n);
-  return MultiOptResult {
-    fx: fWork[iBest],
-    gradNorm: xSpread,
-    iters: maxIter,
-    evals: evals,
-    converged: false,
-  };
 }
 
 // Dense BFGS quasi-Newton minimization with Armijo backtracking line search.
@@ -505,164 +517,166 @@ export function bfgsMinimize(
   gradTol: f64,
   maxIter: isize
 ): MultiOptResult {
-  let nan = 0.0 / 0.0;
-  if (n <= 0 || !isFiniteF64(gradTol) || gradTol <= 0.0 || maxIter <= 0) {
-    return MultiOptResult { fx: nan, gradNorm: nan, iters: 0, evals: 0, converged: false };
-  }
-
-  let g = &work[0];
-  let gNew = &work[n];
-  let p = &work[2 * n];
-  let s = &work[3 * n]; // Reused as xTry during Armijo line search.
-  let y = &work[4 * n];
-  let hy = &work[5 * n];
-
-  let fx = fg(xOut, g, n, ctx);
-  let evals: isize = 1;
-  let gradNorm = vecNorm(g, n);
-  if (!isFiniteF64(fx) || !isFiniteF64(gradNorm)) {
-    return MultiOptResult { fx: fx, gradNorm: gradNorm, iters: 0, evals: evals, converged: false };
-  }
-  if (gradNorm <= gradTol) {
-    return MultiOptResult { fx: fx, gradNorm: gradNorm, iters: 0, evals: evals, converged: true };
-  }
-
-  setIdentity(hWork, n);
-  let firstUpdate = true;
-
-  for (let iter: isize = 1; iter <= maxIter; iter += 1) {
-    // Search direction: p = -H * g.
-    for (let i: isize = 0; i < n; i += 1) {
-      let row = i * n;
-      let sum = 0.0;
-      for (let j: isize = 0; j < n; j += 1) {
-        sum += hWork[row + j] * g[j];
-      }
-      p[i] = -sum;
+  unsafe {
+    let nan = 0.0 / 0.0;
+    if (n <= 0 || !isFiniteF64(gradTol) || gradTol <= 0.0 || maxIter <= 0) {
+      return MultiOptResult { fx: nan, gradNorm: nan, iters: 0, evals: 0, converged: false };
     }
 
-    let gp = vecDot(g, p, n);
-    let usedSteepest = false;
-    if (!isFiniteF64(gp) || gp >= 0.0) {
-      setIdentity(hWork, n);
-      firstUpdate = true;
-      for (let i: isize = 0; i < n; i += 1) {
-        p[i] = -g[i];
-      }
-      gp = vecDot(g, p, n);
-      usedSteepest = true;
+    let g = &work[0];
+    let gNew = &work[n];
+    let p = &work[2 * n];
+    let s = &work[3 * n]; // Reused as xTry during Armijo line search.
+    let y = &work[4 * n];
+    let hy = &work[5 * n];
+
+    let fx = fg(xOut, g, n, ctx);
+    let evals: isize = 1;
+    let gradNorm = vecNorm(g, n);
+    if (!isFiniteF64(fx) || !isFiniteF64(gradNorm)) {
+      return MultiOptResult { fx: fx, gradNorm: gradNorm, iters: 0, evals: evals, converged: false };
     }
-
-    // Armijo backtracking line search; retry once with steepest descent if quasi-Newton fails.
-    let accepted = false;
-    let fTry = fx;
-    for (let attempt: isize = 0; attempt < 2; attempt += 1) {
-      let alpha = 1.0;
-      for (let ls: isize = 0; ls < ARMIJO_MAX_STEPS; ls += 1) {
-        let changed = false;
-        for (let i: isize = 0; i < n; i += 1) {
-          let cand = xOut[i] + alpha * p[i];
-          if (cand != xOut[i]) changed = true;
-          s[i] = cand;
-        }
-        if (!changed) break;
-
-        fTry = fg(s, gNew, n, ctx);
-        evals += 1;
-        if (isFiniteF64(fTry) && fTry <= fx + ARMIJO_C1 * alpha * gp) {
-          let gNewNorm = vecNorm(gNew, n);
-          if (isFiniteF64(gNewNorm)) {
-            accepted = true;
-            break;
-          }
-        }
-        alpha *= ARMIJO_BACKTRACK;
-      }
-
-      if (accepted || usedSteepest) break;
-      setIdentity(hWork, n);
-      firstUpdate = true;
-      for (let i: isize = 0; i < n; i += 1) {
-        p[i] = -g[i];
-      }
-      gp = vecDot(g, p, n);
-      usedSteepest = true;
-    }
-
-    if (!accepted) {
-      return MultiOptResult {
-        fx: fx,
-        gradNorm: gradNorm,
-        iters: iter,
-        evals: evals,
-        converged: false,
-      };
-    }
-
-    // Commit step: s = xNew - xOut, y = gNew - g, xOut = xNew, g = gNew.
-    for (let i: isize = 0; i < n; i += 1) {
-      let xNew = s[i];
-      s[i] = xNew - xOut[i];
-      xOut[i] = xNew;
-      y[i] = gNew[i] - g[i];
-      g[i] = gNew[i];
-    }
-    fx = fTry;
-    gradNorm = vecNorm(g, n);
     if (gradNorm <= gradTol) {
-      return MultiOptResult {
-        fx: fx,
-        gradNorm: gradNorm,
-        iters: iter,
-        evals: evals,
-        converged: true,
-      };
+      return MultiOptResult { fx: fx, gradNorm: gradNorm, iters: 0, evals: evals, converged: true };
     }
 
-    // BFGS inverse-Hessian update with curvature safeguard.
-    let sy = vecDot(s, y, n);
-    let sNorm = vecNorm(s, n);
-    let yNorm = vecNorm(y, n);
-    if (isFiniteF64(sy) && sy > CURVATURE_REL_EPS * sNorm * yNorm) {
-      if (firstUpdate) {
-        let yy = vecDot(y, y, n);
-        if (isFiniteF64(yy) && yy > 0.0) {
-          setScaledIdentity(hWork, sy / yy, n);
-        }
-        firstUpdate = false;
-      }
+    setIdentity(hWork, n);
+    let firstUpdate = true;
 
+    for (let iter: isize = 1; iter <= maxIter; iter += 1) {
+      // Search direction: p = -H * g.
       for (let i: isize = 0; i < n; i += 1) {
         let row = i * n;
         let sum = 0.0;
         for (let j: isize = 0; j < n; j += 1) {
-          sum += hWork[row + j] * y[j];
+          sum += hWork[row + j] * g[j];
         }
-        hy[i] = sum;
+        p[i] = -sum;
       }
-      let yHy = vecDot(y, hy, n);
-      let invSy = 1.0 / sy;
-      let coeff = (sy + yHy) * invSy * invSy;
-      if (isFiniteF64(coeff) && isFiniteF64(invSy)) {
+
+      let gp = vecDot(g, p, n);
+      let usedSteepest = false;
+      if (!isFiniteF64(gp) || gp >= 0.0) {
+        setIdentity(hWork, n);
+        firstUpdate = true;
+        for (let i: isize = 0; i < n; i += 1) {
+          p[i] = -g[i];
+        }
+        gp = vecDot(g, p, n);
+        usedSteepest = true;
+      }
+
+      // Armijo backtracking line search; retry once with steepest descent if quasi-Newton fails.
+      let accepted = false;
+      let fTry = fx;
+      for (let attempt: isize = 0; attempt < 2; attempt += 1) {
+        let alpha = 1.0;
+        for (let ls: isize = 0; ls < ARMIJO_MAX_STEPS; ls += 1) {
+          let changed = false;
+          for (let i: isize = 0; i < n; i += 1) {
+            let cand = xOut[i] + alpha * p[i];
+            if (cand != xOut[i]) changed = true;
+            s[i] = cand;
+          }
+          if (!changed) break;
+
+          fTry = fg(s, gNew, n, ctx);
+          evals += 1;
+          if (isFiniteF64(fTry) && fTry <= fx + ARMIJO_C1 * alpha * gp) {
+            let gNewNorm = vecNorm(gNew, n);
+            if (isFiniteF64(gNewNorm)) {
+              accepted = true;
+              break;
+            }
+          }
+          alpha *= ARMIJO_BACKTRACK;
+        }
+
+        if (accepted || usedSteepest) break;
+        setIdentity(hWork, n);
+        firstUpdate = true;
+        for (let i: isize = 0; i < n; i += 1) {
+          p[i] = -g[i];
+        }
+        gp = vecDot(g, p, n);
+        usedSteepest = true;
+      }
+
+      if (!accepted) {
+        return MultiOptResult {
+          fx: fx,
+          gradNorm: gradNorm,
+          iters: iter,
+          evals: evals,
+          converged: false,
+        };
+      }
+
+      // Commit step: s = xNew - xOut, y = gNew - g, xOut = xNew, g = gNew.
+      for (let i: isize = 0; i < n; i += 1) {
+        let xNew = s[i];
+        s[i] = xNew - xOut[i];
+        xOut[i] = xNew;
+        y[i] = gNew[i] - g[i];
+        g[i] = gNew[i];
+      }
+      fx = fTry;
+      gradNorm = vecNorm(g, n);
+      if (gradNorm <= gradTol) {
+        return MultiOptResult {
+          fx: fx,
+          gradNorm: gradNorm,
+          iters: iter,
+          evals: evals,
+          converged: true,
+        };
+      }
+
+      // BFGS inverse-Hessian update with curvature safeguard.
+      let sy = vecDot(s, y, n);
+      let sNorm = vecNorm(s, n);
+      let yNorm = vecNorm(y, n);
+      if (isFiniteF64(sy) && sy > CURVATURE_REL_EPS * sNorm * yNorm) {
+        if (firstUpdate) {
+          let yy = vecDot(y, y, n);
+          if (isFiniteF64(yy) && yy > 0.0) {
+            setScaledIdentity(hWork, sy / yy, n);
+          }
+          firstUpdate = false;
+        }
+
         for (let i: isize = 0; i < n; i += 1) {
           let row = i * n;
-          let si = s[i];
-          let hyi = hy[i];
+          let sum = 0.0;
           for (let j: isize = 0; j < n; j += 1) {
-            hWork[row + j] += coeff * si * s[j] - invSy * (hyi * s[j] + si * hy[j]);
+            sum += hWork[row + j] * y[j];
+          }
+          hy[i] = sum;
+        }
+        let yHy = vecDot(y, hy, n);
+        let invSy = 1.0 / sy;
+        let coeff = (sy + yHy) * invSy * invSy;
+        if (isFiniteF64(coeff) && isFiniteF64(invSy)) {
+          for (let i: isize = 0; i < n; i += 1) {
+            let row = i * n;
+            let si = s[i];
+            let hyi = hy[i];
+            for (let j: isize = 0; j < n; j += 1) {
+              hWork[row + j] += coeff * si * s[j] - invSy * (hyi * s[j] + si * hy[j]);
+            }
           }
         }
       }
     }
-  }
 
-  return MultiOptResult {
-    fx: fx,
-    gradNorm: gradNorm,
-    iters: maxIter,
-    evals: evals,
-    converged: false,
-  };
+    return MultiOptResult {
+      fx: fx,
+      gradNorm: gradNorm,
+      iters: maxIter,
+      evals: evals,
+      converged: false,
+    };
+  }
 }
 
 // Limited-memory BFGS (L-BFGS) minimization using Nocedal's two-loop recursion
@@ -682,182 +696,184 @@ export function lbfgsMinimize(
   gradTol: f64,
   maxIter: isize
 ): MultiOptResult {
-  let nan = 0.0 / 0.0;
-  if (n <= 0 || m <= 0 || !isFiniteF64(gradTol) || gradTol <= 0.0 || maxIter <= 0) {
-    return MultiOptResult { fx: nan, gradNorm: nan, iters: 0, evals: 0, converged: false };
-  }
-
-  let mn = m * n;
-  let sHist = &work[0];
-  let yHist = &work[mn];
-  let rho = &work[2 * mn];
-  let alphaHist = &work[2 * mn + m];
-  let g = &work[2 * mn + 2 * m];
-  let gNew = &work[2 * mn + 2 * m + n];
-  let p = &work[2 * mn + 2 * m + 2 * n];
-  let q = &work[2 * mn + 2 * m + 3 * n];
-  let xTry = &work[2 * mn + 2 * m + 4 * n];
-
-  let fx = fg(xOut, g, n, ctx);
-  let evals: isize = 1;
-  let gradNorm = vecNorm(g, n);
-  if (!isFiniteF64(fx) || !isFiniteF64(gradNorm)) {
-    return MultiOptResult { fx: fx, gradNorm: gradNorm, iters: 0, evals: evals, converged: false };
-  }
-  if (gradNorm <= gradTol) {
-    return MultiOptResult { fx: fx, gradNorm: gradNorm, iters: 0, evals: evals, converged: true };
-  }
-
-  let head: isize = 0;
-  let histCount: isize = 0;
-
-  for (let iter: isize = 1; iter <= maxIter; iter += 1) {
-    // Nocedal two-loop recursion to compute search direction p = -H_k * g_k.
-    vecCopy(q, g, n);
-    for (let t: isize = 0; t < histCount; t += 1) {
-      let idx = head - 1 - t;
-      if (idx < 0) idx += m;
-      let sVec = &sHist[idx * n];
-      let yVec = &yHist[idx * n];
-      let a = rho[idx] * vecDot(sVec, q, n);
-      alphaHist[idx] = a;
-      for (let i: isize = 0; i < n; i += 1) {
-        q[i] -= a * yVec[i];
-      }
+  unsafe {
+    let nan = 0.0 / 0.0;
+    if (n <= 0 || m <= 0 || !isFiniteF64(gradTol) || gradTol <= 0.0 || maxIter <= 0) {
+      return MultiOptResult { fx: nan, gradNorm: nan, iters: 0, evals: 0, converged: false };
     }
 
-    let gamma = 1.0;
-    if (histCount > 0) {
-      let newest = head - 1;
-      if (newest < 0) newest += m;
-      let sLast = &sHist[newest * n];
-      let yLast = &yHist[newest * n];
-      let syLast = vecDot(sLast, yLast, n);
-      let yyLast = vecDot(yLast, yLast, n);
-      if (isFiniteF64(syLast) && isFiniteF64(yyLast) && syLast > 0.0 && yyLast > 0.0) {
-        gamma = syLast / yyLast;
-      }
+    let mn = m * n;
+    let sHist = &work[0];
+    let yHist = &work[mn];
+    let rho = &work[2 * mn];
+    let alphaHist = &work[2 * mn + m];
+    let g = &work[2 * mn + 2 * m];
+    let gNew = &work[2 * mn + 2 * m + n];
+    let p = &work[2 * mn + 2 * m + 2 * n];
+    let q = &work[2 * mn + 2 * m + 3 * n];
+    let xTry = &work[2 * mn + 2 * m + 4 * n];
+
+    let fx = fg(xOut, g, n, ctx);
+    let evals: isize = 1;
+    let gradNorm = vecNorm(g, n);
+    if (!isFiniteF64(fx) || !isFiniteF64(gradNorm)) {
+      return MultiOptResult { fx: fx, gradNorm: gradNorm, iters: 0, evals: evals, converged: false };
     }
-
-    for (let i: isize = 0; i < n; i += 1) {
-      p[i] = gamma * q[i];
-    }
-
-    let t: isize = histCount;
-    while (t > 0) {
-      t -= 1;
-      let idx = head - 1 - t;
-      if (idx < 0) idx += m;
-      let sVec = &sHist[idx * n];
-      let yVec = &yHist[idx * n];
-      let beta = rho[idx] * vecDot(yVec, p, n);
-      let diff = alphaHist[idx] - beta;
-      for (let i: isize = 0; i < n; i += 1) {
-        p[i] += diff * sVec[i];
-      }
-    }
-
-    for (let i: isize = 0; i < n; i += 1) {
-      p[i] = -p[i];
-    }
-
-    let gp = vecDot(g, p, n);
-    let usedSteepest = false;
-    if (!isFiniteF64(gp) || gp >= 0.0) {
-      head = 0;
-      histCount = 0;
-      for (let i: isize = 0; i < n; i += 1) {
-        p[i] = -g[i];
-      }
-      gp = vecDot(g, p, n);
-      usedSteepest = true;
-    }
-
-    // Armijo backtracking line search; retry once with steepest descent on failure.
-    let accepted = false;
-    let fTry = fx;
-    for (let attempt: isize = 0; attempt < 2; attempt += 1) {
-      let alpha = 1.0;
-      for (let ls: isize = 0; ls < ARMIJO_MAX_STEPS; ls += 1) {
-        let changed = false;
-        for (let i: isize = 0; i < n; i += 1) {
-          let cand = xOut[i] + alpha * p[i];
-          if (cand != xOut[i]) changed = true;
-          xTry[i] = cand;
-        }
-        if (!changed) break;
-
-        fTry = fg(xTry, gNew, n, ctx);
-        evals += 1;
-        if (isFiniteF64(fTry) && fTry <= fx + ARMIJO_C1 * alpha * gp) {
-          let gNewNorm = vecNorm(gNew, n);
-          if (isFiniteF64(gNewNorm)) {
-            accepted = true;
-            break;
-          }
-        }
-        alpha *= ARMIJO_BACKTRACK;
-      }
-
-      if (accepted || usedSteepest) break;
-      head = 0;
-      histCount = 0;
-      for (let i: isize = 0; i < n; i += 1) {
-        p[i] = -g[i];
-      }
-      gp = vecDot(g, p, n);
-      usedSteepest = true;
-    }
-
-    if (!accepted) {
-      return MultiOptResult {
-        fx: fx,
-        gradNorm: gradNorm,
-        iters: iter,
-        evals: evals,
-        converged: false,
-      };
-    }
-
-    // Reuse q = s = xTry - xOut and p = y = gNew - g to avoid clobbering history if curvature fails.
-    for (let i: isize = 0; i < n; i += 1) {
-      let xNew = xTry[i];
-      q[i] = xNew - xOut[i];
-      xOut[i] = xNew;
-      p[i] = gNew[i] - g[i];
-      g[i] = gNew[i];
-    }
-    fx = fTry;
-    gradNorm = vecNorm(g, n);
     if (gradNorm <= gradTol) {
-      return MultiOptResult {
-        fx: fx,
-        gradNorm: gradNorm,
-        iters: iter,
-        evals: evals,
-        converged: true,
-      };
+      return MultiOptResult { fx: fx, gradNorm: gradNorm, iters: 0, evals: evals, converged: true };
     }
 
-    // Ring-buffer curvature update with safeguard.
-    let sy = vecDot(q, p, n);
-    let sNorm = vecNorm(q, n);
-    let yNorm = vecNorm(p, n);
-    if (isFiniteF64(sy) && sy > CURVATURE_REL_EPS * sNorm * yNorm) {
-      vecCopy(&sHist[head * n], q, n);
-      vecCopy(&yHist[head * n], p, n);
-      rho[head] = 1.0 / sy;
-      head += 1;
-      if (head == m) head = 0;
-      if (histCount < m) histCount += 1;
+    let head: isize = 0;
+    let histCount: isize = 0;
+
+    for (let iter: isize = 1; iter <= maxIter; iter += 1) {
+      // Nocedal two-loop recursion to compute search direction p = -H_k * g_k.
+      vecCopy(q, g, n);
+      for (let t: isize = 0; t < histCount; t += 1) {
+        let idx = head - 1 - t;
+        if (idx < 0) idx += m;
+        let sVec = &sHist[idx * n];
+        let yVec = &yHist[idx * n];
+        let a = rho[idx] * vecDot(sVec, q, n);
+        alphaHist[idx] = a;
+        for (let i: isize = 0; i < n; i += 1) {
+          q[i] -= a * yVec[i];
+        }
+      }
+
+      let gamma = 1.0;
+      if (histCount > 0) {
+        let newest = head - 1;
+        if (newest < 0) newest += m;
+        let sLast = &sHist[newest * n];
+        let yLast = &yHist[newest * n];
+        let syLast = vecDot(sLast, yLast, n);
+        let yyLast = vecDot(yLast, yLast, n);
+        if (isFiniteF64(syLast) && isFiniteF64(yyLast) && syLast > 0.0 && yyLast > 0.0) {
+          gamma = syLast / yyLast;
+        }
+      }
+
+      for (let i: isize = 0; i < n; i += 1) {
+        p[i] = gamma * q[i];
+      }
+
+      let t: isize = histCount;
+      while (t > 0) {
+        t -= 1;
+        let idx = head - 1 - t;
+        if (idx < 0) idx += m;
+        let sVec = &sHist[idx * n];
+        let yVec = &yHist[idx * n];
+        let beta = rho[idx] * vecDot(yVec, p, n);
+        let diff = alphaHist[idx] - beta;
+        for (let i: isize = 0; i < n; i += 1) {
+          p[i] += diff * sVec[i];
+        }
+      }
+
+      for (let i: isize = 0; i < n; i += 1) {
+        p[i] = -p[i];
+      }
+
+      let gp = vecDot(g, p, n);
+      let usedSteepest = false;
+      if (!isFiniteF64(gp) || gp >= 0.0) {
+        head = 0;
+        histCount = 0;
+        for (let i: isize = 0; i < n; i += 1) {
+          p[i] = -g[i];
+        }
+        gp = vecDot(g, p, n);
+        usedSteepest = true;
+      }
+
+      // Armijo backtracking line search; retry once with steepest descent on failure.
+      let accepted = false;
+      let fTry = fx;
+      for (let attempt: isize = 0; attempt < 2; attempt += 1) {
+        let alpha = 1.0;
+        for (let ls: isize = 0; ls < ARMIJO_MAX_STEPS; ls += 1) {
+          let changed = false;
+          for (let i: isize = 0; i < n; i += 1) {
+            let cand = xOut[i] + alpha * p[i];
+            if (cand != xOut[i]) changed = true;
+            xTry[i] = cand;
+          }
+          if (!changed) break;
+
+          fTry = fg(xTry, gNew, n, ctx);
+          evals += 1;
+          if (isFiniteF64(fTry) && fTry <= fx + ARMIJO_C1 * alpha * gp) {
+            let gNewNorm = vecNorm(gNew, n);
+            if (isFiniteF64(gNewNorm)) {
+              accepted = true;
+              break;
+            }
+          }
+          alpha *= ARMIJO_BACKTRACK;
+        }
+
+        if (accepted || usedSteepest) break;
+        head = 0;
+        histCount = 0;
+        for (let i: isize = 0; i < n; i += 1) {
+          p[i] = -g[i];
+        }
+        gp = vecDot(g, p, n);
+        usedSteepest = true;
+      }
+
+      if (!accepted) {
+        return MultiOptResult {
+          fx: fx,
+          gradNorm: gradNorm,
+          iters: iter,
+          evals: evals,
+          converged: false,
+        };
+      }
+
+      // Reuse q = s = xTry - xOut and p = y = gNew - g to avoid clobbering history if curvature fails.
+      for (let i: isize = 0; i < n; i += 1) {
+        let xNew = xTry[i];
+        q[i] = xNew - xOut[i];
+        xOut[i] = xNew;
+        p[i] = gNew[i] - g[i];
+        g[i] = gNew[i];
+      }
+      fx = fTry;
+      gradNorm = vecNorm(g, n);
+      if (gradNorm <= gradTol) {
+        return MultiOptResult {
+          fx: fx,
+          gradNorm: gradNorm,
+          iters: iter,
+          evals: evals,
+          converged: true,
+        };
+      }
+
+      // Ring-buffer curvature update with safeguard.
+      let sy = vecDot(q, p, n);
+      let sNorm = vecNorm(q, n);
+      let yNorm = vecNorm(p, n);
+      if (isFiniteF64(sy) && sy > CURVATURE_REL_EPS * sNorm * yNorm) {
+        vecCopy(&sHist[head * n], q, n);
+        vecCopy(&yHist[head * n], p, n);
+        rho[head] = 1.0 / sy;
+        head += 1;
+        if (head == m) head = 0;
+        if (histCount < m) histCount += 1;
+      }
     }
+
+    return MultiOptResult {
+      fx: fx,
+      gradNorm: gradNorm,
+      iters: maxIter,
+      evals: evals,
+      converged: false,
+    };
   }
-
-  return MultiOptResult {
-    fx: fx,
-    gradNorm: gradNorm,
-    iters: maxIter,
-    evals: evals,
-    converged: false,
-  };
 }

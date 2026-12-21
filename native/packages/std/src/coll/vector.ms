@@ -24,7 +24,9 @@ function comptimeIsRefType<T>(): bool {
 
 function initVectorHeap<T>(v: Vector<T>, cap: isize): Vector<T> {
   let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
-  v.data = Heap.allocate(cap * esz) as T*;
+  unsafe {
+    v.data = Heap.allocate(cap * esz) as T*;
+  }
   v.len = 0;
   v.cap = cap;
   v.elemOwner = ElemOwner.None;
@@ -57,7 +59,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
     let cap = initCap;
     if (cap < 8) cap = 8;
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
-    this.data = alloc(cap * esz) as T*;
+    unsafe {
+      this.data = alloc(cap * esz) as T*;
+    }
     this.len = 0;
     this.cap = cap;
     this.elemOwner = ElemOwner.None;
@@ -82,7 +86,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
     v.allocator = allocator;
     v.backingHeap = false;
-    v.data = allocator.allocate((cap * esz) as usize) as T*;
+    unsafe {
+      v.data = allocator.allocate((cap * esz) as usize) as T*;
+    }
     v.len = 0;
     v.cap = cap;
     v.elemOwner = ElemOwner.None;
@@ -97,7 +103,10 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
     let cap = this.cap;
     if (cap < 8) cap = 8;
     let oldData = this.data;
-    let next = Heap.allocate(cap * esz) as T*;
+    let next: T* = 0 as T*;
+    unsafe {
+      next = Heap.allocate(cap * esz) as T*;
+    }
     if (this.len > 0 && (oldData as usize) != 0) {
       copyBytes(next as usize, oldData as usize, this.len * esz);
     }
@@ -127,7 +136,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   }
 
   private readElemPtr(i: isize): usize {
-    return (this.data as usize*)[i];
+    unsafe {
+      return (this.data as usize*)[i];
+    }
   }
 
   private releasePtr(p: usize): void {
@@ -198,7 +209,10 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
     let customAlloc = this.allocator;
     if (customAlloc != null) {
       let oldData = this.data;
-      let next = customAlloc.allocate((newCap * esz) as usize) as T*;
+      let next: T* = 0 as T*;
+      unsafe {
+        next = customAlloc.allocate((newCap * esz) as usize) as T*;
+      }
       if (this.len > 0 && (oldData as usize) != 0) {
         copyBytes(next as usize, oldData as usize, (this.len * esz) as usize);
       }
@@ -211,7 +225,10 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
     }
     if (this.backingHeap) {
       let oldData = this.data;
-      let next = Heap.allocate(newCap * esz) as T*;
+      let next: T* = 0 as T*;
+      unsafe {
+        next = Heap.allocate(newCap * esz) as T*;
+      }
       if (this.len > 0 && (oldData as usize) != 0) {
         copyBytes(next as usize, oldData as usize, this.len * esz);
       }
@@ -222,7 +239,10 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
       this.cap = newCap;
       return;
     }
-    let next = alloc(newCap * esz) as T*;
+    let next: T* = 0 as T*;
+    unsafe {
+      next = alloc(newCap * esz) as T*;
+    }
     copyBytes(next as usize, this.data as usize, this.len * esz);
     this.data = next;
     this.cap = newCap;
@@ -237,7 +257,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
 
   push(val: T): void {
     this.reserve(1);
-    this.data[this.len] = val;
+    unsafe {
+      this.data[this.len] = val;
+    }
     if (comptimeIsRefType<T>() || this.elemDtor != null) {
       if (this.elemOwner == ElemOwner.Rc) {
         let p = this.readElemPtr(this.len);
@@ -258,7 +280,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
 
   get(idx: isize): T {
     if (idx < 0 || idx >= this.len) panic("Vector.get: index out of bounds" as u8*);
-    return this.data[idx];
+    unsafe {
+      return this.data[idx];
+    }
   }
 
   set(idx: isize, val: T): void {
@@ -267,14 +291,18 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   }
 
   getUnchecked(idx: isize): T {
-    return this.data[idx];
+    unsafe {
+      return this.data[idx];
+    }
   }
 
   setUnchecked(idx: isize, val: T): void {
     if (comptimeIsRefType<T>()) {
       if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
         let oldPtr = this.readElemPtr(idx);
-        this.data[idx] = val;
+        unsafe {
+          this.data[idx] = val;
+        }
         let newPtr = this.readElemPtr(idx);
         if (oldPtr != newPtr) {
           if (this.elemOwner == ElemOwner.Rc) {
@@ -286,7 +314,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
       }
     } else if (this.elemDtor != null) {
       let oldPtr = this.readElemPtr(idx);
-      this.data[idx] = val;
+      unsafe {
+        this.data[idx] = val;
+      }
       let newPtr = this.readElemPtr(idx);
       if (oldPtr != newPtr) {
         if (this.elemOwner == ElemOwner.Rc) {
@@ -296,13 +326,17 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
       }
       return;
     }
-    this.data[idx] = val;
+    unsafe {
+      this.data[idx] = val;
+    }
   }
 
   // Element at `idx`, or `null` when out of range.
   at(idx: isize): T? {
     if (idx < 0 || idx >= this.len) return null;
-    return this.data[idx];
+    unsafe {
+      return this.data[idx];
+    }
   }
 
   last(): T? {
@@ -312,7 +346,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   pop(): T? {
     if (this.len == 0) return null;
     this.len -= 1;
-    return this.data[this.len];
+    unsafe {
+      return this.data[this.len];
+    }
   }
 
   // Inserts before `idx` (0..=len), shifting the tail right.
@@ -321,7 +357,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
     this.reserve(1);
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
     moveBytes((this.data as usize) + ((idx + 1) * esz) as usize, (this.data as usize) + (idx * esz) as usize, (this.len - idx) * esz);
-    this.data[idx] = val;
+    unsafe {
+      this.data[idx] = val;
+    }
     if (comptimeIsRefType<T>() || this.elemDtor != null) {
       if (this.elemOwner == ElemOwner.Rc) {
         let p = this.readElemPtr(idx);
@@ -335,7 +373,10 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   removeAt(idx: isize): T {
     if (idx < 0 || idx >= this.len) panic("Vector.removeAt: index out of bounds" as u8*);
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
-    let removed = this.data[idx];
+    let removed: T;
+    unsafe {
+      removed = this.data[idx];
+    }
     moveBytes((this.data as usize) + (idx * esz) as usize, (this.data as usize) + ((idx + 1) * esz) as usize, (this.len - idx - 1) * esz);
     this.len -= 1;
     return removed;
@@ -344,16 +385,20 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   // Removes `idx` in O(1) by moving the last element into its place (order not preserved).
   swapRemove(idx: isize): T {
     if (idx < 0 || idx >= this.len) panic("Vector.swapRemove: index out of bounds" as u8*);
-    let removed = this.data[idx];
-    this.len -= 1;
-    this.data[idx] = this.data[this.len];
-    return removed;
+    unsafe {
+      let removed = this.data[idx];
+      this.len -= 1;
+      this.data[idx] = this.data[this.len];
+      return removed;
+    }
   }
 
   // Index of the first element equal to `val`, or -1.
   indexOf(val: T): isize {
-    for (let i: isize = 0; i < this.len; i += 1) {
-      if (this.data[i] == val) return i;
+    unsafe {
+      for (let i: isize = 0; i < this.len; i += 1) {
+        if (this.data[i] == val) return i;
+      }
     }
     return -1;
   }
@@ -365,12 +410,14 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   reverse(): void {
     let i: isize = 0;
     let j = this.len - 1;
-    while (i < j) {
-      let t = this.data[i];
-      this.data[i] = this.data[j];
-      this.data[j] = t;
-      i += 1;
-      j -= 1;
+    unsafe {
+      while (i < j) {
+        let t = this.data[i];
+        this.data[i] = this.data[j];
+        this.data[j] = t;
+        i += 1;
+        j -= 1;
+      }
     }
   }
 
@@ -409,7 +456,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   // Invokes `f` on each element from index `0` to `len - 1`.
   forEach(f: (T) => void): void rethrows {
     for (let i: isize = 0; i < this.len; i += 1) {
-      f(this.data[i]);
+      unsafe {
+        f(this.data[i]);
+      }
     }
   }
 
@@ -417,7 +466,10 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   filter(pred: (T) => bool): Vector<T> rethrows {
     let out: Vector<T> = new Vector<T>(this.len);
     for (let i: isize = 0; i < this.len; i += 1) {
-      let item: T = this.data[i];
+      let item: T;
+      unsafe {
+        item = this.data[i];
+      }
       if (pred(item)) out.push(item);
     }
     return out;
@@ -426,7 +478,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   // Returns `true` if `pred` returns `true` for at least one element.
   any(pred: (T) => bool): bool rethrows {
     for (let i: isize = 0; i < this.len; i += 1) {
-      if (pred(this.data[i])) return true;
+      unsafe {
+        if (pred(this.data[i])) return true;
+      }
     }
     return false;
   }
@@ -434,7 +488,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   // Returns `true` if `pred` returns `true` for every element.
   all(pred: (T) => bool): bool rethrows {
     for (let i: isize = 0; i < this.len; i += 1) {
-      if (!pred(this.data[i])) return false;
+      unsafe {
+        if (!pred(this.data[i])) return false;
+      }
     }
     return true;
   }
@@ -443,7 +499,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   map<U>(f: (T) => U): Vector<U> rethrows {
     let out: Vector<U> = new Vector<U>(this.len);
     for (let i: isize = 0; i < this.len; i += 1) {
-      out.push(f(this.data[i]));
+      unsafe {
+        out.push(f(this.data[i]));
+      }
     }
     return out;
   }
@@ -452,7 +510,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   fold<U>(init: U, f: (U, T) => U): U rethrows {
     let acc: U = init;
     for (let i: isize = 0; i < this.len; i += 1) {
-      acc = f(acc, this.data[i]);
+      unsafe {
+        acc = f(acc, this.data[i]);
+      }
     }
     return acc;
   }
@@ -480,7 +540,7 @@ export class VectorIter<T> implements Iterator<T> {
     if (this.idx >= this.vec.len) {
       return null;
     }
-    let val: T = this.vec.data[this.idx];
+    let val: T = this.vec.getUnchecked(this.idx);
     this.idx += 1;
     return val;
   }
@@ -499,7 +559,7 @@ export function clampIndex(idx: isize, len: isize): isize {
 export function mapVector<T, U>(src: Vector<T>, f: (T) => U): Vector<U> rethrows {
   let out: Vector<U> = new Vector<U>(src.len);
   for (let i: isize = 0; i < src.len; i += 1) {
-    out.push(f(src.data[i]));
+    out.push(f(src.getUnchecked(i)));
   }
   return out;
 }
@@ -508,7 +568,7 @@ export function mapVector<T, U>(src: Vector<T>, f: (T) => U): Vector<U> rethrows
 export function foldVector<T, U>(src: Vector<T>, init: U, f: (U, T) => U): U rethrows {
   let acc: U = init;
   for (let i: isize = 0; i < src.len; i += 1) {
-    acc = f(acc, src.data[i]);
+    acc = f(acc, src.getUnchecked(i));
   }
   return acc;
 }
@@ -520,7 +580,10 @@ export function sortVector<T>(v: Vector<T>): void {
   if (v.len < 2) return;
   let esz: usize = (sizeof(usize) as usize) if comptimeIsRefType<T>() else (sizeof(T) as usize);
   let mark = scratchMark();
-  let scratch = scratchAlloc((v.len as usize) * esz) as T*;
+  let scratch: T* = 0 as T*;
+  unsafe {
+    scratch = scratchAlloc((v.len as usize) * esz) as T*;
+  }
   mergeSortRange<T>(v.data, scratch, 0, v.len);
   scratchReset(mark);
 }
@@ -531,7 +594,7 @@ export function binarySearchVector<T>(v: Vector<T>, val: T): isize {
   let hi = v.len - 1;
   while (lo <= hi) {
     let mid = lo + (hi - lo) / 2;
-    let probe = v.data[mid];
+    let probe = v.getUnchecked(mid);
     if (probe == val) return mid;
     if (probe < val) lo = mid + 1;
     else hi = mid - 1;
@@ -549,25 +612,27 @@ function mergeSortRange<T>(data: T*, scratch: T*, lo: isize, hi: isize): void {
   let i = lo;
   let j = mid;
   let k = lo;
-  while (i < mid && j < hi) {
-    if (data[j] < data[i]) {
-      scratch[k] = data[j];
-      j += 1;
-    } else {
+  unsafe {
+    while (i < mid && j < hi) {
+      if (data[j] < data[i]) {
+        scratch[k] = data[j];
+        j += 1;
+      } else {
+        scratch[k] = data[i];
+        i += 1;
+      }
+      k += 1;
+    }
+    while (i < mid) {
       scratch[k] = data[i];
       i += 1;
+      k += 1;
     }
-    k += 1;
+    while (j < hi) {
+      scratch[k] = data[j];
+      j += 1;
+      k += 1;
+    }
+    for (let m = lo; m < hi; m += 1) data[m] = scratch[m];
   }
-  while (i < mid) {
-    scratch[k] = data[i];
-    i += 1;
-    k += 1;
-  }
-  while (j < hi) {
-    scratch[k] = data[j];
-    j += 1;
-    k += 1;
-  }
-  for (let m = lo; m < hi; m += 1) data[m] = scratch[m];
 }

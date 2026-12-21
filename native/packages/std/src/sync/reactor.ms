@@ -448,8 +448,10 @@ export class SleepState {
 }
 
 function pollSleepTask(ctx: usize): bool {
-  let s = ctx as SleepState;
-  return s.poll(s.reactor.executor.waker(s.taskId));
+  unsafe {
+    let s = ctx as SleepState;
+    return s.poll(s.reactor.executor.waker(s.taskId));
+  }
 }
 
 export function sleepUntil(reactor: Reactor, deadlineNs: u64): SleepState {
@@ -532,8 +534,10 @@ export class JoinAllState {
 }
 
 export function joinAllPoll(ctx: usize): bool {
-  let state = ctx as JoinAllState;
-  return state.poll();
+  unsafe {
+    let state = ctx as JoinAllState;
+    return state.poll();
+  }
 }
 
 export function spawnJoinAll(exec: Executor, state: JoinAllState): u32 {
@@ -589,8 +593,10 @@ export class RaceState {
 }
 
 export function racePoll(ctx: usize): bool {
-  let state = ctx as RaceState;
-  return state.poll();
+  unsafe {
+    let state = ctx as RaceState;
+    return state.poll();
+  }
 }
 
 export function spawnRace(exec: Executor, state: RaceState): u32 {

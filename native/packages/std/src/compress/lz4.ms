@@ -25,15 +25,31 @@ function lz4Err(kind: i32, msg: u8*): Error {
   return Error.withMessage(kind, 0, String.fromCString(msg as usize));
 }
 
+function byteAt(data: u8*, pos: isize): u8 {
+  unsafe {
+    return data[pos];
+  }
+}
+
+function ptrAdd(data: u8*, off: isize): u8* {
+  unsafe {
+    return ((data as usize) + (off as usize)) as u8*;
+  }
+}
+
 function readU16LE(data: u8*, pos: isize): u32 {
-  return (data[pos] as u32) | ((data[pos + 1] as u32) << (8 as u32));
+  unsafe {
+    return (data[pos] as u32) | ((data[pos + 1] as u32) << (8 as u32));
+  }
 }
 
 function readU32LE(data: u8*, pos: isize): u32 {
-  return (data[pos] as u32) |
-    ((data[pos + 1] as u32) << (8 as u32)) |
-    ((data[pos + 2] as u32) << (16 as u32)) |
-    ((data[pos + 3] as u32) << (24 as u32));
+  unsafe {
+    return (data[pos] as u32) |
+      ((data[pos + 1] as u32) << (8 as u32)) |
+      ((data[pos + 2] as u32) << (16 as u32)) |
+      ((data[pos + 3] as u32) << (24 as u32));
+  }
 }
 
 function readU64LE(data: u8*, pos: isize): u64 {
@@ -101,7 +117,7 @@ export function xxHash32(data: u8*, len: isize, seed: u32): u32 {
     pos += 4;
   }
   while (pos < actualLen) {
-    h = rotl32(h + (data[pos] as u32) * XXH32_PRIME5, 11 as u32) * XXH32_PRIME1;
+    h = rotl32(h + (byteAt(data, pos) as u32) * XXH32_PRIME5, 11 as u32) * XXH32_PRIME1;
     pos += 1;
   }
 
@@ -140,9 +156,12 @@ export function lz4CompressBlock(src: u8*, srcLen: isize, out: ByteBuffer): void
     return;
   }
 
-  let ht = alloc((LZ4_HASH_SIZE * 4) as usize) as i32*;
-  for (let i: isize = 0; i < LZ4_HASH_SIZE; i += 1) {
-    ht[i] = -1;
+  let ht: i32* = 0 as i32*;
+  unsafe {
+    ht = alloc((LZ4_HASH_SIZE * 4) as usize) as i32*;
+    for (let i: isize = 0; i < LZ4_HASH_SIZE; i += 1) {
+      ht[i] = -1;
+    }
   }
 
   let ip: isize = 0;
@@ -153,12 +172,15 @@ export function lz4CompressBlock(src: u8*, srcLen: isize, out: ByteBuffer): void
   while (ip <= mfLimit) {
     let cur = readU32LE(src, ip);
     let h = lz4Hash4(cur);
-    let ref = ht[h] as isize;
-    ht[h] = ip as i32;
+    let ref: isize = 0;
+    unsafe {
+      ref = ht[h] as isize;
+      ht[h] = ip as i32;
+    }
 
     if (ref >= 0 && (ip - ref) <= LZ4_MAX_OFFSET && readU32LE(src, ref) == cur) {
       let matchLen: isize = LZ4_MIN_MATCH;
-      while (ip + matchLen < matchLimit && src[ref + matchLen] == src[ip + matchLen]) {
+      while (ip + matchLen < matchLimit && byteAt(src, ref + matchLen) == byteAt(src, ip + matchLen)) {
         matchLen += 1;
       }
 
@@ -172,7 +194,7 @@ export function lz4CompressBlock(src: u8*, srcLen: isize, out: ByteBuffer): void
         writeLengthExt(out, litLen - 15);
       }
       if (litLen > 0) {
-        out.writeBytes((src as usize + anchor as usize) as u8*, litLen);
+        out.writeBytes(ptrAdd(src, anchor), litLen);
       }
 
       let offset = (ip - ref) as u32;
@@ -187,7 +209,10 @@ export function lz4CompressBlock(src: u8*, srcLen: isize, out: ByteBuffer): void
       if (ip <= mfLimit) {
         let prev = ip - 2;
         if (prev >= 0) {
-          ht[lz4Hash4(readU32LE(src, prev))] = prev as i32;
+          let ph = lz4Hash4(readU32LE(src, prev));
+          unsafe {
+            ht[ph] = prev as i32;
+          }
         }
       }
     } else {
@@ -202,7 +227,7 @@ export function lz4CompressBlock(src: u8*, srcLen: isize, out: ByteBuffer): void
     if (tailLen >= 15) {
       writeLengthExt(out, tailLen - 15);
     }
-    out.writeBytes((src as usize + anchor as usize) as u8*, tailLen);
+    out.writeBytes(ptrAdd(src, anchor), tailLen);
   }
 }
 
@@ -220,7 +245,7 @@ function lz4DecompressBlockInto(
 
   let ip: isize = 0;
   while (ip < srcLen) {
-    let token = src[ip] as i32;
+    let token = byteAt(src, ip) as i32;
     ip += 1;
 
     // Decode literal length.
@@ -230,7 +255,7 @@ function lz4DecompressBlockInto(
         if (ip >= srcLen) {
           throw lz4Err(ErrorKind.UnexpectedEof, "lz4: truncated literal length" as u8*);
         }
-        let s = src[ip] as isize;
+        let s = byteAt(src, ip) as isize;
         ip += 1;
         if (s > maxTotalOut - out.len - litLen) {
           throw lz4Err(ErrorKind.OutOfBounds, "lz4: decompressed output exceeds limit" as u8*);
@@ -247,7 +272,7 @@ function lz4DecompressBlockInto(
       throw lz4Err(ErrorKind.OutOfBounds, "lz4: decompressed output exceeds limit" as u8*);
     }
     if (litLen > 0) {
-      out.writeBytes((src as usize + ip as usize) as u8*, litLen);
+      out.writeBytes(ptrAdd(src, ip), litLen);
       ip += litLen;
     }
 
@@ -271,7 +296,7 @@ function lz4DecompressBlockInto(
         if (ip >= srcLen) {
           throw lz4Err(ErrorKind.UnexpectedEof, "lz4: truncated match length" as u8*);
         }
-        let s = src[ip] as isize;
+        let s = byteAt(src, ip) as isize;
         ip += 1;
         if (s > maxTotalOut - out.len - matchLen) {
           throw lz4Err(ErrorKind.OutOfBounds, "lz4: decompressed output exceeds limit" as u8*);
@@ -288,8 +313,10 @@ function lz4DecompressBlockInto(
     out.ensure(matchLen);
     let dst = out.len;
     let srcOff = dst - offset;
-    for (let k: isize = 0; k < matchLen; k += 1) {
-      out.data[dst + k] = out.data[srcOff + k];
+    unsafe {
+      for (let k: isize = 0; k < matchLen; k += 1) {
+        out.data[dst + k] = out.data[srcOff + k];
+      }
     }
     out.len = dst + matchLen;
   }
@@ -334,7 +361,7 @@ export function lz4CompressFrame(src: u8*, srcLen: isize): ByteBuffer {
   out.writeByte(0x40);
   writeU64LE(out, actualLen as u64);
   let descLen = out.len - descStart;
-  let hc = (xxHash32((out.data as usize + descStart as usize) as u8*, descLen, 0 as u32) >> (8 as u32)) & (0xFF as u32);
+  let hc = (xxHash32(ptrAdd(out.data, descStart), descLen, 0 as u32) >> (8 as u32)) & (0xFF as u32);
   out.writeByte(hc as i32);
 
   // Data blocks (64 KiB chunks).
@@ -343,7 +370,7 @@ export function lz4CompressFrame(src: u8*, srcLen: isize): ByteBuffer {
   while (pos < actualLen) {
     let chunkLen = actualLen - pos;
     if (chunkLen > LZ4_BLOCK_MAX_64K) chunkLen = LZ4_BLOCK_MAX_64K;
-    let chunkPtr = (src as usize + pos as usize) as u8*;
+    let chunkPtr = ptrAdd(src, pos);
 
     scratch.clear();
     lz4CompressBlock(chunkPtr, chunkLen, scratch);
@@ -381,8 +408,8 @@ export function lz4DecompressFrameWithLimit(src: u8*, srcLen: isize, maxOut: isi
 
   let descStart: isize = 4;
   let pos: isize = descStart;
-  let flg = src[pos] as u32;
-  let bd = src[pos + 1] as u32;
+  let flg = byteAt(src, pos) as u32;
+  let bd = byteAt(src, pos + 1) as u32;
   pos += 2;
 
   let version = (flg >> (6 as u32)) & (3 as u32);
@@ -428,8 +455,8 @@ export function lz4DecompressFrameWithLimit(src: u8*, srcLen: isize, maxOut: isi
   if (pos >= srcLen) {
     throw lz4Err(ErrorKind.UnexpectedEof, "lz4: missing header checksum" as u8*);
   }
-  let expectedHc = src[pos] as u32;
-  let actualHc = (xxHash32((src as usize + descStart as usize) as u8*, pos - descStart, 0 as u32) >> (8 as u32)) & (0xFF as u32);
+  let expectedHc = byteAt(src, pos) as u32;
+  let actualHc = (xxHash32(ptrAdd(src, descStart), pos - descStart, 0 as u32) >> (8 as u32)) & (0xFF as u32);
   if (actualHc != expectedHc) {
     throw lz4Err(ErrorKind.InvalidInput, "lz4: header checksum mismatch" as u8*);
   }
@@ -458,7 +485,7 @@ export function lz4DecompressFrameWithLimit(src: u8*, srcLen: isize, maxOut: isi
     if (blockSize > srcLen - pos) {
       throw lz4Err(ErrorKind.UnexpectedEof, "lz4: truncated block data" as u8*);
     }
-    let blockPtr = (src as usize + pos as usize) as u8*;
+    let blockPtr = ptrAdd(src, pos);
     pos += blockSize;
 
     if (hasBlockChecksum) {

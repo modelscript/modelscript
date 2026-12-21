@@ -4,6 +4,12 @@ import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 
+function byteAt(data: u8*, idx: isize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 function b64Err(pos: isize, msg: u8*): Error {
   return Error.withMessage(ErrorKind.InvalidInput, pos as i32, String.fromCString(msg as usize));
 }
@@ -13,30 +19,36 @@ function encodeImpl(data: u8*, len: isize, alpha: u8*, pad: bool): String {
   let out = new ByteBuffer(((len + 2) / 3) * 4);
   let i: isize = 0;
   while (i + 3 <= len) {
-    let b0 = data[i] as i32;
-    let b1 = data[i + 1] as i32;
-    let b2 = data[i + 2] as i32;
-    out.writeByte(alpha[(b0 >> 2) & 63] as i32);
-    out.writeByte(alpha[((b0 & 3) << 4) | ((b1 >> 4) & 15)] as i32);
-    out.writeByte(alpha[((b1 & 15) << 2) | ((b2 >> 6) & 3)] as i32);
-    out.writeByte(alpha[b2 & 63] as i32);
+    unsafe {
+      let b0 = data[i] as i32;
+      let b1 = data[i + 1] as i32;
+      let b2 = data[i + 2] as i32;
+      out.writeByte(alpha[(b0 >> 2) & 63] as i32);
+      out.writeByte(alpha[((b0 & 3) << 4) | ((b1 >> 4) & 15)] as i32);
+      out.writeByte(alpha[((b1 & 15) << 2) | ((b2 >> 6) & 3)] as i32);
+      out.writeByte(alpha[b2 & 63] as i32);
+    }
     i += 3;
   }
   let rem = len - i;
   if (rem == 1) {
-    let b0 = data[i] as i32;
-    out.writeByte(alpha[(b0 >> 2) & 63] as i32);
-    out.writeByte(alpha[(b0 & 3) << 4] as i32);
+    unsafe {
+      let b0 = data[i] as i32;
+      out.writeByte(alpha[(b0 >> 2) & 63] as i32);
+      out.writeByte(alpha[(b0 & 3) << 4] as i32);
+    }
     if (pad) {
       out.writeByte(61);
       out.writeByte(61);
     }
   } else if (rem == 2) {
-    let b0 = data[i] as i32;
-    let b1 = data[i + 1] as i32;
-    out.writeByte(alpha[(b0 >> 2) & 63] as i32);
-    out.writeByte(alpha[((b0 & 3) << 4) | ((b1 >> 4) & 15)] as i32);
-    out.writeByte(alpha[(b1 & 15) << 2] as i32);
+    unsafe {
+      let b0 = data[i] as i32;
+      let b1 = data[i + 1] as i32;
+      out.writeByte(alpha[(b0 >> 2) & 63] as i32);
+      out.writeByte(alpha[((b0 & 3) << 4) | ((b1 >> 4) & 15)] as i32);
+      out.writeByte(alpha[(b1 & 15) << 2] as i32);
+    }
     if (pad) out.writeByte(61);
   }
   return out.toView();
@@ -72,10 +84,10 @@ function decodeImpl(text: String, urlSafe: bool): ByteBuffer throws Error {
   while (i < n) {
     let rem = n - i;
     if (rem >= 4) {
-      let c0 = text.data[i];
-      let c1 = text.data[i + 1];
-      let c2 = text.data[i + 2];
-      let c3 = text.data[i + 3];
+      let c0 = byteAt(text.data, i);
+      let c1 = byteAt(text.data, i + 1);
+      let c2 = byteAt(text.data, i + 2);
+      let c3 = byteAt(text.data, i + 3);
       let v0 = decodeChar(c0, urlSafe);
       let v1 = decodeChar(c1, urlSafe);
       if (v0 < 0 || v1 < 0) throw b64Err(i, "base64: invalid character" as u8*);
@@ -101,16 +113,16 @@ function decodeImpl(text: String, urlSafe: bool): ByteBuffer throws Error {
       }
       i += 4;
     } else if (rem == 2) {
-      let v0 = decodeChar(text.data[i], urlSafe);
-      let v1 = decodeChar(text.data[i + 1], urlSafe);
+      let v0 = decodeChar(byteAt(text.data, i), urlSafe);
+      let v1 = decodeChar(byteAt(text.data, i + 1), urlSafe);
       if (v0 < 0 || v1 < 0) throw b64Err(i, "base64url: invalid character" as u8*);
       if ((v1 & 15) != 0) throw b64Err(i + 1, "base64url: non-zero padding bits" as u8*);
       out.writeByte((v0 << 2) | (v1 >> 4));
       i += 2;
     } else if (rem == 3) {
-      let v0 = decodeChar(text.data[i], urlSafe);
-      let v1 = decodeChar(text.data[i + 1], urlSafe);
-      let v2 = decodeChar(text.data[i + 2], urlSafe);
+      let v0 = decodeChar(byteAt(text.data, i), urlSafe);
+      let v1 = decodeChar(byteAt(text.data, i + 1), urlSafe);
+      let v2 = decodeChar(byteAt(text.data, i + 2), urlSafe);
       if (v0 < 0 || v1 < 0 || v2 < 0) throw b64Err(i, "base64url: invalid character" as u8*);
       if ((v2 & 3) != 0) throw b64Err(i + 2, "base64url: non-zero padding bits" as u8*);
       out.writeByte((v0 << 2) | (v1 >> 4));

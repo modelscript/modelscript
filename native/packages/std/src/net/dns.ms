@@ -7,13 +7,19 @@ import { resolveIpv4 } from "@modelscript/std/sys/pal/net";
 import { String } from "@modelscript/std/text/string";
 import { SocketAddress } from "./address";
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 function isAsciiDigit(b: u8): bool {
   return b >= 48u8 && b <= 57u8;
 }
 
 function isOnlyDigitsAndDots(s: String): bool {
   for (let i: isize = 0; i < s.len; i += 1) {
-    let b = s.data[i];
+    let b = strByteAt(s, i);
     if (!isAsciiDigit(b) && b != 46u8) return false;
   }
   return true;
@@ -39,7 +45,7 @@ function parseDottedQuadIpv4(host: String): SocketAddress throws Error {
     }
     let octet = 0;
     for (let i = start; i < end; i += 1) {
-      let b = host.data[i];
+      let b = strByteAt(host, i);
       if (!isAsciiDigit(b)) {
         throw Error.withMessage(ErrorKind.InvalidInput, 0, String.fromCString("dns: invalid IPv4 literal" as usize));
       }
@@ -63,7 +69,7 @@ export class Dns {
       throw Error.withMessage(ErrorKind.InvalidInput, 0, String.fromCString("dns: empty host" as usize));
     }
     for (let i: isize = 0; i < host.len; i += 1) {
-      let c = host.data[i] as i32;
+      let c = strByteAt(host, i) as i32;
       if (c <= 32 || c >= 127) {
         throw Error.withMessage(ErrorKind.InvalidInput, 0, String.fromCString("dns: invalid host character" as usize));
       }

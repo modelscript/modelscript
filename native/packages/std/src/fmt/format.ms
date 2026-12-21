@@ -60,6 +60,12 @@ export function format(x: u64): String {
   return f.toView();
 }
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 export function format(x: f64): String {
   if (x != x) return String.fromCString("nan" as usize);
   let inf = 1.0 / 0.0;
@@ -71,15 +77,15 @@ export function format(x: f64): String {
   // Trim trailing fractional zeros and a trailing decimal point.
   let hasDot = false;
   for (let i: isize = 0; i < v.len; i += 1) {
-    if (v.data[i] == 46u8) {
+    if (strByteAt(v, i) == 46u8) {
       hasDot = true;
       break;
     }
   }
   if (!hasDot) return v;
   let end = v.len;
-  while (end > 0 && v.data[end - 1] == 48u8) end -= 1;
-  if (end > 0 && v.data[end - 1] == 46u8) end -= 1;
+  while (end > 0 && strByteAt(v, end - 1) == 48u8) end -= 1;
+  if (end > 0 && strByteAt(v, end - 1) == 46u8) end -= 1;
   return v.slice(0, end);
 }
 
@@ -95,7 +101,7 @@ export function format(x: String): String {
 
 function formatArgWithSpec(out: ByteBuffer, arg: String, spec: String): void {
   let f = new Formatter();
-  let kind: u8 = spec.data[spec.len - 1] if spec.len > 1 else 0u8;
+  let kind: u8 = strByteAt(spec, spec.len - 1) if spec.len > 1 else 0u8;
   if (kind == 102u8 || kind == 101u8 || kind == 69u8) {
     // 'f', 'e', 'E'
     try {
@@ -142,15 +148,15 @@ export function formatTemplate(template: String, args: Vector<String>): String {
   let nextIdx: isize = 0;
   let i: isize = 0;
   while (i < n) {
-    let c = template.data[i];
+    let c = strByteAt(template, i);
     if (c == 123u8) {
       // '{'
-      if (i + 1 < n && template.data[i + 1] == 123u8) {
+      if (i + 1 < n && strByteAt(template, i + 1) == 123u8) {
         out.writeByte(123);
         i += 2;
         continue;
       }
-      if (i + 1 < n && template.data[i + 1] == 125u8) {
+      if (i + 1 < n && strByteAt(template, i + 1) == 125u8) {
         if (nextIdx >= 0 && nextIdx < args.len) {
           out.writeView(args.get(nextIdx));
         } else {
@@ -166,9 +172,9 @@ export function formatTemplate(template: String, args: Vector<String>): String {
       let idx: isize = 0;
       let sawDigit = false;
       let overflow = false;
-      while (j < n && template.data[j] >= 48u8 && template.data[j] <= 57u8) {
+      while (j < n && strByteAt(template, j) >= 48u8 && strByteAt(template, j) <= 57u8) {
         sawDigit = true;
-        let d = (template.data[j] - 48u8) as isize;
+        let d = (strByteAt(template, j) - 48u8) as isize;
         if (idx < 1000000) {
           idx = idx * 10 + d;
         } else {
@@ -176,7 +182,7 @@ export function formatTemplate(template: String, args: Vector<String>): String {
         }
         j += 1;
       }
-      if (sawDigit && j < n && template.data[j] == 125u8) {
+      if (sawDigit && j < n && strByteAt(template, j) == 125u8) {
         if (!overflow && idx >= 0 && idx < args.len) {
           out.writeView(args.get(idx));
         } else {
@@ -185,14 +191,14 @@ export function formatTemplate(template: String, args: Vector<String>): String {
         i = j + 1;
         continue;
       }
-      if (j < n && template.data[j] == 58u8) {
+      if (j < n && strByteAt(template, j) == 58u8) {
         // ':'
         let colon = j;
         let close = colon + 1;
-        while (close < n && template.data[close] != 125u8 && template.data[close] != 123u8) {
+        while (close < n && strByteAt(template, close) != 125u8 && strByteAt(template, close) != 123u8) {
           close += 1;
         }
-        if (close < n && template.data[close] == 125u8) {
+        if (close < n && strByteAt(template, close) == 125u8) {
           let argIdx: isize = idx if sawDigit else nextIdx;
           if (!sawDigit) nextIdx += 1;
           if (!overflow && argIdx >= 0 && argIdx < args.len) {
@@ -209,7 +215,7 @@ export function formatTemplate(template: String, args: Vector<String>): String {
       i += 1;
     } else if (c == 125u8) {
       // '}'
-      if (i + 1 < n && template.data[i + 1] == 125u8) {
+      if (i + 1 < n && strByteAt(template, i + 1) == 125u8) {
         out.writeByte(125);
         i += 2;
       } else {

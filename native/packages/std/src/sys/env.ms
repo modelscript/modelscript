@@ -15,7 +15,9 @@ function copyStringToArena(s: String): String {
   let len = s.len as usize;
   let copy = alloc(len + 1);
   if (len > 0) copyBytes(copy, s.data as usize, len);
-  (copy as u8*)[len] = 0u8;
+  unsafe {
+    (copy as u8*)[len] = 0u8;
+  }
   return String.new(copy, s.len);
 }
 
@@ -76,7 +78,11 @@ export function getEnvironment(name: String): String? {
     let n = copyEnvironmentEntry(i, entry, ENTRY_CAPACITY);
     if (n <= name.len) continue;
     let text = String.new(entry, n as isize);
-    if (text.data[name.len] != 61u8) continue;
+    let eqByte: u8 = 0u8;
+    unsafe {
+      eqByte = text.data[name.len];
+    }
+    if (eqByte != 61u8) continue;
     if (!text.startsWith(name)) continue;
     let valueLen = n - (name.len as i32) - 1;
     let copy = alloc((valueLen + 1) as usize);
@@ -99,12 +105,14 @@ export function envVars(): HashMap<String, String> {
     for (let i = 0; i < count; i += 1) {
       let n = copyEnvironmentEntry(i, entry, ENTRY_CAPACITY);
       if (n <= 0) continue;
-      let data = entry as u8*;
       let eqIdx = -1;
-      for (let j = 0; j < n; j += 1) {
-        if (data[j] == 61u8) {
-          eqIdx = j;
-          break;
+      unsafe {
+        let data = entry as u8*;
+        for (let j = 0; j < n; j += 1) {
+          if (data[j] == 61u8) {
+            eqIdx = j;
+            break;
+          }
         }
       }
       if (eqIdx <= 0) continue;
@@ -112,10 +120,12 @@ export function envVars(): HashMap<String, String> {
       let valLen = (n - eqIdx - 1) as usize;
       let keyCopy = alloc(keyLen + 1);
       copyBytes(keyCopy, entry, keyLen);
-      (keyCopy as u8*)[keyLen] = 0u8;
       let valCopy = alloc(valLen + 1);
       if (valLen > 0) copyBytes(valCopy, entry + keyLen + 1, valLen);
-      (valCopy as u8*)[valLen] = 0u8;
+      unsafe {
+        (keyCopy as u8*)[keyLen] = 0u8;
+        (valCopy as u8*)[valLen] = 0u8;
+      }
       map.put(String.new(keyCopy, keyLen as isize), String.new(valCopy, valLen as isize));
     }
     scratchReset(mark);

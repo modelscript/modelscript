@@ -6,43 +6,49 @@ import { alloc } from "@modelscript/std/mem/arena";
 
 // Symmetric Hann window of length `n`.
 export function hannWindow(out: f64*, n: isize): void {
-  if (n <= 0) return;
-  if (n == 1) {
-    out[0] = 1.0;
-    return;
-  }
-  let denom = (n - 1) as f64;
-  for (let i: isize = 0; i < n; i += 1) {
-    let phase = TAU * (i as f64) / denom;
-    out[i] = 0.5 * (1.0 - cos(phase));
+  unsafe {
+    if (n <= 0) return;
+    if (n == 1) {
+      out[0] = 1.0;
+      return;
+    }
+    let denom = (n - 1) as f64;
+    for (let i: isize = 0; i < n; i += 1) {
+      let phase = TAU * (i as f64) / denom;
+      out[i] = 0.5 * (1.0 - cos(phase));
+    }
   }
 }
 
 // Symmetric Hamming window of length `n`.
 export function hammingWindow(out: f64*, n: isize): void {
-  if (n <= 0) return;
-  if (n == 1) {
-    out[0] = 1.0;
-    return;
-  }
-  let denom = (n - 1) as f64;
-  for (let i: isize = 0; i < n; i += 1) {
-    let phase = TAU * (i as f64) / denom;
-    out[i] = 0.54 - 0.46 * cos(phase);
+  unsafe {
+    if (n <= 0) return;
+    if (n == 1) {
+      out[0] = 1.0;
+      return;
+    }
+    let denom = (n - 1) as f64;
+    for (let i: isize = 0; i < n; i += 1) {
+      let phase = TAU * (i as f64) / denom;
+      out[i] = 0.54 - 0.46 * cos(phase);
+    }
   }
 }
 
 // Symmetric Blackman window of length `n`.
 export function blackmanWindow(out: f64*, n: isize): void {
-  if (n <= 0) return;
-  if (n == 1) {
-    out[0] = 1.0;
-    return;
-  }
-  let denom = (n - 1) as f64;
-  for (let i: isize = 0; i < n; i += 1) {
-    let phase = TAU * (i as f64) / denom;
-    out[i] = 0.42 - 0.5 * cos(phase) + 0.08 * cos(2.0 * phase);
+  unsafe {
+    if (n <= 0) return;
+    if (n == 1) {
+      out[0] = 1.0;
+      return;
+    }
+    let denom = (n - 1) as f64;
+    for (let i: isize = 0; i < n; i += 1) {
+      let phase = TAU * (i as f64) / denom;
+      out[i] = 0.42 - 0.5 * cos(phase) + 0.08 * cos(2.0 * phase);
+    }
   }
 }
 
@@ -55,15 +61,17 @@ export function convolve1D(
   kernelLen: isize,
   out: f64*
 ): void {
-  if (sigLen <= 0 || kernelLen <= 0) return;
-  let outLen = sigLen + kernelLen - 1;
-  for (let i: isize = 0; i < outLen; i += 1) {
-    out[i] = 0.0;
-  }
-  for (let i: isize = 0; i < sigLen; i += 1) {
-    let s = sig[i];
-    for (let k: isize = 0; k < kernelLen; k += 1) {
-      out[i + k] += s * kernel[k];
+  unsafe {
+    if (sigLen <= 0 || kernelLen <= 0) return;
+    let outLen = sigLen + kernelLen - 1;
+    for (let i: isize = 0; i < outLen; i += 1) {
+      out[i] = 0.0;
+    }
+    for (let i: isize = 0; i < sigLen; i += 1) {
+      let s = sig[i];
+      for (let k: isize = 0; k < kernelLen; k += 1) {
+        out[i + k] += s * kernel[k];
+      }
     }
   }
 }
@@ -153,8 +161,10 @@ export class BiquadFilter {
   }
 
   processBlock(input: f64*, output: f64*, n: isize): void {
-    for (let i: isize = 0; i < n; i += 1) {
-      output[i] = this.processSample(input[i]);
+    unsafe {
+      for (let i: isize = 0; i < n; i += 1) {
+        output[i] = this.processSample(input[i]);
+      }
     }
   }
 }
@@ -167,37 +177,39 @@ function designButterworthSos(
   maxSections: isize,
   highPass: bool
 ): isize {
-  if (order < 2 || (order & 1) != 0) return 0;
-  let nSections = order >> 1;
-  if (maxSections < nSections) return 0;
-  if (sampleRate <= 0.0 || cutoffHz <= 0.0 || cutoffHz >= 0.5 * sampleRate) return 0;
-  if ((sosOut as usize) == 0) return 0;
+  unsafe {
+    if (order < 2 || (order & 1) != 0) return 0;
+    let nSections = order >> 1;
+    if (maxSections < nSections) return 0;
+    if (sampleRate <= 0.0 || cutoffHz <= 0.0 || cutoffHz >= 0.5 * sampleRate) return 0;
+    if ((sosOut as usize) == 0) return 0;
 
-  let w0 = TAU * cutoffHz / sampleRate;
-  let cosW0 = cos(w0);
-  let sinW0 = sin(w0);
-  let twoOrder = (2 * order) as f64;
-  let numEdge = (1.0 + cosW0) if highPass else (1.0 - cosW0);
-  let b1Num = (-numEdge) if highPass else numEdge;
-  let b0Num = 0.5 * numEdge;
+    let w0 = TAU * cutoffHz / sampleRate;
+    let cosW0 = cos(w0);
+    let sinW0 = sin(w0);
+    let twoOrder = (2 * order) as f64;
+    let numEdge = (1.0 + cosW0) if highPass else (1.0 - cosW0);
+    let b1Num = (-numEdge) if highPass else numEdge;
+    let b0Num = 0.5 * numEdge;
 
-  for (let k: isize = 0; k < nSections; k += 1) {
-    let q = 1.0 / (2.0 * cos(PI * ((2 * k + 1) as f64) / twoOrder));
-    let alpha = sinW0 / (2.0 * q);
-    let invA0 = 1.0 / (1.0 + alpha);
-    let b0 = b0Num * invA0;
-    let b1 = b1Num * invA0;
-    let a1 = (-2.0 * cosW0) * invA0;
-    let a2 = (1.0 - alpha) * invA0;
-    let off = k * 5;
-    sosOut[off] = b0;
-    sosOut[off + 1] = b1;
-    sosOut[off + 2] = b0;
-    sosOut[off + 3] = a1;
-    sosOut[off + 4] = a2;
+    for (let k: isize = 0; k < nSections; k += 1) {
+      let q = 1.0 / (2.0 * cos(PI * ((2 * k + 1) as f64) / twoOrder));
+      let alpha = sinW0 / (2.0 * q);
+      let invA0 = 1.0 / (1.0 + alpha);
+      let b0 = b0Num * invA0;
+      let b1 = b1Num * invA0;
+      let a1 = (-2.0 * cosW0) * invA0;
+      let a2 = (1.0 - alpha) * invA0;
+      let off = k * 5;
+      sosOut[off] = b0;
+      sosOut[off + 1] = b1;
+      sosOut[off + 2] = b0;
+      sosOut[off + 3] = a1;
+      sosOut[off + 4] = a2;
+    }
+
+    return nSections;
   }
-
-  return nSections;
 }
 
 // Designs an even-order cascaded Butterworth low-pass filter as `order / 2` second-order sections.
@@ -228,32 +240,36 @@ export function butterworthHighPassSos(
 
 // Zeroes the `2 * nSections` Direct Form II Transposed state buffer `[z1, z2]` per section.
 export function sosReset(state: f64*, nSections: isize): void {
-  if (nSections <= 0 || (state as usize) == 0) return;
-  let total = nSections * 2;
-  for (let i: isize = 0; i < total; i += 1) {
-    state[i] = 0.0;
+  unsafe {
+    if (nSections <= 0 || (state as usize) == 0) return;
+    let total = nSections * 2;
+    for (let i: isize = 0; i < total; i += 1) {
+      state[i] = 0.0;
+    }
   }
 }
 
 // Processes a single sample through `nSections` cascaded second-order sections (Direct Form II Transposed).
 export function sosProcessSample(sos: f64*, state: f64*, nSections: isize, x: f64): f64 {
-  let v = x;
-  for (let k: isize = 0; k < nSections; k += 1) {
-    let cOff = k * 5;
-    let sOff = k * 2;
-    let b0 = sos[cOff];
-    let b1 = sos[cOff + 1];
-    let b2 = sos[cOff + 2];
-    let a1 = sos[cOff + 3];
-    let a2 = sos[cOff + 4];
-    let z1 = state[sOff];
-    let z2 = state[sOff + 1];
-    let y = b0 * v + z1;
-    state[sOff] = b1 * v - a1 * y + z2;
-    state[sOff + 1] = b2 * v - a2 * y;
-    v = y;
+  unsafe {
+    let v = x;
+    for (let k: isize = 0; k < nSections; k += 1) {
+      let cOff = k * 5;
+      let sOff = k * 2;
+      let b0 = sos[cOff];
+      let b1 = sos[cOff + 1];
+      let b2 = sos[cOff + 2];
+      let a1 = sos[cOff + 3];
+      let a2 = sos[cOff + 4];
+      let z1 = state[sOff];
+      let z2 = state[sOff + 1];
+      let y = b0 * v + z1;
+      state[sOff] = b1 * v - a1 * y + z2;
+      state[sOff + 1] = b2 * v - a2 * y;
+      v = y;
+    }
+    return v;
   }
-  return v;
 }
 
 // Processes a block of `n` samples through `nSections` cascaded second-order sections.
@@ -266,9 +282,11 @@ export function sosProcessBlock(
   output: f64*,
   n: isize
 ): void {
-  if (n <= 0) return;
-  for (let i: isize = 0; i < n; i += 1) {
-    output[i] = sosProcessSample(sos, state, nSections, input[i]);
+  unsafe {
+    if (n <= 0) return;
+    for (let i: isize = 0; i < n; i += 1) {
+      output[i] = sosProcessSample(sos, state, nSections, input[i]);
+    }
   }
 }
 
@@ -281,33 +299,35 @@ export function sosFreqResponseMag(
   freqHz: f64,
   sampleRate: f64
 ): f64 {
-  if ((sos as usize) == 0 || nSections <= 0) return 0.0 / 0.0;
-  if (!(sampleRate > 0.0 && freqHz >= 0.0 && freqHz <= 0.5 * sampleRate)) return 0.0 / 0.0;
+  unsafe {
+    if ((sos as usize) == 0 || nSections <= 0) return 0.0 / 0.0;
+    if (!(sampleRate > 0.0 && freqHz >= 0.0 && freqHz <= 0.5 * sampleRate)) return 0.0 / 0.0;
 
-  let w = TAU * freqHz / sampleRate;
-  let c1 = cos(w);
-  let s1 = -sin(w);
-  let c2 = cos(2.0 * w);
-  let s2 = -sin(2.0 * w);
-  let mag = 1.0;
+    let w = TAU * freqHz / sampleRate;
+    let c1 = cos(w);
+    let s1 = -sin(w);
+    let c2 = cos(2.0 * w);
+    let s2 = -sin(2.0 * w);
+    let mag = 1.0;
 
-  for (let k: isize = 0; k < nSections; k += 1) {
-    let off = k * 5;
-    let b0 = sos[off];
-    let b1 = sos[off + 1];
-    let b2 = sos[off + 2];
-    let a1 = sos[off + 3];
-    let a2 = sos[off + 4];
-    let numRe = b0 + b1 * c1 + b2 * c2;
-    let numIm = b1 * s1 + b2 * s2;
-    let denRe = 1.0 + a1 * c1 + a2 * c2;
-    let denIm = a1 * s1 + a2 * s2;
-    let numMag = sqrt(numRe * numRe + numIm * numIm);
-    let denMag = sqrt(denRe * denRe + denIm * denIm);
-    mag = mag * (numMag / denMag);
+    for (let k: isize = 0; k < nSections; k += 1) {
+      let off = k * 5;
+      let b0 = sos[off];
+      let b1 = sos[off + 1];
+      let b2 = sos[off + 2];
+      let a1 = sos[off + 3];
+      let a2 = sos[off + 4];
+      let numRe = b0 + b1 * c1 + b2 * c2;
+      let numIm = b1 * s1 + b2 * s2;
+      let denRe = 1.0 + a1 * c1 + a2 * c2;
+      let denIm = a1 * s1 + a2 * s2;
+      let numMag = sqrt(numRe * numRe + numIm * numIm);
+      let denMag = sqrt(denRe * denRe + denIm * denIm);
+      mag = mag * (numMag / denMag);
+    }
+
+    return mag;
   }
-
-  return mag;
 }
 
 function designButterworthBandSos(
@@ -319,44 +339,46 @@ function designButterworthBandSos(
   maxSections: isize,
   bandStop: bool
 ): isize {
-  if (order < 2 || (order & 1) != 0) return 0;
-  let nSections = order >> 1;
-  if (maxSections < nSections) return 0;
-  if (!(sampleRate > 0.0 && lowHz > 0.0 && highHz > lowHz && highHz < 0.5 * sampleRate)) return 0;
-  if ((sosOut as usize) == 0) return 0;
+  unsafe {
+    if (order < 2 || (order & 1) != 0) return 0;
+    let nSections = order >> 1;
+    if (maxSections < nSections) return 0;
+    if (!(sampleRate > 0.0 && lowHz > 0.0 && highHz > lowHz && highHz < 0.5 * sampleRate)) return 0;
+    if ((sosOut as usize) == 0) return 0;
 
-  let fc = sqrt(lowHz * highHz);
-  let bw = highHz - lowHz;
-  let qBase = fc / bw;
-  let w0 = TAU * fc / sampleRate;
-  let cosW0 = cos(w0);
-  let sinW0 = sin(w0);
-  let twoOrder = (2 * order) as f64;
-  let sqrt2 = sqrt(2.0);
+    let fc = sqrt(lowHz * highHz);
+    let bw = highHz - lowHz;
+    let qBase = fc / bw;
+    let w0 = TAU * fc / sampleRate;
+    let cosW0 = cos(w0);
+    let sinW0 = sin(w0);
+    let twoOrder = (2 * order) as f64;
+    let sqrt2 = sqrt(2.0);
 
-  for (let k: isize = 0; k < nSections; k += 1) {
-    let qButter = 1.0 / (2.0 * cos(PI * ((2 * k + 1) as f64) / twoOrder));
-    let q = qBase * (qButter * sqrt2);
-    let alpha = sinW0 / (2.0 * q);
-    let invA0 = 1.0 / (1.0 + alpha);
-    let a1 = (-2.0 * cosW0) * invA0;
-    let a2 = (1.0 - alpha) * invA0;
-    let off = k * 5;
-    if (bandStop) {
-      sosOut[off] = invA0;
-      sosOut[off + 1] = a1;
-      sosOut[off + 2] = invA0;
-    } else {
-      let b0 = alpha * invA0;
-      sosOut[off] = b0;
-      sosOut[off + 1] = 0.0;
-      sosOut[off + 2] = -b0;
+    for (let k: isize = 0; k < nSections; k += 1) {
+      let qButter = 1.0 / (2.0 * cos(PI * ((2 * k + 1) as f64) / twoOrder));
+      let q = qBase * (qButter * sqrt2);
+      let alpha = sinW0 / (2.0 * q);
+      let invA0 = 1.0 / (1.0 + alpha);
+      let a1 = (-2.0 * cosW0) * invA0;
+      let a2 = (1.0 - alpha) * invA0;
+      let off = k * 5;
+      if (bandStop) {
+        sosOut[off] = invA0;
+        sosOut[off + 1] = a1;
+        sosOut[off + 2] = invA0;
+      } else {
+        let b0 = alpha * invA0;
+        sosOut[off] = b0;
+        sosOut[off + 1] = 0.0;
+        sosOut[off + 2] = -b0;
+      }
+      sosOut[off + 3] = a1;
+      sosOut[off + 4] = a2;
     }
-    sosOut[off + 3] = a1;
-    sosOut[off + 4] = a2;
-  }
 
-  return nSections;
+    return nSections;
+  }
 }
 
 // Designs an even-order cascaded Butterworth band-pass filter as `order / 2` second-order sections.
@@ -398,56 +420,58 @@ function designChebyshev1Sos(
   maxSections: isize,
   highPass: bool
 ): isize {
-  if (order < 2 || (order & 1) != 0) return 0;
-  let nSections = order >> 1;
-  if (maxSections < nSections) return 0;
-  if (!(rippleDb > 0.0 && sampleRate > 0.0 && cutoffHz > 0.0 && cutoffHz < 0.5 * sampleRate)) {
-    return 0;
-  }
-  if ((sosOut as usize) == 0) return 0;
-
-  let eps = sqrt(pow(10.0, rippleDb / 10.0) - 1.0);
-  let invEps = 1.0 / eps;
-  let mu = log(invEps + sqrt(invEps * invEps + 1.0)) / (order as f64);
-  let sinhMu = sinh(mu);
-  let coshMu = cosh(mu);
-  let warpw = tan(PI * cutoffHz / sampleRate);
-  let warpw2 = warpw * warpw;
-  let twoOrder = (2 * order) as f64;
-  let passEdgeGain = 1.0 / sqrt(1.0 + eps * eps);
-
-  for (let k: isize = 0; k < nSections; k += 1) {
-    let theta = PI * ((2 * k + 1) as f64) / twoOrder;
-    let sigma = -sinhMu * sin(theta);
-    let omega = coshMu * cos(theta);
-    let pMag2 = sigma * sigma + omega * omega;
-    let twoSigW = 2.0 * sigma * warpw;
-    let gainScale = passEdgeGain if k == 0 else 1.0;
-
-    let off = k * 5;
-    if (highPass) {
-      let a0 = pMag2 - twoSigW + warpw2;
-      let invA0 = 1.0 / a0;
-      let b0 = gainScale * pMag2 * invA0;
-      sosOut[off] = b0;
-      sosOut[off + 1] = -2.0 * b0;
-      sosOut[off + 2] = b0;
-      sosOut[off + 3] = 2.0 * (warpw2 - pMag2) * invA0;
-      sosOut[off + 4] = (pMag2 + twoSigW + warpw2) * invA0;
-    } else {
-      let pMag2W2 = pMag2 * warpw2;
-      let a0 = 1.0 - twoSigW + pMag2W2;
-      let invA0 = 1.0 / a0;
-      let b0 = gainScale * pMag2W2 * invA0;
-      sosOut[off] = b0;
-      sosOut[off + 1] = 2.0 * b0;
-      sosOut[off + 2] = b0;
-      sosOut[off + 3] = 2.0 * (pMag2W2 - 1.0) * invA0;
-      sosOut[off + 4] = (1.0 + twoSigW + pMag2W2) * invA0;
+  unsafe {
+    if (order < 2 || (order & 1) != 0) return 0;
+    let nSections = order >> 1;
+    if (maxSections < nSections) return 0;
+    if (!(rippleDb > 0.0 && sampleRate > 0.0 && cutoffHz > 0.0 && cutoffHz < 0.5 * sampleRate)) {
+      return 0;
     }
-  }
+    if ((sosOut as usize) == 0) return 0;
 
-  return nSections;
+    let eps = sqrt(pow(10.0, rippleDb / 10.0) - 1.0);
+    let invEps = 1.0 / eps;
+    let mu = log(invEps + sqrt(invEps * invEps + 1.0)) / (order as f64);
+    let sinhMu = sinh(mu);
+    let coshMu = cosh(mu);
+    let warpw = tan(PI * cutoffHz / sampleRate);
+    let warpw2 = warpw * warpw;
+    let twoOrder = (2 * order) as f64;
+    let passEdgeGain = 1.0 / sqrt(1.0 + eps * eps);
+
+    for (let k: isize = 0; k < nSections; k += 1) {
+      let theta = PI * ((2 * k + 1) as f64) / twoOrder;
+      let sigma = -sinhMu * sin(theta);
+      let omega = coshMu * cos(theta);
+      let pMag2 = sigma * sigma + omega * omega;
+      let twoSigW = 2.0 * sigma * warpw;
+      let gainScale = passEdgeGain if k == 0 else 1.0;
+
+      let off = k * 5;
+      if (highPass) {
+        let a0 = pMag2 - twoSigW + warpw2;
+        let invA0 = 1.0 / a0;
+        let b0 = gainScale * pMag2 * invA0;
+        sosOut[off] = b0;
+        sosOut[off + 1] = -2.0 * b0;
+        sosOut[off + 2] = b0;
+        sosOut[off + 3] = 2.0 * (warpw2 - pMag2) * invA0;
+        sosOut[off + 4] = (pMag2 + twoSigW + warpw2) * invA0;
+      } else {
+        let pMag2W2 = pMag2 * warpw2;
+        let a0 = 1.0 - twoSigW + pMag2W2;
+        let invA0 = 1.0 / a0;
+        let b0 = gainScale * pMag2W2 * invA0;
+        sosOut[off] = b0;
+        sosOut[off + 1] = 2.0 * b0;
+        sosOut[off + 2] = b0;
+        sosOut[off + 3] = 2.0 * (pMag2W2 - 1.0) * invA0;
+        sosOut[off + 4] = (1.0 + twoSigW + pMag2W2) * invA0;
+      }
+    }
+
+    return nSections;
+  }
 }
 
 // Designs an even-order Chebyshev Type I low-pass filter as `order / 2` second-order sections.
@@ -499,69 +523,81 @@ export class SosFilter {
   }
 
   static butterworthLowPass(order: isize, sampleRate: f64, cutoffHz: f64): SosFilter {
-    if (order < 2 || (order & 1) != 0) return SosFilter.empty();
-    let maxSections = order >> 1;
-    let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
-    let nSec = butterworthLowPassSos(order, sampleRate, cutoffHz, sos, maxSections);
-    if (nSec <= 0) return SosFilter.empty();
-    let state = alloc((nSec * 2 * 8) as usize) as f64*;
-    sosReset(state, nSec);
-    return new SosFilter(sos, state, nSec);
+    unsafe {
+      if (order < 2 || (order & 1) != 0) return SosFilter.empty();
+      let maxSections = order >> 1;
+      let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
+      let nSec = butterworthLowPassSos(order, sampleRate, cutoffHz, sos, maxSections);
+      if (nSec <= 0) return SosFilter.empty();
+      let state = alloc((nSec * 2 * 8) as usize) as f64*;
+      sosReset(state, nSec);
+      return new SosFilter(sos, state, nSec);
+    }
   }
 
   static butterworthHighPass(order: isize, sampleRate: f64, cutoffHz: f64): SosFilter {
-    if (order < 2 || (order & 1) != 0) return SosFilter.empty();
-    let maxSections = order >> 1;
-    let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
-    let nSec = butterworthHighPassSos(order, sampleRate, cutoffHz, sos, maxSections);
-    if (nSec <= 0) return SosFilter.empty();
-    let state = alloc((nSec * 2 * 8) as usize) as f64*;
-    sosReset(state, nSec);
-    return new SosFilter(sos, state, nSec);
+    unsafe {
+      if (order < 2 || (order & 1) != 0) return SosFilter.empty();
+      let maxSections = order >> 1;
+      let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
+      let nSec = butterworthHighPassSos(order, sampleRate, cutoffHz, sos, maxSections);
+      if (nSec <= 0) return SosFilter.empty();
+      let state = alloc((nSec * 2 * 8) as usize) as f64*;
+      sosReset(state, nSec);
+      return new SosFilter(sos, state, nSec);
+    }
   }
 
   static butterworthBandPass(order: isize, sampleRate: f64, lowHz: f64, highHz: f64): SosFilter {
-    if (order < 2 || (order & 1) != 0) return SosFilter.empty();
-    let maxSections = order >> 1;
-    let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
-    let nSec = butterworthBandPassSos(order, sampleRate, lowHz, highHz, sos, maxSections);
-    if (nSec <= 0) return SosFilter.empty();
-    let state = alloc((nSec * 2 * 8) as usize) as f64*;
-    sosReset(state, nSec);
-    return new SosFilter(sos, state, nSec);
+    unsafe {
+      if (order < 2 || (order & 1) != 0) return SosFilter.empty();
+      let maxSections = order >> 1;
+      let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
+      let nSec = butterworthBandPassSos(order, sampleRate, lowHz, highHz, sos, maxSections);
+      if (nSec <= 0) return SosFilter.empty();
+      let state = alloc((nSec * 2 * 8) as usize) as f64*;
+      sosReset(state, nSec);
+      return new SosFilter(sos, state, nSec);
+    }
   }
 
   static butterworthBandStop(order: isize, sampleRate: f64, lowHz: f64, highHz: f64): SosFilter {
-    if (order < 2 || (order & 1) != 0) return SosFilter.empty();
-    let maxSections = order >> 1;
-    let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
-    let nSec = butterworthBandStopSos(order, sampleRate, lowHz, highHz, sos, maxSections);
-    if (nSec <= 0) return SosFilter.empty();
-    let state = alloc((nSec * 2 * 8) as usize) as f64*;
-    sosReset(state, nSec);
-    return new SosFilter(sos, state, nSec);
+    unsafe {
+      if (order < 2 || (order & 1) != 0) return SosFilter.empty();
+      let maxSections = order >> 1;
+      let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
+      let nSec = butterworthBandStopSos(order, sampleRate, lowHz, highHz, sos, maxSections);
+      if (nSec <= 0) return SosFilter.empty();
+      let state = alloc((nSec * 2 * 8) as usize) as f64*;
+      sosReset(state, nSec);
+      return new SosFilter(sos, state, nSec);
+    }
   }
 
   static chebyshev1LowPass(order: isize, rippleDb: f64, sampleRate: f64, cutoffHz: f64): SosFilter {
-    if (order < 2 || (order & 1) != 0) return SosFilter.empty();
-    let maxSections = order >> 1;
-    let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
-    let nSec = chebyshev1LowPassSos(order, rippleDb, sampleRate, cutoffHz, sos, maxSections);
-    if (nSec <= 0) return SosFilter.empty();
-    let state = alloc((nSec * 2 * 8) as usize) as f64*;
-    sosReset(state, nSec);
-    return new SosFilter(sos, state, nSec);
+    unsafe {
+      if (order < 2 || (order & 1) != 0) return SosFilter.empty();
+      let maxSections = order >> 1;
+      let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
+      let nSec = chebyshev1LowPassSos(order, rippleDb, sampleRate, cutoffHz, sos, maxSections);
+      if (nSec <= 0) return SosFilter.empty();
+      let state = alloc((nSec * 2 * 8) as usize) as f64*;
+      sosReset(state, nSec);
+      return new SosFilter(sos, state, nSec);
+    }
   }
 
   static chebyshev1HighPass(order: isize, rippleDb: f64, sampleRate: f64, cutoffHz: f64): SosFilter {
-    if (order < 2 || (order & 1) != 0) return SosFilter.empty();
-    let maxSections = order >> 1;
-    let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
-    let nSec = chebyshev1HighPassSos(order, rippleDb, sampleRate, cutoffHz, sos, maxSections);
-    if (nSec <= 0) return SosFilter.empty();
-    let state = alloc((nSec * 2 * 8) as usize) as f64*;
-    sosReset(state, nSec);
-    return new SosFilter(sos, state, nSec);
+    unsafe {
+      if (order < 2 || (order & 1) != 0) return SosFilter.empty();
+      let maxSections = order >> 1;
+      let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
+      let nSec = chebyshev1HighPassSos(order, rippleDb, sampleRate, cutoffHz, sos, maxSections);
+      if (nSec <= 0) return SosFilter.empty();
+      let state = alloc((nSec * 2 * 8) as usize) as f64*;
+      sosReset(state, nSec);
+      return new SosFilter(sos, state, nSec);
+    }
   }
 
   reset(): void {
@@ -576,14 +612,16 @@ export class SosFilter {
   }
 
   processBlock(input: f64*, output: f64*, n: isize): void {
-    if (n <= 0) return;
-    if (this.nSections <= 0 || (this.sos as usize) == 0 || (this.state as usize) == 0) {
-      for (let i: isize = 0; i < n; i += 1) {
-        output[i] = input[i];
+    unsafe {
+      if (n <= 0) return;
+      if (this.nSections <= 0 || (this.sos as usize) == 0 || (this.state as usize) == 0) {
+        for (let i: isize = 0; i < n; i += 1) {
+          output[i] = input[i];
+        }
+        return;
       }
-      return;
+      sosProcessBlock(this.sos, this.state, this.nSections, input, output, n);
     }
-    sosProcessBlock(this.sos, this.state, this.nSections, input, output, n);
   }
 
   freqResponseMag(freqHz: f64, sampleRate: f64): f64 {

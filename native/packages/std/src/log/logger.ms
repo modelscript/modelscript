@@ -42,7 +42,10 @@ function hexDigitLower(n: u8): i32 {
 
 function writeJsonEscaped(buf: ByteBuffer, s: String): void {
   for (let i: isize = 0; i < s.len; i += 1) {
-    let b = s.data[i];
+    let b: u8 = 0u8;
+    unsafe {
+      b = s.data[i];
+    }
     if (b == 34u8) { // '"'
       buf.writeByte(92);
       buf.writeByte(34);

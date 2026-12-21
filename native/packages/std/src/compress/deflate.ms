@@ -20,8 +20,40 @@ function compressErr(kind: i32, msg: u8*): Error {
   return Error.withMessage(kind, 0, String.fromCString(msg as usize));
 }
 
+function byteAt(data: u8*, pos: isize): u8 {
+  unsafe {
+    return data[pos];
+  }
+}
+
+function ptrAdd(data: u8*, off: isize): u8* {
+  unsafe {
+    return ((data as usize) + (off as usize)) as u8*;
+  }
+}
+
+function allocI32(count: isize): i32* {
+  unsafe {
+    return alloc((count * 4) as usize) as i32*;
+  }
+}
+
+function i32At(p: i32*, idx: isize): i32 {
+  unsafe {
+    return p[idx];
+  }
+}
+
+function setI32At(p: i32*, idx: isize, val: i32): void {
+  unsafe {
+    p[idx] = val;
+  }
+}
+
 function readU16LE(data: u8*, pos: isize): u32 {
-  return (data[pos] as u32) | ((data[pos + 1] as u32) << (8 as u32));
+  unsafe {
+    return (data[pos] as u32) | ((data[pos + 1] as u32) << (8 as u32));
+  }
 }
 
 function writeU16LE(buf: ByteBuffer, v: u32): void {
@@ -227,10 +259,12 @@ function emitMatch(bw: BitWriter, matchLen: i32, matchDist: i32): void {
 }
 
 function hash3(data: u8*, pos: isize): i32 {
-  let b0 = data[pos] as i32;
-  let b1 = data[pos + 1] as i32;
-  let b2 = data[pos + 2] as i32;
-  return ((b0 << 10) ^ (b1 << 5) ^ b2) & HASH_MASK;
+  unsafe {
+    let b0 = data[pos] as i32;
+    let b1 = data[pos + 1] as i32;
+    let b2 = data[pos + 2] as i32;
+    return ((b0 << 10) ^ (b1 << 5) ^ b2) & HASH_MASK;
+  }
 }
 
 function encodeStoredBlocks(data: u8*, len: isize): ByteBuffer {
@@ -254,7 +288,7 @@ function encodeStoredBlocks(data: u8*, len: isize): ByteBuffer {
     let clen = chunk as u32;
     writeU16LE(out, clen);
     writeU16LE(out, clen ^ (0xFFFF as u32));
-    out.writeBytes((data as usize + pos as usize) as u8*, chunk);
+    out.writeBytes(ptrAdd(data, pos), chunk);
     pos += chunk;
   }
   return out;
@@ -272,10 +306,10 @@ export function deflateRaw(data: u8*, len: isize): ByteBuffer {
   bw.writeBits(1 as u32, 1);
   bw.writeBits(1 as u32, 2);
 
-  let head = alloc(HASH_SIZE * 4) as i32*;
-  for (let i: isize = 0; i < HASH_SIZE; i += 1) head[i] = -1;
-  let prev = alloc(WINDOW_SIZE * 4) as i32*;
-  for (let i: isize = 0; i < WINDOW_SIZE; i += 1) prev[i] = -1;
+  let head = allocI32(HASH_SIZE);
+  for (let i: isize = 0; i < HASH_SIZE; i += 1) setI32At(head, i, -1);
+  let prev = allocI32(WINDOW_SIZE);
+  for (let i: isize = 0; i < WINDOW_SIZE; i += 1) setI32At(prev, i, -1);
 
   let pos: isize = 0;
   while (pos < len) {
@@ -283,10 +317,10 @@ export function deflateRaw(data: u8*, len: isize): ByteBuffer {
     let bestDist: isize = 0;
 
     if (pos + MIN_MATCH <= len) {
-      let h = hash3(data, pos);
-      let cand = head[h] as isize;
-      prev[pos & WINDOW_MASK] = head[h];
-      head[h] = pos as i32;
+      let h = hash3(data, pos) as isize;
+      let cand = i32At(head, h) as isize;
+      setI32At(prev, pos & WINDOW_MASK, cand as i32);
+      setI32At(head, h, pos as i32);
 
       let prevCand = pos;
       let chain = 0;
@@ -294,9 +328,9 @@ export function deflateRaw(data: u8*, len: isize): ByteBuffer {
       if (maxLen > MAX_MATCH) maxLen = MAX_MATCH;
 
       while (cand >= 0 && cand < prevCand && (pos - cand) <= WINDOW_SIZE && chain < MAX_CHAIN) {
-        if (data[cand] == data[pos] && data[cand + bestLen] == data[pos + bestLen]) {
+        if (byteAt(data, cand) == byteAt(data, pos) && byteAt(data, cand + bestLen) == byteAt(data, pos + bestLen)) {
           let mlen: isize = 0;
-          while (mlen < maxLen && data[cand + mlen] == data[pos + mlen]) {
+          while (mlen < maxLen && byteAt(data, cand + mlen) == byteAt(data, pos + mlen)) {
             mlen += 1;
           }
           if (mlen >= MIN_MATCH && mlen > bestLen) {
@@ -306,7 +340,7 @@ export function deflateRaw(data: u8*, len: isize): ByteBuffer {
           }
         }
         prevCand = cand;
-        cand = prev[cand & WINDOW_MASK] as isize;
+        cand = i32At(prev, cand & WINDOW_MASK) as isize;
         chain += 1;
       }
     }
@@ -317,15 +351,15 @@ export function deflateRaw(data: u8*, len: isize): ByteBuffer {
       while (k < bestLen) {
         let p = pos + k;
         if (p + MIN_MATCH <= len) {
-          let hk = hash3(data, p);
-          prev[p & WINDOW_MASK] = head[hk];
-          head[hk] = p as i32;
+          let hk = hash3(data, p) as isize;
+          setI32At(prev, p & WINDOW_MASK, i32At(head, hk));
+          setI32At(head, hk, p as i32);
         }
         k += 1;
       }
       pos += bestLen;
     } else {
-      writeFixedLitLen(bw, data[pos] as i32);
+      writeFixedLitLen(bw, byteAt(data, pos) as i32);
       pos += 1;
     }
   }
@@ -358,7 +392,7 @@ class BitReader {
 
   private ensureBits(n: i32): void {
     while (this.bitCount < n && this.pos < this.len) {
-      this.bitBuf = this.bitBuf | ((this.data[this.pos] as u32) << (this.bitCount as u32));
+      this.bitBuf = this.bitBuf | ((byteAt(this.data, this.pos) as u32) << (this.bitCount as u32));
       this.pos += 1;
       this.bitCount += 8;
     }
@@ -388,7 +422,7 @@ class BitReader {
     if (this.pos + count > this.len) {
       throw compressErr(ErrorKind.UnexpectedEof, "deflate: truncated stored block" as u8*);
     }
-    out.writeBytes((this.data as usize + this.pos as usize) as u8*, count);
+    out.writeBytes(ptrAdd(this.data, this.pos), count);
     this.pos += count;
   }
 
@@ -407,42 +441,42 @@ class HuffmanTable {
   symbols: i32*;
 
   constructor(maxSyms: i32) {
-    this.counts = alloc((MAX_CODE_BITS + 1) * 4) as i32*;
-    this.symbols = alloc((maxSyms as isize) * 4) as i32*;
+    this.counts = allocI32(MAX_CODE_BITS + 1);
+    this.symbols = allocI32(maxSyms as isize);
   }
 
   build(lengths: i32*, numSyms: i32): void throws Error {
-    let offsets = alloc((MAX_CODE_BITS + 1) * 4) as i32*;
+    let offsets = allocI32(MAX_CODE_BITS + 1);
     for (let i = 0; i <= MAX_CODE_BITS; i += 1) {
-      this.counts[i] = 0;
-      offsets[i] = 0;
+      setI32At(this.counts, i, 0);
+      setI32At(offsets, i, 0);
     }
     for (let sym = 0; sym < numSyms; sym += 1) {
-      let l = lengths[sym];
+      let l = i32At(lengths, sym);
       if (l < 0 || l > MAX_CODE_BITS) {
         throw compressErr(ErrorKind.InvalidInput, "deflate: invalid Huffman code length" as u8*);
       }
-      this.counts[l] = this.counts[l] + 1;
+      setI32At(this.counts, l, i32At(this.counts, l) + 1);
     }
 
     let left = 1;
     for (let l = 1; l <= MAX_CODE_BITS; l += 1) {
-      left = (left << 1) - this.counts[l];
+      left = (left << 1) - i32At(this.counts, l);
       if (left < 0) {
         throw compressErr(ErrorKind.InvalidInput, "deflate: oversubscribed Huffman tree" as u8*);
       }
     }
 
     for (let l = 1; l < MAX_CODE_BITS; l += 1) {
-      offsets[l + 1] = offsets[l] + this.counts[l];
+      setI32At(offsets, l + 1, i32At(offsets, l) + i32At(this.counts, l));
     }
 
     for (let sym = 0; sym < numSyms; sym += 1) {
-      let l = lengths[sym];
+      let l = i32At(lengths, sym);
       if (l != 0) {
-        let idx = offsets[l];
-        this.symbols[idx] = sym;
-        offsets[l] = idx + 1;
+        let idx = i32At(offsets, l);
+        setI32At(this.symbols, idx, sym);
+        setI32At(offsets, l, idx + 1);
       }
     }
   }
@@ -454,9 +488,9 @@ class HuffmanTable {
     for (let l = 1; l <= MAX_CODE_BITS; l += 1) {
       let bit = br.readBits(1) as i32;
       code = code | bit;
-      let count = this.counts[l];
+      let count = i32At(this.counts, l);
       if (code - count < first) {
-        return this.symbols[index + (code - first)];
+        return i32At(this.symbols, index + (code - first));
       }
       index += count;
       first = (first + count) << 1;
@@ -497,11 +531,13 @@ function decodeHuffmanBlock(br: BitReader, litTree: HuffmanTable, distTree: Huff
       }
 
       out.ensure(matchLen);
-      for (let i: isize = 0; i < matchLen; i += 1) {
-        let srcIdx = out.len - matchDist;
-        let b = out.data[srcIdx];
-        out.data[out.len] = b;
-        out.len += 1;
+      unsafe {
+        for (let i: isize = 0; i < matchLen; i += 1) {
+          let srcIdx = out.len - matchDist;
+          let b = out.data[srcIdx];
+          out.data[out.len] = b;
+          out.len += 1;
+        }
       }
     } else {
       throw compressErr(ErrorKind.InvalidInput, "deflate: invalid literal/length symbol" as u8*);
@@ -523,10 +559,10 @@ export function inflateRawWithLimit(data: u8*, len: isize, maxOutputBytes: isize
   if (outCap > maxOutputBytes && maxOutputBytes > 0) outCap = maxOutputBytes;
   let out = new ByteBuffer(outCap);
 
-  let litLengths = alloc(320 * 4) as i32*;
-  let distLengths = alloc(32 * 4) as i32*;
-  let clLengths = alloc(19 * 4) as i32*;
-  let allLengths = alloc(320 * 4) as i32*;
+  let litLengths = allocI32(320);
+  let distLengths = allocI32(32);
+  let clLengths = allocI32(19);
+  let allLengths = allocI32(320);
   let litTree = new HuffmanTable(288);
   let distTree = new HuffmanTable(32);
   let clTree = new HuffmanTable(19);
@@ -548,11 +584,11 @@ export function inflateRawWithLimit(data: u8*, len: isize, maxOutputBytes: isize
       }
       br.readAlignedBytes(out, bLen as isize);
     } else if (btype == 1) {
-      for (let i = 0; i <= 143; i += 1) litLengths[i] = 8;
-      for (let i = 144; i <= 255; i += 1) litLengths[i] = 9;
-      for (let i = 256; i <= 279; i += 1) litLengths[i] = 7;
-      for (let i = 280; i <= 287; i += 1) litLengths[i] = 8;
-      for (let i = 0; i < 32; i += 1) distLengths[i] = 5;
+      for (let i = 0; i <= 143; i += 1) setI32At(litLengths, i, 8);
+      for (let i = 144; i <= 255; i += 1) setI32At(litLengths, i, 9);
+      for (let i = 256; i <= 279; i += 1) setI32At(litLengths, i, 7);
+      for (let i = 280; i <= 287; i += 1) setI32At(litLengths, i, 8);
+      for (let i = 0; i < 32; i += 1) setI32At(distLengths, i, 5);
       litTree.build(litLengths, 288);
       distTree.build(distLengths, 32);
       decodeHuffmanBlock(br, litTree, distTree, out, maxOutputBytes);
@@ -564,9 +600,9 @@ export function inflateRawWithLimit(data: u8*, len: isize, maxOutputBytes: isize
         throw compressErr(ErrorKind.InvalidInput, "deflate: invalid dynamic Huffman header counts" as u8*);
       }
 
-      for (let i = 0; i < 19; i += 1) clLengths[i] = 0;
+      for (let i = 0; i < 19; i += 1) setI32At(clLengths, i, 0);
       for (let i = 0; i < hclen; i += 1) {
-        clLengths[codeLenOrder(i)] = br.readBits(3) as i32;
+        setI32At(clLengths, codeLenOrder(i), br.readBits(3) as i32);
       }
       clTree.build(clLengths, 19);
 
@@ -575,7 +611,7 @@ export function inflateRawWithLimit(data: u8*, len: isize, maxOutputBytes: isize
       while (idx < total) {
         let sym = clTree.decode(br);
         if (sym < 16) {
-          allLengths[idx] = sym;
+          setI32At(allLengths, idx, sym);
           idx += 1;
         } else {
           let repeatVal = 0;
@@ -584,7 +620,7 @@ export function inflateRawWithLimit(data: u8*, len: isize, maxOutputBytes: isize
             if (idx == 0) {
               throw compressErr(ErrorKind.InvalidInput, "deflate: repeat code with no previous length" as u8*);
             }
-            repeatVal = allLengths[idx - 1];
+            repeatVal = i32At(allLengths, idx - 1);
             repeatCount = 3 + (br.readBits(2) as i32);
           } else if (sym == 17) {
             repeatVal = 0;
@@ -599,17 +635,17 @@ export function inflateRawWithLimit(data: u8*, len: isize, maxOutputBytes: isize
             throw compressErr(ErrorKind.InvalidInput, "deflate: dynamic code lengths overflow" as u8*);
           }
           for (let r = 0; r < repeatCount; r += 1) {
-            allLengths[idx] = repeatVal;
+            setI32At(allLengths, idx, repeatVal);
             idx += 1;
           }
         }
       }
 
-      for (let i = 0; i < hlit; i += 1) litLengths[i] = allLengths[i];
-      if (litLengths[256] == 0) {
+      for (let i = 0; i < hlit; i += 1) setI32At(litLengths, i, i32At(allLengths, i));
+      if (i32At(litLengths, 256) == 0) {
         throw compressErr(ErrorKind.InvalidInput, "deflate: missing end-of-block code" as u8*);
       }
-      for (let i = 0; i < hdist; i += 1) distLengths[i] = allLengths[hlit + i];
+      for (let i = 0; i < hdist; i += 1) setI32At(distLengths, i, i32At(allLengths, hlit + i));
       litTree.build(litLengths, hlit);
       distTree.build(distLengths, hdist);
       decodeHuffmanBlock(br, litTree, distTree, out, maxOutputBytes);

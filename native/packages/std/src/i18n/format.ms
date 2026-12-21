@@ -18,7 +18,9 @@ function writeGroupedU64(buf: ByteBuffer, value: u64, thousandsSep: String): voi
     if (i > 0 && remaining % 3 == 0 && thousandsSep.len > 0) {
       buf.writeView(thousandsSep);
     }
-    buf.writeByte(tmp.data[i] as i32);
+    unsafe {
+      buf.writeByte(tmp.data[i] as i32);
+    }
   }
 }
 

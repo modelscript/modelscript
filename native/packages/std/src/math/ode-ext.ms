@@ -95,104 +95,106 @@ export function tsit5Step(
   let k7 = &scratch[6 * n];
   let yTmp = &scratch[7 * n];
 
-  // Stage 1
-  f(t, y, k1);
+  unsafe {
+    // Stage 1
+    f(t, y, k1);
 
-  // Stage 2
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + dt * (TSIT_A21 * k1[i]);
-  }
-  f(t + TSIT_C2 * dt, yTmp, k2);
-
-  // Stage 3
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + dt * (TSIT_A31 * k1[i] + TSIT_A32 * k2[i]);
-  }
-  f(t + TSIT_C3 * dt, yTmp, k3);
-
-  // Stage 4
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + dt * (TSIT_A41 * k1[i] + TSIT_A42 * k2[i] + TSIT_A43 * k3[i]);
-  }
-  f(t + TSIT_C4 * dt, yTmp, k4);
-
-  // Stage 5
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + dt * (TSIT_A51 * k1[i] + TSIT_A52 * k2[i] + TSIT_A53 * k3[i] + TSIT_A54 * k4[i]);
-  }
-  f(t + TSIT_C5 * dt, yTmp, k5);
-
-  // Stage 6
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + dt * (
-      TSIT_A61 * k1[i] +
-      TSIT_A62 * k2[i] +
-      TSIT_A63 * k3[i] +
-      TSIT_A64 * k4[i] +
-      TSIT_A65 * k5[i]
-    );
-  }
-  f(t + dt, yTmp, k6);
-
-  // 5th-order candidate stored in yTmp; stage 7 evaluated there (FSAL error estimator).
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + dt * (
-      TSIT_B1 * k1[i] +
-      TSIT_B2 * k2[i] +
-      TSIT_B3 * k3[i] +
-      TSIT_B4 * k4[i] +
-      TSIT_B5 * k5[i] +
-      TSIT_B6 * k6[i]
-    );
-  }
-  f(t + dt, yTmp, k7);
-
-  let errSumSq = 0.0;
-  let stateFinite = true;
-  for (let i: isize = 0; i < n; i += 1) {
-    if (!isFiniteOdeExt(yTmp[i]) || !isFiniteOdeExt(k7[i])) {
-      stateFinite = false;
-      break;
-    }
-    let err = dt * (
-      TSIT_E1 * k1[i] +
-      TSIT_E2 * k2[i] +
-      TSIT_E3 * k3[i] +
-      TSIT_E4 * k4[i] +
-      TSIT_E5 * k5[i] +
-      TSIT_E6 * k6[i] +
-      TSIT_E7 * k7[i]
-    );
-    let scale = atol + rtol * max(abs(y[i]), abs(yTmp[i]));
-    if (scale <= 0.0) {
-      stateFinite = false;
-      break;
-    }
-    let ratio = err / scale;
-    errSumSq += ratio * ratio;
-  }
-
-  let errNorm = sqrt(errSumSq / (n as f64));
-  let valid = stateFinite && isFiniteOdeExt(errNorm);
-  let accepted = valid && errNorm <= 1.0;
-
-  let factor = MIN_SCALE;
-  if (valid) {
-    if (errNorm == 0.0) {
-      factor = MAX_SCALE;
-    } else {
-      let raw = SAFETY * pow(errNorm, -0.2);
-      factor = min(MAX_SCALE, max(MIN_SCALE, raw));
-    }
-  }
-
-  if (accepted) {
+    // Stage 2
     for (let i: isize = 0; i < n; i += 1) {
-      yOut[i] = yTmp[i];
+      yTmp[i] = y[i] + dt * (TSIT_A21 * k1[i]);
     }
-    return OdeStepResult { tNext: t + dt, dtNext: dt * factor, errNorm: errNorm, accepted: true };
+    f(t + TSIT_C2 * dt, yTmp, k2);
+
+    // Stage 3
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + dt * (TSIT_A31 * k1[i] + TSIT_A32 * k2[i]);
+    }
+    f(t + TSIT_C3 * dt, yTmp, k3);
+
+    // Stage 4
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + dt * (TSIT_A41 * k1[i] + TSIT_A42 * k2[i] + TSIT_A43 * k3[i]);
+    }
+    f(t + TSIT_C4 * dt, yTmp, k4);
+
+    // Stage 5
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + dt * (TSIT_A51 * k1[i] + TSIT_A52 * k2[i] + TSIT_A53 * k3[i] + TSIT_A54 * k4[i]);
+    }
+    f(t + TSIT_C5 * dt, yTmp, k5);
+
+    // Stage 6
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + dt * (
+        TSIT_A61 * k1[i] +
+        TSIT_A62 * k2[i] +
+        TSIT_A63 * k3[i] +
+        TSIT_A64 * k4[i] +
+        TSIT_A65 * k5[i]
+      );
+    }
+    f(t + dt, yTmp, k6);
+
+    // 5th-order candidate stored in yTmp; stage 7 evaluated there (FSAL error estimator).
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + dt * (
+        TSIT_B1 * k1[i] +
+        TSIT_B2 * k2[i] +
+        TSIT_B3 * k3[i] +
+        TSIT_B4 * k4[i] +
+        TSIT_B5 * k5[i] +
+        TSIT_B6 * k6[i]
+      );
+    }
+    f(t + dt, yTmp, k7);
+
+    let errSumSq = 0.0;
+    let stateFinite = true;
+    for (let i: isize = 0; i < n; i += 1) {
+      if (!isFiniteOdeExt(yTmp[i]) || !isFiniteOdeExt(k7[i])) {
+        stateFinite = false;
+        break;
+      }
+      let err = dt * (
+        TSIT_E1 * k1[i] +
+        TSIT_E2 * k2[i] +
+        TSIT_E3 * k3[i] +
+        TSIT_E4 * k4[i] +
+        TSIT_E5 * k5[i] +
+        TSIT_E6 * k6[i] +
+        TSIT_E7 * k7[i]
+      );
+      let scale = atol + rtol * max(abs(y[i]), abs(yTmp[i]));
+      if (scale <= 0.0) {
+        stateFinite = false;
+        break;
+      }
+      let ratio = err / scale;
+      errSumSq += ratio * ratio;
+    }
+
+    let errNorm = sqrt(errSumSq / (n as f64));
+    let valid = stateFinite && isFiniteOdeExt(errNorm);
+    let accepted = valid && errNorm <= 1.0;
+
+    let factor = MIN_SCALE;
+    if (valid) {
+      if (errNorm == 0.0) {
+        factor = MAX_SCALE;
+      } else {
+        let raw = SAFETY * pow(errNorm, -0.2);
+        factor = min(MAX_SCALE, max(MIN_SCALE, raw));
+      }
+    }
+
+    if (accepted) {
+      for (let i: isize = 0; i < n; i += 1) {
+        yOut[i] = yTmp[i];
+      }
+      return OdeStepResult { tNext: t + dt, dtNext: dt * factor, errNorm: errNorm, accepted: true };
+    }
+    return OdeStepResult { tNext: t, dtNext: dt * factor, errNorm: errNorm, accepted: false };
   }
-  return OdeStepResult { tNext: t, dtNext: dt * factor, errNorm: errNorm, accepted: false };
 }
 
 // In-place adaptive Tsitouras 5(4) integrator from `t0` to `tEnd` with PI step-size control.
@@ -222,9 +224,11 @@ export function tsit5Integrate(
   ) {
     return OdeIntegrateResult { tEnd: t0, steps: 0, rejected: 0, converged: false };
   }
-  for (let i: isize = 0; i < n; i += 1) {
-    if (!isFiniteOdeExt(y[i])) {
-      return OdeIntegrateResult { tEnd: t0, steps: 0, rejected: 0, converged: false };
+  unsafe {
+    for (let i: isize = 0; i < n; i += 1) {
+      if (!isFiniteOdeExt(y[i])) {
+        return OdeIntegrateResult { tEnd: t0, steps: 0, rejected: 0, converged: false };
+      }
     }
   }
   if (t0 == tEnd) {
@@ -289,47 +293,49 @@ export function tsit5Integrate(
 
 // Factors row-major `n x n` matrix `a` in place into P * A = L * U with partial pivoting.
 function luFactorExt(a: f64*, piv: f64*, n: isize): bool {
-  let maxA = 0.0;
-  let total = n * n;
-  for (let idx: isize = 0; idx < total; idx += 1) {
-    let v = abs(a[idx]);
-    if (!isFiniteOdeExt(v)) return false;
-    if (v > maxA) maxA = v;
-  }
-  if (maxA == 0.0) return false;
-  let singTol = 1e-15 * maxA;
-
-  for (let k: isize = 0; k < n; k += 1) {
-    let pRow = k;
-    let pivAbs = abs(a[k * n + k]);
-    for (let r: isize = k + 1; r < n; r += 1) {
-      let cand = abs(a[r * n + k]);
-      if (cand > pivAbs) {
-        pivAbs = cand;
-        pRow = r;
-      }
+  unsafe {
+    let maxA = 0.0;
+    let total = n * n;
+    for (let idx: isize = 0; idx < total; idx += 1) {
+      let v = abs(a[idx]);
+      if (!isFiniteOdeExt(v)) return false;
+      if (v > maxA) maxA = v;
     }
-    if (!isFiniteOdeExt(pivAbs) || pivAbs <= singTol) return false;
-    piv[k] = pRow as f64;
+    if (maxA == 0.0) return false;
+    let singTol = 1e-15 * maxA;
 
-    if (pRow != k) {
+    for (let k: isize = 0; k < n; k += 1) {
+      let pRow = k;
+      let pivAbs = abs(a[k * n + k]);
+      for (let r: isize = k + 1; r < n; r += 1) {
+        let cand = abs(a[r * n + k]);
+        if (cand > pivAbs) {
+          pivAbs = cand;
+          pRow = r;
+        }
+      }
+      if (!isFiniteOdeExt(pivAbs) || pivAbs <= singTol) return false;
+      piv[k] = pRow as f64;
+
+      if (pRow != k) {
+        let rowK = k * n;
+        let rowP = pRow * n;
+        for (let c: isize = 0; c < n; c += 1) {
+          let tmp = a[rowK + c];
+          a[rowK + c] = a[rowP + c];
+          a[rowP + c] = tmp;
+        }
+      }
+
       let rowK = k * n;
-      let rowP = pRow * n;
-      for (let c: isize = 0; c < n; c += 1) {
-        let tmp = a[rowK + c];
-        a[rowK + c] = a[rowP + c];
-        a[rowP + c] = tmp;
-      }
-    }
-
-    let rowK = k * n;
-    let diag = a[rowK + k];
-    for (let r: isize = k + 1; r < n; r += 1) {
-      let rowR = r * n;
-      let factor = a[rowR + k] / diag;
-      a[rowR + k] = factor;
-      for (let c: isize = k + 1; c < n; c += 1) {
-        a[rowR + c] -= factor * a[rowK + c];
+      let diag = a[rowK + k];
+      for (let r: isize = k + 1; r < n; r += 1) {
+        let rowR = r * n;
+        let factor = a[rowR + k] / diag;
+        a[rowR + k] = factor;
+        for (let c: isize = k + 1; c < n; c += 1) {
+          a[rowR + c] -= factor * a[rowK + c];
+        }
       }
     }
   }
@@ -337,34 +343,36 @@ function luFactorExt(a: f64*, piv: f64*, n: isize): bool {
 }
 
 function luBackSubExt(lu: f64*, piv: f64*, rhs: f64*, xOut: f64*, n: isize): void {
-  for (let i: isize = 0; i < n; i += 1) {
-    xOut[i] = rhs[i];
-  }
-  for (let k: isize = 0; k < n; k += 1) {
-    let pRow = piv[k] as isize;
-    if (pRow != k) {
-      let tmp = xOut[k];
-      xOut[k] = xOut[pRow];
-      xOut[pRow] = tmp;
+  unsafe {
+    for (let i: isize = 0; i < n; i += 1) {
+      xOut[i] = rhs[i];
     }
-  }
-  for (let i: isize = 1; i < n; i += 1) {
-    let rowI = i * n;
-    let sum = xOut[i];
-    for (let c: isize = 0; c < i; c += 1) {
-      sum -= lu[rowI + c] * xOut[c];
+    for (let k: isize = 0; k < n; k += 1) {
+      let pRow = piv[k] as isize;
+      if (pRow != k) {
+        let tmp = xOut[k];
+        xOut[k] = xOut[pRow];
+        xOut[pRow] = tmp;
+      }
     }
-    xOut[i] = sum;
-  }
-  let i = n;
-  while (i > 0) {
-    i -= 1;
-    let rowI = i * n;
-    let sum = xOut[i];
-    for (let c: isize = i + 1; c < n; c += 1) {
-      sum -= lu[rowI + c] * xOut[c];
+    for (let i: isize = 1; i < n; i += 1) {
+      let rowI = i * n;
+      let sum = xOut[i];
+      for (let c: isize = 0; c < i; c += 1) {
+        sum -= lu[rowI + c] * xOut[c];
+      }
+      xOut[i] = sum;
     }
-    xOut[i] = sum / lu[rowI + i];
+    let i = n;
+    while (i > 0) {
+      i -= 1;
+      let rowI = i * n;
+      let sum = xOut[i];
+      for (let c: isize = i + 1; c < n; c += 1) {
+        sum -= lu[rowI + c] * xOut[c];
+      }
+      xOut[i] = sum / lu[rowI + i];
+    }
   }
 }
 
@@ -381,24 +389,26 @@ function buildSdirk2Matrix(
   piv: f64*,
   n: isize
 ): bool {
-  let total = n * n;
-  for (let idx: isize = 0; idx < total; idx += 1) {
-    w[idx] = 0.0;
-  }
-  for (let i: isize = 0; i < n; i += 1) {
-    w[i * n + i] = 1.0;
-    yTmp[i] = yEval[i];
-  }
-  for (let j: isize = 0; j < n; j += 1) {
-    let yj = yEval[j];
-    let yEps = SQRT_F64_EPS * max(1.0, abs(yj));
-    yTmp[j] = yj + yEps;
-    f(tEval, yTmp, fTmp);
-    yTmp[j] = yj;
+  unsafe {
+    let total = n * n;
+    for (let idx: isize = 0; idx < total; idx += 1) {
+      w[idx] = 0.0;
+    }
     for (let i: isize = 0; i < n; i += 1) {
-      let jVal = (fTmp[i] - fEval[i]) / yEps;
-      if (!isFiniteOdeExt(jVal)) return false;
-      w[i * n + j] -= gH * jVal;
+      w[i * n + i] = 1.0;
+      yTmp[i] = yEval[i];
+    }
+    for (let j: isize = 0; j < n; j += 1) {
+      let yj = yEval[j];
+      let yEps = SQRT_F64_EPS * max(1.0, abs(yj));
+      yTmp[j] = yj + yEps;
+      f(tEval, yTmp, fTmp);
+      yTmp[j] = yj;
+      for (let i: isize = 0; i < n; i += 1) {
+        let jVal = (fTmp[i] - fEval[i]) / yEps;
+        if (!isFiniteOdeExt(jVal)) return false;
+        w[i * n + j] -= gH * jVal;
+      }
     }
   }
   return luFactorExt(w, piv, n);
@@ -426,77 +436,79 @@ function solveSdirk2Stage(
   let absDt = abs(dt);
   let invSqrtN = 1.0 / sqrt(n as f64);
 
-  for (let iter: i32 = 0; iter < maxIters; iter += 1) {
-    for (let i: isize = 0; i < n; i += 1) {
-      yTmp[i] = yBase[i] + gH * k[i];
-    }
-    f(tStage, yTmp, fTmp);
-
-    let resSumSq = 0.0;
-    for (let i: isize = 0; i < n; i += 1) {
-      if (!isFiniteOdeExt(fTmp[i])) return false;
-      let r = k[i] - fTmp[i];
-      res[i] = r;
-      let scale = atol + rtol * max(abs(yBase[i]), abs(yTmp[i]));
-      if (scale <= 0.0) return false;
-      let ratio = (absDt * r) / scale;
-      resSumSq += ratio * ratio;
-    }
-    let resNorm = sqrt(resSumSq) * invSqrtN;
-    if (!isFiniteOdeExt(resNorm)) return false;
-    if (resNorm <= 0.1) return true;
-
-    luBackSubExt(w, piv, res, delta, n);
-    let stepSumSq = 0.0;
-    for (let i: isize = 0; i < n; i += 1) {
-      if (!isFiniteOdeExt(delta[i])) return false;
-      let scale = atol + rtol * max(abs(yBase[i]), abs(yTmp[i]));
-      let ratio = (absDt * delta[i]) / scale;
-      stepSumSq += ratio * ratio;
-    }
-    let stepNorm = sqrt(stepSumSq) * invSqrtN;
-    if (isFiniteOdeExt(stepNorm) && stepNorm <= 0.1) {
+  unsafe {
+    for (let iter: i32 = 0; iter < maxIters; iter += 1) {
       for (let i: isize = 0; i < n; i += 1) {
-        k[i] -= delta[i];
-      }
-      return true;
-    }
-
-    // Damped update backtracking up to SDIRK2_MAX_DAMP times.
-    let alpha = 1.0;
-    let improved = false;
-    for (let d: i32 = 0; d < SDIRK2_MAX_DAMP; d += 1) {
-      for (let i: isize = 0; i < n; i += 1) {
-        res[i] = k[i] - alpha * delta[i];
-        yTmp[i] = yBase[i] + gH * res[i];
+        yTmp[i] = yBase[i] + gH * k[i];
       }
       f(tStage, yTmp, fTmp);
-      let trialSq = 0.0;
-      let finite = true;
+
+      let resSumSq = 0.0;
       for (let i: isize = 0; i < n; i += 1) {
-        if (!isFiniteOdeExt(fTmp[i])) {
-          finite = false;
-          break;
-        }
-        let r = res[i] - fTmp[i];
+        if (!isFiniteOdeExt(fTmp[i])) return false;
+        let r = k[i] - fTmp[i];
+        res[i] = r;
         let scale = atol + rtol * max(abs(yBase[i]), abs(yTmp[i]));
+        if (scale <= 0.0) return false;
         let ratio = (absDt * r) / scale;
-        trialSq += ratio * ratio;
+        resSumSq += ratio * ratio;
       }
-      if (finite) {
-        let trialNorm = sqrt(trialSq) * invSqrtN;
-        if (isFiniteOdeExt(trialNorm) && (trialNorm <= 0.1 || trialNorm < resNorm)) {
-          for (let i: isize = 0; i < n; i += 1) {
-            k[i] = res[i];
-          }
-          if (trialNorm <= 0.1) return true;
-          improved = true;
-          break;
+      let resNorm = sqrt(resSumSq) * invSqrtN;
+      if (!isFiniteOdeExt(resNorm)) return false;
+      if (resNorm <= 0.1) return true;
+
+      luBackSubExt(w, piv, res, delta, n);
+      let stepSumSq = 0.0;
+      for (let i: isize = 0; i < n; i += 1) {
+        if (!isFiniteOdeExt(delta[i])) return false;
+        let scale = atol + rtol * max(abs(yBase[i]), abs(yTmp[i]));
+        let ratio = (absDt * delta[i]) / scale;
+        stepSumSq += ratio * ratio;
+      }
+      let stepNorm = sqrt(stepSumSq) * invSqrtN;
+      if (isFiniteOdeExt(stepNorm) && stepNorm <= 0.1) {
+        for (let i: isize = 0; i < n; i += 1) {
+          k[i] -= delta[i];
         }
+        return true;
       }
-      alpha *= 0.5;
+
+      // Damped update backtracking up to SDIRK2_MAX_DAMP times.
+      let alpha = 1.0;
+      let improved = false;
+      for (let d: i32 = 0; d < SDIRK2_MAX_DAMP; d += 1) {
+        for (let i: isize = 0; i < n; i += 1) {
+          res[i] = k[i] - alpha * delta[i];
+          yTmp[i] = yBase[i] + gH * res[i];
+        }
+        f(tStage, yTmp, fTmp);
+        let trialSq = 0.0;
+        let finite = true;
+        for (let i: isize = 0; i < n; i += 1) {
+          if (!isFiniteOdeExt(fTmp[i])) {
+            finite = false;
+            break;
+          }
+          let r = res[i] - fTmp[i];
+          let scale = atol + rtol * max(abs(yBase[i]), abs(yTmp[i]));
+          let ratio = (absDt * r) / scale;
+          trialSq += ratio * ratio;
+        }
+        if (finite) {
+          let trialNorm = sqrt(trialSq) * invSqrtN;
+          if (isFiniteOdeExt(trialNorm) && (trialNorm <= 0.1 || trialNorm < resNorm)) {
+            for (let i: isize = 0; i < n; i += 1) {
+              k[i] = res[i];
+            }
+            if (trialNorm <= 0.1) return true;
+            improved = true;
+            break;
+          }
+        }
+        alpha *= 0.5;
+      }
+      if (!improved) return false;
     }
-    if (!improved) return false;
   }
   return false;
 }
@@ -531,87 +543,89 @@ export function sdirk2Step(
   let aux = &scratch[7 * n]; // f0 during Jacobian setup, then yBase for stage 2
   let w = &scratch[8 * n];
 
-  f(t, y, aux);
-  for (let i: isize = 0; i < n; i += 1) {
-    if (!isFiniteOdeExt(y[i]) || !isFiniteOdeExt(aux[i])) {
+  unsafe {
+    f(t, y, aux);
+    for (let i: isize = 0; i < n; i += 1) {
+      if (!isFiniteOdeExt(y[i]) || !isFiniteOdeExt(aux[i])) {
+        return OdeStepResult { tNext: t, dtNext: dt * MIN_SCALE, errNorm: inf, accepted: false };
+      }
+      k1[i] = aux[i];
+    }
+
+    let gH = SDIRK2_GAMMA * dt;
+    if (!buildSdirk2Matrix(f, t, y, aux, gH, yTmp, fTmp, w, piv, n)) {
       return OdeStepResult { tNext: t, dtNext: dt * MIN_SCALE, errNorm: inf, accepted: false };
     }
-    k1[i] = aux[i];
-  }
 
-  let gH = SDIRK2_GAMMA * dt;
-  if (!buildSdirk2Matrix(f, t, y, aux, gH, yTmp, fTmp, w, piv, n)) {
-    return OdeStepResult { tNext: t, dtNext: dt * MIN_SCALE, errNorm: inf, accepted: false };
-  }
-
-  // Stage 1: k1 = f(t + gamma*dt, y + gamma*dt*k1).
-  if (!solveSdirk2Stage(f, t + gH, y, gH, dt, k1, yTmp, fTmp, res, delta, w, piv, n, rtol, atol, SDIRK2_MAX_NEWTON)) {
-    return OdeStepResult { tNext: t, dtNext: dt * 0.5, errNorm: inf, accepted: false };
-  }
-
-  // Prepare stage 2 base state: yBase = y + (1 - gamma) * dt * k1.
-  let omGH = SDIRK2_OM_GAMMA * dt;
-  for (let i: isize = 0; i < n; i += 1) {
-    aux[i] = y[i] + omGH * k1[i];
-    k2[i] = k1[i];
-  }
-
-  // Stage 2: k2 = f(t + dt, yBase + gamma*dt*k2), reusing LU factors of W.
-  if (!solveSdirk2Stage(f, t + dt, aux, gH, dt, k2, yTmp, fTmp, res, delta, w, piv, n, rtol, atol, SDIRK2_MAX_NEWTON)) {
-    // Refresh Jacobian once at stage 2 guess and retry.
-    for (let i: isize = 0; i < n; i += 1) {
-      res[i] = aux[i] + gH * k2[i];
-    }
-    f(t + dt, res, delta);
-    if (!buildSdirk2Matrix(f, t + dt, res, delta, gH, yTmp, fTmp, w, piv, n)) {
+    // Stage 1: k1 = f(t + gamma*dt, y + gamma*dt*k1).
+    if (!solveSdirk2Stage(f, t + gH, y, gH, dt, k1, yTmp, fTmp, res, delta, w, piv, n, rtol, atol, SDIRK2_MAX_NEWTON)) {
       return OdeStepResult { tNext: t, dtNext: dt * 0.5, errNorm: inf, accepted: false };
     }
-    if (!solveSdirk2Stage(f, t + dt, aux, gH, dt, k2, yTmp, fTmp, res, delta, w, piv, n, rtol, atol, 8)) {
-      return OdeStepResult { tNext: t, dtNext: dt * 0.5, errNorm: inf, accepted: false };
-    }
-  }
 
-  // 2nd-order candidate and embedded error estimate: err = dt * (0.5 - gamma) * (k1 - k2).
-  let errSumSq = 0.0;
-  let stateFinite = true;
-  for (let i: isize = 0; i < n; i += 1) {
-    let yNew = aux[i] + gH * k2[i];
-    if (!isFiniteOdeExt(yNew) || !isFiniteOdeExt(k1[i]) || !isFiniteOdeExt(k2[i])) {
-      stateFinite = false;
-      break;
-    }
-    yTmp[i] = yNew;
-    let err = dt * SDIRK2_ERR_COEFF * (k1[i] - k2[i]);
-    let scale = atol + rtol * max(abs(y[i]), abs(yNew));
-    if (scale <= 0.0) {
-      stateFinite = false;
-      break;
-    }
-    let ratio = err / scale;
-    errSumSq += ratio * ratio;
-  }
-
-  let errNorm = sqrt(errSumSq / (n as f64));
-  let valid = stateFinite && isFiniteOdeExt(errNorm);
-  let accepted = valid && errNorm <= 1.0;
-
-  let factor = MIN_SCALE;
-  if (valid) {
-    if (errNorm == 0.0) {
-      factor = MAX_SCALE;
-    } else {
-      let raw = SAFETY * pow(errNorm, -0.5);
-      factor = min(MAX_SCALE, max(MIN_SCALE, raw));
-    }
-  }
-
-  if (accepted) {
+    // Prepare stage 2 base state: yBase = y + (1 - gamma) * dt * k1.
+    let omGH = SDIRK2_OM_GAMMA * dt;
     for (let i: isize = 0; i < n; i += 1) {
-      yOut[i] = yTmp[i];
+      aux[i] = y[i] + omGH * k1[i];
+      k2[i] = k1[i];
     }
-    return OdeStepResult { tNext: t + dt, dtNext: dt * factor, errNorm: errNorm, accepted: true };
+
+    // Stage 2: k2 = f(t + dt, yBase + gamma*dt*k2), reusing LU factors of W.
+    if (!solveSdirk2Stage(f, t + dt, aux, gH, dt, k2, yTmp, fTmp, res, delta, w, piv, n, rtol, atol, SDIRK2_MAX_NEWTON)) {
+      // Refresh Jacobian once at stage 2 guess and retry.
+      for (let i: isize = 0; i < n; i += 1) {
+        res[i] = aux[i] + gH * k2[i];
+      }
+      f(t + dt, res, delta);
+      if (!buildSdirk2Matrix(f, t + dt, res, delta, gH, yTmp, fTmp, w, piv, n)) {
+        return OdeStepResult { tNext: t, dtNext: dt * 0.5, errNorm: inf, accepted: false };
+      }
+      if (!solveSdirk2Stage(f, t + dt, aux, gH, dt, k2, yTmp, fTmp, res, delta, w, piv, n, rtol, atol, 8)) {
+        return OdeStepResult { tNext: t, dtNext: dt * 0.5, errNorm: inf, accepted: false };
+      }
+    }
+
+    // 2nd-order candidate and embedded error estimate: err = dt * (0.5 - gamma) * (k1 - k2).
+    let errSumSq = 0.0;
+    let stateFinite = true;
+    for (let i: isize = 0; i < n; i += 1) {
+      let yNew = aux[i] + gH * k2[i];
+      if (!isFiniteOdeExt(yNew) || !isFiniteOdeExt(k1[i]) || !isFiniteOdeExt(k2[i])) {
+        stateFinite = false;
+        break;
+      }
+      yTmp[i] = yNew;
+      let err = dt * SDIRK2_ERR_COEFF * (k1[i] - k2[i]);
+      let scale = atol + rtol * max(abs(y[i]), abs(yNew));
+      if (scale <= 0.0) {
+        stateFinite = false;
+        break;
+      }
+      let ratio = err / scale;
+      errSumSq += ratio * ratio;
+    }
+
+    let errNorm = sqrt(errSumSq / (n as f64));
+    let valid = stateFinite && isFiniteOdeExt(errNorm);
+    let accepted = valid && errNorm <= 1.0;
+
+    let factor = MIN_SCALE;
+    if (valid) {
+      if (errNorm == 0.0) {
+        factor = MAX_SCALE;
+      } else {
+        let raw = SAFETY * pow(errNorm, -0.5);
+        factor = min(MAX_SCALE, max(MIN_SCALE, raw));
+      }
+    }
+
+    if (accepted) {
+      for (let i: isize = 0; i < n; i += 1) {
+        yOut[i] = yTmp[i];
+      }
+      return OdeStepResult { tNext: t + dt, dtNext: dt * factor, errNorm: errNorm, accepted: true };
+    }
+    return OdeStepResult { tNext: t, dtNext: dt * factor, errNorm: errNorm, accepted: false };
   }
-  return OdeStepResult { tNext: t, dtNext: dt * factor, errNorm: errNorm, accepted: false };
 }
 
 // In-place adaptive L-stable Alexander SDIRK2 integrator from `t0` to `tEnd`.
@@ -641,9 +655,11 @@ export function sdirk2Integrate(
   ) {
     return OdeIntegrateResult { tEnd: t0, steps: 0, rejected: 0, converged: false };
   }
-  for (let i: isize = 0; i < n; i += 1) {
-    if (!isFiniteOdeExt(y[i])) {
-      return OdeIntegrateResult { tEnd: t0, steps: 0, rejected: 0, converged: false };
+  unsafe {
+    for (let i: isize = 0; i < n; i += 1) {
+      if (!isFiniteOdeExt(y[i])) {
+        return OdeIntegrateResult { tEnd: t0, steps: 0, rejected: 0, converged: false };
+      }
     }
   }
   if (t0 == tEnd) {

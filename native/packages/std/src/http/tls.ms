@@ -46,14 +46,36 @@ export struct TlsRecord {
   bytesConsumed: isize;
 }
 
+function byteAt(p: u8*, offset: isize): u8 {
+  unsafe {
+    return p[offset];
+  }
+}
+
+function ptrAdd(p: u8*, off: isize): u8* {
+  unsafe {
+    return ((p as usize) + (off as usize)) as u8*;
+  }
+}
+
+function allocBytes(n: usize): u8* {
+  unsafe {
+    return alloc(n) as u8*;
+  }
+}
+
 function readU16BE(p: u8*, offset: isize): i32 {
-  return ((p[offset] as i32) << 8) | (p[offset + 1] as i32);
+  unsafe {
+    return ((p[offset] as i32) << 8) | (p[offset + 1] as i32);
+  }
 }
 
 function readU24BE(p: u8*, offset: isize): isize {
-  return (((p[offset] as i32) << 16)
-    | ((p[offset + 1] as i32) << 8)
-    | (p[offset + 2] as i32)) as isize;
+  unsafe {
+    return (((p[offset] as i32) << 16)
+      | ((p[offset + 1] as i32) << 8)
+      | (p[offset + 2] as i32)) as isize;
+  }
 }
 
 function writeU16BE(buf: ByteBuffer, v: i32): void {
@@ -93,7 +115,7 @@ export function decodeTlsRecord(data: u8*, len: isize): TlsRecord throws Error {
   if ((data as usize) == 0 || len < TLS_RECORD_HEADER_SIZE) {
     throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated record header" as u8*);
   }
-  let contentType = data[0] as i32;
+  let contentType = byteAt(data, 0) as i32;
   let legacyVersion = readU16BE(data, 1);
   let recLen = readU16BE(data, 3) as isize;
   if (recLen > TLS_MAX_CIPHERTEXT_SIZE) {
@@ -104,7 +126,7 @@ export function decodeTlsRecord(data: u8*, len: isize): TlsRecord throws Error {
   }
   let payload = new ByteBuffer(recLen);
   if (recLen > 0) {
-    payload.writeBytes(((data as usize) + (TLS_RECORD_HEADER_SIZE as usize)) as u8*, recLen);
+    payload.writeBytes(ptrAdd(data, TLS_RECORD_HEADER_SIZE), recLen);
   }
   return TlsRecord {
     contentType: contentType,
@@ -180,14 +202,16 @@ export class TlsKeySchedule {
 
 function buildRecordNonce(iv12: u8*, seq: u64, nonceOut12: u8*): void {
   copyBytes(nonceOut12 as usize, iv12 as usize, 12);
-  nonceOut12[4] = nonceOut12[4] ^ (((seq >> (56 as u64)) & (0xff as u64)) as u8);
-  nonceOut12[5] = nonceOut12[5] ^ (((seq >> (48 as u64)) & (0xff as u64)) as u8);
-  nonceOut12[6] = nonceOut12[6] ^ (((seq >> (40 as u64)) & (0xff as u64)) as u8);
-  nonceOut12[7] = nonceOut12[7] ^ (((seq >> (32 as u64)) & (0xff as u64)) as u8);
-  nonceOut12[8] = nonceOut12[8] ^ (((seq >> (24 as u64)) & (0xff as u64)) as u8);
-  nonceOut12[9] = nonceOut12[9] ^ (((seq >> (16 as u64)) & (0xff as u64)) as u8);
-  nonceOut12[10] = nonceOut12[10] ^ (((seq >> (8 as u64)) & (0xff as u64)) as u8);
-  nonceOut12[11] = nonceOut12[11] ^ ((seq & (0xff as u64)) as u8);
+  unsafe {
+    nonceOut12[4] = nonceOut12[4] ^ (((seq >> (56 as u64)) & (0xff as u64)) as u8);
+    nonceOut12[5] = nonceOut12[5] ^ (((seq >> (48 as u64)) & (0xff as u64)) as u8);
+    nonceOut12[6] = nonceOut12[6] ^ (((seq >> (40 as u64)) & (0xff as u64)) as u8);
+    nonceOut12[7] = nonceOut12[7] ^ (((seq >> (32 as u64)) & (0xff as u64)) as u8);
+    nonceOut12[8] = nonceOut12[8] ^ (((seq >> (24 as u64)) & (0xff as u64)) as u8);
+    nonceOut12[9] = nonceOut12[9] ^ (((seq >> (16 as u64)) & (0xff as u64)) as u8);
+    nonceOut12[10] = nonceOut12[10] ^ (((seq >> (8 as u64)) & (0xff as u64)) as u8);
+    nonceOut12[11] = nonceOut12[11] ^ ((seq & (0xff as u64)) as u8);
+  }
 }
 
 export class TlsRecordCipher {
@@ -198,7 +222,7 @@ export class TlsRecordCipher {
 
   constructor(key32: u8*, iv12: u8*) {
     this.cipher = new ChaCha20Poly1305(key32);
-    this.iv = alloc(12) as u8*;
+    this.iv = allocBytes(12);
     if ((iv12 as usize) != 0) {
       copyBytes(this.iv as usize, iv12 as usize, 12);
     }
@@ -241,10 +265,10 @@ export class TlsRecordCipher {
       inner.writeByte(0);
     }
 
-    let nonce = alloc(12) as u8*;
+    let nonce = allocBytes(12);
     buildRecordNonce(this.iv, this.seq, nonce);
-    let ctOut = alloc(innerLen as usize) as u8*;
-    let tagOut = alloc(TLS_AEAD_TAG_SIZE as usize) as u8*;
+    let ctOut = allocBytes(innerLen as usize);
+    let tagOut = allocBytes(TLS_AEAD_TAG_SIZE as usize);
     this.cipher.seal(nonce, out.data, TLS_RECORD_HEADER_SIZE, inner.data, innerLen, ctOut, tagOut);
     memZeroize(inner.data, innerLen);
     memZeroize(nonce, 12);
@@ -271,10 +295,10 @@ export class TlsRecordCipher {
     }
 
     let innerLen = rec.payload.len - TLS_AEAD_TAG_SIZE;
-    let tagPtr = ((rec.payload.data as usize) + (innerLen as usize)) as u8*;
-    let nonce = alloc(12) as u8*;
+    let tagPtr = ptrAdd(rec.payload.data, innerLen);
+    let nonce = allocBytes(12);
     buildRecordNonce(this.iv, this.seq, nonce);
-    let plainOut = alloc(innerLen as usize) as u8*;
+    let plainOut = allocBytes(innerLen as usize);
 
     let ok = this.cipher.open(
       nonce,
@@ -295,7 +319,7 @@ export class TlsRecordCipher {
 
     // RFC 8446 §5.4: strip trailing zero padding bytes to locate inner content type.
     let endIdx = innerLen - 1;
-    while (endIdx >= 0 && plainOut[endIdx] == 0u8) {
+    while (endIdx >= 0 && byteAt(plainOut, endIdx) == 0u8) {
       endIdx -= 1;
     }
     if (endIdx < 0) {
@@ -303,7 +327,7 @@ export class TlsRecordCipher {
       throw httpErr(ErrorKind.InvalidInput, "tls: missing inner content type" as u8*);
     }
 
-    let innerType = plainOut[endIdx] as i32;
+    let innerType = byteAt(plainOut, endIdx) as i32;
     let payload = new ByteBuffer(endIdx);
     if (endIdx > 0) {
       payload.writeBytes(plainOut, endIdx);
@@ -391,7 +415,7 @@ export struct TlsClientHello {
     if ((data as usize) == 0 || len < 4) {
       throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated ClientHello header" as u8*);
     }
-    if (data[0] != 1u8) {
+    if (byteAt(data, 0) != 1u8) {
       throw httpErr(ErrorKind.InvalidInput, "tls: expected ClientHello handshake message" as u8*);
     }
     let bodyLen = readU24BE(data, 1);
@@ -411,11 +435,11 @@ export struct TlsClientHello {
     pos += 2;
 
     let random = new ByteBuffer(32);
-    random.writeBytes(((data as usize) + (pos as usize)) as u8*, 32);
+    random.writeBytes(ptrAdd(data, pos), 32);
     pos += 32;
 
     // legacy_session_id
-    let sidLen = data[pos] as isize;
+    let sidLen = byteAt(data, pos) as isize;
     pos += 1;
     if (pos + sidLen > end) {
       throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated ClientHello session_id" as u8*);
@@ -437,7 +461,7 @@ export struct TlsClientHello {
     if (pos + 1 > end) {
       throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated ClientHello compression_methods" as u8*);
     }
-    let cmLen = data[pos] as isize;
+    let cmLen = byteAt(data, pos) as isize;
     pos += 1;
     if (cmLen < 1 || pos + cmLen > end) {
       throw httpErr(ErrorKind.InvalidInput, "tls: invalid ClientHello compression_methods" as u8*);
@@ -471,7 +495,7 @@ export struct TlsClientHello {
             let sp = pos + 2;
             let listEnd = sp + listLen;
             while (sp + 3 <= listEnd) {
-              let nameType = data[sp] as i32;
+              let nameType = byteAt(data, sp) as i32;
               let nameLen = readU16BE(data, sp + 1) as isize;
               sp += 3;
               if (sp + nameLen > listEnd) {
@@ -480,7 +504,7 @@ export struct TlsClientHello {
               if (nameType == 0) {
                 let sniBuf = new ByteBuffer(nameLen);
                 if (nameLen > 0) {
-                  sniBuf.writeBytes(((data as usize) + (sp as usize)) as u8*, nameLen);
+                  sniBuf.writeBytes(ptrAdd(data, sp), nameLen);
                 }
                 serverName = sniBuf.toView();
                 break;
@@ -519,22 +543,22 @@ function copySecretBuffer(src32: u8*): ByteBuffer {
 function isAllZero32(p: u8*): bool {
   let acc: i32 = 0;
   for (let i: isize = 0; i < 32; i += 1) {
-    acc = acc | (p[i] as i32);
+    acc = acc | (byteAt(p, i) as i32);
   }
   return acc == 0;
 }
 
 function makeDummyCipher(): TlsRecordCipher {
-  let zKey = alloc(32) as u8*;
-  let zIv = alloc(12) as u8*;
+  let zKey = allocBytes(32);
+  let zIv = allocBytes(12);
   zeroBytes(zKey as usize, 32);
   zeroBytes(zIv as usize, 12);
   return new TlsRecordCipher(zKey, zIv);
 }
 
 function makeCipherFromTrafficSecret(trafficSecret32: u8*): TlsRecordCipher throws Error {
-  let key = alloc(32) as u8*;
-  let iv = alloc(12) as u8*;
+  let key = allocBytes(32);
+  let iv = allocBytes(12);
   let ok = TlsKeySchedule.trafficKeyIv(trafficSecret32, key, iv);
   if (!ok) {
     memZeroize(key, 32);
@@ -559,15 +583,15 @@ function deriveHandshakeTrafficSecrets(
   cHsTrafficOut32: u8*,
   sHsTrafficOut32: u8*
 ): void throws Error {
-  let zeros = alloc(32) as u8*;
+  let zeros = allocBytes(32);
   zeroBytes(zeros as usize, 32);
-  let earlySecret = alloc(32) as u8*;
+  let earlySecret = allocBytes(32);
   TlsKeySchedule.extract(zeros, 32, zeros, 32, earlySecret);
 
-  let emptyHash = alloc(32) as u8*;
+  let emptyHash = allocBytes(32);
   computeEmptySha256(emptyHash);
 
-  let derivedEarly = alloc(32) as u8*;
+  let derivedEarly = allocBytes(32);
   let ok1 = TlsKeySchedule.deriveSecret(earlySecret, String.fromCString("derived" as usize), emptyHash, derivedEarly);
   TlsKeySchedule.extract(derivedEarly, 32, sharedSecret32, 32, hsSecretOut32);
 
@@ -589,15 +613,15 @@ function deriveAppTrafficSecrets(
   cAppTrafficOut32: u8*,
   sAppTrafficOut32: u8*
 ): void throws Error {
-  let zeros = alloc(32) as u8*;
+  let zeros = allocBytes(32);
   zeroBytes(zeros as usize, 32);
-  let emptyHash = alloc(32) as u8*;
+  let emptyHash = allocBytes(32);
   computeEmptySha256(emptyHash);
 
-  let derivedHs = alloc(32) as u8*;
+  let derivedHs = allocBytes(32);
   let ok1 = TlsKeySchedule.deriveSecret(hsSecret32, String.fromCString("derived" as usize), emptyHash, derivedHs);
 
-  let masterSecret = alloc(32) as u8*;
+  let masterSecret = allocBytes(32);
   TlsKeySchedule.extract(derivedHs, 32, zeros, 32, masterSecret);
 
   let ok2 = TlsKeySchedule.deriveSecret(masterSecret, String.fromCString("c ap traffic" as usize), thServerFinished32, cAppTrafficOut32);
@@ -613,7 +637,7 @@ function deriveAppTrafficSecrets(
 }
 
 function computeFinishedVerifyData(trafficSecret32: u8*, transcriptHash32: u8*, out32: u8*): void throws Error {
-  let finishedKey = alloc(32) as u8*;
+  let finishedKey = allocBytes(32);
   let ok = TlsKeySchedule.hkdfExpandLabel(
     trafficSecret32,
     String.fromCString("finished" as usize),
@@ -642,14 +666,14 @@ function parseFinishedMessage(data: u8*, len: isize): u8* throws Error {
   if ((data as usize) == 0 || len < 4) {
     throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated Finished header" as u8*);
   }
-  if (data[0] != (TLS_HS_FINISHED as u8)) {
+  if (byteAt(data, 0) != (TLS_HS_FINISHED as u8)) {
     throw httpErr(ErrorKind.InvalidInput, "tls: expected Finished handshake message" as u8*);
   }
   let bodyLen = readU24BE(data, 1);
   if (bodyLen != 32 || len != 36) {
     throw httpErr(ErrorKind.InvalidInput, "tls: invalid Finished message length" as u8*);
   }
-  return ((data as usize) + 4) as u8*;
+  return ptrAdd(data, 4);
 }
 
 function encodeClientHelloWithKeyShare(hello: TlsClientHello, clientKeyShare32: u8*): ByteBuffer throws Error {
@@ -705,7 +729,7 @@ function encodeClientHelloWithKeyShare(hello: TlsClientHello, clientKeyShare32: 
 }
 
 function extractClientHelloKeyShare(data: u8*, len: isize): ByteBuffer throws Error {
-  if ((data as usize) == 0 || len < 4 || data[0] != (TLS_HS_CLIENT_HELLO as u8)) {
+  if ((data as usize) == 0 || len < 4 || byteAt(data, 0) != (TLS_HS_CLIENT_HELLO as u8)) {
     throw httpErr(ErrorKind.InvalidInput, "tls: expected ClientHello handshake message" as u8*);
   }
   let bodyLen = readU24BE(data, 1);
@@ -716,13 +740,13 @@ function extractClientHelloKeyShare(data: u8*, len: isize): ByteBuffer throws Er
   let pos: isize = 4 + 2 + 32; // legacy_version + random
   if (pos >= end) throw httpErr(ErrorKind.UnexpectedEof, "tls: ClientHello too short" as u8*);
 
-  let sidLen = data[pos] as isize;
+  let sidLen = byteAt(data, pos) as isize;
   pos += 1 + sidLen;
   if (pos + 2 > end) throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated ClientHello cipher_suites" as u8*);
   let csLen = readU16BE(data, pos) as isize;
   pos += 2 + csLen;
   if (pos + 1 > end) throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated ClientHello compression_methods" as u8*);
-  let cmLen = data[pos] as isize;
+  let cmLen = byteAt(data, pos) as isize;
   pos += 1 + cmLen;
   if (pos + 2 > end) throw httpErr(ErrorKind.InvalidInput, "tls: ClientHello missing extensions" as u8*);
 
@@ -741,7 +765,7 @@ function extractClientHelloKeyShare(data: u8*, len: isize): ByteBuffer throws Er
     if (pos + extLen > extsEnd) throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated ClientHello extension body" as u8*);
 
     if (extType == TLS_EXT_SUPPORTED_VERSIONS && extLen >= 3) {
-      let listLen = data[pos] as isize;
+      let listLen = byteAt(data, pos) as isize;
       if (1 + listLen <= extLen && (listLen & 1) == 0) {
         let vp = pos + 1;
         let vEnd = vp + listLen;
@@ -768,7 +792,7 @@ function extractClientHelloKeyShare(data: u8*, len: isize): ByteBuffer throws Er
         }
         if (group == TLS_GROUP_X25519 && kLen == 32) {
           let ks = new ByteBuffer(32);
-          ks.writeBytes(((data as usize) + (kp as usize)) as u8*, 32);
+          ks.writeBytes(ptrAdd(data, kp), 32);
           keyShare = ks;
         }
         kp += kLen;
@@ -840,7 +864,7 @@ export struct TlsServerHello {
     if ((data as usize) == 0 || len < 4) {
       throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated ServerHello header" as u8*);
     }
-    if (data[0] != (TLS_HS_SERVER_HELLO as u8)) {
+    if (byteAt(data, 0) != (TLS_HS_SERVER_HELLO as u8)) {
       throw httpErr(ErrorKind.InvalidInput, "tls: expected ServerHello handshake message" as u8*);
     }
     let bodyLen = readU24BE(data, 1);
@@ -860,10 +884,10 @@ export struct TlsServerHello {
     pos += 2;
 
     let random = new ByteBuffer(32);
-    random.writeBytes(((data as usize) + (pos as usize)) as u8*, 32);
+    random.writeBytes(ptrAdd(data, pos), 32);
     pos += 32;
 
-    let sidLen = data[pos] as isize;
+    let sidLen = byteAt(data, pos) as isize;
     pos += 1;
     if (pos + sidLen > end) {
       throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated ServerHello session_id_echo" as u8*);
@@ -875,7 +899,7 @@ export struct TlsServerHello {
     }
     let cipherSuite = readU16BE(data, pos);
     pos += 2;
-    let compression = data[pos] as i32;
+    let compression = byteAt(data, pos) as i32;
     pos += 1;
     if (compression != 0) {
       throw httpErr(ErrorKind.InvalidInput, "tls: invalid ServerHello compression method" as u8*);
@@ -921,7 +945,7 @@ export struct TlsServerHello {
           throw httpErr(ErrorKind.InvalidInput, "tls: unsupported ServerHello key_share" as u8*);
         }
         let ks = new ByteBuffer(32);
-        ks.writeBytes(((data as usize) + (pos as usize) + 4) as u8*, 32);
+        ks.writeBytes(ptrAdd(data, pos + 4), 32);
         serverKeyShare = ks;
       }
       pos += extLen;
@@ -988,7 +1012,7 @@ export class TlsHandshakeTranscript {
 
   currentHashBuffer(): ByteBuffer {
     let out = new ByteBuffer(32);
-    let tmp = alloc(32) as u8*;
+    let tmp = allocBytes(32);
     this.hasher.finalize(tmp);
     out.writeBytes(tmp, 32);
     return out;
@@ -1016,8 +1040,8 @@ export class TlsClientHandshake {
 
   constructor(privateKey32: u8*, clientRandom32: u8*, serverName: String) {
     this.state = 0;
-    this.privKey = alloc(32) as u8*;
-    this.pubKey = alloc(32) as u8*;
+    this.privKey = allocBytes(32);
+    this.pubKey = allocBytes(32);
     if ((privateKey32 as usize) != 0) {
       copyBytes(this.privKey as usize, privateKey32 as usize, 32);
     } else {
@@ -1034,11 +1058,11 @@ export class TlsClientHandshake {
     this.serverName = serverName;
     this.transcript = new TlsHandshakeTranscript();
 
-    this.hsSecret = alloc(32) as u8*;
-    this.cHsTraffic = alloc(32) as u8*;
-    this.sHsTraffic = alloc(32) as u8*;
-    this.cAppTraffic = alloc(32) as u8*;
-    this.sAppTraffic = alloc(32) as u8*;
+    this.hsSecret = allocBytes(32);
+    this.cHsTraffic = allocBytes(32);
+    this.sHsTraffic = allocBytes(32);
+    this.cAppTraffic = allocBytes(32);
+    this.sAppTraffic = allocBytes(32);
     zeroBytes(this.hsSecret as usize, 32);
     zeroBytes(this.cHsTraffic as usize, 32);
     zeroBytes(this.sHsTraffic as usize, 32);
@@ -1078,7 +1102,7 @@ export class TlsClientHandshake {
       throw httpErr(ErrorKind.InvalidInput, "tls: unsupported cipher suite" as u8*);
     }
 
-    let shared = alloc(32) as u8*;
+    let shared = allocBytes(32);
     x25519(this.privKey, sh.serverKeyShare.data, shared);
     if (isAllZero32(shared)) {
       memZeroize(shared, 32);
@@ -1086,7 +1110,7 @@ export class TlsClientHandshake {
     }
 
     this.transcript.updateBuffer(decoded.payload);
-    let thSh = alloc(32) as u8*;
+    let thSh = allocBytes(32);
     this.transcript.currentHash(thSh);
 
     deriveHandshakeTrafficSecrets(shared, thSh, this.hsSecret, this.cHsTraffic, this.sHsTraffic);
@@ -1107,7 +1131,7 @@ export class TlsClientHandshake {
     if (plain.contentType != (TlsContentType.Handshake as i32) || plain.bytesConsumed != rec.len) {
       throw httpErr(ErrorKind.InvalidInput, "tls: invalid EncryptedExtensions record" as u8*);
     }
-    if (plain.payload.len < 6 || plain.payload.data[0] != (TLS_HS_ENCRYPTED_EXTENSIONS as u8)) {
+    if (plain.payload.len < 6 || byteAt(plain.payload.data, 0) != (TLS_HS_ENCRYPTED_EXTENSIONS as u8)) {
       throw httpErr(ErrorKind.InvalidInput, "tls: expected EncryptedExtensions handshake message" as u8*);
     }
     let bodyLen = readU24BE(plain.payload.data, 1);
@@ -1132,8 +1156,8 @@ export class TlsClientHandshake {
     }
     let recvVerify = parseFinishedMessage(plain.payload.data, plain.payload.len);
 
-    let thBefore = alloc(32) as u8*;
-    let expectedVerify = alloc(32) as u8*;
+    let thBefore = allocBytes(32);
+    let expectedVerify = allocBytes(32);
     this.transcript.currentHash(thBefore);
     computeFinishedVerifyData(this.sHsTraffic, thBefore, expectedVerify);
     memZeroize(thBefore, 32);
@@ -1145,7 +1169,7 @@ export class TlsClientHandshake {
     }
 
     this.transcript.updateBuffer(plain.payload);
-    let thAfter = alloc(32) as u8*;
+    let thAfter = allocBytes(32);
     this.transcript.currentHash(thAfter);
     deriveAppTrafficSecrets(this.hsSecret, thAfter, this.cAppTraffic, this.sAppTraffic);
     memZeroize(thAfter, 32);
@@ -1160,8 +1184,8 @@ export class TlsClientHandshake {
     if (this.state != 4) {
       throw httpErr(ErrorKind.InvalidInput, "tls: cannot build ClientFinished in current state" as u8*);
     }
-    let thBefore = alloc(32) as u8*;
-    let verifyData = alloc(32) as u8*;
+    let thBefore = allocBytes(32);
+    let verifyData = allocBytes(32);
     this.transcript.currentHash(thBefore);
     computeFinishedVerifyData(this.cHsTraffic, thBefore, verifyData);
     memZeroize(thBefore, 32);
@@ -1259,8 +1283,8 @@ export class TlsServerHandshake {
 
   constructor(privateKey32: u8*, serverRandom32: u8*) {
     this.state = 0;
-    this.privKey = alloc(32) as u8*;
-    this.pubKey = alloc(32) as u8*;
+    this.privKey = allocBytes(32);
+    this.pubKey = allocBytes(32);
     if ((privateKey32 as usize) != 0) {
       copyBytes(this.privKey as usize, privateKey32 as usize, 32);
     } else {
@@ -1278,11 +1302,11 @@ export class TlsServerHandshake {
     this.peerServerName = String.new(0, 0);
     this.transcript = new TlsHandshakeTranscript();
 
-    this.hsSecret = alloc(32) as u8*;
-    this.cHsTraffic = alloc(32) as u8*;
-    this.sHsTraffic = alloc(32) as u8*;
-    this.cAppTraffic = alloc(32) as u8*;
-    this.sAppTraffic = alloc(32) as u8*;
+    this.hsSecret = allocBytes(32);
+    this.cHsTraffic = allocBytes(32);
+    this.sHsTraffic = allocBytes(32);
+    this.cAppTraffic = allocBytes(32);
+    this.sAppTraffic = allocBytes(32);
     zeroBytes(this.hsSecret as usize, 32);
     zeroBytes(this.cHsTraffic as usize, 32);
     zeroBytes(this.sHsTraffic as usize, 32);
@@ -1322,7 +1346,7 @@ export class TlsServerHandshake {
     let sh = TlsServerHello.new(this.serverRandom, ks, TLS_CHACHA20_POLY1305_SHA256);
     let msg = sh.encode();
 
-    let shared = alloc(32) as u8*;
+    let shared = allocBytes(32);
     x25519(this.privKey, this.peerKeyShare.data, shared);
     if (isAllZero32(shared)) {
       memZeroize(shared, 32);
@@ -1330,7 +1354,7 @@ export class TlsServerHandshake {
     }
 
     this.transcript.updateBuffer(msg);
-    let thSh = alloc(32) as u8*;
+    let thSh = allocBytes(32);
     this.transcript.currentHash(thSh);
 
     deriveHandshakeTrafficSecrets(shared, thSh, this.hsSecret, this.cHsTraffic, this.sHsTraffic);
@@ -1362,8 +1386,8 @@ export class TlsServerHandshake {
     if (this.state != 3) {
       throw httpErr(ErrorKind.InvalidInput, "tls: cannot build ServerFinished in current state" as u8*);
     }
-    let thBefore = alloc(32) as u8*;
-    let verifyData = alloc(32) as u8*;
+    let thBefore = allocBytes(32);
+    let verifyData = allocBytes(32);
     this.transcript.currentHash(thBefore);
     computeFinishedVerifyData(this.sHsTraffic, thBefore, verifyData);
     memZeroize(thBefore, 32);
@@ -1373,7 +1397,7 @@ export class TlsServerHandshake {
     let rec = this.sHsCipher.sealRecord(TlsContentType.Handshake, msg.data, msg.len);
 
     this.transcript.updateBuffer(msg);
-    let thAfter = alloc(32) as u8*;
+    let thAfter = allocBytes(32);
     this.transcript.currentHash(thAfter);
     deriveAppTrafficSecrets(this.hsSecret, thAfter, this.cAppTraffic, this.sAppTraffic);
     memZeroize(thAfter, 32);
@@ -1395,8 +1419,8 @@ export class TlsServerHandshake {
     }
     let recvVerify = parseFinishedMessage(plain.payload.data, plain.payload.len);
 
-    let thBefore = alloc(32) as u8*;
-    let expectedVerify = alloc(32) as u8*;
+    let thBefore = allocBytes(32);
+    let expectedVerify = allocBytes(32);
     this.transcript.currentHash(thBefore);
     computeFinishedVerifyData(this.cHsTraffic, thBefore, expectedVerify);
     memZeroize(thBefore, 32);
@@ -1474,7 +1498,7 @@ export class TlsServerHandshake {
 function writeAllStream(out: OutputStream, data: u8*, len: isize): void throws Error {
   let sent: isize = 0;
   while (sent < len) {
-    let n = out.write(((data as usize) + (sent as usize)) as u8*, (len - sent) as usize);
+    let n = out.write(ptrAdd(data, sent), (len - sent) as usize);
     if (n <= 0) {
       throw httpErr(ErrorKind.BrokenPipe, "tls: short write on transport stream" as u8*);
     }
@@ -1483,7 +1507,7 @@ function writeAllStream(out: OutputStream, data: u8*, len: isize): void throws E
 }
 
 function readTlsRecordOrEof(inp: InputStream): ByteBuffer? throws Error {
-  let hdr = alloc(TLS_RECORD_HEADER_SIZE as usize) as u8*;
+  let hdr = allocBytes(TLS_RECORD_HEADER_SIZE as usize);
   let first = inp.read(hdr, TLS_RECORD_HEADER_SIZE as usize);
   if (first < 0) {
     throw httpErr(ErrorKind.UnexpectedEof, "tls: transport read failed" as u8*);
@@ -1493,7 +1517,7 @@ function readTlsRecordOrEof(inp: InputStream): ByteBuffer? throws Error {
   }
   let done: isize = first as isize;
   while (done < TLS_RECORD_HEADER_SIZE) {
-    let n = inp.read(((hdr as usize) + (done as usize)) as u8*, (TLS_RECORD_HEADER_SIZE - done) as usize);
+    let n = inp.read(ptrAdd(hdr, done), (TLS_RECORD_HEADER_SIZE - done) as usize);
     if (n <= 0) {
       throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated record header" as u8*);
     }
@@ -1506,7 +1530,7 @@ function readTlsRecordOrEof(inp: InputStream): ByteBuffer? throws Error {
   let out = new ByteBuffer(TLS_RECORD_HEADER_SIZE + recLen);
   out.writeBytes(hdr, TLS_RECORD_HEADER_SIZE);
   if (recLen > 0) {
-    let payload = alloc(recLen as usize) as u8*;
+    let payload = allocBytes(recLen as usize);
     inp.readExact(payload, recLen as usize);
     out.writeBytes(payload, recLen);
   }
@@ -1630,7 +1654,7 @@ export class TlsStream implements InputStream, OutputStream {
       }
       let plain = this.readCipher.openRecord(maybeRec.data, maybeRec.len);
       if (plain.contentType == (TlsContentType.Alert as i32)) {
-        if (plain.payload.len >= 2 && plain.payload.data[1] == 0u8) {
+        if (plain.payload.len >= 2 && byteAt(plain.payload.data, 1) == 0u8) {
           this.closed = true;
           return 0;
         }
@@ -1666,7 +1690,7 @@ export class TlsStream implements InputStream, OutputStream {
       if (chunk > TLS_MAX_PLAINTEXT_SIZE) {
         chunk = TLS_MAX_PLAINTEXT_SIZE;
       }
-      let ptr = ((data as usize) + (sent as usize)) as u8*;
+      let ptr = ptrAdd(data, sent);
       let ct = this.writeCipher.sealRecord(TlsContentType.ApplicationData, ptr, chunk);
       writeAllStream(this.transportOut, ct.data, ct.len);
       sent += chunk;
@@ -1683,9 +1707,11 @@ export class TlsStream implements InputStream, OutputStream {
       return;
     }
     this.closed = true;
-    let alert = alloc(2) as u8*;
-    alert[0] = 1u8; // AlertLevel.warning
-    alert[1] = 0u8; // AlertDescription.close_notify
+    let alert = allocBytes(2);
+    unsafe {
+      alert[0] = 1u8; // AlertLevel.warning
+      alert[1] = 0u8; // AlertDescription.close_notify
+    }
     let ct = this.writeCipher.sealRecord(TlsContentType.Alert, alert, 2) catch (_e) {
       this.readCipher.zeroize();
       this.writeCipher.zeroize();

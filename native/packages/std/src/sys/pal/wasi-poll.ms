@@ -26,28 +26,34 @@ const WASI_CLOCKID_MONOTONIC: i32 = 1;
 const WASI_EBADF: i32 = 8;
 
 function zeroRegion(ptr: usize, len: usize): void {
-  let dst = ptr as u8*;
-  let i: usize = 0;
-  while (i < len) {
-    dst[i] = 0u8;
-    i += 1;
+  unsafe {
+    let dst = ptr as u8*;
+    let i: usize = 0;
+    while (i < len) {
+      dst[i] = 0u8;
+      i += 1;
+    }
   }
 }
 
 function writeFdSubscription(slot: usize, userdata: u64, tag: u8, fd: i32): void {
   zeroRegion(slot, SUB_SIZE);
-  (slot as u64*)[0] = userdata;
-  ((slot + 8) as u8*)[0] = tag;
-  ((slot + 16) as i32*)[0] = fd;
+  unsafe {
+    (slot as u64*)[0] = userdata;
+    ((slot + 8) as u8*)[0] = tag;
+    ((slot + 16) as i32*)[0] = fd;
+  }
 }
 
 function writeClockTimeoutSubscription(slot: usize, userdata: u64, timeoutNs: u64): void {
   zeroRegion(slot, SUB_SIZE);
-  (slot as u64*)[0] = userdata;
-  ((slot + 8) as u8*)[0] = WASI_EVENTTYPE_CLOCK;
-  ((slot + 16) as i32*)[0] = WASI_CLOCKID_MONOTONIC;
-  ((slot + 24) as u64*)[0] = timeoutNs;
-  ((slot + 32) as u64*)[0] = 1 as u64;
+  unsafe {
+    (slot as u64*)[0] = userdata;
+    ((slot + 8) as u8*)[0] = WASI_EVENTTYPE_CLOCK;
+    ((slot + 16) as i32*)[0] = WASI_CLOCKID_MONOTONIC;
+    ((slot + 24) as u64*)[0] = timeoutNs;
+    ((slot + 32) as u64*)[0] = 1 as u64;
+  }
   // flags at offset 40..41 remain 0 (relative timeout).
 }
 
@@ -72,10 +78,12 @@ export function pollFdReadiness(fd: i32, events: i32, timeoutNs: u64): i32 {
   }
   if (nsubs == 0) return 0;
 
-  let err = wasiPollOneoff(SCRATCH_SUBS, SCRATCH_EVENTS, nsubs, SCRATCH_COUNT);
-  if (err != 0) return -err;
-
-  let nevents = (SCRATCH_COUNT as i32*)[0];
+  let nevents: i32 = 0;
+  unsafe {
+    let err = wasiPollOneoff(SCRATCH_SUBS, SCRATCH_EVENTS, nsubs, SCRATCH_COUNT);
+    if (err != 0) return -err;
+    nevents = (SCRATCH_COUNT as i32*)[0];
+  }
   if (nevents <= 0) return 0;
   if (nevents > nsubs) nevents = nsubs;
 
@@ -83,9 +91,13 @@ export function pollFdReadiness(fd: i32, events: i32, timeoutNs: u64): i32 {
   let i: i32 = 0;
   while (i < nevents) {
     let ev = SCRATCH_EVENTS + (i as usize) * EVENT_SIZE;
-    let evBytes = ev as u8*;
-    let evErr = (evBytes[8] as i32) | ((evBytes[9] as i32) << 8);
-    let evType = evBytes[10];
+    let evErr: i32 = 0;
+    let evType: u8 = 0u8;
+    unsafe {
+      let evBytes = ev as u8*;
+      evErr = (evBytes[8] as i32) | ((evBytes[9] as i32) << 8);
+      evType = evBytes[10];
+    }
     if (evType == WASI_EVENTTYPE_FD_READ) {
       ready = ready | POLL_READ;
       if (evErr != 0) ready = ready | POLL_ERROR;

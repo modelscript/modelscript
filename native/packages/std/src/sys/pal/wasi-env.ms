@@ -24,30 +24,38 @@ function reserveEnvironmentBuffer(bytes: usize): usize {
 }
 
 export function countEnvironmentEntries(): i32 {
-  let sizes = SCRATCH_SIZES as i32*;
-  if (wasiEnvironSizesGet(SCRATCH_SIZES, SCRATCH_SIZES + 4) != 0) return 0;
-  return sizes[0];
+  unsafe {
+    let sizes = SCRATCH_SIZES as i32*;
+    if (wasiEnvironSizesGet(SCRATCH_SIZES, SCRATCH_SIZES + 4) != 0) return 0;
+    return sizes[0];
+  }
 }
 
 // Copies entry `index` (`KEY=VALUE`) into `outPtr`, NUL-terminated when it fits.
 // Returns the bytes copied (excluding the terminator), or -1 when the index is out of range.
 export function copyEnvironmentEntry(index: i32, outPtr: usize, maxLen: usize): i32 {
-  let sizes = SCRATCH_SIZES as i32*;
-  if (wasiEnvironSizesGet(SCRATCH_SIZES, SCRATCH_SIZES + 4) != 0) return -1;
-  let count = sizes[0];
-  let bufSize = sizes[1];
+  let count: i32 = 0;
+  let bufSize: i32 = 0;
+  unsafe {
+    let sizes = SCRATCH_SIZES as i32*;
+    if (wasiEnvironSizesGet(SCRATCH_SIZES, SCRATCH_SIZES + 4) != 0) return -1;
+    count = sizes[0];
+    bufSize = sizes[1];
+  }
   if (index < 0 || index >= count) return -1;
   let tableBytes = (count as usize) * 4;
   let base = reserveEnvironmentBuffer(tableBytes + (bufSize as usize) + 8);
   if (base == 0) return -1;
-  if (wasiEnvironGet(base, base + tableBytes) != 0) return -1;
-  let src = ((base as i32*)[index]) as usize as u8*;
-  let dst = outPtr as u8*;
-  let n: usize = 0;
-  while (n < maxLen && src[n] != 0u8) {
-    dst[n] = src[n];
-    n += 1;
+  unsafe {
+    if (wasiEnvironGet(base, base + tableBytes) != 0) return -1;
+    let src = ((base as i32*)[index]) as usize as u8*;
+    let dst = outPtr as u8*;
+    let n: usize = 0;
+    while (n < maxLen && src[n] != 0u8) {
+      dst[n] = src[n];
+      n += 1;
+    }
+    if (n < maxLen) dst[n] = 0u8;
+    return n as i32;
   }
-  if (n < maxLen) dst[n] = 0u8;
-  return n as i32;
 }

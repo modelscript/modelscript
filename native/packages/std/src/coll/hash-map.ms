@@ -63,9 +63,11 @@ function comptimeIsRefType<T>(): bool {
 function initHashMapHeap<K, V>(m: HashMap<K, V>, cap: isize): HashMap<K, V> {
   let kSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<K>() else (sizeof(K) as isize);
   let vSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<V>() else (sizeof(V) as isize);
-  m.states = Heap.allocate(cap) as u8*;
-  m.keys = Heap.allocate(cap * kSz) as K*;
-  m.values = Heap.allocate(cap * vSz) as V*;
+  unsafe {
+    m.states = Heap.allocate(cap) as u8*;
+    m.keys = Heap.allocate(cap * kSz) as K*;
+    m.values = Heap.allocate(cap * vSz) as V*;
+  }
   m.len = 0;
   m.used = 0;
   m.cap = cap;
@@ -110,9 +112,11 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
     let cap = hashTableInitialCap(initCap);
     let kSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<K>() else (sizeof(K) as isize);
     let vSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<V>() else (sizeof(V) as isize);
-    this.states = alloc(cap) as u8*;
-    this.keys = alloc(cap * kSz) as K*;
-    this.values = alloc(cap * vSz) as V*;
+    unsafe {
+      this.states = alloc(cap) as u8*;
+      this.keys = alloc(cap * kSz) as K*;
+      this.values = alloc(cap * vSz) as V*;
+    }
     this.len = 0;
     this.used = 0;
     this.cap = cap;
@@ -137,9 +141,11 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
     let vSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<V>() else (sizeof(V) as isize);
     m.allocator = allocator;
     m.backingHeap = false;
-    m.states = allocator.allocate(cap as usize) as u8*;
-    m.keys = allocator.allocate((cap * kSz) as usize) as K*;
-    m.values = allocator.allocate((cap * vSz) as usize) as V*;
+    unsafe {
+      m.states = allocator.allocate(cap as usize) as u8*;
+      m.keys = allocator.allocate((cap * kSz) as usize) as K*;
+      m.values = allocator.allocate((cap * vSz) as usize) as V*;
+    }
     m.len = 0;
     m.used = 0;
     m.cap = cap;
@@ -164,7 +170,9 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
   }
 
   private readSlotPtr(i: isize): usize {
-    return (this.values as usize*)[i];
+    unsafe {
+      return (this.values as usize*)[i];
+    }
   }
 
   private releasePtr(p: usize): void {
@@ -250,11 +258,13 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
   find(key: K): isize {
     let mask = this.cap - 1;
     let i = (key.hash() & (mask as u64)) as isize;
-    for (let probes: isize = 0; probes < this.cap; probes += 1) {
-      let s = this.states[i];
-      if (s == (SlotState.Empty as u8)) return -1;
-      if (s == (SlotState.Used as u8) && this.keys[i].equals(key)) return i;
-      i = (i + 1) & mask;
+    unsafe {
+      for (let probes: isize = 0; probes < this.cap; probes += 1) {
+        let s = this.states[i];
+        if (s == (SlotState.Empty as u8)) return -1;
+        if (s == (SlotState.Used as u8) && this.keys[i].equals(key)) return i;
+        i = (i + 1) & mask;
+      }
     }
     return -1;
   }
@@ -269,26 +279,30 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
     let kSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<K>() else (sizeof(K) as isize);
     let vSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<V>() else (sizeof(V) as isize);
     let customAlloc = this.allocator;
-    if (customAlloc != null) {
-      this.states = customAlloc.allocate(newCap as usize) as u8*;
-      this.keys = customAlloc.allocate((newCap * kSz) as usize) as K*;
-      this.values = customAlloc.allocate((newCap * vSz) as usize) as V*;
-    } else if (this.backingHeap) {
-      this.states = Heap.allocate(newCap) as u8*;
-      this.keys = Heap.allocate(newCap * kSz) as K*;
-      this.values = Heap.allocate(newCap * vSz) as V*;
-    } else {
-      this.states = alloc(newCap) as u8*;
-      this.keys = alloc(newCap * kSz) as K*;
-      this.values = alloc(newCap * vSz) as V*;
+    unsafe {
+      if (customAlloc != null) {
+        this.states = customAlloc.allocate(newCap as usize) as u8*;
+        this.keys = customAlloc.allocate((newCap * kSz) as usize) as K*;
+        this.values = customAlloc.allocate((newCap * vSz) as usize) as V*;
+      } else if (this.backingHeap) {
+        this.states = Heap.allocate(newCap) as u8*;
+        this.keys = Heap.allocate(newCap * kSz) as K*;
+        this.values = Heap.allocate(newCap * vSz) as V*;
+      } else {
+        this.states = alloc(newCap) as u8*;
+        this.keys = alloc(newCap * kSz) as K*;
+        this.values = alloc(newCap * vSz) as V*;
+      }
     }
     this.cap = newCap;
     this.len = 0;
     this.used = 0;
     this.valOwner = ElemOwner.None;
     this.valDtor = null;
-    for (let i: isize = 0; i < oldCap; i += 1) {
-      if (oldStates[i] == (SlotState.Used as u8)) this.put(oldKeys[i], oldValues[i]);
+    unsafe {
+      for (let i: isize = 0; i < oldCap; i += 1) {
+        if (oldStates[i] == (SlotState.Used as u8)) this.put(oldKeys[i], oldValues[i]);
+      }
     }
     if (customAlloc != null) {
       if ((oldStates as usize) != 0) customAlloc.free(oldStates as usize);
@@ -317,7 +331,9 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
       if (comptimeIsRefType<V>()) {
         if (this.valOwner != ElemOwner.None || this.valDtor != null) {
           let oldPtr = this.readSlotPtr(existing);
-          this.values[existing] = value;
+          unsafe {
+            this.values[existing] = value;
+          }
           let newPtr = this.readSlotPtr(existing);
           if (oldPtr != newPtr) {
             if (this.valOwner == ElemOwner.Rc) {
@@ -329,7 +345,9 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
         }
       } else if (this.valDtor != null) {
         let oldPtr = this.readSlotPtr(existing);
-        this.values[existing] = value;
+        unsafe {
+          this.values[existing] = value;
+        }
         let newPtr = this.readSlotPtr(existing);
         if (oldPtr != newPtr) {
           if (this.valOwner == ElemOwner.Rc) {
@@ -339,16 +357,20 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
         }
         return;
       }
-      this.values[existing] = value;
+      unsafe {
+        this.values[existing] = value;
+      }
       return;
     }
     let mask = this.cap - 1;
     let i = (key.hash() & (mask as u64)) as isize;
-    while (this.states[i] == (SlotState.Used as u8)) i = (i + 1) & mask;
-    if (this.states[i] == (SlotState.Empty as u8)) this.used += 1;
-    this.states[i] = SlotState.Used as u8;
-    this.keys[i] = key;
-    this.values[i] = value;
+    unsafe {
+      while (this.states[i] == (SlotState.Used as u8)) i = (i + 1) & mask;
+      if (this.states[i] == (SlotState.Empty as u8)) this.used += 1;
+      this.states[i] = SlotState.Used as u8;
+      this.keys[i] = key;
+      this.values[i] = value;
+    }
     if (comptimeIsRefType<V>() || this.valDtor != null) {
       if (this.valOwner == ElemOwner.Rc) {
         let newPtr = this.readSlotPtr(i);
@@ -365,13 +387,17 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
   get(key: K): V? {
     let i = this.find(key);
     if (i < 0) return null;
-    return this.values[i];
+    unsafe {
+      return this.values[i];
+    }
   }
 
   getOr(key: K, fallback: V): V {
     let i = this.find(key);
     if (i < 0) return fallback;
-    return this.values[i];
+    unsafe {
+      return this.values[i];
+    }
   }
 
   remove(key: K): bool {
@@ -384,24 +410,28 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
     } else if (this.valDtor != null) {
       this.releaseSlot(i);
     }
-    this.states[i] = SlotState.Deleted as u8;
+    unsafe {
+      this.states[i] = SlotState.Deleted as u8;
+    }
     this.len -= 1;
     return true;
   }
 
   clear(): void {
-    if (comptimeIsRefType<V>()) {
-      if (this.valOwner != ElemOwner.None || this.valDtor != null) {
+    unsafe {
+      if (comptimeIsRefType<V>()) {
+        if (this.valOwner != ElemOwner.None || this.valDtor != null) {
+          for (let i: isize = 0; i < this.cap; i += 1) {
+            if (this.states[i] == (SlotState.Used as u8)) this.releaseSlot(i);
+          }
+        }
+      } else if (this.valDtor != null) {
         for (let i: isize = 0; i < this.cap; i += 1) {
           if (this.states[i] == (SlotState.Used as u8)) this.releaseSlot(i);
         }
       }
-    } else if (this.valDtor != null) {
-      for (let i: isize = 0; i < this.cap; i += 1) {
-        if (this.states[i] == (SlotState.Used as u8)) this.releaseSlot(i);
-      }
+      for (let i: isize = 0; i < this.cap; i += 1) this.states[i] = SlotState.Empty as u8;
     }
-    for (let i: isize = 0; i < this.cap; i += 1) this.states[i] = SlotState.Empty as u8;
     this.len = 0;
     this.used = 0;
   }
@@ -411,15 +441,21 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
   }
 
   slotUsed(i: isize): bool {
-    return this.states[i] == (SlotState.Used as u8);
+    unsafe {
+      return this.states[i] == (SlotState.Used as u8);
+    }
   }
 
   slotKey(i: isize): K {
-    return this.keys[i];
+    unsafe {
+      return this.keys[i];
+    }
   }
 
   slotValue(i: isize): V {
-    return this.values[i];
+    unsafe {
+      return this.values[i];
+    }
   }
 
   // Invokes `f` on each occupied key/value pair.
@@ -490,7 +526,7 @@ export class HashMapIter<K, V> implements Iterator<HashMapEntry<K, V>> {
   }
 
   private advance(): void {
-    while (this.idx < this.map.cap && this.map.states[this.idx] != (SlotState.Used as u8)) {
+    while (this.idx < this.map.cap && !this.map.slotUsed(this.idx)) {
       this.idx += 1;
     }
   }
@@ -501,7 +537,7 @@ export class HashMapIter<K, V> implements Iterator<HashMapEntry<K, V>> {
       return null;
     }
     let i = this.idx;
-    let entry = HashMapEntry<K, V> { key: this.map.keys[i], value: this.map.values[i] };
+    let entry = HashMapEntry<K, V> { key: this.map.slotKey(i), value: this.map.slotValue(i) };
     this.idx = i + 1;
     this.advance();
     return entry;
@@ -519,7 +555,7 @@ export class HashMapKeyIter<K, V> implements Iterator<K> {
   }
 
   private advance(): void {
-    while (this.idx < this.map.cap && this.map.states[this.idx] != (SlotState.Used as u8)) {
+    while (this.idx < this.map.cap && !this.map.slotUsed(this.idx)) {
       this.idx += 1;
     }
   }
@@ -530,7 +566,7 @@ export class HashMapKeyIter<K, V> implements Iterator<K> {
       return null;
     }
     let i = this.idx;
-    let k: K = this.map.keys[i];
+    let k: K = this.map.slotKey(i);
     this.idx = i + 1;
     this.advance();
     return k;
@@ -548,7 +584,7 @@ export class HashMapValueIter<K, V> implements Iterator<V> {
   }
 
   private advance(): void {
-    while (this.idx < this.map.cap && this.map.states[this.idx] != (SlotState.Used as u8)) {
+    while (this.idx < this.map.cap && !this.map.slotUsed(this.idx)) {
       this.idx += 1;
     }
   }
@@ -559,7 +595,7 @@ export class HashMapValueIter<K, V> implements Iterator<V> {
       return null;
     }
     let i = this.idx;
-    let v: V = this.map.values[i];
+    let v: V = this.map.slotValue(i);
     this.idx = i + 1;
     this.advance();
     return v;

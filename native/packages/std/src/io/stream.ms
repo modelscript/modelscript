@@ -29,7 +29,11 @@ export interface InputStream {
   readExact(buffer: u8*, len: usize): i32 throws Error {
     let done: usize = 0;
     while (done < len) {
-      let n = this.read(((buffer as usize) + done) as u8*, len - done);
+      let ptr: u8* = 0 as u8*;
+      unsafe {
+        ptr = ((buffer as usize) + done) as u8*;
+      }
+      let n = this.read(ptr, len - done);
       if (n <= 0) throw Error.new(ErrorKind.UnexpectedEof, 0);
       done += n as usize;
     }
@@ -46,7 +50,11 @@ export interface InputStream {
     let buffer = new ByteBuffer(4096);
     while (true) {
       buffer.ensure(4096);
-      let n = this.read(((buffer.data as usize) + (buffer.len as usize)) as u8*, 4096);
+      let dst: u8* = 0 as u8*;
+      unsafe {
+        dst = ((buffer.data as usize) + (buffer.len as usize)) as u8*;
+      }
+      let n = this.read(dst, 4096);
       if (n <= 0) break;
       buffer.len += n as isize;
     }
@@ -75,7 +83,11 @@ export interface OutputStream {
   writeView(view: String): i32 throws Error {
     let done: isize = 0;
     while (done < view.len) {
-      let n = this.write(((view.data as usize) + (done as usize)) as u8*, (view.len - done) as usize);
+      let src: u8* = 0 as u8*;
+      unsafe {
+        src = ((view.data as usize) + (done as usize)) as u8*;
+      }
+      let n = this.write(src, (view.len - done) as usize);
       if (n <= 0) throw Error.new(ErrorKind.UnexpectedEof, 0);
       done += n as isize;
     }
@@ -121,7 +133,10 @@ export function readAllToView(input: InputStream): String throws Error {
 
 // Copies `input` to `output` until end of stream. Returns the number of bytes copied.
 export function copyStream(input: InputStream, output: OutputStream): i64 throws Error {
-  let chunk = alloc(4096) as u8*;
+  let chunk: u8* = 0 as u8*;
+  unsafe {
+    chunk = alloc(4096) as u8*;
+  }
   let total: i64 = 0;
   while (true) {
     let n = input.read(chunk, 4096);

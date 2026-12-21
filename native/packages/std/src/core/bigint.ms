@@ -12,14 +12,25 @@ const LIMB_BASE: u64 = (1 as u64) << (32 as u64);
 const LIMB_MASK: u64 = 0xFFFFFFFF as u64;
 const DEC_CHUNK_BASE: u32 = 1000000000 as u32; // 10^9
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 function allocLimbs(cap: isize): u32* {
   if (cap <= 0) return 0 as u32*;
-  return alloc((cap as usize) * 4) as u32*;
+  unsafe {
+    return alloc((cap as usize) * 4) as u32*;
+  }
 }
 
 function bitLenLimbs(limbs: u32*, len: isize): i32 {
   if (len <= 0) return 0;
-  let top = limbs[len - 1];
+  let top: u32 = 0 as u32;
+  unsafe {
+    top = limbs[len - 1];
+  }
   let b = 0;
   while (top != (0 as u32)) {
     b += 1;
@@ -31,24 +42,30 @@ function bitLenLimbs(limbs: u32*, len: isize): i32 {
 function getBit(limbs: u32*, len: isize, bitIdx: i32): u32 {
   let w = (bitIdx >> 5) as isize;
   if (w < 0 || w >= len) return 0 as u32;
-  return (limbs[w] >> (bitIdx & 31)) & (1 as u32);
+  unsafe {
+    return (limbs[w] >> (bitIdx & 31)) & (1 as u32);
+  }
 }
 
 function cmpMag(a: u32*, al: isize, b: u32*, bl: isize): i32 {
   if (al != bl) return 1 if al > bl else -1;
-  let i = al - 1;
-  while (i >= 0) {
-    let av = a[i];
-    let bv = b[i];
-    if (av != bv) return 1 if av > bv else -1;
-    i -= 1;
+  unsafe {
+    let i = al - 1;
+    while (i >= 0) {
+      let av = a[i];
+      let bv = b[i];
+      if (av != bv) return 1 if av > bv else -1;
+      i -= 1;
+    }
   }
   return 0;
 }
 
 function trimLen(limbs: u32*, len: isize): isize {
   let n = len;
-  while (n > 0 && limbs[n - 1] == (0 as u32)) n -= 1;
+  unsafe {
+    while (n > 0 && limbs[n - 1] == (0 as u32)) n -= 1;
+  }
   return n;
 }
 
@@ -56,16 +73,20 @@ function addMag(a: u32*, al: isize, b: u32*, bl: isize): BigInt {
   let maxLen = al if al > bl else bl;
   let out = allocLimbs(maxLen + 1);
   let carry = 0 as u64;
-  for (let i: isize = 0; i < maxLen; i += 1) {
-    let av = (a[i] as u64) if i < al else (0 as u64);
-    let bv = (b[i] as u64) if i < bl else (0 as u64);
-    let sum = av + bv + carry;
-    out[i] = (sum & LIMB_MASK) as u32;
-    carry = sum >> (32 as u64);
+  unsafe {
+    for (let i: isize = 0; i < maxLen; i += 1) {
+      let av = (a[i] as u64) if i < al else (0 as u64);
+      let bv = (b[i] as u64) if i < bl else (0 as u64);
+      let sum = av + bv + carry;
+      out[i] = (sum & LIMB_MASK) as u32;
+      carry = sum >> (32 as u64);
+    }
   }
   let outLen = maxLen;
   if (carry != (0 as u64)) {
-    out[outLen] = carry as u32;
+    unsafe {
+      out[outLen] = carry as u32;
+    }
     outLen += 1;
   }
   outLen = trimLen(out, outLen);
@@ -77,16 +98,18 @@ function addMag(a: u32*, al: isize, b: u32*, bl: isize): BigInt {
 function subMag(a: u32*, al: isize, b: u32*, bl: isize): BigInt {
   let out = allocLimbs(al);
   let borrow = 0 as u64;
-  for (let i: isize = 0; i < al; i += 1) {
-    let av = a[i] as u64;
-    let bv = (b[i] as u64) if i < bl else (0 as u64);
-    let sub = bv + borrow;
-    if (av >= sub) {
-      out[i] = (av - sub) as u32;
-      borrow = 0 as u64;
-    } else {
-      out[i] = (LIMB_BASE + av - sub) as u32;
-      borrow = 1 as u64;
+  unsafe {
+    for (let i: isize = 0; i < al; i += 1) {
+      let av = a[i] as u64;
+      let bv = (b[i] as u64) if i < bl else (0 as u64);
+      let sub = bv + borrow;
+      if (av >= sub) {
+        out[i] = (av - sub) as u32;
+        borrow = 0 as u64;
+      } else {
+        out[i] = (LIMB_BASE + av - sub) as u32;
+        borrow = 1 as u64;
+      }
     }
   }
   let outLen = trimLen(out, al);
@@ -98,22 +121,24 @@ function mulMag(a: u32*, al: isize, b: u32*, bl: isize): BigInt {
   if (al == 0 || bl == 0) return BigInt.zero();
   let total = al + bl;
   let out = allocLimbs(total);
-  for (let i: isize = 0; i < total; i += 1) out[i] = 0 as u32;
-  for (let i: isize = 0; i < al; i += 1) {
-    let av = a[i] as u64;
-    if (av == (0 as u64)) continue;
-    let carry = 0 as u64;
-    for (let j: isize = 0; j < bl; j += 1) {
-      let cur = (out[i + j] as u64) + av * (b[j] as u64) + carry;
-      out[i + j] = (cur & LIMB_MASK) as u32;
-      carry = cur >> (32 as u64);
-    }
-    let k = i + bl;
-    while (carry != (0 as u64)) {
-      let cur = (out[k] as u64) + carry;
-      out[k] = (cur & LIMB_MASK) as u32;
-      carry = cur >> (32 as u64);
-      k += 1;
+  unsafe {
+    for (let i: isize = 0; i < total; i += 1) out[i] = 0 as u32;
+    for (let i: isize = 0; i < al; i += 1) {
+      let av = a[i] as u64;
+      if (av == (0 as u64)) continue;
+      let carry = 0 as u64;
+      for (let j: isize = 0; j < bl; j += 1) {
+        let cur = (out[i + j] as u64) + av * (b[j] as u64) + carry;
+        out[i + j] = (cur & LIMB_MASK) as u32;
+        carry = cur >> (32 as u64);
+      }
+      let k = i + bl;
+      while (carry != (0 as u64)) {
+        let cur = (out[k] as u64) + carry;
+        out[k] = (cur & LIMB_MASK) as u32;
+        carry = cur >> (32 as u64);
+        k += 1;
+      }
     }
   }
   let outLen = trimLen(out, total);
@@ -125,12 +150,14 @@ function divRemU32(a: u32*, al: isize, d: u32): BigInt {
   let d64 = d as u64;
   let out = allocLimbs(al);
   let rem = 0 as u64;
-  let i = al - 1;
-  while (i >= 0) {
-    let cur = (rem << (32 as u64)) | (a[i] as u64);
-    out[i] = (cur / d64) as u32;
-    rem = cur % d64;
-    i -= 1;
+  unsafe {
+    let i = al - 1;
+    while (i >= 0) {
+      let cur = (rem << (32 as u64)) | (a[i] as u64);
+      out[i] = (cur / d64) as u32;
+      rem = cur % d64;
+      i -= 1;
+    }
   }
   let outLen = trimLen(out, al);
   if (outLen == 0) return BigInt.zero();
@@ -140,41 +167,47 @@ function divRemU32(a: u32*, al: isize, d: u32): BigInt {
 function modU32(a: u32*, al: isize, d: u32): u32 {
   let d64 = d as u64;
   let rem = 0 as u64;
-  let i = al - 1;
-  while (i >= 0) {
-    let cur = (rem << (32 as u64)) | (a[i] as u64);
-    rem = cur % d64;
-    i -= 1;
+  unsafe {
+    let i = al - 1;
+    while (i >= 0) {
+      let cur = (rem << (32 as u64)) | (a[i] as u64);
+      rem = cur % d64;
+      i -= 1;
+    }
   }
   return rem as u32;
 }
 
 function shl1InPlace(a: u32*, len: isize, cap: isize): isize {
   let carry = 0 as u32;
-  for (let i: isize = 0; i < len; i += 1) {
-    let w = a[i];
-    a[i] = (w << 1) | carry;
-    carry = w >> 31;
-  }
-  if (carry != (0 as u32) && len < cap) {
-    a[len] = carry;
-    return len + 1;
+  unsafe {
+    for (let i: isize = 0; i < len; i += 1) {
+      let w = a[i];
+      a[i] = (w << 1) | carry;
+      carry = w >> 31;
+    }
+    if (carry != (0 as u32) && len < cap) {
+      a[len] = carry;
+      return len + 1;
+    }
   }
   return len;
 }
 
 function subInPlace(a: u32*, al: isize, b: u32*, bl: isize): isize {
   let borrow = 0 as u64;
-  for (let i: isize = 0; i < al; i += 1) {
-    let av = a[i] as u64;
-    let bv = (b[i] as u64) if i < bl else (0 as u64);
-    let sub = bv + borrow;
-    if (av >= sub) {
-      a[i] = (av - sub) as u32;
-      borrow = 0 as u64;
-    } else {
-      a[i] = (LIMB_BASE + av - sub) as u32;
-      borrow = 1 as u64;
+  unsafe {
+    for (let i: isize = 0; i < al; i += 1) {
+      let av = a[i] as u64;
+      let bv = (b[i] as u64) if i < bl else (0 as u64);
+      let sub = bv + borrow;
+      if (av >= sub) {
+        a[i] = (av - sub) as u32;
+        borrow = 0 as u64;
+      } else {
+        a[i] = (LIMB_BASE + av - sub) as u32;
+        borrow = 1 as u64;
+      }
     }
   }
   return trimLen(a, al);
@@ -194,20 +227,27 @@ function divModMag(a: u32*, al: isize, b: u32*, bl: isize): DivModMagResult {
     return DivModMagResult { q: BigInt.zero(), r: rVal };
   }
   if (bl == 1) {
-    let d = b[0];
+    let d: u32 = 0 as u32;
+    unsafe {
+      d = b[0];
+    }
     let qVal = divRemU32(a, al, d);
     let rem = modU32(a, al, d);
     let rVal = BigInt.zero();
     if (rem != (0 as u32)) {
       let rBuf = allocLimbs(1);
-      rBuf[0] = rem;
+      unsafe {
+        rBuf[0] = rem;
+      }
       rVal = BigInt.fromRaw(1, rBuf, 1);
     }
     return DivModMagResult { q: qVal, r: rVal };
   }
 
   let q = allocLimbs(al);
-  for (let i: isize = 0; i < al; i += 1) q[i] = 0 as u32;
+  unsafe {
+    for (let i: isize = 0; i < al; i += 1) q[i] = 0 as u32;
+  }
   let remCap = bl + 1;
   let rem = allocLimbs(remCap);
   let remLen: isize = 0;
@@ -218,17 +258,21 @@ function divModMag(a: u32*, al: isize, b: u32*, bl: isize): DivModMagResult {
     remLen = shl1InPlace(rem, remLen, remCap);
     let bit = getBit(a, al, bitIdx);
     if (bit != (0 as u32)) {
-      if (remLen == 0) {
-        rem[0] = 1 as u32;
-        remLen = 1;
-      } else {
-        rem[0] = rem[0] | (1 as u32);
+      unsafe {
+        if (remLen == 0) {
+          rem[0] = 1 as u32;
+          remLen = 1;
+        } else {
+          rem[0] = rem[0] | (1 as u32);
+        }
       }
     }
     if (cmpMag(rem, remLen, b, bl) >= 0) {
       remLen = subInPlace(rem, remLen, b, bl);
       let qw = (bitIdx >> 5) as isize;
-      q[qw] = q[qw] | ((1 as u32) << (bitIdx & 31));
+      unsafe {
+        q[qw] = q[qw] | ((1 as u32) << (bitIdx & 31));
+      }
     }
     bitIdx -= 1;
   }
@@ -243,17 +287,19 @@ function divModMag(a: u32*, al: isize, b: u32*, bl: isize): DivModMagResult {
 function mulAddU32InPlace(a: u32*, len: isize, cap: isize, mul: u32, add: u32): isize {
   let carry = add as u64;
   let m64 = mul as u64;
-  for (let i: isize = 0; i < len; i += 1) {
-    let prod = (a[i] as u64) * m64 + carry;
-    a[i] = (prod & LIMB_MASK) as u32;
-    carry = prod >> (32 as u64);
+  unsafe {
+    for (let i: isize = 0; i < len; i += 1) {
+      let prod = (a[i] as u64) * m64 + carry;
+      a[i] = (prod & LIMB_MASK) as u32;
+      carry = prod >> (32 as u64);
+    }
+    let curLen = len;
+    if (carry != (0 as u64) && curLen < cap) {
+      a[curLen] = carry as u32;
+      curLen += 1;
+    }
+    return curLen;
   }
-  let curLen = len;
-  if (carry != (0 as u64) && curLen < cap) {
-    a[curLen] = carry as u32;
-    curLen += 1;
-  }
-  return curLen;
 }
 
 export class BigInt {
@@ -285,12 +331,16 @@ export class BigInt {
     let hi = (mag >> (32 as u64)) as u32;
     if (hi == (0 as u32)) {
       let limbs = allocLimbs(1);
-      limbs[0] = lo;
+      unsafe {
+        limbs[0] = lo;
+      }
       return new BigInt(-1 if neg else 1, limbs, 1);
     }
     let limbs = allocLimbs(2);
-    limbs[0] = lo;
-    limbs[1] = hi;
+    unsafe {
+      limbs[0] = lo;
+      limbs[1] = hi;
+    }
     return new BigInt(-1 if neg else 1, limbs, 2);
   }
 
@@ -301,22 +351,22 @@ export class BigInt {
     }
     let i: isize = 0;
     let neg = false;
-    if (text.data[0] == 45u8) {
+    if (strByteAt(text, 0) == 45u8) {
       neg = true;
       i = 1;
-    } else if (text.data[0] == 43u8) {
+    } else if (strByteAt(text, 0) == 43u8) {
       i = 1;
     }
     if (i >= n) {
       throw Error.withMessage(ErrorKind.InvalidInput, i as i32, String.fromCString("bigint: missing digits" as usize));
     }
-    while (i < n && text.data[i] == 48u8) i += 1;
+    while (i < n && strByteAt(text, i) == 48u8) i += 1;
     if (i >= n) return BigInt.zero();
 
     // Validate all remaining bytes before allocating.
     let digitStart = i;
     for (let k = digitStart; k < n; k += 1) {
-      let c = text.data[k];
+      let c = strByteAt(text, k);
       if (c < 48u8 || c > 57u8) {
         throw Error.withMessage(ErrorKind.InvalidInput, k as i32, String.fromCString("bigint: invalid digit" as usize));
       }
@@ -336,7 +386,7 @@ export class BigInt {
       let end = p + 9;
       if (end > n) end = n;
       while (p < end) {
-        chunk = chunk * (10 as u32) + ((text.data[p] - 48u8) as u32);
+        chunk = chunk * (10 as u32) + ((strByteAt(text, p) - 48u8) as u32);
         mul = mul * (10 as u32);
         p += 1;
       }
@@ -441,25 +491,34 @@ export class BigInt {
 
     while (workLen > 0) {
       let rem = 0 as u64;
-      let i = workLen - 1;
-      while (i >= 0) {
-        let cur = (rem << (32 as u64)) | (work[i] as u64);
-        work[i] = (cur / base64) as u32;
-        rem = cur % base64;
-        i -= 1;
+      unsafe {
+        let i = workLen - 1;
+        while (i >= 0) {
+          let cur = (rem << (32 as u64)) | (work[i] as u64);
+          work[i] = (cur / base64) as u32;
+          rem = cur % base64;
+          i -= 1;
+        }
       }
       workLen = trimLen(work, workLen);
-      chunks[chunkCount] = rem as u32;
+      unsafe {
+        chunks[chunkCount] = rem as u32;
+      }
       chunkCount += 1;
     }
 
     let out = new ByteBuffer(chunkCount * 9 + 2);
     if (this.sign < 0) out.writeByte(45); // '-'
     let topIdx = chunkCount - 1;
-    out.writeDecimalU64(chunks[topIdx] as u64);
+    unsafe {
+      out.writeDecimalU64(chunks[topIdx] as u64);
+    }
     let ci = topIdx - 1;
     while (ci >= 0) {
-      let c = chunks[ci];
+      let c: u32 = 0 as u32;
+      unsafe {
+        c = chunks[ci];
+      }
       let place = 100000000 as u32;
       while (place > (0 as u32)) {
         out.writeByte(48 + (((c / place) % (10 as u32)) as i32));

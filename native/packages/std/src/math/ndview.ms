@@ -27,11 +27,15 @@ export struct NdView1<T> {
   }
 
   get(i: isize): T {
-    return this.data[this.offset + i * this.stride];
+    unsafe {
+      return this.data[this.offset + i * this.stride];
+    }
   }
 
   set(i: isize, v: T): void {
-    this.data[this.offset + i * this.stride] = v;
+    unsafe {
+      this.data[this.offset + i * this.stride] = v;
+    }
   }
 
   slice(start: isize, end: isize, step: isize): NdView1<T> {
@@ -109,11 +113,15 @@ export struct NdView2<T> {
   }
 
   get(r: isize, c: isize): T {
-    return this.data[this.offset + r * this.rowStride + c * this.colStride];
+    unsafe {
+      return this.data[this.offset + r * this.rowStride + c * this.colStride];
+    }
   }
 
   set(r: isize, c: isize, v: T): void {
-    this.data[this.offset + r * this.rowStride + c * this.colStride] = v;
+    unsafe {
+      this.data[this.offset + r * this.rowStride + c * this.colStride] = v;
+    }
   }
 
   row(r: isize): NdView1<T> {
@@ -190,11 +198,15 @@ export struct NdView3<T> {
   }
 
   get(d: isize, r: isize, c: isize): T {
-    return this.data[this.offset + d * this.depthStride + r * this.rowStride + c * this.colStride];
+    unsafe {
+      return this.data[this.offset + d * this.depthStride + r * this.rowStride + c * this.colStride];
+    }
   }
 
   set(d: isize, r: isize, c: isize, v: T): void {
-    this.data[this.offset + d * this.depthStride + r * this.rowStride + c * this.colStride] = v;
+    unsafe {
+      this.data[this.offset + d * this.depthStride + r * this.rowStride + c * this.colStride] = v;
+    }
   }
 
   sliceDepth(d: isize): NdView2<T> {
@@ -257,24 +269,26 @@ export function nd1Dot(a: NdView1<f64>, b: NdView1<f64>): f64 {
   let acc = 0.0;
   let i: isize = 0;
   if (a.isContiguous() && b.isContiguous()) {
-    let aPtr = a.data;
-    let bPtr = b.data;
-    let aOff = a.offset;
-    let bOff = b.offset;
-    let vAcc = f64x2Splat(0.0);
-    let vecEnd = n & (-2);
-    while (i < vecEnd) {
-      let va = simdLoad128(&aPtr[aOff + i]);
-      let vb = simdLoad128(&bPtr[bOff + i]);
-      vAcc = f64x2Add(vAcc, f64x2Mul(va, vb));
-      i += 2;
+    unsafe {
+      let aPtr = a.data;
+      let bPtr = b.data;
+      let aOff = a.offset;
+      let bOff = b.offset;
+      let vAcc = f64x2Splat(0.0);
+      let vecEnd = n & (-2);
+      while (i < vecEnd) {
+        let va = simdLoad128(&aPtr[aOff + i]);
+        let vb = simdLoad128(&bPtr[bOff + i]);
+        vAcc = f64x2Add(vAcc, f64x2Mul(va, vb));
+        i += 2;
+      }
+      acc = f64x2Extract(vAcc, 0) + f64x2Extract(vAcc, 1);
+      while (i < n) {
+        acc += aPtr[aOff + i] * bPtr[bOff + i];
+        i += 1;
+      }
+      return acc;
     }
-    acc = f64x2Extract(vAcc, 0) + f64x2Extract(vAcc, 1);
-    while (i < n) {
-      acc += aPtr[aOff + i] * bPtr[bOff + i];
-      i += 1;
-    }
-    return acc;
   }
   while (i < n) {
     acc += a.get(i) * b.get(i);
@@ -287,21 +301,23 @@ export function nd1Axpy(alpha: f64, x: NdView1<f64>, y: NdView1<f64>): void {
   let n = x.len if x.len < y.len else y.len;
   let i: isize = 0;
   if (x.isContiguous() && y.isContiguous()) {
-    let xPtr = x.data;
-    let yPtr = y.data;
-    let xOff = x.offset;
-    let yOff = y.offset;
-    let vAlpha = f64x2Splat(alpha);
-    let vecEnd = n & (-2);
-    while (i < vecEnd) {
-      let vx = simdLoad128(&xPtr[xOff + i]);
-      let vy = simdLoad128(&yPtr[yOff + i]);
-      simdStore128(&yPtr[yOff + i], f64x2Add(vy, f64x2Mul(vAlpha, vx)));
-      i += 2;
-    }
-    while (i < n) {
-      yPtr[yOff + i] = yPtr[yOff + i] + alpha * xPtr[xOff + i];
-      i += 1;
+    unsafe {
+      let xPtr = x.data;
+      let yPtr = y.data;
+      let xOff = x.offset;
+      let yOff = y.offset;
+      let vAlpha = f64x2Splat(alpha);
+      let vecEnd = n & (-2);
+      while (i < vecEnd) {
+        let vx = simdLoad128(&xPtr[xOff + i]);
+        let vy = simdLoad128(&yPtr[yOff + i]);
+        simdStore128(&yPtr[yOff + i], f64x2Add(vy, f64x2Mul(vAlpha, vx)));
+        i += 2;
+      }
+      while (i < n) {
+        yPtr[yOff + i] = yPtr[yOff + i] + alpha * xPtr[xOff + i];
+        i += 1;
+      }
     }
     return;
   }
@@ -316,43 +332,45 @@ export function nd2Matmul(a: NdView2<f64>, b: NdView2<f64>, out: NdView2<f64>): 
   let kLen = a.cols;
   let n = b.cols;
   if (a.colStride == 1 && b.colStride == 1 && out.colStride == 1) {
-    let aData = a.data;
-    let bData = b.data;
-    let outData = out.data;
-    let aOff = a.offset;
-    let bOff = b.offset;
-    let oOff = out.offset;
-    let aRS = a.rowStride;
-    let bRS = b.rowStride;
-    let oRS = out.rowStride;
-    let vecEnd = n & (-2);
-    let vZero = f64x2Splat(0.0);
-    for (let r: isize = 0; r < m; r += 1) {
-      let aRowOff = aOff + r * aRS;
-      let oRowOff = oOff + r * oRS;
-      let c: isize = 0;
-      while (c < vecEnd) {
-        simdStore128(&outData[oRowOff + c], vZero);
-        c += 2;
-      }
-      while (c < n) {
-        outData[oRowOff + c] = 0.0;
-        c += 1;
-      }
-      for (let k: isize = 0; k < kLen; k += 1) {
-        let aik = aData[aRowOff + k];
-        let vAik = f64x2Splat(aik);
-        let bRowOff = bOff + k * bRS;
-        c = 0;
+    unsafe {
+      let aData = a.data;
+      let bData = b.data;
+      let outData = out.data;
+      let aOff = a.offset;
+      let bOff = b.offset;
+      let oOff = out.offset;
+      let aRS = a.rowStride;
+      let bRS = b.rowStride;
+      let oRS = out.rowStride;
+      let vecEnd = n & (-2);
+      let vZero = f64x2Splat(0.0);
+      for (let r: isize = 0; r < m; r += 1) {
+        let aRowOff = aOff + r * aRS;
+        let oRowOff = oOff + r * oRS;
+        let c: isize = 0;
         while (c < vecEnd) {
-          let vo = simdLoad128(&outData[oRowOff + c]);
-          let vb = simdLoad128(&bData[bRowOff + c]);
-          simdStore128(&outData[oRowOff + c], f64x2Add(vo, f64x2Mul(vAik, vb)));
+          simdStore128(&outData[oRowOff + c], vZero);
           c += 2;
         }
         while (c < n) {
-          outData[oRowOff + c] = outData[oRowOff + c] + aik * bData[bRowOff + c];
+          outData[oRowOff + c] = 0.0;
           c += 1;
+        }
+        for (let k: isize = 0; k < kLen; k += 1) {
+          let aik = aData[aRowOff + k];
+          let vAik = f64x2Splat(aik);
+          let bRowOff = bOff + k * bRS;
+          c = 0;
+          while (c < vecEnd) {
+            let vo = simdLoad128(&outData[oRowOff + c]);
+            let vb = simdLoad128(&bData[bRowOff + c]);
+            simdStore128(&outData[oRowOff + c], f64x2Add(vo, f64x2Mul(vAik, vb)));
+            c += 2;
+          }
+          while (c < n) {
+            outData[oRowOff + c] = outData[oRowOff + c] + aik * bData[bRowOff + c];
+            c += 1;
+          }
         }
       }
     }

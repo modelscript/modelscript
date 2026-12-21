@@ -69,7 +69,9 @@ export function readFileToStringView(path: String): String {
     }
     let outBuf = alloc(n + 1);
     copyBytes(outBuf, tmpBuf, n as usize);
-    (outBuf as u8*)[n] = 0 as u8;
+    unsafe {
+      (outBuf as u8*)[n] = 0 as u8;
+    }
     scratchReset(mark);
     return String.new(outBuf, n);
   }

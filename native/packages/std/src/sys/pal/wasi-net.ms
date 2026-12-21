@@ -58,73 +58,95 @@ const SCRATCH_ROFLAGS: usize = 48;
 
 // Accepts one connection on a listening descriptor. Returns the connection descriptor or `-errno`.
 export function acceptConnection(listener: i32): i32 {
-  let err = wasiSockAccept(listener, 0, SCRATCH_DESCRIPTOR);
-  if (err != 0) return -err;
-  return (SCRATCH_DESCRIPTOR as i32*)[0];
+  unsafe {
+    let err = wasiSockAccept(listener, 0, SCRATCH_DESCRIPTOR);
+    if (err != 0) return -err;
+    return (SCRATCH_DESCRIPTOR as i32*)[0];
+  }
 }
 
 // Receives up to `len` bytes. Returns the byte count (0 = peer closed) or `-errno`.
 export function receiveSocket(socket: i32, ptr: usize, len: usize): i32 {
   if (len == 0) return 0;
-  let iov = SCRATCH_IOVEC as i32*;
-  iov[0] = ptr as i32;
-  iov[1] = len as i32;
-  let err = wasiSockRecv(socket, SCRATCH_IOVEC, 1, 0, SCRATCH_COUNT, SCRATCH_ROFLAGS);
-  if (err != 0) return -err;
-  return (SCRATCH_COUNT as i32*)[0];
+  unsafe {
+    let iov = SCRATCH_IOVEC as i32*;
+    iov[0] = ptr as i32;
+    iov[1] = len as i32;
+    let err = wasiSockRecv(socket, SCRATCH_IOVEC, 1, 0, SCRATCH_COUNT, SCRATCH_ROFLAGS);
+    if (err != 0) return -err;
+    return (SCRATCH_COUNT as i32*)[0];
+  }
 }
 
 // Sends the whole range, retrying partial sends. Returns bytes sent or `-errno`.
 export function sendSocket(socket: i32, ptr: usize, len: usize): i32 {
-  let iov = SCRATCH_IOVEC as i32*;
   let sent: usize = 0;
-  while (sent < len) {
-    iov[0] = (ptr + sent) as i32;
-    iov[1] = (len - sent) as i32;
-    let err = wasiSockSend(socket, SCRATCH_IOVEC, 1, 0, SCRATCH_COUNT);
-    if (err != 0) return -err;
-    let n = (SCRATCH_COUNT as i32*)[0];
-    if (n <= 0) break;
-    sent += n as usize;
+  unsafe {
+    let iov = SCRATCH_IOVEC as i32*;
+    while (sent < len) {
+      iov[0] = (ptr + sent) as i32;
+      iov[1] = (len - sent) as i32;
+      let err = wasiSockSend(socket, SCRATCH_IOVEC, 1, 0, SCRATCH_COUNT);
+      if (err != 0) return -err;
+      let n = (SCRATCH_COUNT as i32*)[0];
+      if (n <= 0) break;
+      sent += n as usize;
+    }
   }
   return sent as i32;
 }
 
 export function shutdownSocket(socket: i32, how: i32): i32 {
-  return -wasiSockShutdown(socket, how);
+  unsafe {
+    return -wasiSockShutdown(socket, how);
+  }
 }
 
 // Opens a TCP connection to host-order IPv4 `ip` and `port`. Returns fd or `-errno`.
 export function connectTcp(ip: u32, port: i32): i32 {
-  return hostNetTcpConnect(ip, port);
+  unsafe {
+    return hostNetTcpConnect(ip, port);
+  }
 }
 
 // Binds and listens on a TCP socket at host-order IPv4 `ip` and `port`. Returns fd or `-errno`.
 export function bindTcp(ip: u32, port: i32, backlog: i32): i32 {
-  return hostNetTcpBind(ip, port, backlog);
+  unsafe {
+    return hostNetTcpBind(ip, port, backlog);
+  }
 }
 
 // Queries the local bound port of a socket descriptor. Returns port or `-errno`.
 export function getSocketLocalPort(fd: i32): i32 {
-  return hostNetLocalPort(fd);
+  unsafe {
+    return hostNetLocalPort(fd);
+  }
 }
 
 // Binds a UDP socket at host-order IPv4 `ip` and `port`. Returns fd or `-errno`.
 export function bindUdp(ip: u32, port: i32): i32 {
-  return hostNetUdpBind(ip, port);
+  unsafe {
+    return hostNetUdpBind(ip, port);
+  }
 }
 
 // Sends a UDP datagram to host-order IPv4 `ip` and `port`. Returns byte count or `-errno`.
 export function sendUdpTo(fd: i32, ptr: usize, len: usize, ip: u32, port: i32): i32 {
-  return hostNetUdpSendTo(fd, ptr, len, ip, port);
+  unsafe {
+    return hostNetUdpSendTo(fd, ptr, len, ip, port);
+  }
 }
 
 // Receives a UDP datagram, optionally writing host-order sender IP/port when non-zero pointers are given.
 export function receiveUdpFrom(fd: i32, ptr: usize, len: usize, outIpPtr: usize, outPortPtr: usize): i32 {
-  return hostNetUdpRecvFrom(fd, ptr, len, outIpPtr, outPortPtr);
+  unsafe {
+    return hostNetUdpRecvFrom(fd, ptr, len, outIpPtr, outPortPtr);
+  }
 }
 
 // Resolves hostname or dotted-quad IPv4 `hostPtr[0..hostLen]`. Returns host-order u32 (`>= 0`) or `-errno`.
 export function resolveIpv4(hostPtr: usize, hostLen: usize): i64 {
-  return hostNetResolveIpv4(hostPtr, hostLen as i32);
+  unsafe {
+    return hostNetResolveIpv4(hostPtr, hostLen as i32);
+  }
 }

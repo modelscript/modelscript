@@ -125,7 +125,10 @@ function needsQuoting(s: String): bool {
   if (s.len == 0) return true;
   let i: isize = 0;
   while (i < s.len) {
-    let b = s.data[i];
+    let b: u8 = 0u8;
+    unsafe {
+      b = s.data[i];
+    }
     if (b == 32u8 || b == 9u8 || b == 34u8 || b == 10u8 || b == 13u8) return true;
     i += 1;
   }
@@ -140,7 +143,10 @@ function appendQuoted(buf: ByteBuffer, s: String): void {
   buf.writeByte(34); // '"'
   let i: isize = 0;
   while (i < s.len) {
-    let b = s.data[i];
+    let b: u8 = 0u8;
+    unsafe {
+      b = s.data[i];
+    }
     if (b == 34u8 || b == 92u8) {
       buf.writeByte(92); // '\\'
     }
@@ -221,16 +227,18 @@ export class Command {
     let argvCount = (1 as isize) + this.args.len;
     let mark = scratchMark();
     let argvBuf = scratchAlloc((argvCount as usize) * 8);
-    let slots = argvBuf as u32*;
-    slots[0] = (this.program.data as usize) as u32;
-    slots[1] = (this.program.len as usize) as u32;
-    let i: isize = 0;
-    while (i < this.args.len) {
-      let a = this.args.get(i);
-      let base = (i + 1) * 2;
-      slots[base] = (a.data as usize) as u32;
-      slots[base + 1] = (a.len as usize) as u32;
-      i += 1;
+    unsafe {
+      let slots = argvBuf as u32*;
+      slots[0] = (this.program.data as usize) as u32;
+      slots[1] = (this.program.len as usize) as u32;
+      let i: isize = 0;
+      while (i < this.args.len) {
+        let a = this.args.get(i);
+        let base = (i + 1) * 2;
+        slots[base] = (a.data as usize) as u32;
+        slots[base + 1] = (a.len as usize) as u32;
+        i += 1;
+      }
     }
     let pid: i32 = -ERR_ENOSYS;
     if (hook != null) {
@@ -265,9 +273,14 @@ export class Command {
     if (waitFn == null) return ExitStatus { code: -ERR_ENOSYS };
     let mark = scratchMark();
     let statusPtr = scratchAlloc(4);
-    (statusPtr as i32*)[0] = 0;
+    unsafe {
+      (statusPtr as i32*)[0] = 0;
+    }
     let waited = invokeWaitHook(waitFn, pid, statusPtr);
-    let code = (statusPtr as i32*)[0];
+    let code: i32 = 0;
+    unsafe {
+      code = (statusPtr as i32*)[0];
+    }
     scratchReset(mark);
     if (waited < 0) return ExitStatus { code: waited };
     return ExitStatus { code: code };
@@ -293,16 +306,18 @@ export class Command {
     let argvCount = (1 as isize) + this.args.len;
     let mark = scratchMark();
     let argvBuf = scratchAlloc((argvCount as usize) * 8);
-    let slots = argvBuf as u32*;
-    slots[0] = (this.program.data as usize) as u32;
-    slots[1] = (this.program.len as usize) as u32;
-    let i: isize = 0;
-    while (i < this.args.len) {
-      let a = this.args.get(i);
-      let base = (i + 1) * 2;
-      slots[base] = (a.data as usize) as u32;
-      slots[base + 1] = (a.len as usize) as u32;
-      i += 1;
+    unsafe {
+      let slots = argvBuf as u32*;
+      slots[0] = (this.program.data as usize) as u32;
+      slots[1] = (this.program.len as usize) as u32;
+      let i: isize = 0;
+      while (i < this.args.len) {
+        let a = this.args.get(i);
+        let base = (i + 1) * 2;
+        slots[base] = (a.data as usize) as u32;
+        slots[base + 1] = (a.len as usize) as u32;
+        i += 1;
+      }
     }
     let outBuf = new ByteBuffer(64);
     let errBuf = new ByteBuffer(64);
@@ -366,9 +381,14 @@ export class Command {
       );
     }
     let statusPtr = scratchAlloc(4);
-    (statusPtr as i32*)[0] = 0;
+    unsafe {
+      (statusPtr as i32*)[0] = 0;
+    }
     let waited = invokeWaitHook(waitFn, pid, statusPtr);
-    let code = (statusPtr as i32*)[0];
+    let code: i32 = 0;
+    unsafe {
+      code = (statusPtr as i32*)[0];
+    }
     scratchReset(mark);
     if (waited < 0) {
       throw Error.withMessage(ErrorKind.Other, -waited, "process wait failed");

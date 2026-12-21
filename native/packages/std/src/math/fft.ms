@@ -22,12 +22,14 @@ function fftCore(re: f64*, im: f64*, n: isize, inverse: bool): bool {
     }
     j = j ^ bit;
     if (i < j) {
-      let tr = re[i];
-      re[i] = re[j];
-      re[j] = tr;
-      let ti = im[i];
-      im[i] = im[j];
-      im[j] = ti;
+      unsafe {
+        let tr = re[i];
+        re[i] = re[j];
+        re[j] = tr;
+        let ti = im[i];
+        im[i] = im[j];
+        im[j] = ti;
+      }
     }
   }
 
@@ -49,16 +51,18 @@ function fftCore(re: f64*, im: f64*, n: isize, inverse: bool): bool {
         }
         let p = base + k;
         let q = p + half;
-        let qr = re[q];
-        let qi = im[q];
-        let tr = wr * qr - wi * qi;
-        let ti = wr * qi + wi * qr;
-        let pr = re[p];
-        let pi = im[p];
-        re[p] = pr + tr;
-        im[p] = pi + ti;
-        re[q] = pr - tr;
-        im[q] = pi - ti;
+        unsafe {
+          let qr = re[q];
+          let qi = im[q];
+          let tr = wr * qr - wi * qi;
+          let ti = wr * qi + wi * qr;
+          let pr = re[p];
+          let pi = im[p];
+          re[p] = pr + tr;
+          im[p] = pi + ti;
+          re[q] = pr - tr;
+          im[q] = pi - ti;
+        }
       }
       base += m;
     }
@@ -67,9 +71,11 @@ function fftCore(re: f64*, im: f64*, n: isize, inverse: bool): bool {
 
   if (inverse) {
     let invN = 1.0 / (n as f64);
-    for (let i: isize = 0; i < n; i += 1) {
-      re[i] = re[i] * invN;
-      im[i] = im[i] * invN;
+    unsafe {
+      for (let i: isize = 0; i < n; i += 1) {
+        re[i] = re[i] * invN;
+        im[i] = im[i] * invN;
+      }
     }
   }
   return true;
@@ -89,15 +95,19 @@ export function ifftInPlace(re: f64*, im: f64*, n: isize): bool {
 
 export function magnitudeSpectrum(re: f64*, im: f64*, outMag: f64*, n: isize): void {
   if (n <= 0) return;
-  for (let i: isize = 0; i < n; i += 1) {
-    let r = re[i];
-    let q = im[i];
-    outMag[i] = sqrt(r * r + q * q);
+  unsafe {
+    for (let i: isize = 0; i < n; i += 1) {
+      let r = re[i];
+      let q = im[i];
+      outMag[i] = sqrt(r * r + q * q);
+    }
   }
 }
 
 function offsetF64Ptr(base: f64*, offset: isize): f64* {
-  return ((base as usize) + ((offset as usize) * sizeof(f64))) as f64*;
+  unsafe {
+    return ((base as usize) + ((offset as usize) * sizeof(f64))) as f64*;
+  }
 }
 
 function fft2dCore(
@@ -125,16 +135,20 @@ function fft2dCore(
     let colRe = scratch;
     let colIm = offsetF64Ptr(scratch, rows);
     for (let c: isize = 0; c < cols; c += 1) {
-      for (let r: isize = 0; r < rows; r += 1) {
-        let idx = r * cols + c;
-        colRe[r] = re[idx];
-        colIm[r] = im[idx];
+      unsafe {
+        for (let r: isize = 0; r < rows; r += 1) {
+          let idx = r * cols + c;
+          colRe[r] = re[idx];
+          colIm[r] = im[idx];
+        }
       }
       fftCore(colRe, colIm, rows, inverse);
-      for (let r: isize = 0; r < rows; r += 1) {
-        let idx = r * cols + c;
-        re[idx] = colRe[r];
-        im[idx] = colIm[r];
+      unsafe {
+        for (let r: isize = 0; r < rows; r += 1) {
+          let idx = r * cols + c;
+          re[idx] = colRe[r];
+          im[idx] = colIm[r];
+        }
       }
     }
   }
@@ -198,22 +212,28 @@ export function stftMagnitude(
   for (let f: isize = 0; f < frames; f += 1) {
     let start = f * hopSize;
     if (useWindow) {
-      for (let i: isize = 0; i < winLen; i += 1) {
-        reBuf[i] = signal[start + i] * windowBuf[i];
-        imBuf[i] = 0.0;
+      unsafe {
+        for (let i: isize = 0; i < winLen; i += 1) {
+          reBuf[i] = signal[start + i] * windowBuf[i];
+          imBuf[i] = 0.0;
+        }
       }
     } else {
-      for (let i: isize = 0; i < winLen; i += 1) {
-        reBuf[i] = signal[start + i];
-        imBuf[i] = 0.0;
+      unsafe {
+        for (let i: isize = 0; i < winLen; i += 1) {
+          reBuf[i] = signal[start + i];
+          imBuf[i] = 0.0;
+        }
       }
     }
     fftCore(reBuf, imBuf, winLen, false);
     let outBase = f * bins;
-    for (let k: isize = 0; k < bins; k += 1) {
-      let r = reBuf[k];
-      let q = imBuf[k];
-      outMag[outBase + k] = sqrt(r * r + q * q);
+    unsafe {
+      for (let k: isize = 0; k < bins; k += 1) {
+        let r = reBuf[k];
+        let q = imBuf[k];
+        outMag[outBase + k] = sqrt(r * r + q * q);
+      }
     }
   }
 

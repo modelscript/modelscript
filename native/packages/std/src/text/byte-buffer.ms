@@ -17,15 +17,19 @@ export class ByteBuffer {
   constructor(cap: isize) {
     let c: isize = cap if cap > 0 else 16;
     this.pool = 0;
-    this.data = alloc(c) as u8*;
+    unsafe {
+      this.data = alloc(c) as u8*;
+    }
     this.len = 0;
     this.cap = c;
   }
 
   static allocBuf(pool: i32, bytes: isize): u8* {
-    if (pool == 1) return scratchAllocPool(0, bytes as usize) as u8*;
-    if (pool == 2) return scratchAllocPool(1, bytes as usize) as u8*;
-    return alloc(bytes as usize) as u8*;
+    unsafe {
+      if (pool == 1) return scratchAllocPool(0, bytes as usize) as u8*;
+      if (pool == 2) return scratchAllocPool(1, bytes as usize) as u8*;
+      return alloc(bytes as usize) as u8*;
+    }
   }
 
   initWithPool(cap: isize, pool: i32): void {
@@ -58,7 +62,9 @@ export class ByteBuffer {
 
   writeByte(v: i32): void {
     this.ensure(1);
-    this.data[this.len] = v as u8;
+    unsafe {
+      this.data[this.len] = v as u8;
+    }
     this.len += 1;
   }
 
@@ -73,9 +79,11 @@ export class ByteBuffer {
   writeString(s: u8*): void {
     if ((s as usize) == 0) return;
     let i = 0;
-    while (s[i] != 0u8) {
-      this.writeByte(s[i] as i32);
-      i += 1;
+    unsafe {
+      while (s[i] != 0u8) {
+        this.writeByte(s[i] as i32);
+        i += 1;
+      }
     }
   }
 
@@ -219,13 +227,17 @@ export class ByteBuffer {
   // Appends `v` narrowed to a little-endian binary32.
   writeF32(v: f64): void {
     this.ensure(4);
-    store<f32>((this.data as usize) + (this.len as usize), v as f32);
+    unsafe {
+      store<f32>((this.data as usize) + (this.len as usize), v as f32);
+    }
     this.len += 4;
   }
 
   writeF64(v: f64): void {
     this.ensure(8);
-    store<f64>((this.data as usize) + (this.len as usize), v);
+    unsafe {
+      store<f64>((this.data as usize) + (this.len as usize), v);
+    }
     this.len += 8;
   }
 }
@@ -234,7 +246,9 @@ export class ByteBuffer {
 export function writeToBuffer<T>(buffer: ByteBuffer, value: T): void {
   let size = sizeof(T);
   buffer.ensure(size);
-  let dst = ((buffer.data as usize) + (buffer.len as usize)) as T*;
-  dst[0] = value;
+  unsafe {
+    let dst = ((buffer.data as usize) + (buffer.len as usize)) as T*;
+    dst[0] = value;
+  }
   buffer.len += size;
 }

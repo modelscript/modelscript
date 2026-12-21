@@ -14,7 +14,10 @@ const STREAM_CHUNK_SIZE: usize = 4096;
 
 function drainInputStream(input: InputStream): ByteBuffer throws Error {
   let buf = new ByteBuffer(STREAM_CHUNK_SIZE as isize);
-  let tmp = alloc(STREAM_CHUNK_SIZE) as u8*;
+  let tmp: u8* = 0 as u8*;
+  unsafe {
+    tmp = alloc(STREAM_CHUNK_SIZE) as u8*;
+  }
   while (true) {
     let n = input.read(tmp, STREAM_CHUNK_SIZE);
     if (n <= 0) break;
@@ -109,7 +112,9 @@ export class InflateDecoder implements InputStream {
     let rem = this.decoded.len - this.pos;
     if (rem <= 0) return new ByteBuffer(0);
     let out = new ByteBuffer(rem);
-    out.writeBytes((this.decoded.data as usize + this.pos as usize) as u8*, rem);
+    unsafe {
+      out.writeBytes(((this.decoded.data as usize) + (this.pos as usize)) as u8*, rem);
+    }
     this.pos = this.decoded.len;
     return out;
   }
@@ -186,7 +191,9 @@ export class GzipDecoder implements InputStream {
     let rem = this.decoded.len - this.pos;
     if (rem <= 0) return new ByteBuffer(0);
     let out = new ByteBuffer(rem);
-    out.writeBytes((this.decoded.data as usize + this.pos as usize) as u8*, rem);
+    unsafe {
+      out.writeBytes(((this.decoded.data as usize) + (this.pos as usize)) as u8*, rem);
+    }
     this.pos = this.decoded.len;
     return out;
   }

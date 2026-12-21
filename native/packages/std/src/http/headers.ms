@@ -11,6 +11,12 @@ export struct HttpHeader {
   value: String;
 }
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 export function httpErr(kind: i32, msg: u8*): Error {
   return Error.withMessage(kind, 0, String.fromCString(msg as usize));
 }
@@ -30,7 +36,7 @@ function hexDigitValue(b: u8): i32 {
 export function asciiEqualIgnoreCase(a: String, b: String): bool {
   if (a.len != b.len) return false;
   for (let i: isize = 0; i < a.len; i += 1) {
-    if (toLowerByte(a.data[i]) != toLowerByte(b.data[i])) return false;
+    if (toLowerByte(strByteAt(a, i)) != toLowerByte(strByteAt(b, i))) return false;
   }
   return true;
 }
@@ -53,7 +59,7 @@ export function hasHeaderNamed(headers: Vector<HttpHeader>, name: String): bool 
 // Returns true if `s` contains CR (0x0D) or LF (0x0A) bytes (CRLF-injection guard).
 export function containsCrLf(s: String): bool {
   for (let i: isize = 0; i < s.len; i += 1) {
-    let b = s.data[i];
+    let b = strByteAt(s, i);
     if (b == 13u8 || b == 10u8) return true;
   }
   return false;
@@ -62,7 +68,7 @@ export function containsCrLf(s: String): bool {
 export function isValidHeaderName(name: String): bool {
   if (name.len <= 0) return false;
   for (let i: isize = 0; i < name.len; i += 1) {
-    let c = name.data[i] as i32;
+    let c = strByteAt(name, i) as i32;
     if (c <= 32 || c >= 127) return false;
   }
   return true;
@@ -73,9 +79,9 @@ export function isValidHttpVersion(version: String): bool {
   if (!version.startsWith(prefix)) return false;
   if (version.len != 8) return false;
   // Expect HTTP/d.d
-  let major = version.data[5];
-  let dot = version.data[6];
-  let minor = version.data[7];
+  let major = strByteAt(version, 5);
+  let dot = strByteAt(version, 6);
+  let minor = strByteAt(version, 7);
   if (major < 48u8 || major > 57u8) return false;
   if (dot != 46u8) return false;
   if (minor < 48u8 || minor > 57u8) return false;
@@ -149,7 +155,7 @@ export function decodeChunkedBody(body: String): String throws Error {
     let hexPart = sizeLine.slice(0, semiIdx) if semiIdx >= 0 else sizeLine;
     // Strip optional trailing OWS (space/tab)
     let hLen = hexPart.len;
-    while (hLen > 0 && (hexPart.data[hLen - 1] == 32u8 || hexPart.data[hLen - 1] == 9u8)) {
+    while (hLen > 0 && (strByteAt(hexPart, hLen - 1) == 32u8 || strByteAt(hexPart, hLen - 1) == 9u8)) {
       hLen -= 1;
     }
     hexPart = hexPart.slice(0, hLen);
@@ -159,7 +165,7 @@ export function decodeChunkedBody(body: String): String throws Error {
 
     let chunkSize: isize = 0;
     for (let i: isize = 0; i < hexPart.len; i += 1) {
-      let d = hexDigitValue(hexPart.data[i]);
+      let d = hexDigitValue(strByteAt(hexPart, i));
       if (d < 0) {
         throw httpErr(ErrorKind.InvalidInput, "http: invalid hex digit in chunk size" as u8*);
       }
@@ -187,7 +193,7 @@ export function decodeChunkedBody(body: String): String throws Error {
       throw httpErr(ErrorKind.UnexpectedEof, "http: truncated chunk data" as u8*);
     }
     out.writeView(body.slice(pos, pos + chunkSize));
-    if (body.data[pos + chunkSize] != 13u8 || body.data[pos + chunkSize + 1] != 10u8) {
+    if (strByteAt(body, pos + chunkSize) != 13u8 || strByteAt(body, pos + chunkSize + 1) != 10u8) {
       throw httpErr(ErrorKind.InvalidInput, "http: missing CRLF after chunk data" as u8*);
     }
     pos = pos + chunkSize + 2;

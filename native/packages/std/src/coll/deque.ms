@@ -22,7 +22,9 @@ function comptimeIsRefType<T>(): bool {
 
 function initDequeHeap<T>(d: Deque<T>, cap: isize): Deque<T> {
   let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
-  d.data = Heap.allocate(cap * esz) as T*;
+  unsafe {
+    d.data = Heap.allocate(cap * esz) as T*;
+  }
   d.head = 0;
   d.len = 0;
   d.cap = cap;
@@ -49,7 +51,9 @@ export class Deque<T> implements Iterable<T, DequeIter<T>> {
     let cap = initCap;
     if (cap < 8) cap = 8;
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
-    this.data = alloc(cap * esz) as T*;
+    unsafe {
+      this.data = alloc(cap * esz) as T*;
+    }
     this.head = 0;
     this.len = 0;
     this.cap = cap;
@@ -86,13 +90,17 @@ export class Deque<T> implements Iterable<T, DequeIter<T>> {
 
   peekFront(): T? {
     if (this.len <= 0 || this.cap <= 0) return null;
-    return this.data[this.head];
+    unsafe {
+      return this.data[this.head];
+    }
   }
 
   peekBack(): T? {
     if (this.len <= 0 || this.cap <= 0) return null;
     let slot = dequeRingIndex(this.head, this.len - 1, this.cap);
-    return this.data[slot];
+    unsafe {
+      return this.data[slot];
+    }
   }
 
   grow(): void {
@@ -100,13 +108,15 @@ export class Deque<T> implements Iterable<T, DequeIter<T>> {
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
     let newCap = this.cap * 2;
     let next: T* = 0 as T*;
-    if (this.backingHeap) {
-      next = Heap.allocate(newCap * esz) as T*;
-    } else {
-      next = alloc(newCap * esz) as T*;
-    }
-    for (let i: isize = 0; i < this.len; i += 1) {
-      next[i] = this.data[(this.head + i) % this.cap];
+    unsafe {
+      if (this.backingHeap) {
+        next = Heap.allocate(newCap * esz) as T*;
+      } else {
+        next = alloc(newCap * esz) as T*;
+      }
+      for (let i: isize = 0; i < this.len; i += 1) {
+        next[i] = this.data[(this.head + i) % this.cap];
+      }
     }
     if (this.backingHeap && (this.data as usize) != 0) {
       Heap.deallocate(this.data as usize);
@@ -118,42 +128,54 @@ export class Deque<T> implements Iterable<T, DequeIter<T>> {
 
   pushBack(val: T): void {
     this.grow();
-    this.data[(this.head + this.len) % this.cap] = val;
+    unsafe {
+      this.data[(this.head + this.len) % this.cap] = val;
+    }
     this.len += 1;
   }
 
   pushFront(val: T): void {
     this.grow();
     this.head = (this.head + this.cap - 1) % this.cap;
-    this.data[this.head] = val;
+    unsafe {
+      this.data[this.head] = val;
+    }
     this.len += 1;
   }
 
   popFront(): T? {
     if (this.len == 0) return null;
-    let val = this.data[this.head];
-    this.head = (this.head + 1) % this.cap;
-    this.len -= 1;
-    return val;
+    unsafe {
+      let val = this.data[this.head];
+      this.head = (this.head + 1) % this.cap;
+      this.len -= 1;
+      return val;
+    }
   }
 
   popBack(): T? {
     if (this.len == 0) return null;
     this.len -= 1;
-    return this.data[(this.head + this.len) % this.cap];
+    unsafe {
+      return this.data[(this.head + this.len) % this.cap];
+    }
   }
 
   // Element `idx` counted from the front.
   get(idx: isize): T {
     require idx >= 0 && idx < this.len;
     if (idx < 0 || idx >= this.len) panic("Deque.get: index out of bounds" as u8*);
-    return this.data[(this.head + idx) % this.cap];
+    unsafe {
+      return this.data[(this.head + idx) % this.cap];
+    }
   }
 
   // Unchecked element access for verified call sites where `0 <= idx < this.len`.
   getUnchecked(idx: isize): T {
     require idx >= 0 && idx < this.len;
-    return this.data[(this.head + idx) % this.cap];
+    unsafe {
+      return this.data[(this.head + idx) % this.cap];
+    }
   }
 
   clear(): void {

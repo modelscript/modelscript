@@ -8,13 +8,17 @@ import { String, utf8DecodeAt, utf8EncodeChar, utf8SeqLen } from "@modelscript/s
 // Returns the decoded code point, or `-1` on invalid sequence / EOF / OOB.
 export function decodeUtf8WithNext(data: u8*, len: isize, pos: isize, outNextPos: isize*): i32 {
   if ((data as usize) == 0 || len <= 0 || pos < 0 || pos >= len) {
-    if ((outNextPos as usize) != 0) outNextPos[0] = pos;
+    unsafe {
+      if ((outNextPos as usize) != 0) outNextPos[0] = pos;
+    }
     return -1;
   }
   let cp = utf8DecodeAt(data, len, pos);
   let step = utf8SeqLen(data, len, pos);
-  if ((outNextPos as usize) != 0) {
-    outNextPos[0] = pos + (step if step > 0 else 1);
+  unsafe {
+    if ((outNextPos as usize) != 0) {
+      outNextPos[0] = pos + (step if step > 0 else 1);
+    }
   }
   return cp;
 }
@@ -26,7 +30,10 @@ export function encodeUtf8Into(cp: i32, outBuf: u8*): i32 {
 
 function appendUtf8Cp(buf: ByteBuffer, cp: i32): void {
   buf.ensure(4);
-  let written = utf8EncodeChar(cp, ((buf.data as usize) + (buf.len as usize)) as u8*);
+  let written: isize = 0;
+  unsafe {
+    written = utf8EncodeChar(cp, ((buf.data as usize) + (buf.len as usize)) as u8*);
+  }
   buf.len += written;
 }
 
@@ -203,7 +210,9 @@ export function toLowerUtf8(s: String): String {
     let cp = utf8DecodeAt(s.data, s.len, pos);
     let step = utf8SeqLen(s.data, s.len, pos);
     if (cp < 0) {
-      buf.writeByte(s.data[pos] as i32);
+      unsafe {
+        buf.writeByte(s.data[pos] as i32);
+      }
       pos += 1;
     } else {
       appendUtf8Cp(buf, toLowerCodepoint(cp));
@@ -221,7 +230,9 @@ export function toUpperUtf8(s: String): String {
     let cp = utf8DecodeAt(s.data, s.len, pos);
     let step = utf8SeqLen(s.data, s.len, pos);
     if (cp < 0) {
-      buf.writeByte(s.data[pos] as i32);
+      unsafe {
+        buf.writeByte(s.data[pos] as i32);
+      }
       pos += 1;
     } else {
       appendUtf8Cp(buf, toUpperCodepoint(cp));
@@ -243,7 +254,9 @@ export function equalsIgnoreCaseUtf8(a: String, b: String): bool {
     let stepB = utf8SeqLen(b.data, bLen, posB);
     if (cpA < 0 || cpB < 0) {
       if (cpA >= 0 || cpB >= 0) return false;
-      if (a.data[posA] != b.data[posB]) return false;
+      unsafe {
+        if (a.data[posA] != b.data[posB]) return false;
+      }
       posA += 1;
       posB += 1;
     } else {
@@ -412,8 +425,10 @@ export function decomposeCanonical(cp: i32, outBase: i32*, outComb: i32*): bool 
   else {
     return false;
   }
-  if ((outBase as usize) != 0) outBase[0] = base;
-  if ((outComb as usize) != 0) outComb[0] = comb;
+  unsafe {
+    if ((outBase as usize) != 0) outBase[0] = base;
+    if ((outComb as usize) != 0) outComb[0] = comb;
+  }
   return true;
 }
 
@@ -494,15 +509,17 @@ export function composeCanonical(base: i32, comb: i32): i32 {
 }
 
 function sortCombiningRun(cps: i32*, start: isize, end: isize): void {
-  for (let i: isize = start + 1; i < end; i += 1) {
-    let key = cps[i];
-    let keyCcc = combiningClass(key);
-    let j: isize = i;
-    while (j > start && combiningClass(cps[j - 1]) > keyCcc) {
-      cps[j] = cps[j - 1];
-      j -= 1;
+  unsafe {
+    for (let i: isize = start + 1; i < end; i += 1) {
+      let key = cps[i];
+      let keyCcc = combiningClass(key);
+      let j: isize = i;
+      while (j > start && combiningClass(cps[j - 1]) > keyCcc) {
+        cps[j] = cps[j - 1];
+        j -= 1;
+      }
+      cps[j] = key;
     }
-    cps[j] = key;
   }
 }
 
@@ -512,7 +529,10 @@ export function normalizeNfdUtf8(s: String): String {
   // Store decoded code points (or negative sentinel for invalid raw byte as -256 - byte).
   let cpBuf = new ByteBuffer(s.len * 8);
   let pairBuf = new ByteBuffer(8);
-  let pair = pairBuf.data as i32*;
+  let pair: i32* = 0 as i32*;
+  unsafe {
+    pair = pairBuf.data as i32*;
+  }
   let cpCount: isize = 0;
   let pos: isize = 0;
 
@@ -520,40 +540,60 @@ export function normalizeNfdUtf8(s: String): String {
     let cp = utf8DecodeAt(s.data, s.len, pos);
     let step = utf8SeqLen(s.data, s.len, pos);
     if (cp < 0) {
-      cpBuf.writeU32(-256 - (s.data[pos] as i32));
+      unsafe {
+        cpBuf.writeU32(-256 - (s.data[pos] as i32));
+      }
       cpCount += 1;
       pos += 1;
-    } else if (decomposeCanonical(cp, &pair[0], &pair[1])) {
-      cpBuf.writeU32(pair[0]);
-      cpBuf.writeU32(pair[1]);
-      cpCount += 2;
-      pos += step if step > 0 else 1;
     } else {
-      cpBuf.writeU32(cp);
-      cpCount += 1;
-      pos += step if step > 0 else 1;
+      let dec = false;
+      let p0: i32 = 0;
+      let p1: i32 = 0;
+      unsafe {
+        dec = decomposeCanonical(cp, &pair[0], &pair[1]);
+        if (dec) {
+          p0 = pair[0];
+          p1 = pair[1];
+        }
+      }
+      if (dec) {
+        cpBuf.writeU32(p0);
+        cpBuf.writeU32(p1);
+        cpCount += 2;
+        pos += step if step > 0 else 1;
+      } else {
+        cpBuf.writeU32(cp);
+        cpCount += 1;
+        pos += step if step > 0 else 1;
+      }
     }
   }
 
-  let cps = cpBuf.data as i32*;
-  let i: isize = 0;
-  while (i < cpCount) {
-    if (cps[i] >= 0 && combiningClass(cps[i]) > 0) {
-      let runStart = i;
-      while (i < cpCount && cps[i] >= 0 && combiningClass(cps[i]) > 0) {
+  let cps: i32* = 0 as i32*;
+  unsafe {
+    cps = cpBuf.data as i32*;
+    let i: isize = 0;
+    while (i < cpCount) {
+      if (cps[i] >= 0 && combiningClass(cps[i]) > 0) {
+        let runStart = i;
+        while (i < cpCount && cps[i] >= 0 && combiningClass(cps[i]) > 0) {
+          i += 1;
+        }
+        if (i - runStart > 1) {
+          sortCombiningRun(cps, runStart, i);
+        }
+      } else {
         i += 1;
       }
-      if (i - runStart > 1) {
-        sortCombiningRun(cps, runStart, i);
-      }
-    } else {
-      i += 1;
     }
   }
 
   let out = new ByteBuffer(s.len + 16);
   for (let k: isize = 0; k < cpCount; k += 1) {
-    let val = cps[k];
+    let val: i32 = 0;
+    unsafe {
+      val = cps[k];
+    }
     if (val < 0) {
       out.writeByte((-256 - val) & 255);
     } else {
@@ -581,14 +621,18 @@ export function normalizeNfcUtf8(s: String): String {
     if (cp < 0) {
       if (hasStarter) {
         appendUtf8Cp(out, starter);
-        let pending = pendingBuf.data as i32*;
-        for (let k: isize = 0; k < pendingCount; k += 1) appendUtf8Cp(out, pending[k]);
+        unsafe {
+          let pending = pendingBuf.data as i32*;
+          for (let k: isize = 0; k < pendingCount; k += 1) appendUtf8Cp(out, pending[k]);
+        }
         pendingBuf.clear();
         pendingCount = 0;
         hasStarter = false;
         lastCcc = 0;
       }
-      out.writeByte(nfd.data[pos] as i32);
+      unsafe {
+        out.writeByte(nfd.data[pos] as i32);
+      }
       pos += 1;
       continue;
     }
@@ -604,8 +648,10 @@ export function normalizeNfcUtf8(s: String): String {
         starter = composed;
       } else if (ccc == 0) {
         appendUtf8Cp(out, starter);
-        let pending = pendingBuf.data as i32*;
-        for (let k: isize = 0; k < pendingCount; k += 1) appendUtf8Cp(out, pending[k]);
+        unsafe {
+          let pending = pendingBuf.data as i32*;
+          for (let k: isize = 0; k < pendingCount; k += 1) appendUtf8Cp(out, pending[k]);
+        }
         pendingBuf.clear();
         pendingCount = 0;
         starter = cp;
@@ -627,8 +673,10 @@ export function normalizeNfcUtf8(s: String): String {
 
   if (hasStarter) {
     appendUtf8Cp(out, starter);
-    let pending = pendingBuf.data as i32*;
-    for (let k: isize = 0; k < pendingCount; k += 1) appendUtf8Cp(out, pending[k]);
+    unsafe {
+      let pending = pendingBuf.data as i32*;
+      for (let k: isize = 0; k < pendingCount; k += 1) appendUtf8Cp(out, pending[k]);
+    }
   }
   return out.toView();
 }

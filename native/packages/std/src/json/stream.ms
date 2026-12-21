@@ -6,6 +6,12 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { parseF64 } from "@modelscript/std/text/parse";
 
+function byteAt(data: u8*, idx: isize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 const MAX_JSON_DEPTH: i32 = 128;
 
 // Parser state machine values.
@@ -63,7 +69,7 @@ function parseHex4Slice(data: u8*, pos: isize, len: isize): i32 throws Error {
   if (pos + 4 > len) throw streamErr(pos, "json: incomplete unicode escape" as u8*);
   let acc = 0;
   for (let i: isize = 0; i < 4; i += 1) {
-    let d = hexVal(data[pos + i]);
+    let d = hexVal(byteAt(data, pos + i));
     if (d < 0) throw streamErr(pos + i, "json: invalid hex digit in unicode escape" as u8*);
     acc = (acc << 4) | d;
   }
@@ -74,13 +80,13 @@ function parseHex4Slice(data: u8*, pos: isize, len: isize): i32 throws Error {
 export function unescapeJsonString(raw: String): String throws Error {
   let hasEsc = false;
   for (let i: isize = 0; i < raw.len; i += 1) {
-    if (raw.data[i] == 92u8) { hasEsc = true; break; }
+    if (byteAt(raw.data, i) == 92u8) { hasEsc = true; break; }
   }
   if (!hasEsc) return raw;
   let out = new ByteBuffer(raw.len);
   let i: isize = 0;
   while (i < raw.len) {
-    let c = raw.data[i];
+    let c = byteAt(raw.data, i);
     if (c != 92u8) {
       out.writeByte(c as i32);
       i += 1;
@@ -88,7 +94,7 @@ export function unescapeJsonString(raw: String): String throws Error {
     }
     i += 1;
     if (i >= raw.len) throw streamErr(i, "json: unterminated escape sequence" as u8*);
-    let esc = raw.data[i];
+    let esc = byteAt(raw.data, i);
     i += 1;
     if (esc == 34u8) out.writeByte(34);
     else if (esc == 92u8) out.writeByte(92);
@@ -102,7 +108,7 @@ export function unescapeJsonString(raw: String): String throws Error {
       let hi = parseHex4Slice(raw.data, i, raw.len);
       i += 4;
       if (hi >= 0xD800 && hi <= 0xDBFF) {
-        if (i + 2 > raw.len || raw.data[i] != 92u8 || raw.data[i + 1] != 117u8) {
+        if (i + 2 > raw.len || byteAt(raw.data, i) != 92u8 || byteAt(raw.data, i + 1) != 117u8) {
           throw streamErr(i, "json: unpaired high surrogate" as u8*);
         }
         i += 2;
@@ -220,11 +226,11 @@ export class JsonReader {
 
   private peek(): i32 {
     if (this.pos >= this.len) return -1;
-    return this.data[this.pos] as i32;
+    return byteAt(this.data, this.pos) as i32;
   }
 
   private skipWs(): void {
-    while (this.pos < this.len && isWs(this.data[this.pos])) {
+    while (this.pos < this.len && isWs(byteAt(this.data, this.pos))) {
       this.pos += 1;
     }
   }
@@ -232,7 +238,7 @@ export class JsonReader {
   private matchLiteral(lit: u8*, litLen: isize): bool {
     if (this.pos + litLen > this.len) return false;
     for (let i: isize = 0; i < litLen; i += 1) {
-      if (this.data[this.pos + i] != lit[i]) return false;
+      if (byteAt(this.data, this.pos + i) != byteAt(lit, i)) return false;
     }
     this.pos += litLen;
     return true;
@@ -244,7 +250,7 @@ export class JsonReader {
     }
     let acc = 0;
     for (let i: isize = 0; i < 4; i += 1) {
-      let d = hexVal(this.data[this.pos + i]);
+      let d = hexVal(byteAt(this.data, this.pos + i));
       if (d < 0) {
         throw streamErr(this.pos + i, "json: invalid hex digit in unicode escape" as u8*);
       }
@@ -261,7 +267,7 @@ export class JsonReader {
     this.pos += 1;
     let start = this.pos;
     while (this.pos < this.len) {
-      let c = this.data[this.pos];
+      let c = byteAt(this.data, this.pos);
       if (c == 34u8) {
         let s = String.new((this.data as usize) + (start as usize), this.pos - start);
         this.pos += 1;
@@ -275,7 +281,7 @@ export class JsonReader {
         if (this.pos >= this.len) {
           throw streamErr(this.pos, "json: unterminated escape sequence" as u8*);
         }
-        let esc = this.data[this.pos];
+        let esc = byteAt(this.data, this.pos);
         this.pos += 1;
         if (esc == 34u8 || esc == 92u8 || esc == 47u8 || esc == 98u8 || esc == 102u8 || esc == 110u8 || esc == 114u8 || esc == 116u8) {
           continue;
@@ -283,7 +289,7 @@ export class JsonReader {
         if (esc == 117u8) {
           let hi = this.validateHex4();
           if (hi >= 0xD800 && hi <= 0xDBFF) {
-            if (this.pos + 2 > this.len || this.data[this.pos] != 92u8 || this.data[this.pos + 1] != 117u8) {
+            if (this.pos + 2 > this.len || byteAt(this.data, this.pos) != 92u8 || byteAt(this.data, this.pos + 1) != 117u8) {
               throw streamErr(this.pos, "json: unpaired high surrogate" as u8*);
             }
             this.pos += 2;
@@ -305,34 +311,34 @@ export class JsonReader {
 
   private readNumber(): JsonToken throws Error {
     let start = this.pos;
-    if (this.pos < this.len && this.data[this.pos] == 45u8) this.pos += 1;
-    if (this.pos >= this.len || !isDigit(this.data[this.pos])) {
+    if (this.pos < this.len && byteAt(this.data, this.pos) == 45u8) this.pos += 1;
+    if (this.pos >= this.len || !isDigit(byteAt(this.data, this.pos))) {
       throw streamErr(this.pos, "json: invalid number" as u8*);
     }
-    if (this.data[this.pos] == 48u8) {
+    if (byteAt(this.data, this.pos) == 48u8) {
       this.pos += 1;
-      if (this.pos < this.len && isDigit(this.data[this.pos])) {
+      if (this.pos < this.len && isDigit(byteAt(this.data, this.pos))) {
         throw streamErr(this.pos, "json: leading zero in number" as u8*);
       }
     } else {
-      while (this.pos < this.len && isDigit(this.data[this.pos])) this.pos += 1;
+      while (this.pos < this.len && isDigit(byteAt(this.data, this.pos))) this.pos += 1;
     }
-    if (this.pos < this.len && this.data[this.pos] == 46u8) {
+    if (this.pos < this.len && byteAt(this.data, this.pos) == 46u8) {
       this.pos += 1;
-      if (this.pos >= this.len || !isDigit(this.data[this.pos])) {
+      if (this.pos >= this.len || !isDigit(byteAt(this.data, this.pos))) {
         throw streamErr(this.pos, "json: expected digit after decimal point" as u8*);
       }
-      while (this.pos < this.len && isDigit(this.data[this.pos])) this.pos += 1;
+      while (this.pos < this.len && isDigit(byteAt(this.data, this.pos))) this.pos += 1;
     }
-    if (this.pos < this.len && (this.data[this.pos] == 101u8 || this.data[this.pos] == 69u8)) {
+    if (this.pos < this.len && (byteAt(this.data, this.pos) == 101u8 || byteAt(this.data, this.pos) == 69u8)) {
       this.pos += 1;
-      if (this.pos < this.len && (this.data[this.pos] == 43u8 || this.data[this.pos] == 45u8)) {
+      if (this.pos < this.len && (byteAt(this.data, this.pos) == 43u8 || byteAt(this.data, this.pos) == 45u8)) {
         this.pos += 1;
       }
-      if (this.pos >= this.len || !isDigit(this.data[this.pos])) {
+      if (this.pos >= this.len || !isDigit(byteAt(this.data, this.pos))) {
         throw streamErr(this.pos, "json: expected digit in exponent" as u8*);
       }
-      while (this.pos < this.len && isDigit(this.data[this.pos])) this.pos += 1;
+      while (this.pos < this.len && isDigit(byteAt(this.data, this.pos))) this.pos += 1;
     }
     let slice = String.new((this.data as usize) + (start as usize), this.pos - start);
     let num = parseF64(slice);

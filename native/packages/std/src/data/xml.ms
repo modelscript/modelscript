@@ -10,6 +10,12 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { encodeUtf8Into } from "@modelscript/std/text/unicode";
 
+function byteAt(data: u8*, idx: isize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 const MAX_XML_DEPTH: i32 = 128;
 
 export enum XmlNodeKind {
@@ -151,17 +157,17 @@ function decodeXmlEntity(ent: String, pos: isize, out: ByteBuffer): void throws 
   if (ent.equals(String.fromCString("gt" as usize))) { out.writeByte(62); return; }
   if (ent.equals(String.fromCString("quot" as usize))) { out.writeByte(34); return; }
   if (ent.equals(String.fromCString("apos" as usize))) { out.writeByte(39); return; }
-  if (ent.len >= 2 && ent.data[0] == 35u8) {
+  if (ent.len >= 2 && byteAt(ent.data, 0) == 35u8) {
     let cp: i32 = 0;
     let i: isize = 1;
     let isHex = false;
-    if (ent.data[1] == 120u8 || ent.data[1] == 88u8) {
+    if (byteAt(ent.data, 1) == 120u8 || byteAt(ent.data, 1) == 88u8) {
       isHex = true;
       i = 2;
     }
     if (i >= ent.len) throw xmlErr(pos, "xml: invalid numeric character reference" as u8*);
     while (i < ent.len) {
-      let c = ent.data[i] as i32;
+      let c = byteAt(ent.data, i) as i32;
       let d: i32 = -1;
       if (c >= 48 && c <= 57) d = c - 48;
       else if (isHex && c >= 65 && c <= 70) d = c - 55;
@@ -195,7 +201,7 @@ class XmlParser {
   }
 
   private skipWs(): void {
-    while (this.pos < this.len && isXmlWs(this.data[this.pos])) {
+    while (this.pos < this.len && isXmlWs(byteAt(this.data, this.pos))) {
       this.pos += 1;
     }
   }
@@ -204,18 +210,18 @@ class XmlParser {
     let s = String.fromCString(cstr as usize);
     if (this.pos + s.len > this.len) return false;
     for (let i: isize = 0; i < s.len; i += 1) {
-      if (this.data[this.pos + i] != s.data[i]) return false;
+      if (byteAt(this.data, this.pos + i) != byteAt(s.data, i)) return false;
     }
     return true;
   }
 
   private parseName(): String throws Error {
     let start = this.pos;
-    if (this.pos >= this.len || !isXmlNameStart(this.data[this.pos])) {
+    if (this.pos >= this.len || !isXmlNameStart(byteAt(this.data, this.pos))) {
       throw xmlErr(this.pos, "xml: expected name" as u8*);
     }
     this.pos += 1;
-    while (this.pos < this.len && isXmlNameChar(this.data[this.pos])) {
+    while (this.pos < this.len && isXmlNameChar(byteAt(this.data, this.pos))) {
       this.pos += 1;
     }
     return this.source.slice(start, this.pos);
@@ -225,7 +231,7 @@ class XmlParser {
     this.pos += 4; // '<!--'
     let start = this.pos;
     while (this.pos + 2 < this.len) {
-      if (this.data[this.pos] == 45u8 && this.data[this.pos + 1] == 45u8 && this.data[this.pos + 2] == 62u8) {
+      if (byteAt(this.data, this.pos) == 45u8 && byteAt(this.data, this.pos + 1) == 45u8 && byteAt(this.data, this.pos + 2) == 62u8) {
         let body = this.source.slice(start, this.pos);
         this.pos += 3;
         return XmlNode.comment(body);
@@ -239,7 +245,7 @@ class XmlParser {
     this.pos += 9; // '<![CDATA['
     let start = this.pos;
     while (this.pos + 2 < this.len) {
-      if (this.data[this.pos] == 93u8 && this.data[this.pos + 1] == 93u8 && this.data[this.pos + 2] == 62u8) {
+      if (byteAt(this.data, this.pos) == 93u8 && byteAt(this.data, this.pos + 1) == 93u8 && byteAt(this.data, this.pos + 2) == 62u8) {
         let body = this.source.slice(start, this.pos);
         this.pos += 3;
         return XmlNode.cdata(body);
@@ -253,7 +259,7 @@ class XmlParser {
     this.pos += 2; // '<?'
     let start = this.pos;
     while (this.pos + 1 < this.len) {
-      if (this.data[this.pos] == 63u8 && this.data[this.pos + 1] == 62u8) {
+      if (byteAt(this.data, this.pos) == 63u8 && byteAt(this.data, this.pos + 1) == 62u8) {
         this.pos += 2;
         return;
       }
@@ -264,14 +270,14 @@ class XmlParser {
 
   private parseAttrValue(): String throws Error {
     if (this.pos >= this.len) throw xmlErr(this.pos, "xml: expected attribute value quote" as u8*);
-    let q = this.data[this.pos];
+    let q = byteAt(this.data, this.pos);
     if (q != 34u8 && q != 39u8) {
       throw xmlErr(this.pos, "xml: attribute value must be quoted" as u8*);
     }
     this.pos += 1;
     let buf = new<Arena> ByteBuffer(16);
     while (this.pos < this.len) {
-      let c = this.data[this.pos];
+      let c = byteAt(this.data, this.pos);
       if (c == q) {
         this.pos += 1;
         return buf.toView();
@@ -279,8 +285,8 @@ class XmlParser {
       if (c == 38u8) {
         let entStart = this.pos + 1;
         let semi = entStart;
-        while (semi < this.len && this.data[semi] != 59u8 && this.data[semi] != q) semi += 1;
-        if (semi >= this.len || this.data[semi] != 59u8) {
+        while (semi < this.len && byteAt(this.data, semi) != 59u8 && byteAt(this.data, semi) != q) semi += 1;
+        if (semi >= this.len || byteAt(this.data, semi) != 59u8) {
           throw xmlErr(this.pos, "xml: unterminated entity reference" as u8*);
         }
         let ent = this.source.slice(entStart, semi);
@@ -298,8 +304,8 @@ class XmlParser {
     let start = this.pos;
     let buf = new<Arena> ByteBuffer(16);
     let sawEntity = false;
-    while (this.pos < this.len && this.data[this.pos] != 60u8) {
-      let c = this.data[this.pos];
+    while (this.pos < this.len && byteAt(this.data, this.pos) != 60u8) {
+      let c = byteAt(this.data, this.pos);
       if (c == 38u8) {
         if (!sawEntity) {
           sawEntity = true;
@@ -307,8 +313,8 @@ class XmlParser {
         }
         let entStart = this.pos + 1;
         let semi = entStart;
-        while (semi < this.len && this.data[semi] != 59u8 && this.data[semi] != 60u8) semi += 1;
-        if (semi >= this.len || this.data[semi] != 59u8) {
+        while (semi < this.len && byteAt(this.data, semi) != 59u8 && byteAt(this.data, semi) != 60u8) semi += 1;
+        if (semi >= this.len || byteAt(this.data, semi) != 59u8) {
           throw xmlErr(this.pos, "xml: unterminated entity reference" as u8*);
         }
         let ent = this.source.slice(entStart, semi);
@@ -327,7 +333,7 @@ class XmlParser {
 
   parseElement(depth: i32): XmlNode throws Error {
     if (depth > MAX_XML_DEPTH) throw xmlErr(this.pos, "xml: nesting depth exceeded" as u8*);
-    if (this.pos >= this.len || this.data[this.pos] != 60u8) {
+    if (this.pos >= this.len || byteAt(this.data, this.pos) != 60u8) {
       throw xmlErr(this.pos, "xml: expected '<'" as u8*);
     }
     this.pos += 1; // '<'
@@ -337,17 +343,17 @@ class XmlParser {
     while (this.pos < this.len) {
       this.skipWs();
       if (this.pos >= this.len) throw xmlErr(this.pos, "xml: unterminated start tag" as u8*);
-      if (this.data[this.pos] == 47u8 && this.pos + 1 < this.len && this.data[this.pos + 1] == 62u8) {
+      if (byteAt(this.data, this.pos) == 47u8 && this.pos + 1 < this.len && byteAt(this.data, this.pos + 1) == 62u8) {
         this.pos += 2; // '/>'
         return elem;
       }
-      if (this.data[this.pos] == 62u8) {
+      if (byteAt(this.data, this.pos) == 62u8) {
         this.pos += 1; // '>'
         break;
       }
       let attrName = this.parseName();
       this.skipWs();
-      if (this.pos >= this.len || this.data[this.pos] != 61u8) {
+      if (this.pos >= this.len || byteAt(this.data, this.pos) != 61u8) {
         throw xmlErr(this.pos, "xml: expected '=' after attribute name" as u8*);
       }
       this.pos += 1; // '='
@@ -358,18 +364,18 @@ class XmlParser {
 
     // Parse children until matching </tagName>
     while (this.pos < this.len) {
-      if (this.data[this.pos] == 60u8) {
+      if (byteAt(this.data, this.pos) == 60u8) {
         if (this.startsWithCstr("<!--" as u8*)) {
           elem.addChild(this.parseComment());
         } else if (this.startsWithCstr("<![CDATA[" as u8*)) {
           elem.addChild(this.parseCData());
         } else if (this.startsWithCstr("<?" as u8*)) {
           this.skipPrologPi();
-        } else if (this.pos + 1 < this.len && this.data[this.pos + 1] == 47u8) {
+        } else if (this.pos + 1 < this.len && byteAt(this.data, this.pos + 1) == 47u8) {
           this.pos += 2; // '</'
           let closeName = this.parseName();
           this.skipWs();
-          if (this.pos >= this.len || this.data[this.pos] != 62u8) {
+          if (this.pos >= this.len || byteAt(this.data, this.pos) != 62u8) {
             throw xmlErr(this.pos, "xml: expected '>' in closing tag" as u8*);
           }
           this.pos += 1;
@@ -426,7 +432,7 @@ export function parseXml(text: String): XmlNode throws Error {
 
 function writeEscapedXml(buf: ByteBuffer, s: String, forAttr: bool): void {
   for (let i: isize = 0; i < s.len; i += 1) {
-    let c = s.data[i];
+    let c = byteAt(s.data, i);
     if (c == 38u8) buf.writeString("&amp;" as u8*);
     else if (c == 60u8) buf.writeString("&lt;" as u8*);
     else if (c == 62u8) buf.writeString("&gt;" as u8*);

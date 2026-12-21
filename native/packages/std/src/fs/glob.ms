@@ -7,18 +7,24 @@ import { Path } from "@modelscript/std/fs/path";
 import { ASCII_SLASH } from "@modelscript/std/text/ascii";
 import { String } from "@modelscript/std/text/string";
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 // Scans a `[...]` class starting at `pat[openIdx] == '['`.
 // Returns index of the matching `]`, or `-1` if unclosed.
 function findClassEnd(pat: String, openIdx: isize): isize {
   let i = openIdx + 1;
-  if (i < pat.len && (pat.data[i] == '!' || pat.data[i] == '^')) {
+  if (i < pat.len && (strByteAt(pat, i) == '!' || strByteAt(pat, i) == '^')) {
     i += 1;
   }
-  if (i < pat.len && pat.data[i] == ']') {
+  if (i < pat.len && strByteAt(pat, i) == ']') {
     i += 1;
   }
   while (i < pat.len) {
-    if (pat.data[i] == ']') return i;
+    if (strByteAt(pat, i) == ']') return i;
     i += 1;
   }
   return -1;
@@ -28,15 +34,15 @@ function findClassEnd(pat: String, openIdx: isize): isize {
 function matchCharClass(pat: String, openIdx: isize, closeIdx: isize, ch: u8): bool {
   let i = openIdx + 1;
   let negated = false;
-  if (i < closeIdx && (pat.data[i] == '!' || pat.data[i] == '^')) {
+  if (i < closeIdx && (strByteAt(pat, i) == '!' || strByteAt(pat, i) == '^')) {
     negated = true;
     i += 1;
   }
   let matched = false;
   while (i < closeIdx) {
-    let lo = pat.data[i];
-    if (i + 2 < closeIdx && pat.data[i + 1] == '-') {
-      let hi = pat.data[i + 2];
+    let lo = strByteAt(pat, i);
+    if (i + 2 < closeIdx && strByteAt(pat, i + 1) == '-') {
+      let hi = strByteAt(pat, i + 2);
       if (ch >= lo && ch <= hi) matched = true;
       i += 3;
     } else {
@@ -49,19 +55,19 @@ function matchCharClass(pat: String, openIdx: isize, closeIdx: isize, ch: u8): b
 
 function globMatchAt(pat: String, text: String, pi: isize, ti: isize): bool {
   while (pi < pat.len) {
-    let pc = pat.data[pi];
+    let pc = strByteAt(pat, pi);
     if (pc == '*') {
       // Handle `**` (recursive wildcard spanning `/`).
-      if (pi + 1 < pat.len && pat.data[pi + 1] == '*') {
+      if (pi + 1 < pat.len && strByteAt(pat, pi + 1) == '*') {
         let nextPi = pi + 2;
-        while (nextPi < pat.len && pat.data[nextPi] == '*') nextPi += 1;
+        while (nextPi < pat.len && strByteAt(pat, nextPi) == '*') nextPi += 1;
         // `**/` matches zero directories, or any prefix ending at `/`.
-        if (nextPi < pat.len && pat.data[nextPi] == ASCII_SLASH) {
+        if (nextPi < pat.len && strByteAt(pat, nextPi) == ASCII_SLASH) {
           let afterSlash = nextPi + 1;
           if (globMatchAt(pat, text, afterSlash, ti)) return true;
           let scan = ti;
           while (scan < text.len) {
-            if (text.data[scan] == ASCII_SLASH) {
+            if (strByteAt(text, scan) == ASCII_SLASH) {
               if (globMatchAt(pat, text, afterSlash, scan + 1)) return true;
             }
             scan += 1;
@@ -82,12 +88,12 @@ function globMatchAt(pat: String, text: String, pi: isize, ti: isize): bool {
       let scan = ti;
       while (true) {
         if (globMatchAt(pat, text, nextPi, scan)) return true;
-        if (scan >= text.len || text.data[scan] == ASCII_SLASH) return false;
+        if (scan >= text.len || strByteAt(text, scan) == ASCII_SLASH) return false;
         scan += 1;
       }
     }
     if (ti >= text.len) return false;
-    let tc = text.data[ti];
+    let tc = strByteAt(text, ti);
     if (pc == '?') {
       if (tc == ASCII_SLASH) return false;
       pi += 1;
@@ -126,7 +132,7 @@ export function glob(root: String, pattern: String): Vector<String> throws Error
     let candidate = full;
     if (!absPattern && root.len > 0 && full.startsWith(root)) {
       let start = root.len;
-      if (start < full.len && full.data[start] == ASCII_SLASH) start += 1;
+      if (start < full.len && strByteAt(full, start) == ASCII_SLASH) start += 1;
       candidate = full.slice(start, full.len);
     }
     if (globMatch(pattern, candidate)) {

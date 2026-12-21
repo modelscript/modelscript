@@ -27,11 +27,18 @@ export function httpRequestOverTcp(
   let respBuf = new ByteBuffer(4096);
   let mark = scratchMark();
   let chunkCap: usize = 4096;
-  let chunk = scratchAlloc(chunkCap) as u8*;
+  let chunk: u8* = 0 as u8*;
+  unsafe {
+    chunk = scratchAlloc(chunkCap) as u8*;
+  }
   try {
     let sent: isize = 0;
     while (sent < wire.len) {
-      let n = stream.write(((wire.data as usize) + (sent as usize)) as u8*, (wire.len - sent) as usize);
+      let ptr: u8* = 0 as u8*;
+      unsafe {
+        ptr = ((wire.data as usize) + (sent as usize)) as u8*;
+      }
+      let n = stream.write(ptr, (wire.len - sent) as usize);
       if (n <= 0) {
         throw httpErr(ErrorKind.BrokenPipe, "http: short write on TCP stream" as u8*);
       }
@@ -75,11 +82,18 @@ function sendHttpWireOverTls(tls: TlsStream, wire: String): HttpResponse throws 
   let respBuf = new ByteBuffer(4096);
   let mark = scratchMark();
   let chunkCap: usize = 4096;
-  let chunk = scratchAlloc(chunkCap) as u8*;
+  let chunk: u8* = 0 as u8*;
+  unsafe {
+    chunk = scratchAlloc(chunkCap) as u8*;
+  }
   try {
     let sent: isize = 0;
     while (sent < wire.len) {
-      let n = tls.write(((wire.data as usize) + (sent as usize)) as u8*, (wire.len - sent) as usize);
+      let ptr: u8* = 0 as u8*;
+      unsafe {
+        ptr = ((wire.data as usize) + (sent as usize)) as u8*;
+      }
+      let n = tls.write(ptr, (wire.len - sent) as usize);
       if (n <= 0) {
         throw httpErr(ErrorKind.BrokenPipe, "http: short write on TLS stream" as u8*);
       }

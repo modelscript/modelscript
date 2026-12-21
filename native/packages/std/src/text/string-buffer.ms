@@ -10,17 +10,19 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String, Utf8CharIter, utf8EncodeChar } from "@modelscript/std/text/string";
 
 function initStringBufferHeap(s: StringBuffer, c: isize): StringBuffer {
-  let b = Heap.allocate(sizeof(ByteBuffer)) as ByteBuffer;
-  let data = Heap.allocate(c) as u8*;
-  data[0] = 0u8;
-  b.data = data;
-  b.len = 0;
-  b.cap = c;
-  b.pool = 0;
-  s.buffer = b;
-  s.backingHeap = true;
-  s.ownedBufHeader = true;
-  return s;
+  unsafe {
+    let b = Heap.allocate(sizeof(ByteBuffer)) as ByteBuffer;
+    let data = Heap.allocate(c) as u8*;
+    data[0] = 0u8;
+    b.data = data;
+    b.len = 0;
+    b.cap = c;
+    b.pool = 0;
+    s.buffer = b;
+    s.backingHeap = true;
+    s.ownedBufHeader = true;
+    return s;
+  }
 }
 
 export class StringBuffer implements Display {
@@ -41,7 +43,9 @@ export class StringBuffer implements Display {
   static withHeap(initCap: isize): StringBuffer {
     let c: isize = initCap + 1;
     if (c < 16) c = 16;
-    return initStringBufferHeap(Heap.allocate(sizeof(StringBuffer)) as StringBuffer, c);
+    unsafe {
+      return initStringBufferHeap(Heap.allocate(sizeof(StringBuffer)) as StringBuffer, c);
+    }
   }
 
   @closes
@@ -72,7 +76,10 @@ export class StringBuffer implements Display {
     if (this.backingHeap) {
       let total = (b.len as usize) + (need as usize);
       let nc = growCapacity(b.cap as usize, total, 16) as isize;
-      let nd = Heap.allocate(nc) as u8*;
+      let nd: u8* = 0 as u8*;
+      unsafe {
+        nd = Heap.allocate(nc) as u8*;
+      }
       if (b.len > 0 && (b.data as usize) != 0) {
         copyBytes(nd as usize, b.data as usize, b.len as usize);
       }
@@ -107,7 +114,9 @@ export class StringBuffer implements Display {
   // Keeps the byte just past the end equal to 0 so `cString()` is always valid.
   terminate(): void {
     this.ensureBuf(1);
-    this.buffer.data[this.buffer.len] = 0u8;
+    unsafe {
+      this.buffer.data[this.buffer.len] = 0u8;
+    }
   }
 
   append(view: String): void {
@@ -119,7 +128,9 @@ export class StringBuffer implements Display {
   appendCString(text: u8*): void {
     if ((text as usize) == 0) return;
     let n: isize = 0;
-    while (text[n] != 0u8) n += 1;
+    unsafe {
+      while (text[n] != 0u8) n += 1;
+    }
     this.ensureBuf(n + 1);
     if (n > 0) this.buffer.writeBytes(text, n);
     this.terminate();
@@ -133,7 +144,10 @@ export class StringBuffer implements Display {
 
   appendChar(cp: i32): bool {
     this.ensureBuf(5);
-    let n = utf8EncodeChar(cp, ((this.buffer.data as usize) + (this.buffer.len as usize)) as u8*);
+    let n: isize = 0;
+    unsafe {
+      n = utf8EncodeChar(cp, ((this.buffer.data as usize) + (this.buffer.len as usize)) as u8*);
+    }
     if (n <= 0) return false;
     this.buffer.len += n;
     this.terminate();

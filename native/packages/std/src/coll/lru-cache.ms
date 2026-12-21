@@ -30,13 +30,15 @@ function initLruCacheHeap<K, V>(c: LruCache<K, V>, cap: isize): LruCache<K, V> {
   c.bump = 0;
   c.freeTop = 0;
   if (cap > 0) {
-    c.keys = Heap.allocate((cap * kSz) as usize) as K*;
-    c.vals = Heap.allocate((cap * vSz) as usize) as V*;
-    c.prev = Heap.allocate((cap * iSz) as usize) as isize*;
-    c.next = Heap.allocate((cap * iSz) as usize) as isize*;
-    c.used = Heap.allocate(cap as usize) as u8*;
-    zeroBytes(c.used as usize, cap as usize);
-    c.freeStack = Heap.allocate((cap * iSz) as usize) as isize*;
+    unsafe {
+      c.keys = Heap.allocate((cap * kSz) as usize) as K*;
+      c.vals = Heap.allocate((cap * vSz) as usize) as V*;
+      c.prev = Heap.allocate((cap * iSz) as usize) as isize*;
+      c.next = Heap.allocate((cap * iSz) as usize) as isize*;
+      c.used = Heap.allocate(cap as usize) as u8*;
+      zeroBytes(c.used as usize, cap as usize);
+      c.freeStack = Heap.allocate((cap * iSz) as usize) as isize*;
+    }
   } else {
     c.keys = 0 as K*;
     c.vals = 0 as V*;
@@ -100,12 +102,14 @@ export class LruCache<K, V> {
     this.ownedMapHeader = false;
     this.destroyed = false;
     if (c > 0) {
-      this.keys = alloc((c * kSz) as usize) as K*;
-      this.vals = alloc((c * vSz) as usize) as V*;
-      this.prev = alloc((c * iSz) as usize) as isize*;
-      this.next = alloc((c * iSz) as usize) as isize*;
-      this.used = alloc(c as usize) as u8*;
-      this.freeStack = alloc((c * iSz) as usize) as isize*;
+      unsafe {
+        this.keys = alloc((c * kSz) as usize) as K*;
+        this.vals = alloc((c * vSz) as usize) as V*;
+        this.prev = alloc((c * iSz) as usize) as isize*;
+        this.next = alloc((c * iSz) as usize) as isize*;
+        this.used = alloc(c as usize) as u8*;
+        this.freeStack = alloc((c * iSz) as usize) as isize*;
+      }
     } else {
       this.keys = 0 as K*;
       this.vals = 0 as V*;
@@ -195,29 +199,33 @@ export class LruCache<K, V> {
   }
 
   private unlink(idx: isize): void {
-    let p = this.prev[idx];
-    let n = this.next[idx];
-    if (p >= 0) {
-      this.next[p] = n;
-    } else {
-      this.head = n;
+    unsafe {
+      let p = this.prev[idx];
+      let n = this.next[idx];
+      if (p >= 0) {
+        this.next[p] = n;
+      } else {
+        this.head = n;
+      }
+      if (n >= 0) {
+        this.prev[n] = p;
+      } else {
+        this.tail = p;
+      }
+      this.prev[idx] = -1;
+      this.next[idx] = -1;
     }
-    if (n >= 0) {
-      this.prev[n] = p;
-    } else {
-      this.tail = p;
-    }
-    this.prev[idx] = -1;
-    this.next[idx] = -1;
   }
 
   private pushHead(idx: isize): void {
-    this.prev[idx] = -1;
-    this.next[idx] = this.head;
-    if (this.head >= 0) {
-      this.prev[this.head] = idx;
-    } else {
-      this.tail = idx;
+    unsafe {
+      this.prev[idx] = -1;
+      this.next[idx] = this.head;
+      if (this.head >= 0) {
+        this.prev[this.head] = idx;
+      } else {
+        this.tail = idx;
+      }
     }
     this.head = idx;
   }
@@ -231,7 +239,9 @@ export class LruCache<K, V> {
   private acquireSlot(): isize {
     if (this.freeTop > 0) {
       this.freeTop -= 1;
-      return this.freeStack[this.freeTop];
+      unsafe {
+        return this.freeStack[this.freeTop];
+      }
     }
     let idx = this.bump;
     this.bump += 1;
@@ -244,7 +254,9 @@ export class LruCache<K, V> {
     let slot = this.map.getOr(key, -1);
     if (slot < 0) return null;
     this.moveToHead(slot);
-    return this.vals[slot];
+    unsafe {
+      return this.vals[slot];
+    }
   }
 
   // Returns the cached value for `key` without changing recency order, or `null` if absent.
@@ -252,7 +264,9 @@ export class LruCache<K, V> {
     if (this.count == 0) return null;
     let slot = this.map.getOr(key, -1);
     if (slot < 0) return null;
-    return this.vals[slot];
+    unsafe {
+      return this.vals[slot];
+    }
   }
 
   contains(key: K): bool {
@@ -265,24 +279,32 @@ export class LruCache<K, V> {
     if (this.cap <= 0) return;
     let existing = this.map.getOr(key, -1);
     if (existing >= 0) {
-      this.vals[existing] = val;
+      unsafe {
+        this.vals[existing] = val;
+      }
       this.moveToHead(existing);
       return;
     }
     let slot: isize = -1;
     if (this.count >= this.cap) {
       let victim = this.tail;
-      this.map.remove(this.keys[victim]);
+      unsafe {
+        this.map.remove(this.keys[victim]);
+      }
       this.unlink(victim);
-      this.used[victim] = 0u8;
+      unsafe {
+        this.used[victim] = 0u8;
+      }
       this.count -= 1;
       slot = victim;
     } else {
       slot = this.acquireSlot();
     }
-    this.keys[slot] = key;
-    this.vals[slot] = val;
-    this.used[slot] = 1u8;
+    unsafe {
+      this.keys[slot] = key;
+      this.vals[slot] = val;
+      this.used[slot] = 1u8;
+    }
     this.pushHead(slot);
     this.map.put(key, slot);
     this.count += 1;
@@ -294,8 +316,10 @@ export class LruCache<K, V> {
     if (slot < 0) return false;
     this.map.remove(key);
     this.unlink(slot);
-    this.used[slot] = 0u8;
-    this.freeStack[this.freeTop] = slot;
+    unsafe {
+      this.used[slot] = 0u8;
+      this.freeStack[this.freeTop] = slot;
+    }
     this.freeTop += 1;
     this.count -= 1;
     return true;

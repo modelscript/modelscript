@@ -6,6 +6,12 @@ import { Eq, Ord } from "@modelscript/std/core/ops";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 const SECONDS_PER_DAY: i64 = 86400 as i64;
 const SECONDS_PER_HOUR: i64 = 3600 as i64;
 const SECONDS_PER_MINUTE: i64 = 60 as i64;
@@ -82,7 +88,7 @@ function parseDigits(s: String, pos: isize, count: isize): i32 throws Error {
   }
   let acc = 0;
   for (let i: isize = 0; i < count; i += 1) {
-    let b = s.data[pos + i] as i32;
+    let b = strByteAt(s, pos + i) as i32;
     if (b < 48 || b > 57) {
       throw dtErr("datetime: expected digit in ISO-8601 string" as u8*);
     }
@@ -148,7 +154,7 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
   static parseIso8601(s: String): DateTime throws Error {
     let pos: isize = 0;
     let negYear = false;
-    if (pos < s.len && s.data[pos] == 45u8) {
+    if (pos < s.len && strByteAt(s, pos) == 45u8) {
       negYear = true;
       pos += 1;
     }
@@ -156,40 +162,40 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
     let year = -rawYear if negYear else rawYear;
     pos += 4;
 
-    if (pos >= s.len || s.data[pos] != 45u8) throw dtErr("datetime: expected '-' after year" as u8*);
+    if (pos >= s.len || strByteAt(s, pos) != 45u8) throw dtErr("datetime: expected '-' after year" as u8*);
     pos += 1;
     let month = parseDigits(s, pos, 2);
     pos += 2;
 
-    if (pos >= s.len || s.data[pos] != 45u8) throw dtErr("datetime: expected '-' after month" as u8*);
+    if (pos >= s.len || strByteAt(s, pos) != 45u8) throw dtErr("datetime: expected '-' after month" as u8*);
     pos += 1;
     let day = parseDigits(s, pos, 2);
     pos += 2;
 
-    if (pos >= s.len || (s.data[pos] != 84u8 && s.data[pos] != 116u8)) {
+    if (pos >= s.len || (strByteAt(s, pos) != 84u8 && strByteAt(s, pos) != 116u8)) {
       throw dtErr("datetime: expected 'T' separator" as u8*);
     }
     pos += 1;
     let hour = parseDigits(s, pos, 2);
     pos += 2;
 
-    if (pos >= s.len || s.data[pos] != 58u8) throw dtErr("datetime: expected ':' after hour" as u8*);
+    if (pos >= s.len || strByteAt(s, pos) != 58u8) throw dtErr("datetime: expected ':' after hour" as u8*);
     pos += 1;
     let minute = parseDigits(s, pos, 2);
     pos += 2;
 
-    if (pos >= s.len || s.data[pos] != 58u8) throw dtErr("datetime: expected ':' after minute" as u8*);
+    if (pos >= s.len || strByteAt(s, pos) != 58u8) throw dtErr("datetime: expected ':' after minute" as u8*);
     pos += 1;
     let second = parseDigits(s, pos, 2);
     pos += 2;
 
     let millisecond = 0;
-    if (pos < s.len && s.data[pos] == 46u8) {
+    if (pos < s.len && strByteAt(s, pos) == 46u8) {
       pos += 1;
       let fracCount = 0;
       let scale = 100;
-      while (pos < s.len && s.data[pos] >= 48u8 && s.data[pos] <= 57u8) {
-        let d = (s.data[pos] as i32) - 48;
+      while (pos < s.len && strByteAt(s, pos) >= 48u8 && strByteAt(s, pos) <= 57u8) {
+        let d = (strByteAt(s, pos) as i32) - 48;
         if (scale > 0) {
           millisecond += d * scale;
           scale = scale / 10;
@@ -202,7 +208,7 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
 
     if (pos >= s.len) throw dtErr("datetime: missing timezone offset" as u8*);
     let offsetSeconds: i64 = 0 as i64;
-    let tz = s.data[pos] as i32;
+    let tz = strByteAt(s, pos) as i32;
     if (tz == 90 || tz == 122) {
       // 'Z' / 'z'
       pos += 1;
@@ -212,7 +218,7 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
       pos += 1;
       let tzHour = parseDigits(s, pos, 2);
       pos += 2;
-      if (pos >= s.len || s.data[pos] != 58u8) throw dtErr("datetime: expected ':' in timezone offset" as u8*);
+      if (pos >= s.len || strByteAt(s, pos) != 58u8) throw dtErr("datetime: expected ':' in timezone offset" as u8*);
       pos += 1;
       let tzMin = parseDigits(s, pos, 2);
       pos += 2;
@@ -242,13 +248,13 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
     let pPos: isize = 0;
     let tPos: isize = 0;
     while (pPos < pattern.len) {
-      let c = pattern.data[pPos] as i32;
+      let c = strByteAt(pattern, pPos) as i32;
       if (c == 37 && pPos + 1 < pattern.len) {
-        let spec = pattern.data[pPos + 1] as i32;
+        let spec = strByteAt(pattern, pPos + 1) as i32;
         if (spec == 89) {
           // %Y
           let neg = false;
-          if (tPos < text.len && text.data[tPos] == 45u8) {
+          if (tPos < text.len && strByteAt(text, tPos) == 45u8) {
             neg = true;
             tPos += 1;
           }
@@ -277,7 +283,7 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
           tPos += 2;
         } else if (spec == 37) {
           // %%
-          if (tPos >= text.len || text.data[tPos] != 37u8) {
+          if (tPos >= text.len || strByteAt(text, tPos) != 37u8) {
             throw dtErr("datetime: expected literal '%' in formatted string" as u8*);
           }
           tPos += 1;
@@ -286,7 +292,7 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
         }
         pPos += 2;
       } else {
-        if (tPos >= text.len || (text.data[tPos] as i32) != c) {
+        if (tPos >= text.len || (strByteAt(text, tPos) as i32) != c) {
           throw dtErr("datetime: literal mismatch in formatted string" as u8*);
         }
         pPos += 1;
@@ -448,9 +454,9 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
     let buf = new ByteBuffer(pattern.len + 16);
     let i: isize = 0;
     while (i < pattern.len) {
-      let c = pattern.data[i] as i32;
+      let c = strByteAt(pattern, i) as i32;
       if (c == 37 && i + 1 < pattern.len) {
-        let next = pattern.data[i + 1] as i32;
+        let next = strByteAt(pattern, i + 1) as i32;
         if (next == 89) {
           // %Y
           if (this.year < 0) {
@@ -568,7 +574,7 @@ export struct ZonedDateTime {
   static parse(s: String): ZonedDateTime throws Error {
     let pos: isize = 0;
     let negYear = false;
-    if (pos < s.len && s.data[pos] == 45u8) {
+    if (pos < s.len && strByteAt(s, pos) == 45u8) {
       negYear = true;
       pos += 1;
     }
@@ -576,40 +582,40 @@ export struct ZonedDateTime {
     let year = -rawYear if negYear else rawYear;
     pos += 4;
 
-    if (pos >= s.len || s.data[pos] != 45u8) throw dtErr("zoneddatetime: expected '-' after year" as u8*);
+    if (pos >= s.len || strByteAt(s, pos) != 45u8) throw dtErr("zoneddatetime: expected '-' after year" as u8*);
     pos += 1;
     let month = parseDigits(s, pos, 2);
     pos += 2;
 
-    if (pos >= s.len || s.data[pos] != 45u8) throw dtErr("zoneddatetime: expected '-' after month" as u8*);
+    if (pos >= s.len || strByteAt(s, pos) != 45u8) throw dtErr("zoneddatetime: expected '-' after month" as u8*);
     pos += 1;
     let day = parseDigits(s, pos, 2);
     pos += 2;
 
-    if (pos >= s.len || (s.data[pos] != 84u8 && s.data[pos] != 116u8)) {
+    if (pos >= s.len || (strByteAt(s, pos) != 84u8 && strByteAt(s, pos) != 116u8)) {
       throw dtErr("zoneddatetime: expected 'T' separator" as u8*);
     }
     pos += 1;
     let hour = parseDigits(s, pos, 2);
     pos += 2;
 
-    if (pos >= s.len || s.data[pos] != 58u8) throw dtErr("zoneddatetime: expected ':' after hour" as u8*);
+    if (pos >= s.len || strByteAt(s, pos) != 58u8) throw dtErr("zoneddatetime: expected ':' after hour" as u8*);
     pos += 1;
     let minute = parseDigits(s, pos, 2);
     pos += 2;
 
-    if (pos >= s.len || s.data[pos] != 58u8) throw dtErr("zoneddatetime: expected ':' after minute" as u8*);
+    if (pos >= s.len || strByteAt(s, pos) != 58u8) throw dtErr("zoneddatetime: expected ':' after minute" as u8*);
     pos += 1;
     let second = parseDigits(s, pos, 2);
     pos += 2;
 
     let millisecond = 0;
-    if (pos < s.len && s.data[pos] == 46u8) {
+    if (pos < s.len && strByteAt(s, pos) == 46u8) {
       pos += 1;
       let fracCount = 0;
       let scale = 100;
-      while (pos < s.len && s.data[pos] >= 48u8 && s.data[pos] <= 57u8) {
-        let d = (s.data[pos] as i32) - 48;
+      while (pos < s.len && strByteAt(s, pos) >= 48u8 && strByteAt(s, pos) <= 57u8) {
+        let d = (strByteAt(s, pos) as i32) - 48;
         if (scale > 0) {
           millisecond += d * scale;
           scale = scale / 10;
@@ -622,7 +628,7 @@ export struct ZonedDateTime {
 
     if (pos >= s.len) throw dtErr("zoneddatetime: missing timezone offset" as u8*);
     let offset = UtcOffset.utc();
-    let tz = s.data[pos] as i32;
+    let tz = strByteAt(s, pos) as i32;
     if (tz == 90 || tz == 122) {
       pos += 1;
     } else if (tz == 43 || tz == 45) {
@@ -630,7 +636,7 @@ export struct ZonedDateTime {
       pos += 1;
       let tzHour = parseDigits(s, pos, 2);
       pos += 2;
-      if (pos >= s.len || s.data[pos] != 58u8) throw dtErr("zoneddatetime: expected ':' in timezone offset" as u8*);
+      if (pos >= s.len || strByteAt(s, pos) != 58u8) throw dtErr("zoneddatetime: expected ':' in timezone offset" as u8*);
       pos += 1;
       let tzMin = parseDigits(s, pos, 2);
       pos += 2;

@@ -16,17 +16,24 @@ function writeU16Be(buf: ByteBuffer, unit: i32): void {
 }
 
 function readU16Le(data: u8*, off: isize): i32 {
-  return (data[off] as i32) | ((data[off + 1] as i32) << 8);
+  unsafe {
+    return (data[off] as i32) | ((data[off + 1] as i32) << 8);
+  }
 }
 
 function readU16Be(data: u8*, off: isize): i32 {
-  return ((data[off] as i32) << 8) | (data[off + 1] as i32);
+  unsafe {
+    return ((data[off] as i32) << 8) | (data[off + 1] as i32);
+  }
 }
 
 function appendUtf8CodePoint(buf: ByteBuffer, cp: i32): void {
   buf.ensure(4);
-  let dst = ((buf.data as usize) + (buf.len as usize)) as u8*;
-  let written = utf8EncodeChar(cp, dst);
+  let written: isize = 0;
+  unsafe {
+    let dst = ((buf.data as usize) + (buf.len as usize)) as u8*;
+    written = utf8EncodeChar(cp, dst);
+  }
   buf.len += written;
 }
 
@@ -132,7 +139,10 @@ export function latin1Decode(data: u8*, len: isize): String {
   if ((data as usize) == 0 || len <= 0) return String.new(0, 0);
   let out = new ByteBuffer(len);
   for (let i: isize = 0; i < len; i += 1) {
-    let b = data[i] as i32;
+    let b: i32 = 0;
+    unsafe {
+      b = data[i] as i32;
+    }
     if (b < 0x80) {
       out.writeByte(b);
     } else {

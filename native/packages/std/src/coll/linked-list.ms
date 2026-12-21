@@ -37,10 +37,12 @@ export class LinkedList<T> {
     let c = listInitialCap(initCap);
     let vSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
     let iSz: isize = sizeof(isize) as isize;
-    this.valsBuf = alloc((c * vSz) as usize) as T*;
-    this.prev = alloc((c * iSz) as usize) as isize*;
-    this.next = alloc((c * iSz) as usize) as isize*;
-    this.freeStack = alloc((c * iSz) as usize) as isize*;
+    unsafe {
+      this.valsBuf = alloc((c * vSz) as usize) as T*;
+      this.prev = alloc((c * iSz) as usize) as isize*;
+      this.next = alloc((c * iSz) as usize) as isize*;
+      this.freeStack = alloc((c * iSz) as usize) as isize*;
+    }
     this.freeTop = 0;
     this.bump = 0;
     this.head = -1;
@@ -54,10 +56,16 @@ export class LinkedList<T> {
     if (newCap <= this.cap) return;
     let vSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
     let iSz: isize = sizeof(isize) as isize;
-    let newVals = alloc((newCap * vSz) as usize) as T*;
-    let newPrev = alloc((newCap * iSz) as usize) as isize*;
-    let newNext = alloc((newCap * iSz) as usize) as isize*;
-    let newFree = alloc((newCap * iSz) as usize) as isize*;
+    let newVals: T* = 0 as T*;
+    let newPrev: isize* = 0 as isize*;
+    let newNext: isize* = 0 as isize*;
+    let newFree: isize* = 0 as isize*;
+    unsafe {
+      newVals = alloc((newCap * vSz) as usize) as T*;
+      newPrev = alloc((newCap * iSz) as usize) as isize*;
+      newNext = alloc((newCap * iSz) as usize) as isize*;
+      newFree = alloc((newCap * iSz) as usize) as isize*;
+    }
     if (this.bump > 0) {
       copyBytes(newVals as usize, this.valsBuf as usize, (this.bump * vSz) as usize);
       copyBytes(newPrev as usize, this.prev as usize, (this.bump * iSz) as usize);
@@ -76,7 +84,9 @@ export class LinkedList<T> {
   private allocSlot(): isize {
     if (this.freeTop > 0) {
       this.freeTop -= 1;
-      return this.freeStack[this.freeTop];
+      unsafe {
+        return this.freeStack[this.freeTop];
+      }
     }
     if (this.bump >= this.cap) {
       this.grow();
@@ -88,13 +98,15 @@ export class LinkedList<T> {
 
   pushFront(val: T): void {
     let idx = this.allocSlot();
-    this.valsBuf[idx] = val;
-    this.prev[idx] = -1;
-    this.next[idx] = this.head;
-    if (this.head >= 0) {
-      this.prev[this.head] = idx;
-    } else {
-      this.tail = idx;
+    unsafe {
+      this.valsBuf[idx] = val;
+      this.prev[idx] = -1;
+      this.next[idx] = this.head;
+      if (this.head >= 0) {
+        this.prev[this.head] = idx;
+      } else {
+        this.tail = idx;
+      }
     }
     this.head = idx;
     this.count += 1;
@@ -102,13 +114,15 @@ export class LinkedList<T> {
 
   pushBack(val: T): void {
     let idx = this.allocSlot();
-    this.valsBuf[idx] = val;
-    this.prev[idx] = this.tail;
-    this.next[idx] = -1;
-    if (this.tail >= 0) {
-      this.next[this.tail] = idx;
-    } else {
-      this.head = idx;
+    unsafe {
+      this.valsBuf[idx] = val;
+      this.prev[idx] = this.tail;
+      this.next[idx] = -1;
+      if (this.tail >= 0) {
+        this.next[this.tail] = idx;
+      } else {
+        this.head = idx;
+      }
     }
     this.tail = idx;
     this.count += 1;
@@ -117,49 +131,57 @@ export class LinkedList<T> {
   popFront(): T? {
     if (this.head < 0) return null;
     let idx = this.head;
-    let val: T = this.valsBuf[idx];
-    let n = this.next[idx];
-    this.head = n;
-    if (n >= 0) {
-      this.prev[n] = -1;
-    } else {
-      this.tail = -1;
+    unsafe {
+      let val: T = this.valsBuf[idx];
+      let n = this.next[idx];
+      this.head = n;
+      if (n >= 0) {
+        this.prev[n] = -1;
+      } else {
+        this.tail = -1;
+      }
+      this.prev[idx] = -1;
+      this.next[idx] = -1;
+      this.freeStack[this.freeTop] = idx;
+      this.freeTop += 1;
+      this.count -= 1;
+      return val;
     }
-    this.prev[idx] = -1;
-    this.next[idx] = -1;
-    this.freeStack[this.freeTop] = idx;
-    this.freeTop += 1;
-    this.count -= 1;
-    return val;
   }
 
   popBack(): T? {
     if (this.tail < 0) return null;
     let idx = this.tail;
-    let val: T = this.valsBuf[idx];
-    let p = this.prev[idx];
-    this.tail = p;
-    if (p >= 0) {
-      this.next[p] = -1;
-    } else {
-      this.head = -1;
+    unsafe {
+      let val: T = this.valsBuf[idx];
+      let p = this.prev[idx];
+      this.tail = p;
+      if (p >= 0) {
+        this.next[p] = -1;
+      } else {
+        this.head = -1;
+      }
+      this.prev[idx] = -1;
+      this.next[idx] = -1;
+      this.freeStack[this.freeTop] = idx;
+      this.freeTop += 1;
+      this.count -= 1;
+      return val;
     }
-    this.prev[idx] = -1;
-    this.next[idx] = -1;
-    this.freeStack[this.freeTop] = idx;
-    this.freeTop += 1;
-    this.count -= 1;
-    return val;
   }
 
   front(): T? {
     if (this.head < 0) return null;
-    return this.valsBuf[this.head];
+    unsafe {
+      return this.valsBuf[this.head];
+    }
   }
 
   back(): T? {
     if (this.tail < 0) return null;
-    return this.valsBuf[this.tail];
+    unsafe {
+      return this.valsBuf[this.tail];
+    }
   }
 
   len(): isize {
@@ -182,9 +204,11 @@ export class LinkedList<T> {
     let initCap = this.count if this.count > 8 else 8;
     let out = new Vector<T>(initCap);
     let cur = this.head;
-    while (cur >= 0) {
-      out.push(this.valsBuf[cur]);
-      cur = this.next[cur];
+    unsafe {
+      while (cur >= 0) {
+        out.push(this.valsBuf[cur]);
+        cur = this.next[cur];
+      }
     }
     return out;
   }

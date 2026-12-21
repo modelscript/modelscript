@@ -51,16 +51,21 @@ export class SmallVec<T> {
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
     if (!this.isSpilled()) {
       let newCap = growCapacity(SMALL_VEC_INLINE_CAP as usize, needed as usize, 16) as isize;
-      let next = alloc(newCap * esz) as T*;
-      for (let i: isize = 0; i < this.count; i += 1) {
-        next[i] = this.inlineData[i];
+      unsafe {
+        let next = alloc(newCap * esz) as T*;
+        for (let i: isize = 0; i < this.count; i += 1) {
+          next[i] = this.inlineData[i];
+        }
+        this.spillData = next;
       }
-      this.spillData = next;
       this.spillCap = newCap;
       return;
     }
     let newCap = growCapacity(this.spillCap as usize, needed as usize, 16) as isize;
-    let next = alloc(newCap * esz) as T*;
+    let next: T* = 0 as T*;
+    unsafe {
+      next = alloc(newCap * esz) as T*;
+    }
     copyBytes(next as usize, this.spillData as usize, (this.count * esz) as usize);
     this.spillData = next;
     this.spillCap = newCap;
@@ -71,7 +76,9 @@ export class SmallVec<T> {
       this.reserve(1);
     }
     if (this.isSpilled()) {
-      this.spillData[this.count] = val;
+      unsafe {
+        this.spillData[this.count] = val;
+      }
     } else {
       this.inlineData[this.count] = val;
     }
@@ -82,7 +89,9 @@ export class SmallVec<T> {
     if (this.count == 0) return null;
     this.count -= 1;
     if (this.isSpilled()) {
-      return this.spillData[this.count];
+      unsafe {
+        return this.spillData[this.count];
+      }
     }
     return this.inlineData[this.count];
   }
@@ -92,7 +101,11 @@ export class SmallVec<T> {
     if (idx < 0 || idx >= this.count) {
       panic("SmallVec.get: index out of bounds" as u8*);
     }
-    if (this.isSpilled()) return this.spillData[idx];
+    if (this.isSpilled()) {
+      unsafe {
+        return this.spillData[idx];
+      }
+    }
     return this.inlineData[idx];
   }
 
@@ -101,13 +114,22 @@ export class SmallVec<T> {
     if (idx < 0 || idx >= this.count) {
       panic("SmallVec.set: index out of bounds" as u8*);
     }
-    if (this.isSpilled()) this.spillData[idx] = val;
-    else this.inlineData[idx] = val;
+    if (this.isSpilled()) {
+      unsafe {
+        this.spillData[idx] = val;
+      }
+    } else {
+      this.inlineData[idx] = val;
+    }
   }
 
   at(idx: isize): T? {
     if (idx < 0 || idx >= this.count) return null;
-    if (this.isSpilled()) return this.spillData[idx];
+    if (this.isSpilled()) {
+      unsafe {
+        return this.spillData[idx];
+      }
+    }
     return this.inlineData[idx];
   }
 

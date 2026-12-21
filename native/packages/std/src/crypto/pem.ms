@@ -23,10 +23,22 @@ function isWs(c: u8): bool {
   return c == 32u8 || c == 9u8 || c == 13u8 || c == 10u8;
 }
 
+function byteAt(p: u8*, idx: isize): u8 {
+  unsafe {
+    return p[idx];
+  }
+}
+
+function ptrAdd(p: u8*, off: isize): u8* {
+  unsafe {
+    return ((p as usize) + (off as usize)) as u8*;
+  }
+}
+
 function startsWithAt(text: String, pos: isize, end: isize, prefix: u8*, prefixLen: isize): bool {
   if (end - pos < prefixLen) return false;
   for (let i: isize = 0; i < prefixLen; i += 1) {
-    if (text.data[pos + i] != prefix[i]) return false;
+    if (byteAt(text.data, pos + i) != byteAt(prefix, i)) return false;
   }
   return true;
 }
@@ -35,7 +47,7 @@ function endsWithAt(text: String, pos: isize, end: isize, suffix: u8*, suffixLen
   if (end - pos < suffixLen) return false;
   let base = end - suffixLen;
   for (let i: isize = 0; i < suffixLen; i += 1) {
-    if (text.data[base + i] != suffix[i]) return false;
+    if (byteAt(text.data, base + i) != byteAt(suffix, i)) return false;
   }
   return true;
 }
@@ -55,13 +67,13 @@ export function parsePem(text: String): Vector<PemBlock> throws Error {
 
   while (pos < n) {
     let lineStart = pos;
-    while (pos < n && text.data[pos] != 10u8) pos += 1;
+    while (pos < n && byteAt(text.data, pos) != 10u8) pos += 1;
     let lineEnd = pos;
-    if (pos < n && text.data[pos] == 10u8) pos += 1;
+    if (pos < n && byteAt(text.data, pos) == 10u8) pos += 1;
 
     // Trim leading/trailing ASCII whitespace on the line
-    while (lineStart < lineEnd && isWs(text.data[lineStart])) lineStart += 1;
-    while (lineEnd > lineStart && isWs(text.data[lineEnd - 1])) lineEnd -= 1;
+    while (lineStart < lineEnd && isWs(byteAt(text.data, lineStart))) lineStart += 1;
+    while (lineEnd > lineStart && isWs(byteAt(text.data, lineEnd - 1))) lineEnd -= 1;
     if (lineStart == lineEnd) continue;
 
     if (!inBlock) {
@@ -71,7 +83,7 @@ export function parsePem(text: String): Vector<PemBlock> throws Error {
         if (lblEnd <= lblStart) {
           throw pemErr(lineStart, "pem: empty BEGIN label" as u8*);
         }
-        curLabel = String.fromBytes((text.data as usize + lblStart as usize) as u8*, lblEnd - lblStart);
+        curLabel = String.fromBytes(ptrAdd(text.data, lblStart), lblEnd - lblStart);
         b64Buf.clear();
         inBlock = true;
       }
@@ -79,7 +91,7 @@ export function parsePem(text: String): Vector<PemBlock> throws Error {
       if (startsWithAt(text, lineStart, lineEnd, endPrefix, 9) && endsWithAt(text, lineStart, lineEnd, dashes, 5)) {
         let lblStart = lineStart + 9;
         let lblEnd = lineEnd - 5;
-        let endLabel = String.fromBytes((text.data as usize + lblStart as usize) as u8*, lblEnd - lblStart);
+        let endLabel = String.fromBytes(ptrAdd(text.data, lblStart), lblEnd - lblStart);
         if (!endLabel.equals(curLabel)) {
           throw pemErr(lineStart, "pem: mismatched END label" as u8*);
         }
@@ -89,7 +101,7 @@ export function parsePem(text: String): Vector<PemBlock> throws Error {
       } else {
         // Strip internal whitespace inside base64 payload lines
         for (let i: isize = lineStart; i < lineEnd; i += 1) {
-          let c = text.data[i];
+          let c = byteAt(text.data, i);
           if (!isWs(c)) {
             b64Buf.writeByte(c as i32);
           }
@@ -118,7 +130,7 @@ export function encodePem(label: String, data: u8*, len: isize): String {
   while (i < b64.len) {
     let take = b64.len - i;
     if (take > 64) take = 64;
-    out.writeBytes((b64.data as usize + i as usize) as u8*, take);
+    out.writeBytes(ptrAdd(b64.data, i), take);
     out.writeByte(10); // '\n'
     i += take;
   }

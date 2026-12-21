@@ -679,18 +679,20 @@ export function binomialCdf(k: i64, n: i64, p: f64): f64 {
 // ---------------------------------------------------------------------------
 
 function siftDown(arr: f64*, start: isize, end: isize): void {
-  let root = start;
-  while (true) {
-    let child = 2 * root + 1;
-    if (child >= end) break;
-    if (child + 1 < end && arr[child] < arr[child + 1]) {
-      child += 1;
+  unsafe {
+    let root = start;
+    while (true) {
+      let child = 2 * root + 1;
+      if (child >= end) break;
+      if (child + 1 < end && arr[child] < arr[child + 1]) {
+        child += 1;
+      }
+      if (arr[root] >= arr[child]) break;
+      let tmp = arr[root];
+      arr[root] = arr[child];
+      arr[child] = tmp;
+      root = child;
     }
-    if (arr[root] >= arr[child]) break;
-    let tmp = arr[root];
-    arr[root] = arr[child];
-    arr[child] = tmp;
-    root = child;
   }
 }
 
@@ -703,9 +705,11 @@ function heapSortF64(arr: f64*, n: isize): void {
   }
   let end = n - 1;
   while (end > 0) {
-    let tmp = arr[0];
-    arr[0] = arr[end];
-    arr[end] = tmp;
+    unsafe {
+      let tmp = arr[0];
+      arr[0] = arr[end];
+      arr[end] = tmp;
+    }
     siftDown(arr, 0, end);
     end -= 1;
   }
@@ -715,18 +719,22 @@ function sortedQuantileType7(sorted: f64*, n: isize, p: f64): f64 {
   let pos = p * ((n - 1) as f64);
   let lo = floor(pos) as isize;
   let hi = lo + 1;
-  if (hi >= n) return sorted[n - 1];
-  let frac = pos - (lo as f64);
-  return sorted[lo] + frac * (sorted[hi] - sorted[lo]);
+  unsafe {
+    if (hi >= n) return sorted[n - 1];
+    let frac = pos - (lo as f64);
+    return sorted[lo] + frac * (sorted[hi] - sorted[lo]);
+  }
 }
 
 function copyAndSortF64(data: f64*, scratch: f64*, n: isize): bool {
   let i: isize = 0;
-  while (i < n) {
-    let v = data[i];
-    if (isNaN(v)) return false;
-    scratch[i] = v;
-    i += 1;
+  unsafe {
+    while (i < n) {
+      let v = data[i];
+      if (isNaN(v)) return false;
+      scratch[i] = v;
+      i += 1;
+    }
   }
   heapSortF64(scratch, n);
   return true;
@@ -736,7 +744,9 @@ function copyAndSortF64(data: f64*, scratch: f64*, n: isize): bool {
 // Copies `data[0..n]` into caller-provided `scratch[0..n]` and sorts via iterative heapsort.
 export function quantileF64(data: f64*, scratch: f64*, n: isize, p: f64): f64 {
   if (n <= 0 || isNaN(p) || p < 0.0 || p > 1.0) return 0.0 / 0.0;
-  if (n == 1) return data[0];
+  if (n == 1) {
+    unsafe { return data[0]; }
+  }
   if (!copyAndSortF64(data, scratch, n)) return 0.0 / 0.0;
   return sortedQuantileType7(scratch, n, p);
 }
@@ -749,7 +759,9 @@ export function medianF64(data: f64*, scratch: f64*, n: isize): f64 {
 // Interquartile range (`Q75 - Q25`) using caller-provided `scratch[0..n]`.
 export function iqrF64(data: f64*, scratch: f64*, n: isize): f64 {
   if (n <= 0) return 0.0 / 0.0;
-  if (n == 1) return (0.0 / 0.0) if isNaN(data[0]) else 0.0;
+  if (n == 1) {
+    unsafe { return (0.0 / 0.0) if isNaN(data[0]) else 0.0; }
+  }
   if (!copyAndSortF64(data, scratch, n)) return 0.0 / 0.0;
   return sortedQuantileType7(scratch, n, 0.75) - sortedQuantileType7(scratch, n, 0.25);
 }
@@ -773,11 +785,13 @@ export struct ChiSquareTestResult {
 function sampleMeanF64(data: f64*, n: isize): f64 {
   let sum = 0.0;
   let i: isize = 0;
-  while (i < n) {
-    let v = data[i];
-    if (isNaN(v)) return 0.0 / 0.0;
-    sum += v;
-    i += 1;
+  unsafe {
+    while (i < n) {
+      let v = data[i];
+      if (isNaN(v)) return 0.0 / 0.0;
+      sum += v;
+      i += 1;
+    }
   }
   return sum / (n as f64);
 }
@@ -785,10 +799,12 @@ function sampleMeanF64(data: f64*, n: isize): f64 {
 function sampleVarFromMeanF64(data: f64*, n: isize, mean: f64): f64 {
   let acc = 0.0;
   let i: isize = 0;
-  while (i < n) {
-    let d = data[i] - mean;
-    acc += d * d;
-    i += 1;
+  unsafe {
+    while (i < n) {
+      let d = data[i] - mean;
+      acc += d * d;
+      i += 1;
+    }
   }
   return acc / ((n - 1) as f64);
 }
@@ -843,8 +859,12 @@ export function chiSquareGofTest(observed: f64*, expected: f64*, k: isize): ChiS
   let chi2 = 0.0;
   let i: isize = 0;
   while (i < k) {
-    let o = observed[i];
-    let e = expected[i];
+    let o = 0.0;
+    let e = 0.0;
+    unsafe {
+      o = observed[i];
+      e = expected[i];
+    }
     if (isNaN(o) || isNaN(e) || e <= 0.0 || o < 0.0) {
       return ChiSquareTestResult { chi2Stat: nan, df: nan, pValue: nan };
     }

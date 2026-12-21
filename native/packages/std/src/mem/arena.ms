@@ -27,6 +27,7 @@ export enum Alloc {
 let gArena: usize = 0;
 let gScratch: usize = 0;
 let gScratchB: usize = 0;
+let gAstPool: usize = 0;
 let gPoisonOnReset: bool = false;
 
 // Opt-in debug poisoning: fills rewound scratch/arena bytes with 0xDD on reset to surface UAF early.
@@ -54,24 +55,28 @@ function abortOutOfMemory(): void {
 // Futex-backed lock matching `sync/mutex.ms`: bounded spinning (`threadYield`) then `atomicWait32`
 // on contention (`0 = unlocked`, `1 = locked`), and `atomicExchange` + `atomicNotify` on release.
 function acquireLock(lockAddr: usize): void {
-  let lockPtr = lockAddr as i32*;
-  if (atomicCas<i32>(lockPtr, 0, 1, 0) == 0) return;
-  let spins: i32 = 0;
-  while (atomicCas<i32>(lockPtr, 0, 1, 0) != 0) {
-    if (spins < ARENA_SPIN_LIMIT) {
-      spins += 1;
-      threadYield();
-    } else {
-      atomicWait32(lockPtr, 1, -1);
-      spins = 0;
+  unsafe {
+    let lockPtr = lockAddr as i32*;
+    if (atomicCas<i32>(lockPtr, 0, 1, 0) == 0) return;
+    let spins: i32 = 0;
+    while (atomicCas<i32>(lockPtr, 0, 1, 0) != 0) {
+      if (spins < ARENA_SPIN_LIMIT) {
+        spins += 1;
+        threadYield();
+      } else {
+        atomicWait32(lockPtr, 1, -1);
+        spins = 0;
+      }
     }
   }
 }
 
 function releaseLock(lockAddr: usize): void {
-  let lockPtr = lockAddr as i32*;
-  if (atomicExchange<i32>(lockPtr, 0, 0) != 0) {
-    atomicNotify(lockPtr, 1);
+  unsafe {
+    let lockPtr = lockAddr as i32*;
+    if (atomicExchange<i32>(lockPtr, 0, 0) != 0) {
+      atomicNotify(lockPtr, 1);
+    }
   }
 }
 
@@ -99,10 +104,15 @@ function growMemoryLocked(pages: i32): i32 {
 }
 
 function getThreadTable(createIfMissing: bool): usize {
-  let tbl = (atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as u32) as usize;
+  let tbl: usize = 0;
+  unsafe {
+    tbl = (atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as u32) as usize;
+  }
   if (tbl != 0 || !createIfMissing) return tbl;
   acquireGrowLock();
-  tbl = (atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as u32) as usize;
+  unsafe {
+    tbl = (atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as u32) as usize;
+  }
   if (tbl == 0) {
     let prevPages = memory.grow(1);
     if (prevPages < 0) {
@@ -110,7 +120,9 @@ function getThreadTable(createIfMissing: bool): usize {
       abortOutOfMemory();
     }
     tbl = (prevPages as usize) << 16;
-    atomicStore<i32>(ARENA_THREAD_TABLE_ADDR as i32*, tbl as i32, 0);
+    unsafe {
+      atomicStore<i32>(ARENA_THREAD_TABLE_ADDR as i32*, tbl as i32, 0);
+    }
   }
   releaseGrowLock();
   return tbl;
@@ -125,11 +137,16 @@ function getThreadChunk(tid: i32, createIfMissing: bool): usize {
   let hops = norm >> THREAD_CHUNK_SHIFT;
   let h: i32 = 0;
   while (h < hops) {
-    let nxt = (atomicLoad<i32>(cur as i32*, 0) as u32) as usize;
+    let nxt: usize = 0;
+    unsafe {
+      nxt = (atomicLoad<i32>(cur as i32*, 0) as u32) as usize;
+    }
     if (nxt == 0) {
       if (!createIfMissing) return 0;
       acquireGrowLock();
-      nxt = (atomicLoad<i32>(cur as i32*, 0) as u32) as usize;
+      unsafe {
+        nxt = (atomicLoad<i32>(cur as i32*, 0) as u32) as usize;
+      }
       if (nxt == 0) {
         let prevPages = memory.grow(1);
         if (prevPages < 0) {
@@ -137,7 +154,9 @@ function getThreadChunk(tid: i32, createIfMissing: bool): usize {
           abortOutOfMemory();
         }
         nxt = (prevPages as usize) << 16;
-        atomicStore<i32>(cur as i32*, nxt as i32, 0);
+        unsafe {
+          atomicStore<i32>(cur as i32*, nxt as i32, 0);
+        }
       }
       releaseGrowLock();
     }
@@ -148,13 +167,15 @@ function getThreadChunk(tid: i32, createIfMissing: bool): usize {
 }
 
 function bumpChunkHighWater(chunk: usize, localSlot: i32): void {
-  let hwPtr = (chunk + 8) as i32*;
-  let need = localSlot + 1;
-  let cur = atomicLoad<i32>(hwPtr, 0);
-  while (cur < need) {
-    let prev = atomicCas<i32>(hwPtr, cur, need, 0);
-    if (prev == cur) return;
-    cur = prev;
+  unsafe {
+    let hwPtr = (chunk + 8) as i32*;
+    let need = localSlot + 1;
+    let cur = atomicLoad<i32>(hwPtr, 0);
+    while (cur < need) {
+      let prev = atomicCas<i32>(hwPtr, cur, need, 0);
+      if (prev == cur) return;
+      cur = prev;
+    }
   }
 }
 
@@ -165,7 +186,9 @@ function getThreadPool(tid: i32, poolKind: i32): usize {
   let slot = norm & (THREADS_PER_CHUNK - 1);
   let idx = slot * POOLS_PER_THREAD + poolKind;
   let entryAddr = chunk + THREAD_CHUNK_HEADER_BYTES + ((idx * (sizeof(usize) as i32)) as usize);
-  return (atomicLoad<i32>(entryAddr as i32*, 0) as u32) as usize;
+  unsafe {
+    return (atomicLoad<i32>(entryAddr as i32*, 0) as u32) as usize;
+  }
 }
 
 function setThreadPool(tid: i32, poolKind: i32, poolPtr: usize): void {
@@ -174,7 +197,9 @@ function setThreadPool(tid: i32, poolKind: i32, poolPtr: usize): void {
   let slot = norm & (THREADS_PER_CHUNK - 1);
   let idx = slot * POOLS_PER_THREAD + poolKind;
   let entryAddr = chunk + THREAD_CHUNK_HEADER_BYTES + ((idx * (sizeof(usize) as i32)) as usize);
-  atomicStore<i32>(entryAddr as i32*, poolPtr as i32, 0);
+  unsafe {
+    atomicStore<i32>(entryAddr as i32*, poolPtr as i32, 0);
+  }
   bumpChunkHighWater(chunk, slot);
 }
 
@@ -184,137 +209,144 @@ function poolCreate(initPages: i32, minGrowPages: i32): usize {
   let prevPages = growMemoryLocked(pages);
   if (prevPages < 0) abortOutOfMemory();
   let base = (prevPages as usize) << 16;
-  let hdr = base as usize*;
-  hdr[0] = 0;
-  hdr[1] = 0;
-  hdr[2] = 0;
-  // Place the BumpPool struct right after the 24-byte chunk header.
   let poolPtr = base + 24;
-  let pool = poolPtr as BumpPool;
-  pool.chunkBase = base;
-  pool.offset = (poolPtr + (sizeof(BumpPool) as usize) + 7) & ~7;
-  pool.limit = base + ((pages as usize) << 16);
-  pool.freeChunk = 0;
-  pool.minGrowPages = minGrow;
-  pool.totalAllocated = 0;
+  unsafe {
+    let hdr = base as usize*;
+    hdr[0] = 0;
+    hdr[1] = 0;
+    hdr[2] = 0;
+    // Place the BumpPool struct right after the 24-byte chunk header.
+    let pool = poolPtr as BumpPool;
+    pool.chunkBase = base;
+    pool.offset = (poolPtr + (sizeof(BumpPool) as usize) + 7) & ~7;
+    pool.limit = base + ((pages as usize) << 16);
+    pool.freeChunk = 0;
+    pool.minGrowPages = minGrow;
+    pool.totalAllocated = 0;
+  }
   return poolPtr;
 }
 
 function poolAllocSlow(poolPtr: usize, bytes: usize, zeroInit: bool): usize {
-  let pool = poolPtr as BumpPool;
-  let aligned = (pool.offset + 7) & ~7;
-  if (aligned < pool.offset) abortOutOfMemory();
-  if (bytes <= 0) return aligned;
-  let next = aligned + bytes;
-  if (next < aligned) abortOutOfMemory();
-  if (next > pool.limit) {
-    let reused: usize = 0;
-    let prevFree: usize = 0;
-    let fc = pool.freeChunk;
-    while (fc != 0) {
-      let fcHdr = fc as usize*;
-      let fcLimit = fcHdr[1];
-      if (fcLimit >= fc + 24 && bytes <= fcLimit - fc - 24) {
-        let nextFree = fcHdr[0];
-        if (prevFree == 0) pool.freeChunk = nextFree;
-        else (prevFree as usize*)[0] = nextFree;
-        reused = fc;
-        break;
+  let aligned: usize = 0;
+  unsafe {
+    let pool = poolPtr as BumpPool;
+    aligned = (pool.offset + 7) & ~7;
+    if (aligned < pool.offset) abortOutOfMemory();
+    if (bytes <= 0) return aligned;
+    let next = aligned + bytes;
+    if (next < aligned) abortOutOfMemory();
+    if (next > pool.limit) {
+      let reused: usize = 0;
+      let prevFree: usize = 0;
+      let fc = pool.freeChunk;
+      while (fc != 0) {
+        let fcHdr = fc as usize*;
+        let fcLimit = fcHdr[1];
+        if (fcLimit >= fc + 24 && bytes <= fcLimit - fc - 24) {
+          let nextFree = fcHdr[0];
+          if (prevFree == 0) pool.freeChunk = nextFree;
+          else (prevFree as usize*)[0] = nextFree;
+          reused = fc;
+          break;
+        }
+        prevFree = fc;
+        fc = fcHdr[0];
       }
-      prevFree = fc;
-      fc = fcHdr[0];
-    }
-    if (reused != 0) {
-      let rHdr = reused as usize*;
-      let fcLimit = rHdr[1];
-      rHdr[0] = pool.chunkBase;
-      rHdr[1] = pool.limit;
-      rHdr[2] = pool.offset;
-      pool.chunkBase = reused;
-      aligned = reused + 24;
-      next = aligned + bytes;
-      pool.limit = fcLimit;
-    } else {
-      let neededBytes = next - pool.limit;
-      let extraPages = (neededBytes >> 16) as i32;
-      if ((neededBytes & 65535) != 0) extraPages += 1;
-      let withHdr = bytes + 24;
-      if (withHdr < bytes) abortOutOfMemory();
-      let minPages = ((withHdr >> 16) as i32) + 1;
-      if (extraPages < minPages) extraPages = minPages;
-      if (extraPages < pool.minGrowPages) extraPages = pool.minGrowPages;
-      let prev = growMemoryLocked(extraPages);
-      if (prev < 0) abortOutOfMemory();
-      let grownBase = (prev as usize) << 16;
-      let grownEnd = grownBase + ((extraPages as usize) << 16);
-      if (grownEnd == 0) grownEnd = (~7) as usize;
-      else if (grownEnd < grownBase) abortOutOfMemory();
-      if (grownBase == pool.limit) {
-        pool.limit = grownEnd;
-      } else {
-        let gHdr = grownBase as usize*;
-        gHdr[0] = pool.chunkBase;
-        gHdr[1] = pool.limit;
-        gHdr[2] = pool.offset;
-        pool.chunkBase = grownBase;
-        aligned = grownBase + 24;
+      if (reused != 0) {
+        let rHdr = reused as usize*;
+        let fcLimit = rHdr[1];
+        rHdr[0] = pool.chunkBase;
+        rHdr[1] = pool.limit;
+        rHdr[2] = pool.offset;
+        pool.chunkBase = reused;
+        aligned = reused + 24;
         next = aligned + bytes;
-        pool.limit = grownEnd;
+        pool.limit = fcLimit;
+      } else {
+        let neededBytes = next - pool.limit;
+        let extraPages = (neededBytes >> 16) as i32;
+        if ((neededBytes & 65535) != 0) extraPages += 1;
+        let withHdr = bytes + 24;
+        if (withHdr < bytes) abortOutOfMemory();
+        let minPages = ((withHdr >> 16) as i32) + 1;
+        if (extraPages < minPages) extraPages = minPages;
+        if (extraPages < pool.minGrowPages) extraPages = pool.minGrowPages;
+        let prev = growMemoryLocked(extraPages);
+        if (prev < 0) abortOutOfMemory();
+        let grownBase = (prev as usize) << 16;
+        let grownEnd = grownBase + ((extraPages as usize) << 16);
+        if (grownEnd == 0) grownEnd = (~7) as usize;
+        else if (grownEnd < grownBase) abortOutOfMemory();
+        if (grownBase == pool.limit) {
+          pool.limit = grownEnd;
+        } else {
+          let gHdr = grownBase as usize*;
+          gHdr[0] = pool.chunkBase;
+          gHdr[1] = pool.limit;
+          gHdr[2] = pool.offset;
+          pool.chunkBase = grownBase;
+          aligned = grownBase + 24;
+          next = aligned + bytes;
+          pool.limit = grownEnd;
+        }
       }
     }
+    pool.offset = next;
+    pool.totalAllocated = pool.totalAllocated + bytes;
   }
-  pool.offset = next;
-  pool.totalAllocated = pool.totalAllocated + bytes;
   if (zeroInit) zeroBytes(aligned, bytes);
   return aligned;
 }
 
 function poolReset(poolPtr: usize, mark: usize): void {
   if (poolPtr == 0) return;
-  let pool = poolPtr as BumpPool;
-  let scanBase = pool.chunkBase;
-  let scanOff = pool.offset;
-  let found = false;
-  while (scanBase != 0) {
-    let minMark = scanBase + 24;
-    if (minMark == poolPtr) minMark = (poolPtr + (sizeof(BumpPool) as usize) + 7) & ~7;
-    if (mark >= minMark && mark <= scanOff) {
-      found = true;
-      break;
-    }
-    let hdr = scanBase as usize*;
-    scanBase = hdr[0];
-    scanOff = hdr[2];
-  }
-  if (!found) return;
-  let curBase = pool.chunkBase;
-  let curLimit = pool.limit;
-  let curOff = pool.offset;
-  while (curBase != 0) {
-    let minMark = curBase + 24;
-    if (minMark == poolPtr) minMark = (poolPtr + (sizeof(BumpPool) as usize) + 7) & ~7;
-    if (mark >= minMark && mark <= curOff) {
-      if (gPoisonOnReset && curOff > mark) {
-        fillBytes(mark, 0xDDu8, curOff - mark);
+  unsafe {
+    let pool = poolPtr as BumpPool;
+    let scanBase = pool.chunkBase;
+    let scanOff = pool.offset;
+    let found = false;
+    while (scanBase != 0) {
+      let minMark = scanBase + 24;
+      if (minMark == poolPtr) minMark = (poolPtr + (sizeof(BumpPool) as usize) + 7) & ~7;
+      if (mark >= minMark && mark <= scanOff) {
+        found = true;
+        break;
       }
-      pool.chunkBase = curBase;
-      pool.limit = curLimit;
-      pool.offset = mark;
-      return;
+      let hdr = scanBase as usize*;
+      scanBase = hdr[0];
+      scanOff = hdr[2];
     }
-    if (gPoisonOnReset && curOff > minMark) {
-      fillBytes(minMark, 0xDDu8, curOff - minMark);
+    if (!found) return;
+    let curBase = pool.chunkBase;
+    let curLimit = pool.limit;
+    let curOff = pool.offset;
+    while (curBase != 0) {
+      let minMark = curBase + 24;
+      if (minMark == poolPtr) minMark = (poolPtr + (sizeof(BumpPool) as usize) + 7) & ~7;
+      if (mark >= minMark && mark <= curOff) {
+        if (gPoisonOnReset && curOff > mark) {
+          fillBytes(mark, 0xDDu8, curOff - mark);
+        }
+        pool.chunkBase = curBase;
+        pool.limit = curLimit;
+        pool.offset = mark;
+        return;
+      }
+      if (gPoisonOnReset && curOff > minMark) {
+        fillBytes(minMark, 0xDDu8, curOff - minMark);
+      }
+      let hdr = curBase as usize*;
+      let prevBase = hdr[0];
+      let prevLimit = hdr[1];
+      let prevOff = hdr[2];
+      hdr[0] = pool.freeChunk;
+      hdr[1] = curLimit;
+      pool.freeChunk = curBase;
+      curBase = prevBase;
+      curLimit = prevLimit;
+      curOff = prevOff;
     }
-    let hdr = curBase as usize*;
-    let prevBase = hdr[0];
-    let prevLimit = hdr[1];
-    let prevOff = hdr[2];
-    hdr[0] = pool.freeChunk;
-    hdr[1] = curLimit;
-    pool.freeChunk = curBase;
-    curBase = prevBase;
-    curLimit = prevLimit;
-    curOff = prevOff;
   }
 }
 
@@ -343,14 +375,18 @@ export function arenaMark(): usize {
       gArena = p;
       setThreadPool(0, 0, p);
     }
-    return (gArena as BumpPool).offset;
+    unsafe {
+      return (gArena as BumpPool).offset;
+    }
   }
   let poolPtr = getThreadPool(tid, 0);
   if (poolPtr == 0) {
     poolPtr = poolCreate(32, 16);
     setThreadPool(tid, 0, poolPtr);
   }
-  return (poolPtr as BumpPool).offset;
+  unsafe {
+    return (poolPtr as BumpPool).offset;
+  }
 }
 
 export function arenaReset(mark: usize): void {
@@ -363,22 +399,24 @@ export function alloc(bytes: usize): usize {
   let tid = threadId();
   let poolPtr = gArena if tid <= 0 else getThreadPool(tid, 0);
   if (poolPtr != 0 && bytes > 0) {
-    let pool = poolPtr as BumpPool;
-    let aligned = (pool.offset + 7) & ~7;
-    let next = aligned + bytes;
-    if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
-      pool.offset = next;
-      pool.totalAllocated = pool.totalAllocated + bytes;
-      let p = aligned;
-      while (next - p >= 8) {
-        (p as u64*)[0] = 0 as u64;
-        p += 8;
+    unsafe {
+      let pool = poolPtr as BumpPool;
+      let aligned = (pool.offset + 7) & ~7;
+      let next = aligned + bytes;
+      if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
+        pool.offset = next;
+        pool.totalAllocated = pool.totalAllocated + bytes;
+        let p = aligned;
+        while (next - p >= 8) {
+          (p as u64*)[0] = 0 as u64;
+          p += 8;
+        }
+        while (p < next) {
+          (p as u8*)[0] = 0u8;
+          p += 1;
+        }
+        return aligned;
       }
-      while (p < next) {
-        (p as u8*)[0] = 0u8;
-        p += 1;
-      }
-      return aligned;
     }
   }
   if (poolPtr == 0) {
@@ -397,13 +435,15 @@ export function allocUninit(bytes: usize): usize {
   let tid = threadId();
   let poolPtr = gArena if tid <= 0 else getThreadPool(tid, 0);
   if (poolPtr != 0 && bytes > 0) {
-    let pool = poolPtr as BumpPool;
-    let aligned = (pool.offset + 7) & ~7;
-    let next = aligned + bytes;
-    if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
-      pool.offset = next;
-      pool.totalAllocated = pool.totalAllocated + bytes;
-      return aligned;
+    unsafe {
+      let pool = poolPtr as BumpPool;
+      let aligned = (pool.offset + 7) & ~7;
+      let next = aligned + bytes;
+      if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
+        pool.offset = next;
+        pool.totalAllocated = pool.totalAllocated + bytes;
+        return aligned;
+      }
     }
   }
   if (poolPtr == 0) {
@@ -446,29 +486,33 @@ function getScratchPoolForTid(tid: i32, poolId: i32): usize {
 
 export function scratchMarkPool(poolId: i32): usize {
   let tid = threadId();
-  return (getScratchPoolForTid(tid, poolId) as BumpPool).offset;
+  unsafe {
+    return (getScratchPoolForTid(tid, poolId) as BumpPool).offset;
+  }
 }
 
 export function scratchAllocPool(poolId: i32, bytes: usize): usize {
   let tid = threadId();
   let poolPtr = getScratchPoolForTid(tid, poolId);
   if (bytes > 0) {
-    let pool = poolPtr as BumpPool;
-    let aligned = (pool.offset + 7) & ~7;
-    let next = aligned + bytes;
-    if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
-      pool.offset = next;
-      pool.totalAllocated = pool.totalAllocated + bytes;
-      let p = aligned;
-      while (next - p >= 8) {
-        (p as u64*)[0] = 0 as u64;
-        p += 8;
+    unsafe {
+      let pool = poolPtr as BumpPool;
+      let aligned = (pool.offset + 7) & ~7;
+      let next = aligned + bytes;
+      if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
+        pool.offset = next;
+        pool.totalAllocated = pool.totalAllocated + bytes;
+        let p = aligned;
+        while (next - p >= 8) {
+          (p as u64*)[0] = 0 as u64;
+          p += 8;
+        }
+        while (p < next) {
+          (p as u8*)[0] = 0u8;
+          p += 1;
+        }
+        return aligned;
       }
-      while (p < next) {
-        (p as u8*)[0] = 0u8;
-        p += 1;
-      }
-      return aligned;
     }
   }
   return poolAllocSlow(poolPtr, bytes, true);
@@ -478,13 +522,15 @@ export function scratchAllocPoolUninit(poolId: i32, bytes: usize): usize {
   let tid = threadId();
   let poolPtr = getScratchPoolForTid(tid, poolId);
   if (bytes > 0) {
-    let pool = poolPtr as BumpPool;
-    let aligned = (pool.offset + 7) & ~7;
-    let next = aligned + bytes;
-    if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
-      pool.offset = next;
-      pool.totalAllocated = pool.totalAllocated + bytes;
-      return aligned;
+    unsafe {
+      let pool = poolPtr as BumpPool;
+      let aligned = (pool.offset + 7) & ~7;
+      let next = aligned + bytes;
+      if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
+        pool.offset = next;
+        pool.totalAllocated = pool.totalAllocated + bytes;
+        return aligned;
+      }
     }
   }
   return poolAllocSlow(poolPtr, bytes, false);
@@ -532,44 +578,98 @@ export function scratchReset(mark: usize): void {
   scratchResetPool(0, mark);
 }
 
+// Pool 2: dedicated resettable bump pool for compiler AST nodes.
+export function pool2Init(pages: i32): void {
+  if (gAstPool != 0) return;
+  gAstPool = poolCreate(pages, 16);
+}
+
+export function pool2Alloc(bytes: usize): usize {
+  let poolPtr = gAstPool;
+  if (poolPtr != 0 && bytes > 0) {
+    unsafe {
+      let pool = poolPtr as BumpPool;
+      let aligned = (pool.offset + 7) & ~7;
+      let next = aligned + bytes;
+      if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
+        pool.offset = next;
+        pool.totalAllocated = pool.totalAllocated + bytes;
+        let p = aligned;
+        while (next - p >= 8) {
+          (p as u64*)[0] = 0 as u64;
+          p += 8;
+        }
+        while (p < next) {
+          (p as u8*)[0] = 0u8;
+          p += 1;
+        }
+        return aligned;
+      }
+    }
+  }
+  if (poolPtr == 0) {
+    poolPtr = poolCreate(32, 16);
+    gAstPool = poolPtr;
+  }
+  return poolAllocSlow(poolPtr, bytes, true);
+}
+
+export function pool2Reset(): void {
+  let poolPtr = gAstPool;
+  if (poolPtr == 0) return;
+  let baseMark = (poolPtr + (sizeof(BumpPool) as usize) + 7) & ~7;
+  poolReset(poolPtr, baseMark);
+}
+
+export function pool2AllocatedBytes(): usize {
+  if (gAstPool == 0) return 0;
+  unsafe {
+    return (gAstPool as BumpPool).totalAllocated;
+  }
+}
+
 export function arenaAllocatedBytes(): usize {
   let total: usize = 0;
-  let chunk = (atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as u32) as usize;
-  if (chunk != 0) {
-    while (chunk != 0) {
-      let used = atomicLoad<i32>((chunk + 8) as i32*, 0);
-      for (let t = 0; t < used; t += 1) {
-        let entryAddr = chunk + THREAD_CHUNK_HEADER_BYTES + (((t * POOLS_PER_THREAD) * (sizeof(usize) as i32)) as usize);
-        let p = (atomicLoad<i32>(entryAddr as i32*, 0) as u32) as usize;
-        if (p != 0) total = total + (p as BumpPool).totalAllocated;
+  unsafe {
+    let chunk = (atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as u32) as usize;
+    if (chunk != 0) {
+      while (chunk != 0) {
+        let used = atomicLoad<i32>((chunk + 8) as i32*, 0);
+        for (let t = 0; t < used; t += 1) {
+          let entryAddr = chunk + THREAD_CHUNK_HEADER_BYTES + (((t * POOLS_PER_THREAD) * (sizeof(usize) as i32)) as usize);
+          let p = (atomicLoad<i32>(entryAddr as i32*, 0) as u32) as usize;
+          if (p != 0) total = total + (p as BumpPool).totalAllocated;
+        }
+        chunk = (atomicLoad<i32>(chunk as i32*, 0) as u32) as usize;
       }
-      chunk = (atomicLoad<i32>(chunk as i32*, 0) as u32) as usize;
+    } else if (gArena != 0) {
+      total = total + (gArena as BumpPool).totalAllocated;
     }
-  } else if (gArena != 0) {
-    total = total + (gArena as BumpPool).totalAllocated;
   }
   return total;
 }
 
 export function scratchAllocatedBytes(): usize {
   let total: usize = 0;
-  let chunk = (atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as u32) as usize;
-  if (chunk != 0) {
-    while (chunk != 0) {
-      let used = atomicLoad<i32>((chunk + 8) as i32*, 0);
-      for (let t = 0; t < used; t += 1) {
-        let s0Addr = chunk + THREAD_CHUNK_HEADER_BYTES + (((t * POOLS_PER_THREAD + 1) * (sizeof(usize) as i32)) as usize);
-        let s0 = (atomicLoad<i32>(s0Addr as i32*, 0) as u32) as usize;
-        if (s0 != 0) total = total + (s0 as BumpPool).totalAllocated;
-        let s1Addr = chunk + THREAD_CHUNK_HEADER_BYTES + (((t * POOLS_PER_THREAD + 2) * (sizeof(usize) as i32)) as usize);
-        let s1 = (atomicLoad<i32>(s1Addr as i32*, 0) as u32) as usize;
-        if (s1 != 0) total = total + (s1 as BumpPool).totalAllocated;
+  unsafe {
+    let chunk = (atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as u32) as usize;
+    if (chunk != 0) {
+      while (chunk != 0) {
+        let used = atomicLoad<i32>((chunk + 8) as i32*, 0);
+        for (let t = 0; t < used; t += 1) {
+          let s0Addr = chunk + THREAD_CHUNK_HEADER_BYTES + (((t * POOLS_PER_THREAD + 1) * (sizeof(usize) as i32)) as usize);
+          let s0 = (atomicLoad<i32>(s0Addr as i32*, 0) as u32) as usize;
+          if (s0 != 0) total = total + (s0 as BumpPool).totalAllocated;
+          let s1Addr = chunk + THREAD_CHUNK_HEADER_BYTES + (((t * POOLS_PER_THREAD + 2) * (sizeof(usize) as i32)) as usize);
+          let s1 = (atomicLoad<i32>(s1Addr as i32*, 0) as u32) as usize;
+          if (s1 != 0) total = total + (s1 as BumpPool).totalAllocated;
+        }
+        chunk = (atomicLoad<i32>(chunk as i32*, 0) as u32) as usize;
       }
-      chunk = (atomicLoad<i32>(chunk as i32*, 0) as u32) as usize;
+    } else {
+      if (gScratch != 0) total = total + (gScratch as BumpPool).totalAllocated;
+      if (gScratchB != 0) total = total + (gScratchB as BumpPool).totalAllocated;
     }
-  } else {
-    if (gScratch != 0) total = total + (gScratch as BumpPool).totalAllocated;
-    if (gScratchB != 0) total = total + (gScratchB as BumpPool).totalAllocated;
   }
   return total;
 }

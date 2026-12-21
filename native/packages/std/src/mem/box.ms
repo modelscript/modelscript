@@ -14,17 +14,23 @@ export class Box<T> {
     this.heap = heap;
     let raw = heap.allocate(sizeof(T) as usize);
     if (raw == 0) panic("Box: out of memory" as u8*);
-    let ptr = raw as T*;
-    ptr[0] = value;
-    this.ptr = ptr;
+    unsafe {
+      let ptr = raw as T*;
+      ptr[0] = value;
+      this.ptr = ptr;
+    }
   }
 
   get(): T {
-    return this.ptr[0];
+    unsafe {
+      return this.ptr[0];
+    }
   }
 
   set(value: T): void {
-    this.ptr[0] = value;
+    unsafe {
+      this.ptr[0] = value;
+    }
   }
 
   @closes

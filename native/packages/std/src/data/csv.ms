@@ -4,6 +4,12 @@ import { String } from "@modelscript/std/text/string";
 import { StringBuffer } from "@modelscript/std/text/string-buffer";
 import { Vector } from "@modelscript/std/coll/vector";
 
+function byteAt(data: u8*, idx: isize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 const BYTE_COMMA: u8 = 44u8;
 const BYTE_QUOTE: u8 = 34u8;
 const BYTE_CR: u8 = 13u8;
@@ -63,10 +69,10 @@ export class CsvReader {
 
   private consumeNewline(): bool {
     if (this.pos >= this.len) return false;
-    let c = this.data[this.pos];
+    let c = byteAt(this.data, this.pos);
     if (c == BYTE_CR) {
       this.pos += 1;
-      if (this.pos < this.len && this.data[this.pos] == BYTE_LF) {
+      if (this.pos < this.len && byteAt(this.data, this.pos) == BYTE_LF) {
         this.pos += 1;
       }
       return true;
@@ -97,13 +103,13 @@ export class CsvReader {
     let start = this.pos;
     let hasQuotes = false;
 
-    if (this.data[this.pos] == BYTE_QUOTE) {
+    if (byteAt(this.data, this.pos) == BYTE_QUOTE) {
       hasQuotes = true;
       this.pos += 1;
       while (this.pos < this.len) {
-        let c = this.data[this.pos];
+        let c = byteAt(this.data, this.pos);
         if (c == BYTE_QUOTE) {
-          if (this.pos + 1 < this.len && this.data[this.pos + 1] == BYTE_QUOTE) {
+          if (this.pos + 1 < this.len && byteAt(this.data, this.pos + 1) == BYTE_QUOTE) {
             this.pos += 2;
           } else {
             this.pos += 1;
@@ -116,12 +122,12 @@ export class CsvReader {
       let end = this.pos;
       // Advance past any trailing characters before delimiter or newline on malformed input.
       while (this.pos < this.len) {
-        let c = this.data[this.pos];
+        let c = byteAt(this.data, this.pos);
         if (c == this.delim || c == BYTE_CR || c == BYTE_LF) break;
         this.pos += 1;
       }
       let raw = String.new((this.data as usize) + (start as usize), end - start);
-      if (this.pos < this.len && this.data[this.pos] == this.delim) {
+      if (this.pos < this.len && byteAt(this.data, this.pos) == this.delim) {
         this.pos += 1;
         this.pendingEmpty = true;
         return makeField(CsvFieldStatus.Field, raw, hasQuotes);
@@ -136,12 +142,12 @@ export class CsvReader {
 
     // Unquoted field.
     while (this.pos < this.len) {
-      let c = this.data[this.pos];
+      let c = byteAt(this.data, this.pos);
       if (c == this.delim || c == BYTE_CR || c == BYTE_LF) break;
       this.pos += 1;
     }
     let raw = String.new((this.data as usize) + (start as usize), this.pos - start);
-    if (this.pos < this.len && this.data[this.pos] == this.delim) {
+    if (this.pos < this.len && byteAt(this.data, this.pos) == this.delim) {
       this.pos += 1;
       this.pendingEmpty = true;
       return makeField(CsvFieldStatus.Field, raw, false);
@@ -158,12 +164,12 @@ export class CsvReader {
   // Writes decoded bytes into `out` (after clearing it) and returns `out.view()`.
   unescapeField(raw: String, out: StringBuffer): String {
     out.clear();
-    if (raw.len >= 2 && raw.data[0] == BYTE_QUOTE && raw.data[raw.len - 1] == BYTE_QUOTE) {
+    if (raw.len >= 2 && byteAt(raw.data, 0) == BYTE_QUOTE && byteAt(raw.data, raw.len - 1) == BYTE_QUOTE) {
       let end = raw.len - 1;
       let i: isize = 1;
       while (i < end) {
-        let c = raw.data[i];
-        if (c == BYTE_QUOTE && i + 1 < end && raw.data[i + 1] == BYTE_QUOTE) {
+        let c = byteAt(raw.data, i);
+        if (c == BYTE_QUOTE && i + 1 < end && byteAt(raw.data, i + 1) == BYTE_QUOTE) {
           out.appendByte(BYTE_QUOTE as i32);
           i += 2;
         } else {
@@ -231,7 +237,7 @@ export class CsvWriter {
 
   private needsQuoting(field: String): bool {
     for (let i: isize = 0; i < field.len; i += 1) {
-      let c = field.data[i];
+      let c = byteAt(field.data, i);
       if (c == this.delim || c == BYTE_QUOTE || c == BYTE_CR || c == BYTE_LF) {
         return true;
       }
@@ -246,7 +252,7 @@ export class CsvWriter {
     if (this.needsQuoting(field)) {
       this.out.appendByte(BYTE_QUOTE as i32);
       for (let i: isize = 0; i < field.len; i += 1) {
-        let c = field.data[i];
+        let c = byteAt(field.data, i);
         if (c == BYTE_QUOTE) {
           this.out.appendByte(BYTE_QUOTE as i32);
           this.out.appendByte(BYTE_QUOTE as i32);
@@ -268,7 +274,7 @@ export class CsvWriter {
 
   writeRow(fields: String[]): void {
     for (let i: isize = 0; i < fields.len; i += 1) {
-      this.writeField(fields.data[i]);
+      unsafe { this.writeField(fields.data[i]); }
     }
     this.endRow();
   }

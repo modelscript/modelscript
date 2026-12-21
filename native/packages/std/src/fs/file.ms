@@ -39,12 +39,20 @@ import { String } from "@modelscript/std/text/string";
 
 let gTempCounter: u64 = 0 as u64;
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 function readLittleEndianU32(base: usize): u32 {
-  let p = base as u8*;
-  return (p[0] as u32)
-    | ((p[1] as u32) << (8 as u32))
-    | ((p[2] as u32) << (16 as u32))
-    | ((p[3] as u32) << (24 as u32));
+  unsafe {
+    let p = base as u8*;
+    return (p[0] as u32)
+      | ((p[1] as u32) << (8 as u32))
+      | ((p[2] as u32) << (16 as u32))
+      | ((p[3] as u32) << (24 as u32));
+  }
 }
 
 function readLittleEndianI64(base: usize): i64 {
@@ -127,12 +135,19 @@ export class File implements InputStream, OutputStream, Seek {
     let mark = scratchMark();
     let buf = scratchAlloc(40);
     let rc = pathStat(path.data as usize, path.len as usize, followSymlinks, buf);
-    let slots = buf as i64*;
-    let kind = slots[0] as i32;
-    let size = slots[1];
-    let accessedNs = slots[2];
-    let modifiedNs = slots[3];
-    let createdNs = slots[4];
+    let kind: i32 = 0;
+    let size: i64 = 0 as i64;
+    let accessedNs: i64 = 0 as i64;
+    let modifiedNs: i64 = 0 as i64;
+    let createdNs: i64 = 0 as i64;
+    unsafe {
+      let slots = buf as i64*;
+      kind = slots[0] as i32;
+      size = slots[1];
+      accessedNs = slots[2];
+      modifiedNs = slots[3];
+      createdNs = slots[4];
+    }
     scratchReset(mark);
     if (rc < 0) throw Error.fromNegativeErrno(rc);
     return FileMetadata {
@@ -186,7 +201,9 @@ export class File implements InputStream, OutputStream, Seek {
       let len = n as usize;
       let copy = alloc(len + 1);
       if (len > 0) copyBytes(copy, buf, len);
-      (copy as u8*)[len] = 0u8;
+      unsafe {
+        (copy as u8*)[len] = 0u8;
+      }
       scratchReset(mark);
       return String.new(copy, len as isize);
     }
@@ -290,7 +307,7 @@ export class Directory {
   static createAll(path: String): void throws Error {
     if (path.len <= 0 || Directory.exists(path)) return;
     for (let i: isize = 1; i < path.len; i += 1) {
-      if (path.data[i] == '/') {
+      if (strByteAt(path, i) == '/') {
         let prefix = path.slice(0, i);
         if (!Directory.exists(prefix)) Directory.create(prefix);
       }
@@ -359,18 +376,27 @@ export class Directory {
         while (pos + 24 <= end) {
           let nextCookie = readLittleEndianI64(buf + pos);
           let nameLen = readLittleEndianU32(buf + pos + 16) as usize;
-          let kind = ((buf + pos + 20) as u8*)[0] as i32;
+          let kind: i32 = 0;
+          unsafe {
+            kind = ((buf + pos + 20) as u8*)[0] as i32;
+          }
           if (nameLen > bufCap - 24) {
             throw Error.new(ErrorKind.Other, 0);
           }
           if (pos + 24 + nameLen > end) break;
-          let namePtr = (buf + pos + 24) as u8*;
-          let isDot = nameLen == 1 && namePtr[0] == '.';
-          let isDotDot = nameLen == 2 && namePtr[0] == '.' && namePtr[1] == '.';
+          let isDot = false;
+          let isDotDot = false;
+          unsafe {
+            let namePtr = (buf + pos + 24) as u8*;
+            isDot = nameLen == 1 && namePtr[0] == '.';
+            isDotDot = nameLen == 2 && namePtr[0] == '.' && namePtr[1] == '.';
+          }
           if (!isDot && !isDotDot) {
             let nameBuf = alloc(nameLen + 1);
             copyBytes(nameBuf, buf + pos + 24, nameLen);
-            (nameBuf as u8*)[nameLen] = 0u8;
+            unsafe {
+              (nameBuf as u8*)[nameLen] = 0u8;
+            }
             result.push(DirectoryEntry {
               name: String.new(nameBuf, nameLen as isize),
               isDirectory: kind == FileKind.Directory

@@ -8,14 +8,18 @@ declare function wasiClockTimeGet(clockId: i32, precision: i64, outPtr: usize): 
 
 // Nanoseconds from an arbitrary fixed origin; never goes backwards. Returns `-errno` on failure.
 export function monotonicNanoseconds(): i64 {
-  let err = wasiClockTimeGet(1, 1 as i64, SCRATCH_WIDE);
-  if (err != 0) return -(err as i64);
-  return (SCRATCH_WIDE as i64*)[0];
+  unsafe {
+    let err = wasiClockTimeGet(1, 1 as i64, SCRATCH_WIDE);
+    if (err != 0) return -(err as i64);
+    return (SCRATCH_WIDE as i64*)[0];
+  }
 }
 
 // Nanoseconds since the Unix epoch (wall clock). Returns `-errno` on failure.
 export function realtimeNanoseconds(): i64 {
-  let err = wasiClockTimeGet(0, 1 as i64, SCRATCH_WIDE);
-  if (err != 0) return -(err as i64);
-  return (SCRATCH_WIDE as i64*)[0];
+  unsafe {
+    let err = wasiClockTimeGet(0, 1 as i64, SCRATCH_WIDE);
+    if (err != 0) return -(err as i64);
+    return (SCRATCH_WIDE as i64*)[0];
+  }
 }

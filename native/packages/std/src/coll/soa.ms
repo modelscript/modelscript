@@ -23,7 +23,9 @@ export class Column<T> {
     let cap = initCap;
     if (cap < 8) cap = 8;
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
-    this.data = alloc(cap * esz) as T*;
+    unsafe {
+      this.data = alloc(cap * esz) as T*;
+    }
     this.len = 0;
     this.cap = cap;
     this.backingHeap = false;
@@ -33,12 +35,14 @@ export class Column<T> {
     let cap = initCap;
     if (cap < 8) cap = 8;
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
-    let c = Heap.allocate(sizeof(Column<T>)) as Column<T>;
-    c.data = Heap.allocate(cap * esz) as T*;
-    c.len = 0;
-    c.cap = cap;
-    c.backingHeap = true;
-    return c;
+    unsafe {
+      let c = Heap.allocate(sizeof(Column<T>)) as Column<T>;
+      c.data = Heap.allocate(cap * esz) as T*;
+      c.len = 0;
+      c.cap = cap;
+      c.backingHeap = true;
+      return c;
+    }
   }
 
   @closes
@@ -59,7 +63,10 @@ export class Column<T> {
     if (this.len + extra <= this.cap) return;
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
     let newCap = growCapacity(this.cap as usize, (this.len + extra) as usize, 8) as isize;
-    let next = (Heap.allocate(newCap * esz) if this.backingHeap else alloc(newCap * esz)) as T*;
+    let next: T* = 0 as T*;
+    unsafe {
+      next = (Heap.allocate(newCap * esz) if this.backingHeap else alloc(newCap * esz)) as T*;
+    }
     if (this.len > 0 && (this.data as usize) != 0) {
       copyBytes(next as usize, this.data as usize, this.len * esz);
     }
@@ -72,18 +79,24 @@ export class Column<T> {
 
   push(val: T): void {
     this.reserve(1);
-    this.data[this.len] = val;
+    unsafe {
+      this.data[this.len] = val;
+    }
     this.len += 1;
   }
 
   get(idx: isize): T {
     if (idx < 0 || idx >= this.len) panic("Column.get: index out of bounds" as u8*);
-    return this.data[idx];
+    unsafe {
+      return this.data[idx];
+    }
   }
 
   set(idx: isize, val: T): void {
     if (idx < 0 || idx >= this.len) panic("Column.set: index out of bounds" as u8*);
-    this.data[idx] = val;
+    unsafe {
+      this.data[idx] = val;
+    }
   }
 
   asSlice(): T[] {
@@ -107,8 +120,10 @@ export class SoA2<A, B> {
     if (cap < 8) cap = 8;
     let sz0: isize = (sizeof(usize) as isize) if comptimeIsRefType<A>() else (sizeof(A) as isize);
     let sz1: isize = (sizeof(usize) as isize) if comptimeIsRefType<B>() else (sizeof(B) as isize);
-    this.col0 = alloc(cap * sz0) as A*;
-    this.col1 = alloc(cap * sz1) as B*;
+    unsafe {
+      this.col0 = alloc(cap * sz0) as A*;
+      this.col1 = alloc(cap * sz1) as B*;
+    }
     this.len = 0;
     this.cap = cap;
     this.backingHeap = false;
@@ -119,13 +134,15 @@ export class SoA2<A, B> {
     if (cap < 8) cap = 8;
     let sz0: isize = (sizeof(usize) as isize) if comptimeIsRefType<A>() else (sizeof(A) as isize);
     let sz1: isize = (sizeof(usize) as isize) if comptimeIsRefType<B>() else (sizeof(B) as isize);
-    let s = Heap.allocate(sizeof(SoA2<A, B>)) as SoA2<A, B>;
-    s.col0 = Heap.allocate(cap * sz0) as A*;
-    s.col1 = Heap.allocate(cap * sz1) as B*;
-    s.len = 0;
-    s.cap = cap;
-    s.backingHeap = true;
-    return s;
+    unsafe {
+      let s = Heap.allocate(sizeof(SoA2<A, B>)) as SoA2<A, B>;
+      s.col0 = Heap.allocate(cap * sz0) as A*;
+      s.col1 = Heap.allocate(cap * sz1) as B*;
+      s.len = 0;
+      s.cap = cap;
+      s.backingHeap = true;
+      return s;
+    }
   }
 
   @closes
@@ -153,8 +170,12 @@ export class SoA2<A, B> {
     let newCap = growCapacity(this.cap as usize, (this.len + extra) as usize, 8) as isize;
     let sz0: isize = (sizeof(usize) as isize) if comptimeIsRefType<A>() else (sizeof(A) as isize);
     let sz1: isize = (sizeof(usize) as isize) if comptimeIsRefType<B>() else (sizeof(B) as isize);
-    let next0 = (Heap.allocate(newCap * sz0) if this.backingHeap else alloc(newCap * sz0)) as A*;
-    let next1 = (Heap.allocate(newCap * sz1) if this.backingHeap else alloc(newCap * sz1)) as B*;
+    let next0: A* = 0 as A*;
+    let next1: B* = 0 as B*;
+    unsafe {
+      next0 = (Heap.allocate(newCap * sz0) if this.backingHeap else alloc(newCap * sz0)) as A*;
+      next1 = (Heap.allocate(newCap * sz1) if this.backingHeap else alloc(newCap * sz1)) as B*;
+    }
     if (this.len > 0) {
       if ((this.col0 as usize) != 0) copyBytes(next0 as usize, this.col0 as usize, this.len * sz0);
       if ((this.col1 as usize) != 0) copyBytes(next1 as usize, this.col1 as usize, this.len * sz1);
@@ -171,8 +192,10 @@ export class SoA2<A, B> {
   push(a: A, b: B): void {
     this.reserve(1);
     let i = this.len;
-    this.col0[i] = a;
-    this.col1[i] = b;
+    unsafe {
+      this.col0[i] = a;
+      this.col1[i] = b;
+    }
     this.len = i + 1;
   }
 
@@ -203,9 +226,11 @@ export class SoA3<A, B, C> {
     let sz0: isize = (sizeof(usize) as isize) if comptimeIsRefType<A>() else (sizeof(A) as isize);
     let sz1: isize = (sizeof(usize) as isize) if comptimeIsRefType<B>() else (sizeof(B) as isize);
     let sz2: isize = (sizeof(usize) as isize) if comptimeIsRefType<C>() else (sizeof(C) as isize);
-    this.col0 = alloc(cap * sz0) as A*;
-    this.col1 = alloc(cap * sz1) as B*;
-    this.col2 = alloc(cap * sz2) as C*;
+    unsafe {
+      this.col0 = alloc(cap * sz0) as A*;
+      this.col1 = alloc(cap * sz1) as B*;
+      this.col2 = alloc(cap * sz2) as C*;
+    }
     this.len = 0;
     this.cap = cap;
     this.backingHeap = false;
@@ -217,14 +242,16 @@ export class SoA3<A, B, C> {
     let sz0: isize = (sizeof(usize) as isize) if comptimeIsRefType<A>() else (sizeof(A) as isize);
     let sz1: isize = (sizeof(usize) as isize) if comptimeIsRefType<B>() else (sizeof(B) as isize);
     let sz2: isize = (sizeof(usize) as isize) if comptimeIsRefType<C>() else (sizeof(C) as isize);
-    let s = Heap.allocate(sizeof(SoA3<A, B, C>)) as SoA3<A, B, C>;
-    s.col0 = Heap.allocate(cap * sz0) as A*;
-    s.col1 = Heap.allocate(cap * sz1) as B*;
-    s.col2 = Heap.allocate(cap * sz2) as C*;
-    s.len = 0;
-    s.cap = cap;
-    s.backingHeap = true;
-    return s;
+    unsafe {
+      let s = Heap.allocate(sizeof(SoA3<A, B, C>)) as SoA3<A, B, C>;
+      s.col0 = Heap.allocate(cap * sz0) as A*;
+      s.col1 = Heap.allocate(cap * sz1) as B*;
+      s.col2 = Heap.allocate(cap * sz2) as C*;
+      s.len = 0;
+      s.cap = cap;
+      s.backingHeap = true;
+      return s;
+    }
   }
 
   @closes
@@ -257,9 +284,14 @@ export class SoA3<A, B, C> {
     let sz0: isize = (sizeof(usize) as isize) if comptimeIsRefType<A>() else (sizeof(A) as isize);
     let sz1: isize = (sizeof(usize) as isize) if comptimeIsRefType<B>() else (sizeof(B) as isize);
     let sz2: isize = (sizeof(usize) as isize) if comptimeIsRefType<C>() else (sizeof(C) as isize);
-    let next0 = (Heap.allocate(newCap * sz0) if this.backingHeap else alloc(newCap * sz0)) as A*;
-    let next1 = (Heap.allocate(newCap * sz1) if this.backingHeap else alloc(newCap * sz1)) as B*;
-    let next2 = (Heap.allocate(newCap * sz2) if this.backingHeap else alloc(newCap * sz2)) as C*;
+    let next0: A* = 0 as A*;
+    let next1: B* = 0 as B*;
+    let next2: C* = 0 as C*;
+    unsafe {
+      next0 = (Heap.allocate(newCap * sz0) if this.backingHeap else alloc(newCap * sz0)) as A*;
+      next1 = (Heap.allocate(newCap * sz1) if this.backingHeap else alloc(newCap * sz1)) as B*;
+      next2 = (Heap.allocate(newCap * sz2) if this.backingHeap else alloc(newCap * sz2)) as C*;
+    }
     if (this.len > 0) {
       if ((this.col0 as usize) != 0) copyBytes(next0 as usize, this.col0 as usize, this.len * sz0);
       if ((this.col1 as usize) != 0) copyBytes(next1 as usize, this.col1 as usize, this.len * sz1);
@@ -279,9 +311,11 @@ export class SoA3<A, B, C> {
   push(a: A, b: B, c: C): void {
     this.reserve(1);
     let i = this.len;
-    this.col0[i] = a;
-    this.col1[i] = b;
-    this.col2[i] = c;
+    unsafe {
+      this.col0[i] = a;
+      this.col1[i] = b;
+      this.col2[i] = c;
+    }
     this.len = i + 1;
   }
 
@@ -318,10 +352,12 @@ export class SoA4<A, B, C, D> {
     let sz1: isize = (sizeof(usize) as isize) if comptimeIsRefType<B>() else (sizeof(B) as isize);
     let sz2: isize = (sizeof(usize) as isize) if comptimeIsRefType<C>() else (sizeof(C) as isize);
     let sz3: isize = (sizeof(usize) as isize) if comptimeIsRefType<D>() else (sizeof(D) as isize);
-    this.col0 = alloc(cap * sz0) as A*;
-    this.col1 = alloc(cap * sz1) as B*;
-    this.col2 = alloc(cap * sz2) as C*;
-    this.col3 = alloc(cap * sz3) as D*;
+    unsafe {
+      this.col0 = alloc(cap * sz0) as A*;
+      this.col1 = alloc(cap * sz1) as B*;
+      this.col2 = alloc(cap * sz2) as C*;
+      this.col3 = alloc(cap * sz3) as D*;
+    }
     this.len = 0;
     this.cap = cap;
     this.backingHeap = false;
@@ -334,15 +370,17 @@ export class SoA4<A, B, C, D> {
     let sz1: isize = (sizeof(usize) as isize) if comptimeIsRefType<B>() else (sizeof(B) as isize);
     let sz2: isize = (sizeof(usize) as isize) if comptimeIsRefType<C>() else (sizeof(C) as isize);
     let sz3: isize = (sizeof(usize) as isize) if comptimeIsRefType<D>() else (sizeof(D) as isize);
-    let s = Heap.allocate(sizeof(SoA4<A, B, C, D>)) as SoA4<A, B, C, D>;
-    s.col0 = Heap.allocate(cap * sz0) as A*;
-    s.col1 = Heap.allocate(cap * sz1) as B*;
-    s.col2 = Heap.allocate(cap * sz2) as C*;
-    s.col3 = Heap.allocate(cap * sz3) as D*;
-    s.len = 0;
-    s.cap = cap;
-    s.backingHeap = true;
-    return s;
+    unsafe {
+      let s = Heap.allocate(sizeof(SoA4<A, B, C, D>)) as SoA4<A, B, C, D>;
+      s.col0 = Heap.allocate(cap * sz0) as A*;
+      s.col1 = Heap.allocate(cap * sz1) as B*;
+      s.col2 = Heap.allocate(cap * sz2) as C*;
+      s.col3 = Heap.allocate(cap * sz3) as D*;
+      s.len = 0;
+      s.cap = cap;
+      s.backingHeap = true;
+      return s;
+    }
   }
 
   @closes
@@ -380,10 +418,16 @@ export class SoA4<A, B, C, D> {
     let sz1: isize = (sizeof(usize) as isize) if comptimeIsRefType<B>() else (sizeof(B) as isize);
     let sz2: isize = (sizeof(usize) as isize) if comptimeIsRefType<C>() else (sizeof(C) as isize);
     let sz3: isize = (sizeof(usize) as isize) if comptimeIsRefType<D>() else (sizeof(D) as isize);
-    let next0 = (Heap.allocate(newCap * sz0) if this.backingHeap else alloc(newCap * sz0)) as A*;
-    let next1 = (Heap.allocate(newCap * sz1) if this.backingHeap else alloc(newCap * sz1)) as B*;
-    let next2 = (Heap.allocate(newCap * sz2) if this.backingHeap else alloc(newCap * sz2)) as C*;
-    let next3 = (Heap.allocate(newCap * sz3) if this.backingHeap else alloc(newCap * sz3)) as D*;
+    let next0: A* = 0 as A*;
+    let next1: B* = 0 as B*;
+    let next2: C* = 0 as C*;
+    let next3: D* = 0 as D*;
+    unsafe {
+      next0 = (Heap.allocate(newCap * sz0) if this.backingHeap else alloc(newCap * sz0)) as A*;
+      next1 = (Heap.allocate(newCap * sz1) if this.backingHeap else alloc(newCap * sz1)) as B*;
+      next2 = (Heap.allocate(newCap * sz2) if this.backingHeap else alloc(newCap * sz2)) as C*;
+      next3 = (Heap.allocate(newCap * sz3) if this.backingHeap else alloc(newCap * sz3)) as D*;
+    }
     if (this.len > 0) {
       if ((this.col0 as usize) != 0) copyBytes(next0 as usize, this.col0 as usize, this.len * sz0);
       if ((this.col1 as usize) != 0) copyBytes(next1 as usize, this.col1 as usize, this.len * sz1);
@@ -406,10 +450,12 @@ export class SoA4<A, B, C, D> {
   push(a: A, b: B, c: C, d: D): void {
     this.reserve(1);
     let i = this.len;
-    this.col0[i] = a;
-    this.col1[i] = b;
-    this.col2[i] = c;
-    this.col3[i] = d;
+    unsafe {
+      this.col0[i] = a;
+      this.col1[i] = b;
+      this.col2[i] = c;
+      this.col3[i] = d;
+    }
     this.len = i + 1;
   }
 

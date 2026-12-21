@@ -56,17 +56,33 @@ function writeU32BE(buf: ByteBuffer, v: u32): void {
   buf.writeByte((v & (0xff as u32)) as i32);
 }
 
+function byteAt(data: u8*, offset: isize): u8 {
+  unsafe {
+    return data[offset];
+  }
+}
+
+function ptrAdd(data: u8*, off: isize): u8* {
+  unsafe {
+    return ((data as usize) + (off as usize)) as u8*;
+  }
+}
+
 function readU24BE(data: u8*, offset: isize): isize {
-  return (((data[offset] as i32) << 16)
-    | ((data[offset + 1] as i32) << 8)
-    | (data[offset + 2] as i32)) as isize;
+  unsafe {
+    return (((data[offset] as i32) << 16)
+      | ((data[offset + 1] as i32) << 8)
+      | (data[offset + 2] as i32)) as isize;
+  }
 }
 
 function readU32BE(data: u8*, offset: isize): u32 {
-  return ((data[offset] as u32) << (24 as u32))
-    | ((data[offset + 1] as u32) << (16 as u32))
-    | ((data[offset + 2] as u32) << (8 as u32))
-    | (data[offset + 3] as u32);
+  unsafe {
+    return ((data[offset] as u32) << (24 as u32))
+      | ((data[offset + 1] as u32) << (16 as u32))
+      | ((data[offset + 2] as u32) << (8 as u32))
+      | (data[offset + 3] as u32);
+  }
 }
 
 // Encodes an HTTP/2 frame with 9-byte RFC 9113 §4.1 header.
@@ -106,8 +122,8 @@ export function h2DecodeFrame(data: u8*, len: isize): H2Frame throws Error {
     throw httpErr(ErrorKind.UnexpectedEof, "h2: truncated frame header" as u8*);
   }
   let payloadLen = readU24BE(data, 0);
-  let frameType = data[3] as i32;
-  let flags = data[4] as i32;
+  let frameType = byteAt(data, 3) as i32;
+  let flags = byteAt(data, 4) as i32;
   // RFC 9113 §4.1: the reserved R bit MUST be ignored on receipt.
   let streamId = readU32BE(data, 5) & (0x7fffffff as u32);
   let totalLen = H2_FRAME_HEADER_SIZE + payloadLen;
@@ -116,7 +132,7 @@ export function h2DecodeFrame(data: u8*, len: isize): H2Frame throws Error {
   }
   let payload = new ByteBuffer(payloadLen);
   if (payloadLen > 0) {
-    payload.writeBytes(((data as usize) + (H2_FRAME_HEADER_SIZE as usize)) as u8*, payloadLen);
+    payload.writeBytes(ptrAdd(data, H2_FRAME_HEADER_SIZE), payloadLen);
   }
   return H2Frame {
     frameType: frameType,
@@ -1067,7 +1083,7 @@ export function hpackHuffmanEncode(data: u8*, len: isize): ByteBuffer {
   let acc: u64 = 0 as u64;
   let bits: i32 = 0;
   for (let i: isize = 0; i < len; i += 1) {
-    let sym = data[i] as i32;
+    let sym = byteAt(data, i) as i32;
     let code = hpackHuffCode(sym) as u64;
     let codeLen = hpackHuffLen(sym);
     acc = (acc << (codeLen as u64)) | code;
@@ -1105,7 +1121,7 @@ export function hpackHuffmanDecode(data: u8*, len: isize): String throws Error {
   let acc: u32 = 0 as u32;
   let bits: i32 = 0;
   for (let i: isize = 0; i < len; i += 1) {
-    let b = data[i] as u32;
+    let b = byteAt(data, i) as u32;
     for (let shift: i32 = 7; shift >= 0; shift -= 1) {
       let bit = (b >> (shift as u32)) & (1 as u32);
       acc = (acc << (1 as u32)) | bit;
@@ -1169,7 +1185,7 @@ function decodeHpackInt(data: u8*, len: isize, pos: isize, prefixBits: i32): Hpa
     throw httpErr(ErrorKind.UnexpectedEof, "hpack: truncated integer" as u8*);
   }
   let maxPrefix = ((1 << prefixBits) - 1) as isize;
-  let initial = (data[pos] as isize) & maxPrefix;
+  let initial = (byteAt(data, pos) as isize) & maxPrefix;
   let p = pos + 1;
   if (initial < maxPrefix) {
     return HpackIntResult { value: initial, nextPos: p };
@@ -1183,7 +1199,7 @@ function decodeHpackInt(data: u8*, len: isize, pos: isize, prefixBits: i32): Hpa
     if (shift >= 28) {
       throw httpErr(ErrorKind.InvalidInput, "hpack: integer overflow" as u8*);
     }
-    let b = data[p] as isize;
+    let b = byteAt(data, p) as isize;
     p += 1;
     value = value + ((b & 0x7f) << (shift as isize));
     shift += 7;
@@ -1205,12 +1221,12 @@ function decodeHpackString(data: u8*, len: isize, pos: isize): HpackStrResult th
   if (pos >= len) {
     throw httpErr(ErrorKind.UnexpectedEof, "hpack: truncated string header" as u8*);
   }
-  let isHuffman = (data[pos] & 0x80u8) != 0u8;
+  let isHuffman = (byteAt(data, pos) & 0x80u8) != 0u8;
   let lenRes = decodeHpackInt(data, len, pos, 7);
   if (lenRes.value < 0 || lenRes.value > len - lenRes.nextPos) {
     throw httpErr(ErrorKind.UnexpectedEof, "hpack: truncated string payload" as u8*);
   }
-  let payloadPtr = ((data as usize) + (lenRes.nextPos as usize)) as u8*;
+  let payloadPtr = ptrAdd(data, lenRes.nextPos);
   if (isHuffman) {
     let decoded = hpackHuffmanDecode(payloadPtr, lenRes.value);
     return HpackStrResult {
@@ -1269,7 +1285,7 @@ export function hpackDecodeHeaders(data: u8*, len: isize): Vector<HttpHeader> th
 
   let pos: isize = 0;
   while (pos < len) {
-    let b = data[pos] as i32;
+    let b = byteAt(data, pos) as i32;
     if ((b & 0x80) != 0) {
       // RFC 7541 §6.1: Indexed Header Field
       let idxRes = decodeHpackInt(data, len, pos, 7);
@@ -1614,7 +1630,7 @@ export class HpackDecoder {
     let pos: isize = 0;
     let seenHeaderField = false;
     while (pos < len) {
-      let b = data[pos] as i32;
+      let b = byteAt(data, pos) as i32;
       if ((b & 0x80) != 0) {
         // RFC 7541 §6.1: Indexed Header Field
         seenHeaderField = true;

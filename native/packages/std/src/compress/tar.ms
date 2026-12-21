@@ -14,13 +14,31 @@ function tarErr(kind: i32, msg: u8*): Error {
   return Error.withMessage(kind, 0, String.fromCString(msg as usize));
 }
 
+function byteAt(data: u8*, pos: isize): u8 {
+  unsafe {
+    return data[pos];
+  }
+}
+
+function setByteAt(data: u8*, pos: isize, val: u8): void {
+  unsafe {
+    data[pos] = val;
+  }
+}
+
+function ptrAdd(data: u8*, off: isize): u8* {
+  unsafe {
+    return ((data as usize) + (off as usize)) as u8*;
+  }
+}
+
 function writeOctal(hdr: u8*, offset: isize, fieldLen: isize, val: u64): void {
   let digits = fieldLen - 1;
-  hdr[offset + digits] = 0u8;
+  setByteAt(hdr, offset + digits, 0u8);
   let v = val;
   let i = digits - 1;
   while (i >= 0) {
-    hdr[offset + i] = (48u64 + (v & (7u64))) as u8;
+    setByteAt(hdr, offset + i, (48u64 + (v & (7u64))) as u8);
     v = v >> (3 as u64);
     i -= 1;
   }
@@ -28,12 +46,12 @@ function writeOctal(hdr: u8*, offset: isize, fieldLen: isize, val: u64): void {
 
 function parseOctal(hdr: u8*, offset: isize, fieldLen: isize): u64 throws Error {
   let i: isize = 0;
-  while (i < fieldLen && (hdr[offset + i] == 32u8 || hdr[offset + i] == 0u8)) {
+  while (i < fieldLen && (byteAt(hdr, offset + i) == 32u8 || byteAt(hdr, offset + i) == 0u8)) {
     i += 1;
   }
   let val: u64 = 0 as u64;
   while (i < fieldLen) {
-    let b = hdr[offset + i];
+    let b = byteAt(hdr, offset + i);
     if (b == 0u8 || b == 32u8) break;
     if (b < 48u8 || b > 55u8) {
       throw tarErr(ErrorKind.InvalidInput, "tar: invalid octal field" as u8*);
@@ -46,13 +64,13 @@ function parseOctal(hdr: u8*, offset: isize, fieldLen: isize): u64 throws Error 
 
 function readCStringField(hdr: u8*, offset: isize, maxLen: isize): String {
   let n: isize = 0;
-  while (n < maxLen && hdr[offset + n] != 0u8) n += 1;
-  return String.fromBytes((hdr as usize + offset as usize) as u8*, n);
+  while (n < maxLen && byteAt(hdr, offset + n) != 0u8) n += 1;
+  return String.fromBytes(ptrAdd(hdr, offset), n);
 }
 
 function isZeroBlock(block: u8*): bool {
   for (let i: isize = 0; i < TAR_BLOCK; i += 1) {
-    if (block[i] != 0u8) return false;
+    if (byteAt(block, i) != 0u8) return false;
   }
   return true;
 }
@@ -63,15 +81,15 @@ function computeHeaderChecksum(hdr: u8*): u32 {
     if (i >= 148 && i < 156) {
       sum = sum + (32 as u32); // ASCII ' '
     } else {
-      sum = sum + (hdr[i] as u32);
+      sum = sum + (byteAt(hdr, i) as u32);
     }
   }
   return sum;
 }
 
 function hasUstarMagic(hdr: u8*): bool {
-  return hdr[257] == 117u8 && hdr[258] == 115u8 && hdr[259] == 116u8 &&
-    hdr[260] == 97u8 && hdr[261] == 114u8 && (hdr[262] == 0u8 || hdr[262] == 32u8);
+  return byteAt(hdr, 257) == 117u8 && byteAt(hdr, 258) == 115u8 && byteAt(hdr, 259) == 116u8 &&
+    byteAt(hdr, 260) == 97u8 && byteAt(hdr, 261) == 114u8 && (byteAt(hdr, 262) == 0u8 || byteAt(hdr, 262) == 32u8);
 }
 
 export struct TarEntry {
@@ -108,7 +126,10 @@ export class TarWriter {
   }
 
   addEntry(entry: TarEntry): void {
-    let hdr = alloc(TAR_BLOCK as usize) as u8*;
+    let hdr: u8* = 0 as u8*;
+    unsafe {
+      hdr = alloc(TAR_BLOCK as usize) as u8*;
+    }
     zeroBytes(hdr as usize, TAR_BLOCK as usize);
 
     // Split long paths across USTAR `prefix` (155) and `name` (100) if possible.
@@ -124,7 +145,7 @@ export class TarWriter {
       let scan: isize = 155;
       if (scan > name.len - 1) scan = name.len - 1;
       while (scan >= limit) {
-        if (name.data[scan] == 47u8) {
+        if (byteAt(name.data, scan) == 47u8) {
           if (name.len - scan - 1 <= 100 && scan <= 155) {
             splitPos = scan;
             break;
@@ -152,17 +173,19 @@ export class TarWriter {
     writeOctal(hdr, 116, 8, entry.gid as u64);
     writeOctal(hdr, 124, 12, dataSize as u64);
     writeOctal(hdr, 136, 12, entry.mtime);
-    hdr[156] = entry.typeFlag;
+    unsafe {
+      hdr[156] = entry.typeFlag;
 
-    // USTAR magic ("ustar\0") and version ("00")
-    hdr[257] = 117u8; hdr[258] = 115u8; hdr[259] = 116u8;
-    hdr[260] = 97u8; hdr[261] = 114u8; hdr[262] = 0u8;
-    hdr[263] = 48u8; hdr[264] = 48u8;
+      // USTAR magic ("ustar\0") and version ("00")
+      hdr[257] = 117u8; hdr[258] = 115u8; hdr[259] = 116u8;
+      hdr[260] = 97u8; hdr[261] = 114u8; hdr[262] = 0u8;
+      hdr[263] = 48u8; hdr[264] = 48u8;
+    }
 
     // Checksum: 6 octal digits, NUL, space
     let chksum = computeHeaderChecksum(hdr);
     writeOctal(hdr, 148, 7, chksum as u64);
-    hdr[155] = 32u8;
+    setByteAt(hdr, 155, 32u8);
 
     this.buf.writeBytes(hdr, TAR_BLOCK);
 
@@ -171,7 +194,10 @@ export class TarWriter {
       let rem = dataSize % TAR_BLOCK;
       if (rem != 0) {
         let padLen = TAR_BLOCK - rem;
-        let pad = alloc(padLen as usize) as u8*;
+        let pad: u8* = 0 as u8*;
+        unsafe {
+          pad = alloc(padLen as usize) as u8*;
+        }
         zeroBytes(pad as usize, padLen as usize);
         this.buf.writeBytes(pad, padLen);
       }
@@ -222,7 +248,10 @@ export class TarWriter {
 
   finish(): ByteBuffer {
     if (!this.finished) {
-      let trailer = alloc((TAR_BLOCK * 2) as usize) as u8*;
+      let trailer: u8* = 0 as u8*;
+      unsafe {
+        trailer = alloc((TAR_BLOCK * 2) as usize) as u8*;
+      }
       zeroBytes(trailer as usize, (TAR_BLOCK * 2) as usize);
       this.buf.writeBytes(trailer, TAR_BLOCK * 2);
       this.finished = true;
@@ -255,7 +284,7 @@ export class TarReader {
       throw tarErr(ErrorKind.UnexpectedEof, "tar: truncated header block" as u8*);
     }
 
-    let hdr = (this.data as usize + this.pos as usize) as u8*;
+    let hdr = ptrAdd(this.data, this.pos);
     if (isZeroBlock(hdr)) {
       this.done = true;
       return null;
@@ -285,14 +314,14 @@ export class TarReader {
     let gid = parseOctal(hdr, 116, 8) as u32;
     let sizeU64 = parseOctal(hdr, 124, 12);
     let mtime = parseOctal(hdr, 136, 12);
-    let typeFlag = hdr[156];
+    let typeFlag = byteAt(hdr, 156);
 
     let dataStart = this.pos + TAR_BLOCK;
     if (sizeU64 > ((this.len - dataStart) as u64)) {
       throw tarErr(ErrorKind.UnexpectedEof, "tar: entry payload exceeds archive size" as u8*);
     }
     let size = sizeU64 as isize;
-    let entryData = ((this.data as usize + dataStart as usize) as u8*) if size > 0 else (0 as u8*);
+    let entryData = ptrAdd(this.data, dataStart) if size > 0 else (0 as u8*);
 
     let padded = size;
     let rem = size % TAR_BLOCK;

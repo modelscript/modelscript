@@ -52,6 +52,18 @@ export struct X509Cert {
   signatureBytes: ByteBuffer;
 }
 
+function byteAt(p: u8*, idx: isize): u8 {
+  unsafe {
+    return p[idx];
+  }
+}
+
+function ptrAdd(p: u8*, off: isize): u8* {
+  unsafe {
+    return ((p as usize) + (off as usize)) as u8*;
+  }
+}
+
 function x509Err(pos: isize, msg: u8*): Error {
   return Error.withMessage(ErrorKind.InvalidInput, pos as i32, String.fromCString(msg as usize));
 }
@@ -61,8 +73,8 @@ export function parseDer(data: u8*, len: isize): DerValue throws Error {
   if ((data as usize) == 0 || len < 2) {
     throw x509Err(0, "der: input too short" as u8*);
   }
-  let tag: i32 = data[0] as i32;
-  let lenByte: i32 = data[1] as i32;
+  let tag: i32 = byteAt(data, 0) as i32;
+  let lenByte: i32 = byteAt(data, 1) as i32;
   let headerLen: isize = 2;
   let contentLen: isize = 0;
 
@@ -79,12 +91,12 @@ export function parseDer(data: u8*, len: isize): DerValue throws Error {
     if (len < 2 + (numBytes as isize)) {
       throw x509Err(1, "der: truncated length field" as u8*);
     }
-    if (data[2] == 0u8) {
+    if (byteAt(data, 2) == 0u8) {
       throw x509Err(2, "der: non-minimal length encoding" as u8*);
     }
     let acc: u64 = 0 as u64;
     for (let i: i32 = 0; i < numBytes; i += 1) {
-      acc = (acc << (8 as u64)) | (data[2 + i] as u64);
+      acc = (acc << (8 as u64)) | (byteAt(data, 2 + (i as isize)) as u64);
     }
     if (acc < (128 as u64)) {
       throw x509Err(2, "der: non-minimal long-form length" as u8*);
@@ -103,7 +115,7 @@ export function parseDer(data: u8*, len: isize): DerValue throws Error {
 
   return DerValue {
     tag: tag,
-    data: ((data as usize) + (headerLen as usize)) as u8*,
+    data: ptrAdd(data, headerLen),
     len: contentLen,
     headerLen: headerLen,
     totalLen: totalLen,
@@ -123,7 +135,7 @@ function decodeOid(data: u8*, len: isize): String throws Error {
     throw x509Err(0, "der: empty OID" as u8*);
   }
   let buf = new ByteBuffer(32);
-  let first = data[0] as u64;
+  let first = byteAt(data, 0) as u64;
   let arc1: u64 = 0 as u64;
   let arc2: u64 = 0 as u64;
   if (first < (40 as u64)) {
@@ -142,13 +154,13 @@ function decodeOid(data: u8*, len: isize): String throws Error {
 
   let i: isize = 1;
   while (i < len) {
-    if (data[i] == 0x80u8) {
+    if (byteAt(data, i) == 0x80u8) {
       throw x509Err(i, "der: non-minimal OID subidentifier" as u8*);
     }
     let val: u64 = 0 as u64;
     let done = false;
     while (i < len) {
-      let b = data[i];
+      let b = byteAt(data, i);
       i += 1;
       if (val > (0x01ffffffffffffff as u64)) {
         throw x509Err(i, "der: OID subidentifier overflow" as u8*);
@@ -179,14 +191,14 @@ function formatSerialHex(data: u8*, len: isize): String throws Error {
     throw x509Err(0, "x509: empty serial number" as u8*);
   }
   let start: isize = 0;
-  if (len > 1 && data[0] == 0u8) {
+  if (len > 1 && byteAt(data, 0) == 0u8) {
     start = 1;
   }
-  return bytesToLowerHex(((data as usize) + (start as usize)) as u8*, len - start);
+  return bytesToLowerHex(ptrAdd(data, start), len - start);
 }
 
 function isCnOid(data: u8*, len: isize): bool {
-  return len == 3 && data[0] == 0x55u8 && data[1] == 0x04u8 && data[2] == 0x03u8;
+  return len == 3 && byteAt(data, 0) == 0x55u8 && byteAt(data, 1) == 0x04u8 && byteAt(data, 2) == 0x03u8;
 }
 
 // Extracts the first Common Name (OID 2.5.4.3) from an X.509 Name SEQUENCE.
@@ -195,7 +207,7 @@ function parseNameCn(seqData: u8*, seqLen: isize): String throws Error {
   let cn = String.new(0, 0);
   while (off < seqLen) {
     let rdn = expectTag(
-      ((seqData as usize) + (off as usize)) as u8*,
+      ptrAdd(seqData, off),
       seqLen - off,
       DerTag.Set as i32,
       "x509: expected RDN SET" as u8*
@@ -203,14 +215,14 @@ function parseNameCn(seqData: u8*, seqLen: isize): String throws Error {
     let innerOff: isize = 0;
     while (innerOff < rdn.len) {
       let atv = expectTag(
-        ((rdn.data as usize) + (innerOff as usize)) as u8*,
+        ptrAdd(rdn.data, innerOff),
         rdn.len - innerOff,
         DerTag.Sequence as i32,
         "x509: expected AttributeTypeAndValue SEQUENCE" as u8*
       );
       let oid = expectTag(atv.data, atv.len, DerTag.Oid as i32, "x509: expected attribute OID" as u8*);
       if (isCnOid(oid.data, oid.len) && oid.totalLen < atv.len) {
-        let val = parseDer(((atv.data as usize) + (oid.totalLen as usize)) as u8*, atv.len - oid.totalLen);
+        let val = parseDer(ptrAdd(atv.data, oid.totalLen), atv.len - oid.totalLen);
         cn = String.fromBytes(val.data, val.len);
       }
       innerOff += atv.totalLen;
@@ -234,12 +246,12 @@ export function parseX509Der(data: u8*, len: isize): X509Cert throws Error {
     if (verInt.len != 1) {
       throw x509Err(0, "x509: invalid version INTEGER length" as u8*);
     }
-    version = (verInt.data[0] as i32) + 1;
+    version = (byteAt(verInt.data, 0) as i32) + 1;
     off += first.totalLen;
   }
 
   let serialDer = expectTag(
-    ((tbs.data as usize) + (off as usize)) as u8*,
+    ptrAdd(tbs.data, off),
     tbs.len - off,
     DerTag.Integer as i32,
     "x509: expected serialNumber INTEGER" as u8*
@@ -248,19 +260,19 @@ export function parseX509Der(data: u8*, len: isize): X509Cert throws Error {
   off += serialDer.totalLen;
 
   let sigAlgDer = expectTag(
-    ((tbs.data as usize) + (off as usize)) as u8*,
+    ptrAdd(tbs.data, off),
     tbs.len - off,
     DerTag.Sequence as i32,
     "x509: expected signature AlgorithmIdentifier" as u8*
   );
   let signatureOid = parseAlgorithmOid(
-    ((tbs.data as usize) + (off as usize)) as u8*,
+    ptrAdd(tbs.data, off),
     tbs.len - off
   );
   off += sigAlgDer.totalLen;
 
   let issuerDer = expectTag(
-    ((tbs.data as usize) + (off as usize)) as u8*,
+    ptrAdd(tbs.data, off),
     tbs.len - off,
     DerTag.Sequence as i32,
     "x509: expected issuer Name SEQUENCE" as u8*
@@ -269,7 +281,7 @@ export function parseX509Der(data: u8*, len: isize): X509Cert throws Error {
   off += issuerDer.totalLen;
 
   let validityDer = expectTag(
-    ((tbs.data as usize) + (off as usize)) as u8*,
+    ptrAdd(tbs.data, off),
     tbs.len - off,
     DerTag.Sequence as i32,
     "x509: expected Validity SEQUENCE" as u8*
@@ -278,7 +290,7 @@ export function parseX509Der(data: u8*, len: isize): X509Cert throws Error {
   if (nbDer.tag != (DerTag.UtcTime as i32) && nbDer.tag != (DerTag.GeneralizedTime as i32)) {
     throw x509Err(off, "x509: expected notBefore Time" as u8*);
   }
-  let naDer = parseDer(((validityDer.data as usize) + (nbDer.totalLen as usize)) as u8*, validityDer.len - nbDer.totalLen);
+  let naDer = parseDer(ptrAdd(validityDer.data, nbDer.totalLen), validityDer.len - nbDer.totalLen);
   if (naDer.tag != (DerTag.UtcTime as i32) && naDer.tag != (DerTag.GeneralizedTime as i32)) {
     throw x509Err(off, "x509: expected notAfter Time" as u8*);
   }
@@ -287,7 +299,7 @@ export function parseX509Der(data: u8*, len: isize): X509Cert throws Error {
   off += validityDer.totalLen;
 
   let subjectDer = expectTag(
-    ((tbs.data as usize) + (off as usize)) as u8*,
+    ptrAdd(tbs.data, off),
     tbs.len - off,
     DerTag.Sequence as i32,
     "x509: expected subject Name SEQUENCE" as u8*
@@ -296,7 +308,7 @@ export function parseX509Der(data: u8*, len: isize): X509Cert throws Error {
   off += subjectDer.totalLen;
 
   let spkiDer = expectTag(
-    ((tbs.data as usize) + (off as usize)) as u8*,
+    ptrAdd(tbs.data, off),
     tbs.len - off,
     DerTag.Sequence as i32,
     "x509: expected SubjectPublicKeyInfo SEQUENCE" as u8*
@@ -304,18 +316,18 @@ export function parseX509Der(data: u8*, len: isize): X509Cert throws Error {
   let spkiAlgDer = expectTag(spkiDer.data, spkiDer.len, DerTag.Sequence as i32, "x509: expected SPKI AlgorithmIdentifier" as u8*);
   let spkiOid = parseAlgorithmOid(spkiDer.data, spkiDer.len);
   let pkBitDer = expectTag(
-    ((spkiDer.data as usize) + (spkiAlgDer.totalLen as usize)) as u8*,
+    ptrAdd(spkiDer.data, spkiAlgDer.totalLen),
     spkiDer.len - spkiAlgDer.totalLen,
     DerTag.BitString as i32,
     "x509: expected SPKI subjectPublicKey BIT STRING" as u8*
   );
-  if (pkBitDer.len < 1 || pkBitDer.data[0] != 0u8) {
+  if (pkBitDer.len < 1 || byteAt(pkBitDer.data, 0) != 0u8) {
     throw x509Err(off, "x509: invalid SPKI BIT STRING unused bits" as u8*);
   }
   let pkLen = pkBitDer.len - 1;
   let publicKey = new ByteBuffer(pkLen if pkLen > 0 else 1);
   if (pkLen > 0) {
-    publicKey.writeBytes(((pkBitDer.data as usize) + 1) as u8*, pkLen);
+    publicKey.writeBytes(ptrAdd(pkBitDer.data, 1), pkLen);
   }
 
   let tbsBytes = new ByteBuffer(tbs.totalLen if tbs.totalLen > 0 else 1);
@@ -325,13 +337,13 @@ export function parseX509Der(data: u8*, len: isize): X509Cert throws Error {
 
   let certOff = tbs.totalLen;
   let certSigAlgDer = expectTag(
-    ((cert.data as usize) + (certOff as usize)) as u8*,
+    ptrAdd(cert.data, certOff),
     cert.len - certOff,
     DerTag.Sequence as i32,
     "x509: expected Certificate signatureAlgorithm SEQUENCE" as u8*
   );
   let certSigAlgOid = parseAlgorithmOid(
-    ((cert.data as usize) + (certOff as usize)) as u8*,
+    ptrAdd(cert.data, certOff),
     cert.len - certOff
   );
   if (!certSigAlgOid.equals(signatureOid)) {
@@ -340,18 +352,18 @@ export function parseX509Der(data: u8*, len: isize): X509Cert throws Error {
   certOff += certSigAlgDer.totalLen;
 
   let sigBitDer = expectTag(
-    ((cert.data as usize) + (certOff as usize)) as u8*,
+    ptrAdd(cert.data, certOff),
     cert.len - certOff,
     DerTag.BitString as i32,
     "x509: expected Certificate signatureValue BIT STRING" as u8*
   );
-  if (sigBitDer.len < 1 || sigBitDer.data[0] != 0u8) {
+  if (sigBitDer.len < 1 || byteAt(sigBitDer.data, 0) != 0u8) {
     throw x509Err(certOff, "x509: invalid signatureValue BIT STRING unused bits" as u8*);
   }
   let sigLen = sigBitDer.len - 1;
   let signatureBytes = new ByteBuffer(sigLen if sigLen > 0 else 1);
   if (sigLen > 0) {
-    signatureBytes.writeBytes(((sigBitDer.data as usize) + 1) as u8*, sigLen);
+    signatureBytes.writeBytes(ptrAdd(sigBitDer.data, 1), sigLen);
   }
 
   return X509Cert {

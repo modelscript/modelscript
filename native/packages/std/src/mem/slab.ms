@@ -12,11 +12,15 @@ const SLAB_STATE_FREE: u32 = 0x51ABF8EEu32;
 const SLAB_STATE_USED: u32 = 0x51AB05EDu32;
 
 function slotState(hdr: usize): u32 {
-  return (hdr as u32*)[0];
+  unsafe {
+    return (hdr as u32*)[0];
+  }
 }
 
 function setSlotState(hdr: usize, state: u32): void {
-  (hdr as u32*)[0] = state;
+  unsafe {
+    (hdr as u32*)[0] = state;
+  }
 }
 
 export class SlabAllocator implements Allocator {
@@ -74,7 +78,9 @@ export class SlabAllocator implements Allocator {
       let hdr = base + i * stride;
       let payload = hdr + SLAB_HDR_SIZE;
       setSlotState(hdr, SLAB_STATE_FREE);
-      (payload as usize*)[0] = this.freeHead;
+      unsafe {
+        (payload as usize*)[0] = this.freeHead;
+      }
       this.freeHead = payload;
     }
     this.pageCursor = base + slabBytes;
@@ -89,7 +95,9 @@ export class SlabAllocator implements Allocator {
     }
     let payload = this.freeHead;
     let hdr = payload - SLAB_HDR_SIZE;
-    this.freeHead = (payload as usize*)[0];
+    unsafe {
+      this.freeHead = (payload as usize*)[0];
+    }
     setSlotState(hdr, SLAB_STATE_USED);
     zeroBytes(payload, this.slotSize);
     this.used = this.used + 1;
@@ -101,7 +109,9 @@ export class SlabAllocator implements Allocator {
     let hdr = ptr - SLAB_HDR_SIZE;
     if (slotState(hdr) != SLAB_STATE_USED) return;
     setSlotState(hdr, SLAB_STATE_FREE);
-    (ptr as usize*)[0] = this.freeHead;
+    unsafe {
+      (ptr as usize*)[0] = this.freeHead;
+    }
     this.freeHead = ptr;
     if (this.used > 0) this.used = this.used - 1;
   }

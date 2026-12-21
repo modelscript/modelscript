@@ -13,9 +13,12 @@ export class HmacSha256 {
   private opad: u8*;
 
   constructor(key: u8*, keyLen: isize) {
-    this.ipad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
-    this.opad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
-    let keyBlock = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+    let keyBlock: u8* = 0 as u8*;
+    unsafe {
+      this.ipad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+      this.opad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+      keyBlock = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+    }
     zeroBytes(keyBlock as usize, SHA256_BLOCK_SIZE as usize);
 
     if (keyLen > SHA256_BLOCK_SIZE) {
@@ -24,9 +27,11 @@ export class HmacSha256 {
       copyBytes(keyBlock as usize, key as usize, keyLen as usize);
     }
 
-    for (let i: isize = 0; i < SHA256_BLOCK_SIZE; i += 1) {
-      this.ipad[i] = keyBlock[i] ^ 0x36u8;
-      this.opad[i] = keyBlock[i] ^ 0x5cu8;
+    unsafe {
+      for (let i: isize = 0; i < SHA256_BLOCK_SIZE; i += 1) {
+        this.ipad[i] = keyBlock[i] ^ 0x36u8;
+        this.opad[i] = keyBlock[i] ^ 0x5cu8;
+      }
     }
     memZeroize(keyBlock, SHA256_BLOCK_SIZE);
 
@@ -49,7 +54,10 @@ export class HmacSha256 {
   }
 
   finish(out32: u8*): void {
-    let innerDigest = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+    let innerDigest: u8* = 0 as u8*;
+    unsafe {
+      innerDigest = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+    }
     this.inner.finalize(innerDigest);
 
     this.outer.reset();
@@ -82,7 +90,10 @@ export function hmacSha256View(key: String, msg: String, out32: u8*): void {
 }
 
 export function hmacSha256Hex(key: String, msg: String): String {
-  let digest = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+  let digest: u8* = 0 as u8*;
+  unsafe {
+    digest = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+  }
   hmacSha256View(key, msg, digest);
   return bytesToLowerHex(digest, SHA256_DIGEST_SIZE);
 }

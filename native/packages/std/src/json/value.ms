@@ -8,6 +8,12 @@ import { String } from "@modelscript/std/text/string";
 import { StringBuffer } from "@modelscript/std/text/string-buffer";
 import { parseF64 } from "@modelscript/std/text/parse";
 
+function byteAt(data: u8*, idx: isize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 const MAX_JSON_DEPTH: i32 = 128;
 
 export enum JsonValue {
@@ -71,11 +77,11 @@ class JsonParser {
 
   private peek(): i32 {
     if (this.pos >= this.len) return -1;
-    return this.data[this.pos] as i32;
+    return byteAt(this.data, this.pos) as i32;
   }
 
   skipWs(): void {
-    while (this.pos < this.len && isJsonWs(this.data[this.pos])) {
+    while (this.pos < this.len && isJsonWs(byteAt(this.data, this.pos))) {
       this.pos += 1;
     }
   }
@@ -83,7 +89,7 @@ class JsonParser {
   private matchLiteral(lit: u8*, litLen: isize): bool {
     if (this.pos + litLen > this.len) return false;
     for (let i: isize = 0; i < litLen; i += 1) {
-      if (this.data[this.pos + i] != lit[i]) return false;
+      if (byteAt(this.data, this.pos + i) != byteAt(lit, i)) return false;
     }
     this.pos += litLen;
     return true;
@@ -93,7 +99,7 @@ class JsonParser {
     if (this.pos + 4 > this.len) throw jsonErr(this.pos, "json: incomplete unicode escape" as u8*);
     let acc = 0;
     for (let i: isize = 0; i < 4; i += 1) {
-      let d = hexDigitVal(this.data[this.pos + i]);
+      let d = hexDigitVal(byteAt(this.data, this.pos + i));
       if (d < 0) throw jsonErr(this.pos + i, "json: invalid hex digit in unicode escape" as u8*);
       acc = (acc << 4) | d;
     }
@@ -107,7 +113,7 @@ class JsonParser {
     let start = this.pos;
     let hasEscape = false;
     while (this.pos < this.len) {
-      let c = this.data[this.pos];
+      let c = byteAt(this.data, this.pos);
       if (c == 34u8) {
         if (!hasEscape) {
           let s = String.new((this.data as usize) + (start as usize), this.pos - start);
@@ -130,7 +136,7 @@ class JsonParser {
       buf.append(String.new((this.data as usize) + (start as usize), this.pos - start));
     }
     while (this.pos < this.len) {
-      let c = this.data[this.pos];
+      let c = byteAt(this.data, this.pos);
       if (c == 34u8) {
         this.pos += 1;
         return buf.toString();
@@ -139,7 +145,7 @@ class JsonParser {
       if (c == 92u8) {
         this.pos += 1;
         if (this.pos >= this.len) throw jsonErr(this.pos, "json: unterminated escape sequence" as u8*);
-        let esc = this.data[this.pos];
+        let esc = byteAt(this.data, this.pos);
         this.pos += 1;
         if (esc == 34u8) buf.appendByte(34);
         else if (esc == 92u8) buf.appendByte(92);
@@ -152,7 +158,7 @@ class JsonParser {
         else if (esc == 117u8) {
           let hi = this.parseHex4();
           if (hi >= 0xD800 && hi <= 0xDBFF) {
-            if (this.pos + 2 > this.len || this.data[this.pos] != 92u8 || this.data[this.pos + 1] != 117u8) {
+            if (this.pos + 2 > this.len || byteAt(this.data, this.pos) != 92u8 || byteAt(this.data, this.pos + 1) != 117u8) {
               throw jsonErr(this.pos, "json: unpaired high surrogate" as u8*);
             }
             this.pos += 2;
@@ -180,32 +186,32 @@ class JsonParser {
 
   private parseNumber(): JsonValue throws Error {
     let start = this.pos;
-    if (this.pos < this.len && this.data[this.pos] == 45u8) this.pos += 1;
-    if (this.pos >= this.len || !isJsonDigit(this.data[this.pos])) {
+    if (this.pos < this.len && byteAt(this.data, this.pos) == 45u8) this.pos += 1;
+    if (this.pos >= this.len || !isJsonDigit(byteAt(this.data, this.pos))) {
       throw jsonErr(this.pos, "json: invalid number" as u8*);
     }
-    if (this.data[this.pos] == 48u8) {
+    if (byteAt(this.data, this.pos) == 48u8) {
       this.pos += 1;
-      if (this.pos < this.len && isJsonDigit(this.data[this.pos])) {
+      if (this.pos < this.len && isJsonDigit(byteAt(this.data, this.pos))) {
         throw jsonErr(this.pos, "json: leading zero in number" as u8*);
       }
     } else {
-      while (this.pos < this.len && isJsonDigit(this.data[this.pos])) this.pos += 1;
+      while (this.pos < this.len && isJsonDigit(byteAt(this.data, this.pos))) this.pos += 1;
     }
-    if (this.pos < this.len && this.data[this.pos] == 46u8) {
+    if (this.pos < this.len && byteAt(this.data, this.pos) == 46u8) {
       this.pos += 1;
-      if (this.pos >= this.len || !isJsonDigit(this.data[this.pos])) {
+      if (this.pos >= this.len || !isJsonDigit(byteAt(this.data, this.pos))) {
         throw jsonErr(this.pos, "json: expected digit after decimal point" as u8*);
       }
-      while (this.pos < this.len && isJsonDigit(this.data[this.pos])) this.pos += 1;
+      while (this.pos < this.len && isJsonDigit(byteAt(this.data, this.pos))) this.pos += 1;
     }
-    if (this.pos < this.len && (this.data[this.pos] == 101u8 || this.data[this.pos] == 69u8)) {
+    if (this.pos < this.len && (byteAt(this.data, this.pos) == 101u8 || byteAt(this.data, this.pos) == 69u8)) {
       this.pos += 1;
-      if (this.pos < this.len && (this.data[this.pos] == 43u8 || this.data[this.pos] == 45u8)) this.pos += 1;
-      if (this.pos >= this.len || !isJsonDigit(this.data[this.pos])) {
+      if (this.pos < this.len && (byteAt(this.data, this.pos) == 43u8 || byteAt(this.data, this.pos) == 45u8)) this.pos += 1;
+      if (this.pos >= this.len || !isJsonDigit(byteAt(this.data, this.pos))) {
         throw jsonErr(this.pos, "json: expected digit in exponent" as u8*);
       }
-      while (this.pos < this.len && isJsonDigit(this.data[this.pos])) this.pos += 1;
+      while (this.pos < this.len && isJsonDigit(byteAt(this.data, this.pos))) this.pos += 1;
     }
     let slice = String.new((this.data as usize) + (start as usize), this.pos - start);
     let num = parseF64(slice);
@@ -313,14 +319,16 @@ export function parseJson(input: String): JsonValue throws Error {
 
 function writeHexByte(buf: StringBuffer, b: i32): void {
   let digits = "0123456789abcdef" as u8*;
-  buf.appendByte(digits[(b >> 4) & 15] as i32);
-  buf.appendByte(digits[b & 15] as i32);
+  unsafe {
+    buf.appendByte(digits[(b >> 4) & 15] as i32);
+    buf.appendByte(digits[b & 15] as i32);
+  }
 }
 
 function writeJsonString(buf: StringBuffer, s: String): void {
   buf.appendByte(34);
   for (let i: isize = 0; i < s.len; i += 1) {
-    let c = s.data[i] as i32;
+    let c = byteAt(s.data, i) as i32;
     if (c == 34) buf.appendCString("\\\"" as u8*);
     else if (c == 92) buf.appendCString("\\\\" as u8*);
     else if (c == 8) buf.appendCString("\\b" as u8*);
@@ -452,12 +460,24 @@ function writeJsonValue(buf: StringBuffer, v: JsonValue): void {
       buf.appendByte(123);
       let first = true;
       for (let i: isize = 0; i < map.cap; i += 1) {
-        if (map.states[i] == 1u8) {
+        let state: u8 = 0u8;
+        unsafe {
+          state = map.states[i];
+        }
+        if (state == 1u8) {
           if (!first) buf.appendByte(44);
           first = false;
-          writeJsonString(buf, map.keys[i]);
+          let k = String.new(0, 0);
+          unsafe {
+            k = map.keys[i];
+          }
+          writeJsonString(buf, k);
           buf.appendByte(58);
-          writeJsonValue(buf, map.values[i]);
+          let v = JsonValue.Null;
+          unsafe {
+            v = map.values[i];
+          }
+          writeJsonValue(buf, v);
         }
       }
       buf.appendByte(125);

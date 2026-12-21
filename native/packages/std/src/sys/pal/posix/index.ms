@@ -313,7 +313,10 @@ export const POSIX_POLLNVAL: i32 = 32;
 
 // Returns the last captured POSIX `errno` if positive, or `fallback`.
 function lastErrno(fallback: i32): i32 {
-  let e = msPosixErrno();
+  let e: i32 = 0;
+  unsafe {
+    e = msPosixErrno();
+  }
   return e if e > 0 else fallback;
 }
 
@@ -321,14 +324,16 @@ function lastErrno(fallback: i32): i32 {
 // Returns 0 on success or `-36` (`-ENAMETOOLONG`) if the path does not fit.
 function stageCStringPath(pathPtr: usize, pathLen: usize): i32 {
   if (pathLen > SCRATCH_PATH_MAX) return -ERR_ENAMETOOLONG;
-  let src = pathPtr as u8*;
-  let dst = SCRATCH_PATH as u8*;
-  let i: usize = 0;
-  while (i < pathLen) {
-    dst[i] = src[i];
-    i += 1;
+  unsafe {
+    let src = pathPtr as u8*;
+    let dst = SCRATCH_PATH as u8*;
+    let i: usize = 0;
+    while (i < pathLen) {
+      dst[i] = src[i];
+      i += 1;
+    }
+    dst[pathLen] = 0u8;
   }
-  dst[pathLen] = 0u8;
   return 0;
 }
 
@@ -340,7 +345,10 @@ function stageCStringPath(pathPtr: usize, pathLen: usize): i32 {
 export function writeDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
   let written: usize = 0;
   while (written < len) {
-    let n = libcWrite(descriptor, ptr + written, len - written);
+    let n: isize = 0;
+    unsafe {
+      n = libcWrite(descriptor, ptr + written, len - written);
+    }
     if (n < 0) return -lastErrno(ERR_EIO);
     if (n == 0) break;
     written += n as usize;
@@ -351,13 +359,19 @@ export function writeDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
 // Reads at most `len` bytes with a single call. Returns bytes read (0 = end of stream) or `-errno`.
 export function readDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
   if (len == 0) return 0;
-  let n = libcRead(descriptor, ptr, len);
+  let n: isize = 0;
+  unsafe {
+    n = libcRead(descriptor, ptr, len);
+  }
   if (n < 0) return -lastErrno(ERR_EIO);
   return n as i32;
 }
 
 export function closeDescriptor(descriptor: i32): i32 {
-  let r = libcClose(descriptor);
+  let r: i32 = 0;
+  unsafe {
+    r = libcClose(descriptor);
+  }
   return -lastErrno(ERR_EBADF) if r < 0 else 0;
 }
 
@@ -373,7 +387,10 @@ export function openPath(pathPtr: usize, pathLen: usize, flags: i32): i32 {
   if ((flags & OpenFlags.Truncate) != 0) oflags = oflags | POSIX_O_TRUNC;
   if ((flags & OpenFlags.Append) != 0) oflags = oflags | POSIX_O_APPEND;
   if ((flags & OpenFlags.Directory) != 0) oflags = oflags | POSIX_O_DIRECTORY;
-  let fd = libcOpen(SCRATCH_PATH, oflags, 420);
+  let fd: i32 = 0;
+  unsafe {
+    fd = libcOpen(SCRATCH_PATH, oflags, 420);
+  }
   if (fd < 0) return -lastErrno(ERR_ENOENT);
   return fd;
 }
@@ -388,17 +405,23 @@ export function writeStderr(ptr: usize, len: usize): i32 {
 
 // Number of program arguments, excluding the program name (`argv[0]`).
 export function countArguments(): i32 {
-  return msPosixArgsCount();
+  unsafe {
+    return msPosixArgsCount();
+  }
 }
 
 // Copies argument `index` (0 = first after `argv[0]`) into `outPtr`, NUL-terminated when it fits.
 // Returns the number of bytes copied (excluding the terminator), or 0 if absent.
 export function copyArgument(index: i32, outPtr: usize, maxLen: usize): i32 {
-  return msPosixArgsGet(index, outPtr, maxLen as i32);
+  unsafe {
+    return msPosixArgsGet(index, outPtr, maxLen as i32);
+  }
 }
 
 export function exitProcess(code: i32): void {
-  libcExit(code);
+  unsafe {
+    libcExit(code);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -407,7 +430,10 @@ export function exitProcess(code: i32): void {
 
 // Repositions the descriptor. Returns the new absolute offset, or `-errno`.
 export function seekDescriptor(descriptor: i32, offset: i64, whence: i32): i64 {
-  let pos = libcLseek(descriptor, offset, whence);
+  let pos: i64 = 0 as i64;
+  unsafe {
+    pos = libcLseek(descriptor, offset, whence);
+  }
   if (pos < (0 as i64)) return -(lastErrno(ERR_EINVAL) as i64);
   return pos;
 }
@@ -415,21 +441,30 @@ export function seekDescriptor(descriptor: i32, offset: i64, whence: i32): i64 {
 export function unlinkPath(pathPtr: usize, pathLen: usize): i32 {
   let stageErr = stageCStringPath(pathPtr, pathLen);
   if (stageErr != 0) return stageErr;
-  let r = libcUnlink(SCRATCH_PATH);
+  let r: i32 = 0;
+  unsafe {
+    r = libcUnlink(SCRATCH_PATH);
+  }
   return -lastErrno(ERR_ENOENT) if r < 0 else 0;
 }
 
 export function makeDirectory(pathPtr: usize, pathLen: usize): i32 {
   let stageErr = stageCStringPath(pathPtr, pathLen);
   if (stageErr != 0) return stageErr;
-  let r = libcMkdir(SCRATCH_PATH, 493); // 0o755
+  let r: i32 = 0;
+  unsafe {
+    r = libcMkdir(SCRATCH_PATH, 493); // 0o755
+  }
   return -lastErrno(ERR_EIO) if r < 0 else 0;
 }
 
 export function removeDirectory(pathPtr: usize, pathLen: usize): i32 {
   let stageErr = stageCStringPath(pathPtr, pathLen);
   if (stageErr != 0) return stageErr;
-  let r = libcRmdir(SCRATCH_PATH);
+  let r: i32 = 0;
+  unsafe {
+    r = libcRmdir(SCRATCH_PATH);
+  }
   return -lastErrno(ERR_EIO) if r < 0 else 0;
 }
 
@@ -438,13 +473,17 @@ export function removeDirectory(pathPtr: usize, pathLen: usize): i32 {
 export function pathKind(pathPtr: usize, pathLen: usize): i32 {
   let dirFd = openPath(pathPtr, pathLen, OpenFlags.Read | OpenFlags.Directory);
   if (dirFd >= 0) {
-    libcClose(dirFd);
+    unsafe {
+      libcClose(dirFd);
+    }
     return FileKind.Directory;
   }
   if (dirFd == -ERR_ENAMETOOLONG) return dirFd;
   let fileFd = openPath(pathPtr, pathLen, OpenFlags.Read);
   if (fileFd >= 0) {
-    libcClose(fileFd);
+    unsafe {
+      libcClose(fileFd);
+    }
     return FileKind.Regular;
   }
   return fileFd;
@@ -455,7 +494,9 @@ export function pathSize(pathPtr: usize, pathLen: usize): i64 {
   let fd = openPath(pathPtr, pathLen, OpenFlags.Read);
   if (fd < 0) return fd as i64;
   let size = seekDescriptor(fd, 0 as i64, SeekWhence.End);
-  libcClose(fd);
+  unsafe {
+    libcClose(fd);
+  }
   return size;
 }
 
@@ -466,7 +507,9 @@ export function openDirectory(pathPtr: usize, pathLen: usize): i32 {
 // Reads directory records in the 24-byte WASI `dirent` layout via the hosted C23 bridge.
 // Returns total bytes written (0 = EOF) or `-errno`.
 export function readDirectoryRaw(descriptor: i32, bufPtr: usize, bufLen: usize, cookie: i64): i32 {
-  return msPosixReaddir(descriptor, bufPtr, bufLen as i32, cookie);
+  unsafe {
+    return msPosixReaddir(descriptor, bufPtr, bufLen as i32, cookie);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -475,10 +518,12 @@ export function readDirectoryRaw(descriptor: i32, bufPtr: usize, bufLen: usize, 
 
 // Reads `struct timespec { i64 tv_sec; i64 tv_nsec; }` into `SCRATCH_RECORD`.
 function readClockNanoseconds(clockId: i32): i64 {
-  let r = libcClockGettime(clockId, SCRATCH_RECORD);
-  if (r != 0) return -(ERR_EINVAL as i64);
-  let fields = SCRATCH_RECORD as i64*;
-  return fields[0] * (1000000000 as i64) + fields[1];
+  unsafe {
+    let r = libcClockGettime(clockId, SCRATCH_RECORD);
+    if (r != 0) return -(ERR_EINVAL as i64);
+    let fields = SCRATCH_RECORD as i64*;
+    return fields[0] * (1000000000 as i64) + fields[1];
+  }
 }
 
 // Nanoseconds from an arbitrary fixed origin; never goes backwards. Returns `-errno` on failure.
@@ -493,18 +538,20 @@ export function realtimeNanoseconds(): i64 {
 
 // Fallback reader using `/dev/urandom` when `getrandom` is unavailable.
 function fillRandomFromUrandom(ptr: usize, len: usize): i32 {
-  let fd = libcOpen("/dev/urandom" as usize, POSIX_O_RDONLY, 0);
-  if (fd < 0) return -ERR_ENOENT;
-  let filled: usize = 0;
-  while (filled < len) {
-    let n = libcRead(fd, ptr + filled, len - filled);
-    if (n <= 0) {
-      libcClose(fd);
-      return -ERR_EIO;
+  unsafe {
+    let fd = libcOpen("/dev/urandom" as usize, POSIX_O_RDONLY, 0);
+    if (fd < 0) return -ERR_ENOENT;
+    let filled: usize = 0;
+    while (filled < len) {
+      let n = libcRead(fd, ptr + filled, len - filled);
+      if (n <= 0) {
+        libcClose(fd);
+        return -ERR_EIO;
+      }
+      filled += n as usize;
     }
-    filled += n as usize;
+    libcClose(fd);
   }
-  libcClose(fd);
   return 0;
 }
 
@@ -512,7 +559,10 @@ function fillRandomFromUrandom(ptr: usize, len: usize): i32 {
 export function fillRandomBytes(ptr: usize, len: usize): i32 {
   let filled: usize = 0;
   while (filled < len) {
-    let n = libcGetrandom(ptr + filled, len - filled, 0);
+    let n: isize = 0;
+    unsafe {
+      n = libcGetrandom(ptr + filled, len - filled, 0);
+    }
     if (n < 0) {
       return fillRandomFromUrandom(ptr + filled, len - filled);
     }
@@ -528,7 +578,10 @@ export function fillRandomBytes(ptr: usize, len: usize): i32 {
 
 // Accepts one connection on a listening descriptor. Returns the connection descriptor or `-errno`.
 export function acceptConnection(listener: i32): i32 {
-  let fd = libcAccept(listener, 0, 0);
+  let fd: i32 = 0;
+  unsafe {
+    fd = libcAccept(listener, 0, 0);
+  }
   if (fd < 0) return -ERR_EIO;
   return fd;
 }
@@ -536,7 +589,10 @@ export function acceptConnection(listener: i32): i32 {
 // Receives up to `len` bytes. Returns the byte count (0 = peer closed) or `-errno`.
 export function receiveSocket(socket: i32, ptr: usize, len: usize): i32 {
   if (len == 0) return 0;
-  let n = libcRecv(socket, ptr, len, 0);
+  let n: isize = 0;
+  unsafe {
+    n = libcRecv(socket, ptr, len, 0);
+  }
   if (n < 0) return -ERR_EIO;
   return n as i32;
 }
@@ -545,7 +601,10 @@ export function receiveSocket(socket: i32, ptr: usize, len: usize): i32 {
 export function sendSocket(socket: i32, ptr: usize, len: usize): i32 {
   let sent: usize = 0;
   while (sent < len) {
-    let n = libcSend(socket, ptr + sent, len - sent, 0);
+    let n: isize = 0;
+    unsafe {
+      n = libcSend(socket, ptr + sent, len - sent, 0);
+    }
     if (n < 0) return -ERR_EIO;
     if (n == 0) break;
     sent += n as usize;
@@ -559,7 +618,10 @@ export function shutdownSocket(socket: i32, how: i32): i32 {
   else if (how == ShutdownHow.Write) posixHow = POSIX_SHUT_WR;
   else if (how == ShutdownHow.Both) posixHow = POSIX_SHUT_RDWR;
   else return -ERR_EINVAL;
-  let r = libcShutdown(socket, posixHow);
+  let r: i32 = 0;
+  unsafe {
+    r = libcShutdown(socket, posixHow);
+  }
   return -ERR_EBADF if r < 0 else 0;
 }
 
@@ -568,11 +630,15 @@ export function shutdownSocket(socket: i32, how: i32): i32 {
 // ---------------------------------------------------------------------------
 
 export function countEnvironmentEntries(): i32 {
-  return msPosixEnvironCount();
+  unsafe {
+    return msPosixEnvironCount();
+  }
 }
 
 export function copyEnvironmentEntry(index: i32, outPtr: usize, maxLen: usize): i32 {
-  return msPosixEnvironGet(index, outPtr, maxLen as i32);
+  unsafe {
+    return msPosixEnvironGet(index, outPtr, maxLen as i32);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -583,23 +649,32 @@ export function copyEnvironmentEntry(index: i32, outPtr: usize, maxLen: usize): 
 // `events` uses `POSIX_POLLIN` (1) / `POSIX_POLLOUT` (4).
 // Returns `revents` bitmask on readiness, `0` on timeout, or `-errno` on failure.
 export function pollDescriptor(fd: i32, events: i32, timeoutMs: i32): i32 {
-  let pfd32 = SCRATCH_RECORD as i32*;
-  let pfdBytes = SCRATCH_RECORD as u8*;
-  pfd32[0] = fd;
-  pfdBytes[4] = (events & 255) as u8;
-  pfdBytes[5] = ((events >> 8) & 255) as u8;
-  pfdBytes[6] = 0u8;
-  pfdBytes[7] = 0u8;
-  let r = libcPoll(SCRATCH_RECORD, 1, timeoutMs);
+  let r: i32 = 0;
+  let revents: i32 = 0;
+  unsafe {
+    let pfd32 = SCRATCH_RECORD as i32*;
+    let pfdBytes = SCRATCH_RECORD as u8*;
+    pfd32[0] = fd;
+    pfdBytes[4] = (events & 255) as u8;
+    pfdBytes[5] = ((events >> 8) & 255) as u8;
+    pfdBytes[6] = 0u8;
+    pfdBytes[7] = 0u8;
+    r = libcPoll(SCRATCH_RECORD, 1, timeoutMs);
+    if (r > 0) {
+      revents = (pfdBytes[6] as i32) | ((pfdBytes[7] as i32) << 8);
+    }
+  }
   if (r < 0) return -lastErrno(ERR_EIO);
   if (r == 0) return 0;
-  return (pfdBytes[6] as i32) | ((pfdBytes[7] as i32) << 8);
+  return revents;
 }
 
 // Spawns executable `pathPtr[0..pathLen]` with `argvCount` contiguous 8-byte `(ptr: u32, len: u32)`
 // linear-memory pairs at `argvPtr`. Returns child PID (`> 0`) or `-errno`.
 export function spawnProcess(pathPtr: usize, pathLen: usize, argvPtr: usize, argvCount: i32): i32 {
-  return msPosixSpawn(pathPtr, pathLen as i32, argvPtr, argvCount);
+  unsafe {
+    return msPosixSpawn(pathPtr, pathLen as i32, argvPtr, argvCount);
+  }
 }
 
 // Spawns executable `pathPtr[0..pathLen]` with optional working directory `cwdPtr[0..cwdLen]`
@@ -618,24 +693,28 @@ export function spawnProcessIo(
   errPtr: usize,
   errLen: usize
 ): i32 {
-  return msPosixSpawnIo(
-    pathPtr,
-    pathLen as i32,
-    argvPtr,
-    argvCount,
-    cwdPtr,
-    cwdLen as i32,
-    outPtr,
-    outLen as i32,
-    errPtr,
-    errLen as i32
-  );
+  unsafe {
+    return msPosixSpawnIo(
+      pathPtr,
+      pathLen as i32,
+      argvPtr,
+      argvCount,
+      cwdPtr,
+      cwdLen as i32,
+      outPtr,
+      outLen as i32,
+      errPtr,
+      errLen as i32
+    );
+  }
 }
 
 // Waits for child `pid` and stores normalized exit status at `outStatusPtr` (when non-zero).
 // Returns waited PID (`> 0`) or `-errno`.
 export function waitProcess(pid: i32, outStatusPtr: usize): i32 {
-  return msPosixWaitpid(pid, outStatusPtr);
+  unsafe {
+    return msPosixWaitpid(pid, outStatusPtr);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -671,7 +750,9 @@ export function posixThreadId(): i32 {
 // Resolves hostname or dotted-quad IPv4 `hostPtr[0..hostLen]`.
 // Returns host-byte-order `u32` in the low 32 bits (`>= 0`) or negative `-errno`.
 export function resolveIpv4(hostPtr: usize, hostLen: usize): i64 {
-  return msNetResolveIpv4(hostPtr, hostLen as i32);
+  unsafe {
+    return msNetResolveIpv4(hostPtr, hostLen as i32);
+  }
 }
 
 export const POLL_READ: i32 = 1;
@@ -696,49 +777,65 @@ export function pathStat(pathPtr: usize, pathLen: usize, _followSymlinks: bool, 
   let k = pathKind(pathPtr, pathLen);
   if (k < 0) return k;
   let sz = pathSize(pathPtr, pathLen) if k == FileKind.Regular else (0 as i64);
-  let out = outPtr as i64*;
-  out[0] = k as i64;
-  out[1] = sz if sz >= (0 as i64) else (0 as i64);
-  out[2] = 0 as i64;
-  out[3] = 0 as i64;
-  out[4] = 0 as i64;
+  unsafe {
+    let out = outPtr as i64*;
+    out[0] = k as i64;
+    out[1] = sz if sz >= (0 as i64) else (0 as i64);
+    out[2] = 0 as i64;
+    out[3] = 0 as i64;
+    out[4] = 0 as i64;
+  }
   return 0;
 }
 
 export function connectTcp(ip: u32, port: i32): i32 {
-  return hostNetTcpConnect(ip, port);
+  unsafe {
+    return hostNetTcpConnect(ip, port);
+  }
 }
 
 export function bindTcp(ip: u32, port: i32, backlog: i32): i32 {
-  return hostNetTcpBind(ip, port, backlog);
+  unsafe {
+    return hostNetTcpBind(ip, port, backlog);
+  }
 }
 
 export function getSocketLocalPort(fd: i32): i32 {
-  return hostNetLocalPort(fd);
+  unsafe {
+    return hostNetLocalPort(fd);
+  }
 }
 
 export function bindUdp(ip: u32, port: i32): i32 {
-  return hostNetUdpBind(ip, port);
+  unsafe {
+    return hostNetUdpBind(ip, port);
+  }
 }
 
 export function sendUdpTo(fd: i32, ptr: usize, len: usize, ip: u32, port: i32): i32 {
-  return hostNetUdpSendTo(fd, ptr, len, ip, port);
+  unsafe {
+    return hostNetUdpSendTo(fd, ptr, len, ip, port);
+  }
 }
 
 export function receiveUdpFrom(fd: i32, ptr: usize, len: usize, outIpPtr: usize, outPortPtr: usize): i32 {
-  return hostNetUdpRecvFrom(fd, ptr, len, outIpPtr, outPortPtr);
+  unsafe {
+    return hostNetUdpRecvFrom(fd, ptr, len, outIpPtr, outPortPtr);
+  }
 }
 
 function stageCStringPathAt(base: usize, maxLen: usize, pathPtr: usize, pathLen: usize): i32 {
   if (pathLen > maxLen) return -ERR_ENAMETOOLONG;
-  let src = pathPtr as u8*;
-  let dst = base as u8*;
-  let i: usize = 0;
-  while (i < pathLen) {
-    dst[i] = src[i];
-    i += 1;
+  unsafe {
+    let src = pathPtr as u8*;
+    let dst = base as u8*;
+    let i: usize = 0;
+    while (i < pathLen) {
+      dst[i] = src[i];
+      i += 1;
+    }
+    dst[pathLen] = 0u8;
   }
-  dst[pathLen] = 0u8;
   return 0;
 }
 
@@ -747,12 +844,18 @@ export function renamePath(oldPtr: usize, oldLen: usize, newPtr: usize, newLen: 
   if (e1 != 0) return e1;
   let e2 = stageCStringPathAt(800, 223, newPtr, newLen);
   if (e2 != 0) return e2;
-  let r = libcRename(576, 800);
+  let r: i32 = 0;
+  unsafe {
+    r = libcRename(576, 800);
+  }
   return -lastErrno(ERR_EIO) if r < 0 else 0;
 }
 
 export function truncateDescriptor(descriptor: i32, size: i64): i32 {
-  let r = libcFtruncate(descriptor, size);
+  let r: i32 = 0;
+  unsafe {
+    r = libcFtruncate(descriptor, size);
+  }
   return -lastErrno(ERR_EIO) if r < 0 else 0;
 }
 
@@ -761,14 +864,20 @@ export function symlinkPath(targetPtr: usize, targetLen: usize, linkPtr: usize, 
   if (e1 != 0) return e1;
   let e2 = stageCStringPathAt(800, 223, linkPtr, linkLen);
   if (e2 != 0) return e2;
-  let r = libcSymlink(576, 800);
+  let r: i32 = 0;
+  unsafe {
+    r = libcSymlink(576, 800);
+  }
   return -lastErrno(ERR_EIO) if r < 0 else 0;
 }
 
 export function readLinkPath(pathPtr: usize, pathLen: usize, outPtr: usize, maxLen: usize): i32 {
   let stageErr = stageCStringPath(pathPtr, pathLen);
   if (stageErr != 0) return stageErr;
-  let n = libcReadlink(SCRATCH_PATH, outPtr, maxLen);
+  let n: isize = 0;
+  unsafe {
+    n = libcReadlink(SCRATCH_PATH, outPtr, maxLen);
+  }
   if (n < 0) return -lastErrno(ERR_ENOENT);
   return n as i32;
 }

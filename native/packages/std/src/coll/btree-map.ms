@@ -80,11 +80,15 @@ class BTreeNode<K, V> {
   }
 
   child(idx: isize): BTreeNode<K, V> {
-    return this.children[idx] as BTreeNode<K, V>;
+    unsafe {
+      return this.children[idx] as BTreeNode<K, V>;
+    }
   }
 
   setChild(idx: isize, node: BTreeNode<K, V>): void {
-    this.children[idx] = node as usize;
+    unsafe {
+      this.children[idx] = node as usize;
+    }
   }
 }
 
@@ -94,22 +98,28 @@ function allocBTreeNode<K, V>(isLeaf: bool, backingHeap: bool, customAlloc: Allo
   let cSz: isize = sizeof(usize) as isize;
   if (customAlloc != null) {
     let n = new BTreeNode<K, V>(isLeaf);
-    n.keys = customAlloc.allocate((MAX_KEYS * kSz) as usize) as K*;
-    n.values = customAlloc.allocate((MAX_KEYS * vSz) as usize) as V*;
-    n.children = customAlloc.allocate((MAX_CHILDREN * cSz) as usize) as usize*;
+    unsafe {
+      n.keys = customAlloc.allocate((MAX_KEYS * kSz) as usize) as K*;
+      n.values = customAlloc.allocate((MAX_KEYS * vSz) as usize) as V*;
+      n.children = customAlloc.allocate((MAX_CHILDREN * cSz) as usize) as usize*;
+    }
     return n;
   }
   if (backingHeap) {
     let n = new<Heap> BTreeNode<K, V>(isLeaf);
-    n.keys = Heap.allocate((MAX_KEYS * kSz) as usize) as K*;
-    n.values = Heap.allocate((MAX_KEYS * vSz) as usize) as V*;
-    n.children = Heap.allocate((MAX_CHILDREN * cSz) as usize) as usize*;
+    unsafe {
+      n.keys = Heap.allocate((MAX_KEYS * kSz) as usize) as K*;
+      n.values = Heap.allocate((MAX_KEYS * vSz) as usize) as V*;
+      n.children = Heap.allocate((MAX_CHILDREN * cSz) as usize) as usize*;
+    }
     return n;
   }
   let n = new BTreeNode<K, V>(isLeaf);
-  n.keys = alloc((MAX_KEYS * kSz) as usize) as K*;
-  n.values = alloc((MAX_KEYS * vSz) as usize) as V*;
-  n.children = alloc((MAX_CHILDREN * cSz) as usize) as usize*;
+  unsafe {
+    n.keys = alloc((MAX_KEYS * kSz) as usize) as K*;
+    n.values = alloc((MAX_KEYS * vSz) as usize) as V*;
+    n.children = alloc((MAX_CHILDREN * cSz) as usize) as usize*;
+  }
   return n;
 }
 
@@ -193,12 +203,14 @@ export class BTreeMap<K, V> {
   private findIndex(node: BTreeNode<K, V>, key: K): isize {
     let lo: isize = 0;
     let hi: isize = node.numKeys;
-    while (lo < hi) {
-      let mid = lo + ((hi - lo) >> 1);
-      if (node.keys[mid].compare(key) < 0) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
+    unsafe {
+      while (lo < hi) {
+        let mid = lo + ((hi - lo) >> 1);
+        if (node.keys[mid].compare(key) < 0) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
       }
     }
     return lo;
@@ -208,8 +220,10 @@ export class BTreeMap<K, V> {
     let cur = this.root;
     while (cur != null) {
       let idx = this.findIndex(cur, key);
-      if (idx < cur.numKeys && cur.keys[idx].compare(key) == 0) {
-        return cur.values[idx];
+      unsafe {
+        if (idx < cur.numKeys && cur.keys[idx].compare(key) == 0) {
+          return cur.values[idx];
+        }
       }
       if (cur.isLeaf) return null;
       cur = cur.child(idx);
@@ -221,8 +235,10 @@ export class BTreeMap<K, V> {
     let cur = this.root;
     while (cur != null) {
       let idx = this.findIndex(cur, key);
-      if (idx < cur.numKeys && cur.keys[idx].compare(key) == 0) {
-        return true;
+      unsafe {
+        if (idx < cur.numKeys && cur.keys[idx].compare(key) == 0) {
+          return true;
+        }
       }
       if (cur.isLeaf) return false;
       cur = cur.child(idx);
@@ -236,7 +252,9 @@ export class BTreeMap<K, V> {
     while (!cur.isLeaf) {
       cur = cur.child(0);
     }
-    return cur.keys[0];
+    unsafe {
+      return cur.keys[0];
+    }
   }
 
   maxKey(): K? {
@@ -245,7 +263,9 @@ export class BTreeMap<K, V> {
     while (!cur.isLeaf) {
       cur = cur.child(cur.numKeys);
     }
-    return cur.keys[cur.numKeys - 1];
+    unsafe {
+      return cur.keys[cur.numKeys - 1];
+    }
   }
 
   // Splits full child `parent.child(idx)` (which has MAX_KEYS keys).
@@ -254,34 +274,36 @@ export class BTreeMap<K, V> {
     let right = allocBTreeNode<K, V>(full.isLeaf, this.backingHeap, this.allocator);
     right.numKeys = MIN_DEGREE - 1;
 
-    for (let j: isize = 0; j < MIN_DEGREE - 1; j += 1) {
-      right.keys[j] = full.keys[j + MIN_DEGREE];
-      right.values[j] = full.values[j + MIN_DEGREE];
-    }
-    if (!full.isLeaf) {
-      for (let j: isize = 0; j < MIN_DEGREE; j += 1) {
-        right.children[j] = full.children[j + MIN_DEGREE];
+    unsafe {
+      for (let j: isize = 0; j < MIN_DEGREE - 1; j += 1) {
+        right.keys[j] = full.keys[j + MIN_DEGREE];
+        right.values[j] = full.values[j + MIN_DEGREE];
       }
-    }
-    let midKey = full.keys[MIN_DEGREE - 1];
-    let midVal = full.values[MIN_DEGREE - 1];
-    full.numKeys = MIN_DEGREE - 1;
+      if (!full.isLeaf) {
+        for (let j: isize = 0; j < MIN_DEGREE; j += 1) {
+          right.children[j] = full.children[j + MIN_DEGREE];
+        }
+      }
+      let midKey = full.keys[MIN_DEGREE - 1];
+      let midVal = full.values[MIN_DEGREE - 1];
+      full.numKeys = MIN_DEGREE - 1;
 
-    let j = parent.numKeys;
-    while (j >= idx + 1) {
-      parent.children[j + 1] = parent.children[j];
-      j -= 1;
-    }
-    parent.setChild(idx + 1, right);
+      let j = parent.numKeys;
+      while (j >= idx + 1) {
+        parent.children[j + 1] = parent.children[j];
+        j -= 1;
+      }
+      parent.setChild(idx + 1, right);
 
-    j = parent.numKeys - 1;
-    while (j >= idx) {
-      parent.keys[j + 1] = parent.keys[j];
-      parent.values[j + 1] = parent.values[j];
-      j -= 1;
+      j = parent.numKeys - 1;
+      while (j >= idx) {
+        parent.keys[j + 1] = parent.keys[j];
+        parent.values[j + 1] = parent.values[j];
+        j -= 1;
+      }
+      parent.keys[idx] = midKey;
+      parent.values[idx] = midVal;
     }
-    parent.keys[idx] = midKey;
-    parent.values[idx] = midVal;
     parent.numKeys += 1;
   }
 
@@ -290,9 +312,11 @@ export class BTreeMap<K, V> {
     let cur = this.root;
     while (cur != null) {
       let idx = this.findIndex(cur, key);
-      if (idx < cur.numKeys && cur.keys[idx].compare(key) == 0) {
-        cur.values[idx] = val;
-        return true;
+      unsafe {
+        if (idx < cur.numKeys && cur.keys[idx].compare(key) == 0) {
+          cur.values[idx] = val;
+          return true;
+        }
       }
       if (cur.isLeaf) return false;
       cur = cur.child(idx);
@@ -302,33 +326,37 @@ export class BTreeMap<K, V> {
 
   private insertNonFull(node: BTreeNode<K, V>, key: K, val: V): void {
     let i = this.findIndex(node, key);
-    if (i < node.numKeys && node.keys[i].compare(key) == 0) {
-      node.values[i] = val;
-      return;
-    }
-    if (node.isLeaf) {
-      let j = node.numKeys - 1;
-      while (j >= i) {
-        node.keys[j + 1] = node.keys[j];
-        node.values[j + 1] = node.values[j];
-        j -= 1;
+    unsafe {
+      if (i < node.numKeys && node.keys[i].compare(key) == 0) {
+        node.values[i] = val;
+        return;
       }
-      node.keys[i] = key;
-      node.values[i] = val;
-      node.numKeys += 1;
-      this.count += 1;
-      return;
+      if (node.isLeaf) {
+        let j = node.numKeys - 1;
+        while (j >= i) {
+          node.keys[j + 1] = node.keys[j];
+          node.values[j + 1] = node.values[j];
+          j -= 1;
+        }
+        node.keys[i] = key;
+        node.values[i] = val;
+        node.numKeys += 1;
+        this.count += 1;
+        return;
+      }
     }
     let ch = node.child(i);
     if (ch.numKeys == MAX_KEYS) {
       this.splitChild(node, i);
-      let cmp = node.keys[i].compare(key);
-      if (cmp == 0) {
-        node.values[i] = val;
-        return;
-      }
-      if (cmp < 0) {
-        i += 1;
+      unsafe {
+        let cmp = node.keys[i].compare(key);
+        if (cmp == 0) {
+          node.values[i] = val;
+          return;
+        }
+        if (cmp < 0) {
+          i += 1;
+        }
       }
     }
     this.insertNonFull(node.child(i), key, val);
@@ -360,26 +388,28 @@ export class BTreeMap<K, V> {
     let ch = node.child(idx);
     let sib = node.child(idx - 1);
 
-    let i = ch.numKeys - 1;
-    while (i >= 0) {
-      ch.keys[i + 1] = ch.keys[i];
-      ch.values[i + 1] = ch.values[i];
-      i -= 1;
-    }
-    if (!ch.isLeaf) {
-      i = ch.numKeys;
+    unsafe {
+      let i = ch.numKeys - 1;
       while (i >= 0) {
-        ch.children[i + 1] = ch.children[i];
+        ch.keys[i + 1] = ch.keys[i];
+        ch.values[i + 1] = ch.values[i];
         i -= 1;
       }
+      if (!ch.isLeaf) {
+        i = ch.numKeys;
+        while (i >= 0) {
+          ch.children[i + 1] = ch.children[i];
+          i -= 1;
+        }
+      }
+      ch.keys[0] = node.keys[idx - 1];
+      ch.values[0] = node.values[idx - 1];
+      if (!ch.isLeaf) {
+        ch.children[0] = sib.children[sib.numKeys];
+      }
+      node.keys[idx - 1] = sib.keys[sib.numKeys - 1];
+      node.values[idx - 1] = sib.values[sib.numKeys - 1];
     }
-    ch.keys[0] = node.keys[idx - 1];
-    ch.values[0] = node.values[idx - 1];
-    if (!ch.isLeaf) {
-      ch.children[0] = sib.children[sib.numKeys];
-    }
-    node.keys[idx - 1] = sib.keys[sib.numKeys - 1];
-    node.values[idx - 1] = sib.values[sib.numKeys - 1];
     ch.numKeys += 1;
     sib.numKeys -= 1;
   }
@@ -388,21 +418,23 @@ export class BTreeMap<K, V> {
     let ch = node.child(idx);
     let sib = node.child(idx + 1);
 
-    ch.keys[ch.numKeys] = node.keys[idx];
-    ch.values[ch.numKeys] = node.values[idx];
-    if (!ch.isLeaf) {
-      ch.children[ch.numKeys + 1] = sib.children[0];
-    }
-    node.keys[idx] = sib.keys[0];
-    node.values[idx] = sib.values[0];
+    unsafe {
+      ch.keys[ch.numKeys] = node.keys[idx];
+      ch.values[ch.numKeys] = node.values[idx];
+      if (!ch.isLeaf) {
+        ch.children[ch.numKeys + 1] = sib.children[0];
+      }
+      node.keys[idx] = sib.keys[0];
+      node.values[idx] = sib.values[0];
 
-    for (let i: isize = 1; i < sib.numKeys; i += 1) {
-      sib.keys[i - 1] = sib.keys[i];
-      sib.values[i - 1] = sib.values[i];
-    }
-    if (!sib.isLeaf) {
-      for (let i: isize = 1; i <= sib.numKeys; i += 1) {
-        sib.children[i - 1] = sib.children[i];
+      for (let i: isize = 1; i < sib.numKeys; i += 1) {
+        sib.keys[i - 1] = sib.keys[i];
+        sib.values[i - 1] = sib.values[i];
+      }
+      if (!sib.isLeaf) {
+        for (let i: isize = 1; i <= sib.numKeys; i += 1) {
+          sib.children[i - 1] = sib.children[i];
+        }
       }
     }
     ch.numKeys += 1;
@@ -413,26 +445,28 @@ export class BTreeMap<K, V> {
     let ch = node.child(idx);
     let sib = node.child(idx + 1);
 
-    ch.keys[MIN_DEGREE - 1] = node.keys[idx];
-    ch.values[MIN_DEGREE - 1] = node.values[idx];
+    unsafe {
+      ch.keys[MIN_DEGREE - 1] = node.keys[idx];
+      ch.values[MIN_DEGREE - 1] = node.values[idx];
 
-    for (let i: isize = 0; i < sib.numKeys; i += 1) {
-      ch.keys[i + MIN_DEGREE] = sib.keys[i];
-      ch.values[i + MIN_DEGREE] = sib.values[i];
-    }
-    if (!ch.isLeaf) {
-      for (let i: isize = 0; i <= sib.numKeys; i += 1) {
-        ch.children[i + MIN_DEGREE] = sib.children[i];
+      for (let i: isize = 0; i < sib.numKeys; i += 1) {
+        ch.keys[i + MIN_DEGREE] = sib.keys[i];
+        ch.values[i + MIN_DEGREE] = sib.values[i];
       }
-    }
-    ch.numKeys += sib.numKeys + 1;
+      if (!ch.isLeaf) {
+        for (let i: isize = 0; i <= sib.numKeys; i += 1) {
+          ch.children[i + MIN_DEGREE] = sib.children[i];
+        }
+      }
+      ch.numKeys += sib.numKeys + 1;
 
-    for (let i: isize = idx + 1; i < node.numKeys; i += 1) {
-      node.keys[i - 1] = node.keys[i];
-      node.values[i - 1] = node.values[i];
-    }
-    for (let i: isize = idx + 2; i <= node.numKeys; i += 1) {
-      node.children[i - 1] = node.children[i];
+      for (let i: isize = idx + 1; i < node.numKeys; i += 1) {
+        node.keys[i - 1] = node.keys[i];
+        node.values[i - 1] = node.values[i];
+      }
+      for (let i: isize = idx + 2; i <= node.numKeys; i += 1) {
+        node.children[i - 1] = node.children[i];
+      }
     }
     node.numKeys -= 1;
     freeBTreeNode<K, V>(sib, this.backingHeap, this.allocator);
@@ -452,11 +486,17 @@ export class BTreeMap<K, V> {
 
   private removeFromNode(node: BTreeNode<K, V>, key: K): bool {
     let idx = this.findIndex(node, key);
-    if (idx < node.numKeys && node.keys[idx].compare(key) == 0) {
+    let matched = false;
+    unsafe {
+      matched = idx < node.numKeys && node.keys[idx].compare(key) == 0;
+    }
+    if (matched) {
       if (node.isLeaf) {
-        for (let i: isize = idx + 1; i < node.numKeys; i += 1) {
-          node.keys[i - 1] = node.keys[i];
-          node.values[i - 1] = node.values[i];
+        unsafe {
+          for (let i: isize = idx + 1; i < node.numKeys; i += 1) {
+            node.keys[i - 1] = node.keys[i];
+            node.values[i - 1] = node.values[i];
+          }
         }
         node.numKeys -= 1;
         return true;
@@ -466,19 +506,25 @@ export class BTreeMap<K, V> {
       if (left.numKeys >= MIN_DEGREE) {
         let pred = left;
         while (!pred.isLeaf) pred = pred.child(pred.numKeys);
-        let pk = pred.keys[pred.numKeys - 1];
-        let pv = pred.values[pred.numKeys - 1];
-        node.keys[idx] = pk;
-        node.values[idx] = pv;
+        let pk: K;
+        unsafe {
+          pk = pred.keys[pred.numKeys - 1];
+          let pv = pred.values[pred.numKeys - 1];
+          node.keys[idx] = pk;
+          node.values[idx] = pv;
+        }
         return this.removeFromNode(left, pk);
       }
       if (right.numKeys >= MIN_DEGREE) {
         let succ = right;
         while (!succ.isLeaf) succ = succ.child(0);
-        let sk = succ.keys[0];
-        let sv = succ.values[0];
-        node.keys[idx] = sk;
-        node.values[idx] = sv;
+        let sk: K;
+        unsafe {
+          sk = succ.keys[0];
+          let sv = succ.values[0];
+          node.keys[idx] = sk;
+          node.values[idx] = sv;
+        }
         return this.removeFromNode(right, sk);
       }
       this.mergeChildren(node, idx);
@@ -520,7 +566,9 @@ export class BTreeMap<K, V> {
       if (!node.isLeaf) {
         this.forEachNode(node.child(i), fn);
       }
-      fn(node.keys[i], node.values[i]);
+      unsafe {
+        fn(node.keys[i], node.values[i]);
+      }
     }
     if (!node.isLeaf) {
       this.forEachNode(node.child(node.numKeys), fn);

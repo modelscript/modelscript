@@ -6,6 +6,18 @@ import { Error, ErrorKind } from "./error";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
+function bufByteAt(b: ByteBuffer, idx: isize): u8 {
+  unsafe {
+    return b.data[idx];
+  }
+}
+
 function pow10BigInt(exp: i32): BigInt {
   if (exp <= 0) return BigInt.fromI64(1 as i64);
   let result = BigInt.fromI64(1 as i64);
@@ -55,10 +67,10 @@ export class Decimal {
     }
     let i: isize = 0;
     let neg = false;
-    if (text.data[0] == 45u8) {
+    if (strByteAt(text, 0) == 45u8) {
       neg = true;
       i = 1;
-    } else if (text.data[0] == 43u8) {
+    } else if (strByteAt(text, 0) == 43u8) {
       i = 1;
     }
     if (i >= n) {
@@ -73,7 +85,7 @@ export class Decimal {
     let fracDigits: i32 = 0;
 
     while (i < n) {
-      let c = text.data[i];
+      let c = strByteAt(text, i);
       if (c >= 48u8 && c <= 57u8) {
         sawDigit = true;
         digitsBuf.writeByte(c as i32);
@@ -94,18 +106,18 @@ export class Decimal {
     }
 
     let expVal: i32 = 0;
-    if (i < n && (text.data[i] == 101u8 || text.data[i] == 69u8)) {
+    if (i < n && (strByteAt(text, i) == 101u8 || strByteAt(text, i) == 69u8)) {
       i += 1;
       let expNeg = false;
-      if (i < n && text.data[i] == 45u8) {
+      if (i < n && strByteAt(text, i) == 45u8) {
         expNeg = true;
         i += 1;
-      } else if (i < n && text.data[i] == 43u8) {
+      } else if (i < n && strByteAt(text, i) == 43u8) {
         i += 1;
       }
       let sawExpDigit = false;
       while (i < n) {
-        let c = text.data[i];
+        let c = strByteAt(text, i);
         if (c < 48u8 || c > 57u8) {
           throw Error.withMessage(ErrorKind.InvalidInput, i as i32, String.fromCString("decimal: invalid exponent" as usize));
         }
@@ -275,13 +287,13 @@ export class Decimal {
     }
 
     // Trim trailing fractional zeros and trailing decimal point.
-    while (out.len > 0 && out.data[out.len - 1] == 48u8) {
+    while (out.len > 0 && bufByteAt(out, out.len - 1) == 48u8) {
       out.len -= 1;
     }
-    if (out.len > 0 && out.data[out.len - 1] == 46u8) {
+    if (out.len > 0 && bufByteAt(out, out.len - 1) == 46u8) {
       out.len -= 1;
     }
-    if (out.len == 0 || (out.len == 1 && out.data[0] == 45u8)) {
+    if (out.len == 0 || (out.len == 1 && bufByteAt(out, 0) == 45u8)) {
       return String.fromCString("0" as usize);
     }
     return out.toView();

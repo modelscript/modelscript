@@ -40,8 +40,10 @@ export function assertBytesEqual(a: usize, b: usize, len: usize): i32 {
 
 export function assertSliceEqual<T>(actual: T[], expected: T[]): i32 {
   if (actual.len != expected.len) return 1;
-  for (let i: isize = 0; i < actual.len; i += 1) {
-    if (actual.data[i] != expected.data[i]) return 1;
+  unsafe {
+    for (let i: isize = 0; i < actual.len; i += 1) {
+      if (actual.data[i] != expected.data[i]) return 1;
+    }
   }
   return 0;
 }
@@ -60,7 +62,9 @@ export function expectCString(cond: bool, message: u8*): void {
   if (cond) return;
   writeStderr("assertion failed: " as usize, 18);
   let n = 0;
-  while (message[n] != 0u8) n += 1;
+  unsafe {
+    while (message[n] != 0u8) n += 1;
+  }
   writeStderr(message as usize, n as usize);
   writeStderr("\n" as usize, 1);
   exitProcess(70);

@@ -39,6 +39,12 @@ import {
 
 export { ColSummary, ColumnKind } from "./table-helpers";
 
+function byteAt(data: u8*, idx: isize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 function initTableHeap(t: Table): Table {
   t.names = Vector<String>.withHeap(8);
   t.kinds = Vector<ColumnKind>.withHeap(8);
@@ -88,7 +94,9 @@ export class Table {
   // Construct a table whose header, column lists, and all column backing buffers live on the TLSF Heap.
   // Calling `destructor()` releases every backing buffer and is idempotent.
   static withHeap(): Table {
-    return initTableHeap(Heap.allocate(sizeof(Table)) as Table);
+    unsafe {
+      return initTableHeap(Heap.allocate(sizeof(Table)) as Table);
+    }
   }
 
   @closes
@@ -166,8 +174,10 @@ export class Table {
       for (let i: isize = 0; i < cols.len; i += 1) {
         let raw = cols.getUnchecked(i);
         if (raw != 0) {
-          let col = raw as Vector<u8>;
-          col.free();
+          unsafe {
+            let col = raw as Vector<u8>;
+            col.free();
+          }
           Heap.deallocate(raw);
         }
       }
@@ -240,14 +250,18 @@ export class Table {
   private onPushNonNull(col: isize): void {
     let raw = this.nullCols.getUnchecked(col);
     if (raw != 0) {
-      (raw as Vector<u8>).push(0u8);
+      unsafe {
+        (raw as Vector<u8>).push(0u8);
+      }
     }
   }
 
   private markLastNull(col: isize): void {
     let raw = this.nullCols.getUnchecked(col);
     if (raw != 0) {
-      (raw as Vector<u8>).push(1u8);
+      unsafe {
+        (raw as Vector<u8>).push(1u8);
+      }
       return;
     }
     let len = this.colLenUnchecked(col);
@@ -262,7 +276,9 @@ export class Table {
   private isNullUnchecked(col: isize, row: isize): bool {
     let raw = this.nullCols.getUnchecked(col);
     if (raw == 0) return false;
-    return (raw as Vector<u8>).getUnchecked(row) != 0u8;
+    unsafe {
+      return (raw as Vector<u8>).getUnchecked(row) != 0u8;
+    }
   }
 
   addI64Column(name: String): isize {
@@ -426,7 +442,9 @@ export class Table {
       this.nullCols.setUnchecked(col, nv as usize);
       return;
     }
-    (raw as Vector<u8>).setUnchecked(row, 1u8 if flag else 0u8);
+    unsafe {
+      (raw as Vector<u8>).setUnchecked(row, 1u8 if flag else 0u8);
+    }
   }
 
   getI64(col: isize, row: isize): i64 {
@@ -504,7 +522,9 @@ export class Table {
           let nb = new StringBuffer(16);
           nb.appendCString("col" as u8*);
           nb.appendI64(c as i64);
-          table.addColumnOfKind(nb.toString(), kinds.data[c]);
+          unsafe {
+            table.addColumnOfKind(nb.toString(), kinds.data[c]);
+          }
         }
         return table;
       }
@@ -512,14 +532,18 @@ export class Table {
         throw makeInvalidInput("Table.fromCsv: header column count does not match kinds" as u8*);
       }
       for (let c: isize = 0; c < numCols; c += 1) {
-        table.addColumnOfKind(row.getUnchecked(c), kinds.data[c]);
+        unsafe {
+          table.addColumnOfKind(row.getUnchecked(c), kinds.data[c]);
+        }
       }
     } else {
       for (let c: isize = 0; c < numCols; c += 1) {
         let nb = new StringBuffer(16);
         nb.appendCString("col" as u8*);
         nb.appendI64(c as i64);
-        table.addColumnOfKind(nb.toString(), kinds.data[c]);
+        unsafe {
+          table.addColumnOfKind(nb.toString(), kinds.data[c]);
+        }
       }
     }
 
@@ -529,7 +553,10 @@ export class Table {
       }
       for (let c: isize = 0; c < numCols; c += 1) {
         let cell = row.getUnchecked(c);
-        let k = kinds.data[c];
+        let k = ColumnKind.Int64;
+        unsafe {
+          k = kinds.data[c];
+        }
         if (k == ColumnKind.Int64) {
           let v = parseI64(cell.trim()) catch (e) {
             throw e;
@@ -609,17 +636,19 @@ export class Table {
     let i: isize = 0;
     let vAcc = f64x2Splat(0.0);
     let vecEnd = n & (-2);
-    while (i < vecEnd) {
-      let v = simdLoad128(&ptr[i]);
-      vAcc = f64x2Add(vAcc, v);
-      i += 2;
+    unsafe {
+      while (i < vecEnd) {
+        let v = simdLoad128(&ptr[i]);
+        vAcc = f64x2Add(vAcc, v);
+        i += 2;
+      }
+      let acc = f64x2Extract(vAcc, 0) + f64x2Extract(vAcc, 1);
+      while (i < n) {
+        acc += ptr[i];
+        i += 1;
+      }
+      return acc;
     }
-    let acc = f64x2Extract(vAcc, 0) + f64x2Extract(vAcc, 1);
-    while (i < n) {
-      acc += ptr[i];
-      i += 1;
-    }
-    return acc;
   }
 
   meanF64(colIdx: isize): f64 {
@@ -636,13 +665,15 @@ export class Table {
     let vec = this.getF64Col(slot);
     let n = vec.len;
     if (n == 0) panic("Table.minF64: empty column" as u8*);
-    let ptr = vec.data;
-    let best = ptr[0];
-    for (let i: isize = 1; i < n; i += 1) {
-      let v = ptr[i];
-      if (v < best) best = v;
+    unsafe {
+      let ptr = vec.data;
+      let best = ptr[0];
+      for (let i: isize = 1; i < n; i += 1) {
+        let v = ptr[i];
+        if (v < best) best = v;
+      }
+      return best;
     }
-    return best;
   }
 
   maxF64(colIdx: isize): f64 {
@@ -651,13 +682,15 @@ export class Table {
     let vec = this.getF64Col(slot);
     let n = vec.len;
     if (n == 0) panic("Table.maxF64: empty column" as u8*);
-    let ptr = vec.data;
-    let best = ptr[0];
-    for (let i: isize = 1; i < n; i += 1) {
-      let v = ptr[i];
-      if (v > best) best = v;
+    unsafe {
+      let ptr = vec.data;
+      let best = ptr[0];
+      for (let i: isize = 1; i < n; i += 1) {
+        let v = ptr[i];
+        if (v > best) best = v;
+      }
+      return best;
     }
-    return best;
   }
 
   // Population variance using 2-wide `f64x2` SIMD accumulator + scalar tail.
@@ -674,18 +707,20 @@ export class Table {
     let vMean = f64x2Splat(mean);
     let vAcc = f64x2Splat(0.0);
     let vecEnd = n & (-2);
-    while (i < vecEnd) {
-      let diff = f64x2Sub(simdLoad128(&ptr[i]), vMean);
-      vAcc = f64x2Add(vAcc, f64x2Mul(diff, diff));
-      i += 2;
+    unsafe {
+      while (i < vecEnd) {
+        let diff = f64x2Sub(simdLoad128(&ptr[i]), vMean);
+        vAcc = f64x2Add(vAcc, f64x2Mul(diff, diff));
+        i += 2;
+      }
+      let acc = f64x2Extract(vAcc, 0) + f64x2Extract(vAcc, 1);
+      while (i < n) {
+        let d = ptr[i] - mean;
+        acc += d * d;
+        i += 1;
+      }
+      return acc / (n as f64);
     }
-    let acc = f64x2Extract(vAcc, 0) + f64x2Extract(vAcc, 1);
-    while (i < n) {
-      let d = ptr[i] - mean;
-      acc += d * d;
-      i += 1;
-    }
-    return acc / (n as f64);
   }
 
   // Two-pass descriptive statistics over a `Float64` column (population stddev).
@@ -704,40 +739,42 @@ export class Table {
         stddev: 0.0,
       };
     }
-    let ptr = vec.data;
-    let sum = ptr[0];
-    let minVal = ptr[0];
-    let maxVal = ptr[0];
-    for (let i: isize = 1; i < n; i += 1) {
-      let v = ptr[i];
-      sum += v;
-      if (v < minVal) minVal = v;
-      if (v > maxVal) maxVal = v;
+    unsafe {
+      let ptr = vec.data;
+      let sum = ptr[0];
+      let minVal = ptr[0];
+      let maxVal = ptr[0];
+      for (let i: isize = 1; i < n; i += 1) {
+        let v = ptr[i];
+        sum += v;
+        if (v < minVal) minVal = v;
+        if (v > maxVal) maxVal = v;
+      }
+      let mean = sum / (n as f64);
+      let i: isize = 0;
+      let vMean = f64x2Splat(mean);
+      let vAcc = f64x2Splat(0.0);
+      let vecEnd = n & (-2);
+      while (i < vecEnd) {
+        let diff = f64x2Sub(simdLoad128(&ptr[i]), vMean);
+        vAcc = f64x2Add(vAcc, f64x2Mul(diff, diff));
+        i += 2;
+      }
+      let varAcc = f64x2Extract(vAcc, 0) + f64x2Extract(vAcc, 1);
+      while (i < n) {
+        let d = ptr[i] - mean;
+        varAcc += d * d;
+        i += 1;
+      }
+      return ColSummary {
+        count: n,
+        sum: sum,
+        mean: mean,
+        min: minVal,
+        max: maxVal,
+        stddev: sqrt(varAcc / (n as f64)),
+      };
     }
-    let mean = sum / (n as f64);
-    let i: isize = 0;
-    let vMean = f64x2Splat(mean);
-    let vAcc = f64x2Splat(0.0);
-    let vecEnd = n & (-2);
-    while (i < vecEnd) {
-      let diff = f64x2Sub(simdLoad128(&ptr[i]), vMean);
-      vAcc = f64x2Add(vAcc, f64x2Mul(diff, diff));
-      i += 2;
-    }
-    let varAcc = f64x2Extract(vAcc, 0) + f64x2Extract(vAcc, 1);
-    while (i < n) {
-      let d = ptr[i] - mean;
-      varAcc += d * d;
-      i += 1;
-    }
-    return ColSummary {
-      count: n,
-      sum: sum,
-      mean: mean,
-      min: minVal,
-      max: maxVal,
-      stddev: sqrt(varAcc / (n as f64)),
-    };
   }
 
   sumI64(colIdx: isize): i64 {
@@ -746,8 +783,10 @@ export class Table {
     let n = vec.len;
     let ptr = vec.data;
     let acc: i64 = 0;
-    for (let i: isize = 0; i < n; i += 1) {
-      acc += ptr[i];
+    unsafe {
+      for (let i: isize = 0; i < n; i += 1) {
+        acc += ptr[i];
+      }
     }
     return acc;
   }
@@ -758,13 +797,15 @@ export class Table {
     let vec = this.getI64Col(slot);
     let n = vec.len;
     if (n == 0) panic("Table.minI64: empty column" as u8*);
-    let ptr = vec.data;
-    let best = ptr[0];
-    for (let i: isize = 1; i < n; i += 1) {
-      let v = ptr[i];
-      if (v < best) best = v;
+    unsafe {
+      let ptr = vec.data;
+      let best = ptr[0];
+      for (let i: isize = 1; i < n; i += 1) {
+        let v = ptr[i];
+        if (v < best) best = v;
+      }
+      return best;
     }
-    return best;
   }
 
   maxI64(colIdx: isize): i64 {
@@ -773,13 +814,15 @@ export class Table {
     let vec = this.getI64Col(slot);
     let n = vec.len;
     if (n == 0) panic("Table.maxI64: empty column" as u8*);
-    let ptr = vec.data;
-    let best = ptr[0];
-    for (let i: isize = 1; i < n; i += 1) {
-      let v = ptr[i];
-      if (v > best) best = v;
+    unsafe {
+      let ptr = vec.data;
+      let best = ptr[0];
+      for (let i: isize = 1; i < n; i += 1) {
+        let v = ptr[i];
+        if (v > best) best = v;
+      }
+      return best;
     }
-    return best;
   }
 
   countWhereF64(colIdx: isize, pred: (f64) => bool): isize rethrows {
@@ -789,7 +832,11 @@ export class Table {
     let ptr = vec.data;
     let count: isize = 0;
     for (let i: isize = 0; i < n; i += 1) {
-      if (pred(ptr[i])) count += 1;
+      let v = 0.0;
+      unsafe {
+        v = ptr[i];
+      }
+      if (pred(v)) count += 1;
     }
     return count;
   }
@@ -814,7 +861,10 @@ export class Table {
     let out = Table.create();
     let rows = this.rowCount();
     for (let i: isize = 0; i < colIndices.len; i += 1) {
-      let srcCol = colIndices.data[i];
+      let srcCol: isize = 0;
+      unsafe {
+        srcCol = colIndices.data[i];
+      }
       this.checkCol(srcCol);
       let dstCol = out.addColumnOfKind(this.names.getUnchecked(srcCol), this.columnKind(srcCol));
       for (let r: isize = 0; r < rows; r += 1) {
@@ -1596,7 +1646,9 @@ export class Table {
         let count: isize = 0;
         for (let j: isize = start; j <= i; j += 1) {
           if (!this.isNullUnchecked(colIdx, j)) {
-            sum += ptr[j];
+            unsafe {
+              sum += ptr[j];
+            }
             count += 1;
           }
         }
@@ -1631,7 +1683,9 @@ export class Table {
         if (this.isNullUnchecked(colIdx, src)) {
           out.pushNull(dstCol);
         } else {
-          out.pushF64(dstCol, ptr[src]);
+          unsafe {
+            out.pushF64(dstCol, ptr[src]);
+          }
         }
       }
     }
@@ -1659,7 +1713,9 @@ export class Table {
         if (this.isNullUnchecked(colIdx, src)) {
           out.pushNull(dstCol);
         } else {
-          out.pushF64(dstCol, ptr[src]);
+          unsafe {
+            out.pushF64(dstCol, ptr[src]);
+          }
         }
       }
     }
@@ -1696,7 +1752,10 @@ export class Table {
     let currRank: i64 = 0 as i64;
     for (let k: isize = 0; k < validCount; k += 1) {
       let rowIdx = order.getUnchecked(k);
-      let v = ptr[rowIdx];
+      let v = 0.0;
+      unsafe {
+        v = ptr[rowIdx];
+      }
       if (k == 0 || v != prevVal) {
         currRank = (k + 1) as i64;
       }
@@ -1764,7 +1823,10 @@ export class Table {
     let rows = this.rowCount();
     let est = 20 + cols * (16 + rows * 8);
     let buf = new ByteBuffer(est if est > 64 else 64);
-    let scratch = alloc(8) as u8*;
+    let scratch: u8* = 0 as u8*;
+    unsafe {
+      scratch = alloc(8) as u8*;
+    }
 
     // Header (16 bytes)
     buf.writeByte(0x4d); // 'M'
@@ -1788,19 +1850,23 @@ export class Table {
       let rawNull = this.nullCols.getUnchecked(c);
       let hasNulls = false;
       if (rawNull != 0 && rows > 0) {
-        let nv = rawNull as Vector<u8>;
-        for (let r: isize = 0; r < rows; r += 1) {
-          if (nv.getUnchecked(r) != 0u8) {
-            hasNulls = true;
-            break;
+        unsafe {
+          let nv = rawNull as Vector<u8>;
+          for (let r: isize = 0; r < rows; r += 1) {
+            if (nv.getUnchecked(r) != 0u8) {
+              hasNulls = true;
+              break;
+            }
           }
         }
       }
       if (hasNulls) {
         buf.writeByte(1);
-        let nv = rawNull as Vector<u8>;
-        for (let r: isize = 0; r < rows; r += 1) {
-          buf.writeByte(1 if nv.getUnchecked(r) != 0u8 else 0);
+        unsafe {
+          let nv = rawNull as Vector<u8>;
+          for (let r: isize = 0; r < rows; r += 1) {
+            buf.writeByte(1 if nv.getUnchecked(r) != 0u8 else 0);
+          }
         }
       } else {
         buf.writeByte(0);
@@ -1850,7 +1916,7 @@ export class Table {
     if (actualCsum != expectedCsum) {
       throw makeInvalidInput("Table.fromBinary: checksum mismatch" as u8*);
     }
-    if (data[0] != 0x4du8 || data[1] != 0x53u8 || data[2] != 0x43u8 || data[3] != 0x54u8) {
+    if (byteAt(data, 0) != 0x4du8 || byteAt(data, 1) != 0x53u8 || byteAt(data, 2) != 0x43u8 || byteAt(data, 3) != 0x54u8) {
       throw makeInvalidInput("Table.fromBinary: invalid magic" as u8*);
     }
     let version = readU32LE(data, 4);
@@ -1866,7 +1932,10 @@ export class Table {
     }
 
     let out = Table.create();
-    let scratch = alloc(8) as u8*;
+    let scratch: u8* = 0 as u8*;
+    unsafe {
+      scratch = alloc(8) as u8*;
+    }
     let pos: isize = 16;
 
     for (let c: isize = 0; c < colCount; c += 1) {
@@ -1885,8 +1954,8 @@ export class Table {
       if (payloadEnd - pos < 2) {
         throw makeInvalidInput("Table.fromBinary: truncated column header" as u8*);
       }
-      let typeByte = data[pos] as i32;
-      let hasNullsByte = data[pos + 1] as i32;
+      let typeByte = byteAt(data, pos) as i32;
+      let hasNullsByte = byteAt(data, pos + 1) as i32;
       pos += 2;
 
       if (hasNullsByte != 0 && hasNullsByte != 1) {
@@ -1913,7 +1982,7 @@ export class Table {
         }
         nullBitmapPos = pos;
         for (let r: isize = 0; r < rowCount; r += 1) {
-          let nb = data[nullBitmapPos + r] as i32;
+          let nb = byteAt(data, nullBitmapPos + r) as i32;
           if (nb != 0 && nb != 1) {
             throw makeInvalidInput("Table.fromBinary: invalid null bitmap byte" as u8*);
           }
@@ -1928,7 +1997,7 @@ export class Table {
         for (let r: isize = 0; r < rowCount; r += 1) {
           let v = readI64LE(data, pos);
           pos += 8;
-          if (nullBitmapPos >= 0 && data[nullBitmapPos + r] != 0u8) {
+          if (nullBitmapPos >= 0 && byteAt(data, nullBitmapPos + r) != 0u8) {
             out.pushNull(colIdx);
           } else {
             out.pushI64(colIdx, v);
@@ -1941,7 +2010,7 @@ export class Table {
         for (let r: isize = 0; r < rowCount; r += 1) {
           let v = readF64LE(data, pos, scratch);
           pos += 8;
-          if (nullBitmapPos >= 0 && data[nullBitmapPos + r] != 0u8) {
+          if (nullBitmapPos >= 0 && byteAt(data, nullBitmapPos + r) != 0u8) {
             out.pushNull(colIdx);
           } else {
             out.pushF64(colIdx, v);
@@ -1958,7 +2027,7 @@ export class Table {
           if (sLen < 0 || sLen > payloadEnd - pos) {
             throw makeInvalidInput("Table.fromBinary: truncated string bytes" as u8*);
           }
-          if (nullBitmapPos >= 0 && data[nullBitmapPos + r] != 0u8) {
+          if (nullBitmapPos >= 0 && byteAt(data, nullBitmapPos + r) != 0u8) {
             out.pushNull(colIdx);
           } else {
             let s = copyStrToArena(data, pos, sLen);
@@ -1971,9 +2040,9 @@ export class Table {
           throw makeInvalidInput("Table.fromBinary: truncated Bool column data" as u8*);
         }
         for (let r: isize = 0; r < rowCount; r += 1) {
-          let b = data[pos] != 0u8;
+          let b = byteAt(data, pos) != 0u8;
           pos += 1;
-          if (nullBitmapPos >= 0 && data[nullBitmapPos + r] != 0u8) {
+          if (nullBitmapPos >= 0 && byteAt(data, nullBitmapPos + r) != 0u8) {
             out.pushNull(colIdx);
           } else {
             out.pushBool(colIdx, b);

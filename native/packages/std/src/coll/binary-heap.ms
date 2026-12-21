@@ -18,7 +18,9 @@ function invokeCmp<T>(cmp: (T, T) => i32, a: T, b: T): i32 {
 
 function initBinaryHeapHeap<T>(h: BinaryHeap<T>, cap: isize, cmp: (T, T) => i32): BinaryHeap<T> {
   let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
-  h.data = Heap.allocate((cap * esz) as usize) as T*;
+  unsafe {
+    h.data = Heap.allocate((cap * esz) as usize) as T*;
+  }
   h.len = 0;
   h.cap = cap;
   h.cmp = cmp;
@@ -45,7 +47,9 @@ export class BinaryHeap<T> {
     let cap = initCap;
     if (cap < 8) cap = 8;
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
-    this.data = alloc((cap * esz) as usize) as T*;
+    unsafe {
+      this.data = alloc((cap * esz) as usize) as T*;
+    }
     this.len = 0;
     this.cap = cap;
     this.cmp = cmp;
@@ -86,7 +90,10 @@ export class BinaryHeap<T> {
     let newCap = growCapacity(this.cap as usize, minCap as usize, 8) as isize;
     if (this.backingHeap) {
       let oldData = this.data;
-      let next = Heap.allocate((newCap * esz) as usize) as T*;
+      let next: T* = 0 as T*;
+      unsafe {
+        next = Heap.allocate((newCap * esz) as usize) as T*;
+      }
       if (this.len > 0 && (oldData as usize) != 0) {
         copyBytes(next as usize, oldData as usize, (this.len * esz) as usize);
       }
@@ -97,7 +104,10 @@ export class BinaryHeap<T> {
       this.cap = newCap;
       return;
     }
-    let next = alloc((newCap * esz) as usize) as T*;
+    let next: T* = 0 as T*;
+    unsafe {
+      next = alloc((newCap * esz) as usize) as T*;
+    }
     if (this.len > 0 && (this.data as usize) != 0) {
       copyBytes(next as usize, this.data as usize, (this.len * esz) as usize);
     }
@@ -111,76 +121,88 @@ export class BinaryHeap<T> {
 
   private siftUp(idx: isize): void {
     let i = idx;
-    let val = this.data[i];
     let cmp = this.cmp;
-    while (i > 0) {
-      let parent = (i - 1) >> 1;
-      let pVal = this.data[parent];
-      if (invokeCmp<T>(cmp, val, pVal) >= 0) break;
-      this.data[i] = pVal;
-      i = parent;
+    unsafe {
+      let val = this.data[i];
+      while (i > 0) {
+        let parent = (i - 1) >> 1;
+        let pVal = this.data[parent];
+        if (invokeCmp<T>(cmp, val, pVal) >= 0) break;
+        this.data[i] = pVal;
+        i = parent;
+      }
+      this.data[i] = val;
     }
-    this.data[i] = val;
   }
 
   private siftDown(idx: isize): void {
     let n = this.len;
     let i = idx;
-    let val = this.data[i];
     let cmp = this.cmp;
-    while (true) {
-      let left = (i << 1) + 1;
-      if (left >= n) break;
-      let best = left;
-      let bestVal = this.data[left];
-      let right = left + 1;
-      if (right < n) {
-        let rightVal = this.data[right];
-        if (invokeCmp<T>(cmp, rightVal, bestVal) < 0) {
-          best = right;
-          bestVal = rightVal;
+    unsafe {
+      let val = this.data[i];
+      while (true) {
+        let left = (i << 1) + 1;
+        if (left >= n) break;
+        let best = left;
+        let bestVal = this.data[left];
+        let right = left + 1;
+        if (right < n) {
+          let rightVal = this.data[right];
+          if (invokeCmp<T>(cmp, rightVal, bestVal) < 0) {
+            best = right;
+            bestVal = rightVal;
+          }
         }
+        if (invokeCmp<T>(cmp, bestVal, val) >= 0) break;
+        this.data[i] = bestVal;
+        i = best;
       }
-      if (invokeCmp<T>(cmp, bestVal, val) >= 0) break;
-      this.data[i] = bestVal;
-      i = best;
+      this.data[i] = val;
     }
-    this.data[i] = val;
   }
 
   push(val: T): void {
     if (this.len >= this.cap) {
       this.reserve(this.len + 1);
     }
-    this.data[this.len] = val;
+    unsafe {
+      this.data[this.len] = val;
+    }
     this.siftUp(this.len);
     this.len += 1;
   }
 
   peek(): T? {
     if (this.len == 0) return null;
-    return this.data[0];
+    unsafe {
+      return this.data[0];
+    }
   }
 
   pop(): T? {
     if (this.len == 0) return null;
-    let top = this.data[0];
-    this.len -= 1;
-    if (this.len > 0) {
-      this.data[0] = this.data[this.len];
-      this.siftDown(0);
+    unsafe {
+      let top = this.data[0];
+      this.len -= 1;
+      if (this.len > 0) {
+        this.data[0] = this.data[this.len];
+        this.siftDown(0);
+      }
+      return top;
     }
-    return top;
   }
 
   // Logically pushes `val` and immediately pops the highest-priority element in one step.
   pushPop(val: T): T {
     if (this.len == 0) return val;
-    let top = this.data[0];
-    if (invokeCmp<T>(this.cmp, val, top) <= 0) return val;
-    this.data[0] = val;
-    this.siftDown(0);
-    return top;
+    unsafe {
+      let top = this.data[0];
+      if (invokeCmp<T>(this.cmp, val, top) <= 0) return val;
+      this.data[0] = val;
+      this.siftDown(0);
+      return top;
+    }
   }
 
   // Replaces heap contents with `items[0..count)` using O(n) Floyd bottom-up heapify.

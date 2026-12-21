@@ -94,86 +94,96 @@ function sha256K(i: i32): u32 {
 }
 
 function loadBe32(p: u8*, offset: isize): u32 {
-  return ((p[offset] as u32) << (24 as u32))
-    | ((p[offset + 1] as u32) << (16 as u32))
-    | ((p[offset + 2] as u32) << (8 as u32))
-    | (p[offset + 3] as u32);
+  unsafe {
+    return ((p[offset] as u32) << (24 as u32))
+      | ((p[offset + 1] as u32) << (16 as u32))
+      | ((p[offset + 2] as u32) << (8 as u32))
+      | (p[offset + 3] as u32);
+  }
 }
 
 function storeBe32(p: u8*, offset: isize, v: u32): void {
-  p[offset] = ((v >> (24 as u32)) & (0xff as u32)) as u8;
-  p[offset + 1] = ((v >> (16 as u32)) & (0xff as u32)) as u8;
-  p[offset + 2] = ((v >> (8 as u32)) & (0xff as u32)) as u8;
-  p[offset + 3] = (v & (0xff as u32)) as u8;
+  unsafe {
+    p[offset] = ((v >> (24 as u32)) & (0xff as u32)) as u8;
+    p[offset + 1] = ((v >> (16 as u32)) & (0xff as u32)) as u8;
+    p[offset + 2] = ((v >> (8 as u32)) & (0xff as u32)) as u8;
+    p[offset + 3] = (v & (0xff as u32)) as u8;
+  }
 }
 
 function storeBe64(p: u8*, offset: isize, v: u64): void {
-  p[offset] = ((v >> (56 as u64)) & (0xff as u64)) as u8;
-  p[offset + 1] = ((v >> (48 as u64)) & (0xff as u64)) as u8;
-  p[offset + 2] = ((v >> (40 as u64)) & (0xff as u64)) as u8;
-  p[offset + 3] = ((v >> (32 as u64)) & (0xff as u64)) as u8;
-  p[offset + 4] = ((v >> (24 as u64)) & (0xff as u64)) as u8;
-  p[offset + 5] = ((v >> (16 as u64)) & (0xff as u64)) as u8;
-  p[offset + 6] = ((v >> (8 as u64)) & (0xff as u64)) as u8;
-  p[offset + 7] = (v & (0xff as u64)) as u8;
+  unsafe {
+    p[offset] = ((v >> (56 as u64)) & (0xff as u64)) as u8;
+    p[offset + 1] = ((v >> (48 as u64)) & (0xff as u64)) as u8;
+    p[offset + 2] = ((v >> (40 as u64)) & (0xff as u64)) as u8;
+    p[offset + 3] = ((v >> (32 as u64)) & (0xff as u64)) as u8;
+    p[offset + 4] = ((v >> (24 as u64)) & (0xff as u64)) as u8;
+    p[offset + 5] = ((v >> (16 as u64)) & (0xff as u64)) as u8;
+    p[offset + 6] = ((v >> (8 as u64)) & (0xff as u64)) as u8;
+    p[offset + 7] = (v & (0xff as u64)) as u8;
+  }
 }
 
 function compressBlock(state: u32*, block: u8*, w: u32*): void {
-  for (let i = 0; i < 16; i += 1) {
-    w[i] = loadBe32(block, (i * 4) as isize);
+  unsafe {
+    for (let i = 0; i < 16; i += 1) {
+      w[i] = loadBe32(block, (i * 4) as isize);
+    }
+    for (let i = 16; i < 64; i += 1) {
+      let w15 = w[i - 15];
+      let w2 = w[i - 2];
+      let s0 = rotr32(w15, 7 as u32) ^ rotr32(w15, 18 as u32) ^ (w15 >> (3 as u32));
+      let s1 = rotr32(w2, 17 as u32) ^ rotr32(w2, 19 as u32) ^ (w2 >> (10 as u32));
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+
+    let a = state[0];
+    let b = state[1];
+    let c = state[2];
+    let d = state[3];
+    let e = state[4];
+    let f = state[5];
+    let g = state[6];
+    let h = state[7];
+
+    for (let i = 0; i < 64; i += 1) {
+      let bigS1 = rotr32(e, 6 as u32) ^ rotr32(e, 11 as u32) ^ rotr32(e, 25 as u32);
+      let ch = (e & f) ^ ((~e) & g);
+      let temp1 = h + bigS1 + ch + sha256K(i) + w[i];
+      let bigS0 = rotr32(a, 2 as u32) ^ rotr32(a, 13 as u32) ^ rotr32(a, 22 as u32);
+      let maj = (a & b) ^ (a & c) ^ (b & c);
+      let temp2 = bigS0 + maj;
+
+      h = g;
+      g = f;
+      f = e;
+      e = d + temp1;
+      d = c;
+      c = b;
+      b = a;
+      a = temp1 + temp2;
+    }
+
+    state[0] = state[0] + a;
+    state[1] = state[1] + b;
+    state[2] = state[2] + c;
+    state[3] = state[3] + d;
+    state[4] = state[4] + e;
+    state[5] = state[5] + f;
+    state[6] = state[6] + g;
+    state[7] = state[7] + h;
   }
-  for (let i = 16; i < 64; i += 1) {
-    let w15 = w[i - 15];
-    let w2 = w[i - 2];
-    let s0 = rotr32(w15, 7 as u32) ^ rotr32(w15, 18 as u32) ^ (w15 >> (3 as u32));
-    let s1 = rotr32(w2, 17 as u32) ^ rotr32(w2, 19 as u32) ^ (w2 >> (10 as u32));
-    w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-  }
-
-  let a = state[0];
-  let b = state[1];
-  let c = state[2];
-  let d = state[3];
-  let e = state[4];
-  let f = state[5];
-  let g = state[6];
-  let h = state[7];
-
-  for (let i = 0; i < 64; i += 1) {
-    let bigS1 = rotr32(e, 6 as u32) ^ rotr32(e, 11 as u32) ^ rotr32(e, 25 as u32);
-    let ch = (e & f) ^ ((~e) & g);
-    let temp1 = h + bigS1 + ch + sha256K(i) + w[i];
-    let bigS0 = rotr32(a, 2 as u32) ^ rotr32(a, 13 as u32) ^ rotr32(a, 22 as u32);
-    let maj = (a & b) ^ (a & c) ^ (b & c);
-    let temp2 = bigS0 + maj;
-
-    h = g;
-    g = f;
-    f = e;
-    e = d + temp1;
-    d = c;
-    c = b;
-    b = a;
-    a = temp1 + temp2;
-  }
-
-  state[0] = state[0] + a;
-  state[1] = state[1] + b;
-  state[2] = state[2] + c;
-  state[3] = state[3] + d;
-  state[4] = state[4] + e;
-  state[5] = state[5] + f;
-  state[6] = state[6] + g;
-  state[7] = state[7] + h;
 }
 
 export function bytesToLowerHex(data: u8*, len: isize): String {
   let digits = "0123456789abcdef" as u8*;
   let out = new ByteBuffer(len * 2);
-  for (let i: isize = 0; i < len; i += 1) {
-    let b = data[i] as i32;
-    out.writeByte(digits[(b >> 4) & 15] as i32);
-    out.writeByte(digits[b & 15] as i32);
+  unsafe {
+    for (let i: isize = 0; i < len; i += 1) {
+      let b = data[i] as i32;
+      out.writeByte(digits[(b >> 4) & 15] as i32);
+      out.writeByte(digits[b & 15] as i32);
+    }
   }
   return out.toView();
 }
@@ -186,23 +196,27 @@ export class Sha256 {
   private totalBytes: u64;
 
   constructor() {
-    this.state = alloc(8 * 4) as u32*;
-    this.buf = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
-    this.work = alloc(64 * 4) as u32*;
+    unsafe {
+      this.state = alloc(8 * 4) as u32*;
+      this.buf = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+      this.work = alloc(64 * 4) as u32*;
+    }
     this.bufLen = 0;
     this.totalBytes = 0 as u64;
     this.reset();
   }
 
   reset(): void {
-    this.state[0] = 0x6a09e667 as u32;
-    this.state[1] = 0xbb67ae85 as u32;
-    this.state[2] = 0x3c6ef372 as u32;
-    this.state[3] = 0xa54ff53a as u32;
-    this.state[4] = 0x510e527f as u32;
-    this.state[5] = 0x9b05688c as u32;
-    this.state[6] = 0x1f83d9ab as u32;
-    this.state[7] = 0x5be0cd19 as u32;
+    unsafe {
+      this.state[0] = 0x6a09e667 as u32;
+      this.state[1] = 0xbb67ae85 as u32;
+      this.state[2] = 0x3c6ef372 as u32;
+      this.state[3] = 0xa54ff53a as u32;
+      this.state[4] = 0x510e527f as u32;
+      this.state[5] = 0x9b05688c as u32;
+      this.state[6] = 0x1f83d9ab as u32;
+      this.state[7] = 0x5be0cd19 as u32;
+    }
     this.bufLen = 0;
     this.totalBytes = 0 as u64;
   }
@@ -225,7 +239,9 @@ export class Sha256 {
     }
 
     while (offset + SHA256_BLOCK_SIZE <= len) {
-      compressBlock(this.state, ((data as usize) + (offset as usize)) as u8*, this.work);
+      unsafe {
+        compressBlock(this.state, ((data as usize) + (offset as usize)) as u8*, this.work);
+      }
       offset += SHA256_BLOCK_SIZE;
     }
 
@@ -241,8 +257,12 @@ export class Sha256 {
   }
 
   finalize(out32: u8*): void {
-    let savedState = alloc(8 * 4) as u32*;
-    let padBuf = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+    let savedState: u32* = 0 as u32*;
+    let padBuf: u8* = 0 as u8*;
+    unsafe {
+      savedState = alloc(8 * 4) as u32*;
+      padBuf = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+    }
     copyBytes(savedState as usize, this.state as usize, 8 * 4);
     zeroBytes(padBuf as usize, SHA256_BLOCK_SIZE as usize);
     if (this.bufLen > 0) {
@@ -250,7 +270,9 @@ export class Sha256 {
     }
 
     let idx = this.bufLen;
-    padBuf[idx] = 0x80u8;
+    unsafe {
+      padBuf[idx] = 0x80u8;
+    }
     idx += 1;
 
     if (idx > 56) {
@@ -262,8 +284,10 @@ export class Sha256 {
     storeBe64(padBuf, 56, bitLen);
     compressBlock(savedState, padBuf, this.work);
 
-    for (let i = 0; i < 8; i += 1) {
-      storeBe32(out32, (i * 4) as isize, savedState[i]);
+    unsafe {
+      for (let i = 0; i < 8; i += 1) {
+        storeBe32(out32, (i * 4) as isize, savedState[i]);
+      }
     }
   }
 }
@@ -279,7 +303,10 @@ export function sha256View(sv: String, out32: u8*): void {
 }
 
 export function sha256Hex(sv: String): String {
-  let digest = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+  let digest: u8* = 0 as u8*;
+  unsafe {
+    digest = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+  }
   sha256View(sv, digest);
   return bytesToLowerHex(digest, SHA256_DIGEST_SIZE);
 }

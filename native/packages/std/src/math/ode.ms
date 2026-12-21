@@ -89,22 +89,24 @@ export function rk4Step(
   let yTmp = &scratch[4 * n];
   let halfDt = 0.5 * dt;
 
-  f(t, y, k1);
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + halfDt * k1[i];
-  }
-  f(t + halfDt, yTmp, k2);
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + halfDt * k2[i];
-  }
-  f(t + halfDt, yTmp, k3);
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + dt * k3[i];
-  }
-  f(t + dt, yTmp, k4);
-  let sixthDt = dt / 6.0;
-  for (let i: isize = 0; i < n; i += 1) {
-    yOut[i] = y[i] + sixthDt * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
+  unsafe {
+    f(t, y, k1);
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + halfDt * k1[i];
+    }
+    f(t + halfDt, yTmp, k2);
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + halfDt * k2[i];
+    }
+    f(t + halfDt, yTmp, k3);
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + dt * k3[i];
+    }
+    f(t + dt, yTmp, k4);
+    let sixthDt = dt / 6.0;
+    for (let i: isize = 0; i < n; i += 1) {
+      yOut[i] = y[i] + sixthDt * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
+    }
   }
 }
 
@@ -134,75 +136,77 @@ export function rk45Step(
   let k7 = &scratch[6 * n];
   let yTmp = &scratch[7 * n];
 
-  // Stage 1
-  f(t, y, k1);
+  unsafe {
+    // Stage 1
+    f(t, y, k1);
 
-  // Stage 2
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + dt * (A21 * k1[i]);
-  }
-  f(t + C2 * dt, yTmp, k2);
-
-  // Stage 3
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + dt * (A31 * k1[i] + A32 * k2[i]);
-  }
-  f(t + C3 * dt, yTmp, k3);
-
-  // Stage 4
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + dt * (A41 * k1[i] + A42 * k2[i] + A43 * k3[i]);
-  }
-  f(t + C4 * dt, yTmp, k4);
-
-  // Stage 5
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + dt * (A51 * k1[i] + A52 * k2[i] + A53 * k3[i] + A54 * k4[i]);
-  }
-  f(t + C5 * dt, yTmp, k5);
-
-  // Stage 6
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + dt * (A61 * k1[i] + A62 * k2[i] + A63 * k3[i] + A64 * k4[i] + A65 * k5[i]);
-  }
-  f(t + dt, yTmp, k6);
-
-  // 5th-order candidate stored in yTmp; stage 7 evaluated there for embedded error estimate.
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + dt * (B1 * k1[i] + B3 * k3[i] + B4 * k4[i] + B5 * k5[i] + B6 * k6[i]);
-  }
-  f(t + dt, yTmp, k7);
-
-  // RMS error norm with mixed relative/absolute tolerance.
-  let errSumSq = 0.0;
-  for (let i: isize = 0; i < n; i += 1) {
-    let err = dt * (E1 * k1[i] + E3 * k3[i] + E4 * k4[i] + E5 * k5[i] + E6 * k6[i] + E7 * k7[i]);
-    let scale = atol + rtol * max(abs(y[i]), abs(yTmp[i]));
-    let ratio = err / scale;
-    errSumSq += ratio * ratio;
-  }
-  let errNorm = sqrt(errSumSq / (n as f64));
-  let inf = 1.0 / 0.0;
-  let valid = !isNaN(errNorm) && errNorm < inf;
-  let accepted = valid && errNorm <= 1.0;
-
-  let factor = MIN_SCALE;
-  if (valid) {
-    if (errNorm == 0.0) {
-      factor = MAX_SCALE;
-    } else {
-      let raw = SAFETY * pow(errNorm, -0.2);
-      factor = min(MAX_SCALE, max(MIN_SCALE, raw));
-    }
-  }
-
-  if (accepted) {
+    // Stage 2
     for (let i: isize = 0; i < n; i += 1) {
-      yOut[i] = yTmp[i];
+      yTmp[i] = y[i] + dt * (A21 * k1[i]);
     }
-    return OdeStepResult { tNext: t + dt, dtNext: dt * factor, errNorm: errNorm, accepted: true };
+    f(t + C2 * dt, yTmp, k2);
+
+    // Stage 3
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + dt * (A31 * k1[i] + A32 * k2[i]);
+    }
+    f(t + C3 * dt, yTmp, k3);
+
+    // Stage 4
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + dt * (A41 * k1[i] + A42 * k2[i] + A43 * k3[i]);
+    }
+    f(t + C4 * dt, yTmp, k4);
+
+    // Stage 5
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + dt * (A51 * k1[i] + A52 * k2[i] + A53 * k3[i] + A54 * k4[i]);
+    }
+    f(t + C5 * dt, yTmp, k5);
+
+    // Stage 6
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + dt * (A61 * k1[i] + A62 * k2[i] + A63 * k3[i] + A64 * k4[i] + A65 * k5[i]);
+    }
+    f(t + dt, yTmp, k6);
+
+    // 5th-order candidate stored in yTmp; stage 7 evaluated there for embedded error estimate.
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + dt * (B1 * k1[i] + B3 * k3[i] + B4 * k4[i] + B5 * k5[i] + B6 * k6[i]);
+    }
+    f(t + dt, yTmp, k7);
+
+    // RMS error norm with mixed relative/absolute tolerance.
+    let errSumSq = 0.0;
+    for (let i: isize = 0; i < n; i += 1) {
+      let err = dt * (E1 * k1[i] + E3 * k3[i] + E4 * k4[i] + E5 * k5[i] + E6 * k6[i] + E7 * k7[i]);
+      let scale = atol + rtol * max(abs(y[i]), abs(yTmp[i]));
+      let ratio = err / scale;
+      errSumSq += ratio * ratio;
+    }
+    let errNorm = sqrt(errSumSq / (n as f64));
+    let inf = 1.0 / 0.0;
+    let valid = !isNaN(errNorm) && errNorm < inf;
+    let accepted = valid && errNorm <= 1.0;
+
+    let factor = MIN_SCALE;
+    if (valid) {
+      if (errNorm == 0.0) {
+        factor = MAX_SCALE;
+      } else {
+        let raw = SAFETY * pow(errNorm, -0.2);
+        factor = min(MAX_SCALE, max(MIN_SCALE, raw));
+      }
+    }
+
+    if (accepted) {
+      for (let i: isize = 0; i < n; i += 1) {
+        yOut[i] = yTmp[i];
+      }
+      return OdeStepResult { tNext: t + dt, dtNext: dt * factor, errNorm: errNorm, accepted: true };
+    }
+    return OdeStepResult { tNext: t, dtNext: dt * factor, errNorm: errNorm, accepted: false };
   }
-  return OdeStepResult { tNext: t, dtNext: dt * factor, errNorm: errNorm, accepted: false };
 }
 
 // In-place adaptive Dormand-Prince RK45 integrator from `t0` to `tEnd`.
@@ -274,47 +278,49 @@ function isFiniteOde(x: f64): bool {
 // Factors row-major `n x n` matrix `a` in place into P * A = L * U with partial pivoting.
 // Stores row permutation indices in `piv` as `f64` (exact for n < 2^53).
 function luFactorInPlace(a: f64*, piv: f64*, n: isize): bool {
-  let maxA = 0.0;
-  let total = n * n;
-  for (let idx: isize = 0; idx < total; idx += 1) {
-    let v = abs(a[idx]);
-    if (!isFiniteOde(v)) return false;
-    if (v > maxA) maxA = v;
-  }
-  if (maxA == 0.0) return false;
-  let singTol = 1e-15 * maxA;
-
-  for (let k: isize = 0; k < n; k += 1) {
-    let pRow = k;
-    let pivAbs = abs(a[k * n + k]);
-    for (let r: isize = k + 1; r < n; r += 1) {
-      let cand = abs(a[r * n + k]);
-      if (cand > pivAbs) {
-        pivAbs = cand;
-        pRow = r;
-      }
+  unsafe {
+    let maxA = 0.0;
+    let total = n * n;
+    for (let idx: isize = 0; idx < total; idx += 1) {
+      let v = abs(a[idx]);
+      if (!isFiniteOde(v)) return false;
+      if (v > maxA) maxA = v;
     }
-    if (!isFiniteOde(pivAbs) || pivAbs <= singTol) return false;
-    piv[k] = pRow as f64;
+    if (maxA == 0.0) return false;
+    let singTol = 1e-15 * maxA;
 
-    if (pRow != k) {
+    for (let k: isize = 0; k < n; k += 1) {
+      let pRow = k;
+      let pivAbs = abs(a[k * n + k]);
+      for (let r: isize = k + 1; r < n; r += 1) {
+        let cand = abs(a[r * n + k]);
+        if (cand > pivAbs) {
+          pivAbs = cand;
+          pRow = r;
+        }
+      }
+      if (!isFiniteOde(pivAbs) || pivAbs <= singTol) return false;
+      piv[k] = pRow as f64;
+
+      if (pRow != k) {
+        let rowK = k * n;
+        let rowP = pRow * n;
+        for (let c: isize = 0; c < n; c += 1) {
+          let tmp = a[rowK + c];
+          a[rowK + c] = a[rowP + c];
+          a[rowP + c] = tmp;
+        }
+      }
+
       let rowK = k * n;
-      let rowP = pRow * n;
-      for (let c: isize = 0; c < n; c += 1) {
-        let tmp = a[rowK + c];
-        a[rowK + c] = a[rowP + c];
-        a[rowP + c] = tmp;
-      }
-    }
-
-    let rowK = k * n;
-    let diag = a[rowK + k];
-    for (let r: isize = k + 1; r < n; r += 1) {
-      let rowR = r * n;
-      let factor = a[rowR + k] / diag;
-      a[rowR + k] = factor;
-      for (let c: isize = k + 1; c < n; c += 1) {
-        a[rowR + c] = a[rowR + c] - factor * a[rowK + c];
+      let diag = a[rowK + k];
+      for (let r: isize = k + 1; r < n; r += 1) {
+        let rowR = r * n;
+        let factor = a[rowR + k] / diag;
+        a[rowR + k] = factor;
+        for (let c: isize = k + 1; c < n; c += 1) {
+          a[rowR + c] = a[rowR + c] - factor * a[rowK + c];
+        }
       }
     }
   }
@@ -324,34 +330,36 @@ function luFactorInPlace(a: f64*, piv: f64*, n: isize): bool {
 // Solves A * x = rhs using the factorization produced by `luFactorInPlace`.
 // Does not mutate `lu`, `piv`, or `rhs`. Aliasing `xOut == rhs` is safe.
 function luBackSub(lu: f64*, piv: f64*, rhs: f64*, xOut: f64*, n: isize): void {
-  for (let i: isize = 0; i < n; i += 1) {
-    xOut[i] = rhs[i];
-  }
-  for (let k: isize = 0; k < n; k += 1) {
-    let pRow = piv[k] as isize;
-    if (pRow != k) {
-      let tmp = xOut[k];
-      xOut[k] = xOut[pRow];
-      xOut[pRow] = tmp;
+  unsafe {
+    for (let i: isize = 0; i < n; i += 1) {
+      xOut[i] = rhs[i];
     }
-  }
-  for (let i: isize = 1; i < n; i += 1) {
-    let rowI = i * n;
-    let sum = xOut[i];
-    for (let c: isize = 0; c < i; c += 1) {
-      sum -= lu[rowI + c] * xOut[c];
+    for (let k: isize = 0; k < n; k += 1) {
+      let pRow = piv[k] as isize;
+      if (pRow != k) {
+        let tmp = xOut[k];
+        xOut[k] = xOut[pRow];
+        xOut[pRow] = tmp;
+      }
     }
-    xOut[i] = sum;
-  }
-  let i = n;
-  while (i > 0) {
-    i -= 1;
-    let rowI = i * n;
-    let sum = xOut[i];
-    for (let c: isize = i + 1; c < n; c += 1) {
-      sum -= lu[rowI + c] * xOut[c];
+    for (let i: isize = 1; i < n; i += 1) {
+      let rowI = i * n;
+      let sum = xOut[i];
+      for (let c: isize = 0; c < i; c += 1) {
+        sum -= lu[rowI + c] * xOut[c];
+      }
+      xOut[i] = sum;
     }
-    xOut[i] = sum / lu[rowI + i];
+    let i = n;
+    while (i > 0) {
+      i -= 1;
+      let rowI = i * n;
+      let sum = xOut[i];
+      for (let c: isize = i + 1; c < n; c += 1) {
+        sum -= lu[rowI + c] * xOut[c];
+      }
+      xOut[i] = sum / lu[rowI + i];
+    }
   }
 }
 
@@ -388,120 +396,122 @@ export function rosenbrock23Step(
   let piv = &scratch[8 * n];
   let w = &scratch[9 * n];
 
-  // Evaluate f(t, y) and copy y into yTmp for finite-difference perturbations.
-  f(t, y, f0);
-  for (let i: isize = 0; i < n; i += 1) {
-    if (!isFiniteOde(y[i]) || !isFiniteOde(f0[i])) {
-      return OdeStepResult { tNext: t, dtNext: dt * MIN_SCALE, errNorm: inf, accepted: false };
-    }
-    yTmp[i] = y[i];
-  }
-
-  // Numerical time derivative ft = df/dt via forward difference.
-  let dtEps = SQRT_F64_EPS * max(1.0, abs(t));
-  f(t + dtEps, y, fTmp);
-  for (let i: isize = 0; i < n; i += 1) {
-    let dfdt = (fTmp[i] - f0[i]) / dtEps;
-    if (!isFiniteOde(dfdt)) {
-      return OdeStepResult { tNext: t, dtNext: dt * MIN_SCALE, errNorm: inf, accepted: false };
-    }
-    ft[i] = dfdt;
-  }
-
-  // Build W = I - d * dt * J where J[:, j] = (f(t, y + eps_j * e_j) - f0) / eps_j.
-  let total = n * n;
-  for (let idx: isize = 0; idx < total; idx += 1) {
-    w[idx] = 0.0;
-  }
-  for (let i: isize = 0; i < n; i += 1) {
-    w[i * n + i] = 1.0;
-  }
-  let dH = ROS_D * dt;
-  for (let j: isize = 0; j < n; j += 1) {
-    let yj = y[j];
-    let yEps = SQRT_F64_EPS * max(1.0, abs(yj));
-    yTmp[j] = yj + yEps;
-    f(t, yTmp, fTmp);
-    yTmp[j] = yj;
+  unsafe {
+    // Evaluate f(t, y) and copy y into yTmp for finite-difference perturbations.
+    f(t, y, f0);
     for (let i: isize = 0; i < n; i += 1) {
-      let jVal = (fTmp[i] - f0[i]) / yEps;
-      if (!isFiniteOde(jVal)) {
+      if (!isFiniteOde(y[i]) || !isFiniteOde(f0[i])) {
         return OdeStepResult { tNext: t, dtNext: dt * MIN_SCALE, errNorm: inf, accepted: false };
       }
-      w[i * n + j] = w[i * n + j] - dH * jVal;
+      yTmp[i] = y[i];
     }
-  }
 
-  // Factor W once and reuse LU factors across all 3 stages.
-  if (!luFactorInPlace(w, piv, n)) {
-    return OdeStepResult { tNext: t, dtNext: dt * MIN_SCALE, errNorm: inf, accepted: false };
-  }
-
-  // Stage 1: W * k1 = f0 + dt * d * ft
-  for (let i: isize = 0; i < n; i += 1) {
-    rhs[i] = f0[i] + dH * ft[i];
-  }
-  luBackSub(w, piv, rhs, k1, n);
-
-  // Stage 2: F1 = f(t + 0.5*dt, y + 0.5*dt*k1), k2 = k1 + W^-1 * (F1 - k1)
-  let halfDt = 0.5 * dt;
-  for (let i: isize = 0; i < n; i += 1) {
-    yTmp[i] = y[i] + halfDt * k1[i];
-  }
-  f(t + halfDt, yTmp, fTmp);
-  for (let i: isize = 0; i < n; i += 1) {
-    rhs[i] = fTmp[i] - k1[i];
-  }
-  luBackSub(w, piv, rhs, k2, n);
-  for (let i: isize = 0; i < n; i += 1) {
-    k2[i] = k1[i] + k2[i];
-    yTmp[i] = y[i] + dt * k2[i]; // 2nd-order candidate y_new
-  }
-
-  // Stage 3: F2 = f(t + dt, y_new) (stored temporarily in k3),
-  // W * k3 = F2 - e32 * (k2 - F1) - 2 * (k1 - f0) + dt * d * ft
-  f(t + dt, yTmp, k3);
-  for (let i: isize = 0; i < n; i += 1) {
-    rhs[i] = k3[i] - ROS_E32 * (k2[i] - fTmp[i]) - 2.0 * (k1[i] - f0[i]) + dH * ft[i];
-  }
-  luBackSub(w, piv, rhs, k3, n);
-
-  // Embedded 3rd-order error estimate: err = (dt / 6) * (k1 - 2 * k2 + k3).
-  let sixthDt = dt / 6.0;
-  let errSumSq = 0.0;
-  let stateFinite = true;
-  for (let i: isize = 0; i < n; i += 1) {
-    if (!isFiniteOde(yTmp[i]) || !isFiniteOde(k1[i]) || !isFiniteOde(k2[i]) || !isFiniteOde(k3[i])) {
-      stateFinite = false;
-      break;
-    }
-    let err = sixthDt * (k1[i] - 2.0 * k2[i] + k3[i]);
-    let scale = atol + rtol * max(abs(y[i]), abs(yTmp[i]));
-    let ratio = err / scale;
-    errSumSq += ratio * ratio;
-  }
-
-  let errNorm = sqrt(errSumSq / (n as f64));
-  let valid = stateFinite && isFiniteOde(errNorm);
-  let accepted = valid && errNorm <= 1.0;
-
-  let factor = MIN_SCALE;
-  if (valid) {
-    if (errNorm == 0.0) {
-      factor = MAX_SCALE;
-    } else {
-      let raw = SAFETY * pow(errNorm, -1.0 / 3.0);
-      factor = min(MAX_SCALE, max(MIN_SCALE, raw));
-    }
-  }
-
-  if (accepted) {
+    // Numerical time derivative ft = df/dt via forward difference.
+    let dtEps = SQRT_F64_EPS * max(1.0, abs(t));
+    f(t + dtEps, y, fTmp);
     for (let i: isize = 0; i < n; i += 1) {
-      yOut[i] = yTmp[i];
+      let dfdt = (fTmp[i] - f0[i]) / dtEps;
+      if (!isFiniteOde(dfdt)) {
+        return OdeStepResult { tNext: t, dtNext: dt * MIN_SCALE, errNorm: inf, accepted: false };
+      }
+      ft[i] = dfdt;
     }
-    return OdeStepResult { tNext: t + dt, dtNext: dt * factor, errNorm: errNorm, accepted: true };
+
+    // Build W = I - d * dt * J where J[:, j] = (f(t, y + eps_j * e_j) - f0) / eps_j.
+    let total = n * n;
+    for (let idx: isize = 0; idx < total; idx += 1) {
+      w[idx] = 0.0;
+    }
+    for (let i: isize = 0; i < n; i += 1) {
+      w[i * n + i] = 1.0;
+    }
+    let dH = ROS_D * dt;
+    for (let j: isize = 0; j < n; j += 1) {
+      let yj = y[j];
+      let yEps = SQRT_F64_EPS * max(1.0, abs(yj));
+      yTmp[j] = yj + yEps;
+      f(t, yTmp, fTmp);
+      yTmp[j] = yj;
+      for (let i: isize = 0; i < n; i += 1) {
+        let jVal = (fTmp[i] - f0[i]) / yEps;
+        if (!isFiniteOde(jVal)) {
+          return OdeStepResult { tNext: t, dtNext: dt * MIN_SCALE, errNorm: inf, accepted: false };
+        }
+        w[i * n + j] = w[i * n + j] - dH * jVal;
+      }
+    }
+
+    // Factor W once and reuse LU factors across all 3 stages.
+    if (!luFactorInPlace(w, piv, n)) {
+      return OdeStepResult { tNext: t, dtNext: dt * MIN_SCALE, errNorm: inf, accepted: false };
+    }
+
+    // Stage 1: W * k1 = f0 + dt * d * ft
+    for (let i: isize = 0; i < n; i += 1) {
+      rhs[i] = f0[i] + dH * ft[i];
+    }
+    luBackSub(w, piv, rhs, k1, n);
+
+    // Stage 2: F1 = f(t + 0.5*dt, y + 0.5*dt*k1), k2 = k1 + W^-1 * (F1 - k1)
+    let halfDt = 0.5 * dt;
+    for (let i: isize = 0; i < n; i += 1) {
+      yTmp[i] = y[i] + halfDt * k1[i];
+    }
+    f(t + halfDt, yTmp, fTmp);
+    for (let i: isize = 0; i < n; i += 1) {
+      rhs[i] = fTmp[i] - k1[i];
+    }
+    luBackSub(w, piv, rhs, k2, n);
+    for (let i: isize = 0; i < n; i += 1) {
+      k2[i] = k1[i] + k2[i];
+      yTmp[i] = y[i] + dt * k2[i]; // 2nd-order candidate y_new
+    }
+
+    // Stage 3: F2 = f(t + dt, y_new) (stored temporarily in k3),
+    // W * k3 = F2 - e32 * (k2 - F1) - 2 * (k1 - f0) + dt * d * ft
+    f(t + dt, yTmp, k3);
+    for (let i: isize = 0; i < n; i += 1) {
+      rhs[i] = k3[i] - ROS_E32 * (k2[i] - fTmp[i]) - 2.0 * (k1[i] - f0[i]) + dH * ft[i];
+    }
+    luBackSub(w, piv, rhs, k3, n);
+
+    // Embedded 3rd-order error estimate: err = (dt / 6) * (k1 - 2 * k2 + k3).
+    let sixthDt = dt / 6.0;
+    let errSumSq = 0.0;
+    let stateFinite = true;
+    for (let i: isize = 0; i < n; i += 1) {
+      if (!isFiniteOde(yTmp[i]) || !isFiniteOde(k1[i]) || !isFiniteOde(k2[i]) || !isFiniteOde(k3[i])) {
+        stateFinite = false;
+        break;
+      }
+      let err = sixthDt * (k1[i] - 2.0 * k2[i] + k3[i]);
+      let scale = atol + rtol * max(abs(y[i]), abs(yTmp[i]));
+      let ratio = err / scale;
+      errSumSq += ratio * ratio;
+    }
+
+    let errNorm = sqrt(errSumSq / (n as f64));
+    let valid = stateFinite && isFiniteOde(errNorm);
+    let accepted = valid && errNorm <= 1.0;
+
+    let factor = MIN_SCALE;
+    if (valid) {
+      if (errNorm == 0.0) {
+        factor = MAX_SCALE;
+      } else {
+        let raw = SAFETY * pow(errNorm, -1.0 / 3.0);
+        factor = min(MAX_SCALE, max(MIN_SCALE, raw));
+      }
+    }
+
+    if (accepted) {
+      for (let i: isize = 0; i < n; i += 1) {
+        yOut[i] = yTmp[i];
+      }
+      return OdeStepResult { tNext: t + dt, dtNext: dt * factor, errNorm: errNorm, accepted: true };
+    }
+    return OdeStepResult { tNext: t, dtNext: dt * factor, errNorm: errNorm, accepted: false };
   }
-  return OdeStepResult { tNext: t, dtNext: dt * factor, errNorm: errNorm, accepted: false };
 }
 
 // In-place adaptive L-stable stiff Rosenbrock-23 (ode23s) integrator from `t0` to `tEnd`.
@@ -532,9 +542,11 @@ export function rosenbrock23Integrate(
   ) {
     return OdeIntegrateResult { tEnd: t0, steps: 0, rejected: 0, converged: false };
   }
-  for (let i: isize = 0; i < n; i += 1) {
-    if (!isFiniteOde(y[i])) {
-      return OdeIntegrateResult { tEnd: t0, steps: 0, rejected: 0, converged: false };
+  unsafe {
+    for (let i: isize = 0; i < n; i += 1) {
+      if (!isFiniteOde(y[i])) {
+        return OdeIntegrateResult { tEnd: t0, steps: 0, rejected: 0, converged: false };
+      }
     }
   }
   if (t0 == tEnd) {

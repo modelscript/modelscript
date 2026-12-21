@@ -10,6 +10,12 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { parseF64, parseI64 } from "@modelscript/std/text/parse";
 
+function byteAt(data: u8*, idx: isize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 const MAX_YAML_DEPTH: i32 = 64;
 
 export enum YamlKind {
@@ -197,7 +203,7 @@ function stripYamlComment(s: String): String {
   let inDouble = false;
   let i: isize = 0;
   while (i < s.len) {
-    let c = s.data[i];
+    let c = byteAt(s.data, i);
     if (inDouble) {
       if (c == 92u8 && i + 1 < s.len) {
         i += 2;
@@ -209,7 +215,7 @@ function stripYamlComment(s: String): String {
     }
     if (inSingle) {
       if (c == 39u8) {
-        if (i + 1 < s.len && s.data[i + 1] == 39u8) {
+        if (i + 1 < s.len && byteAt(s.data, i + 1) == 39u8) {
           i += 2;
           continue;
         }
@@ -223,7 +229,7 @@ function stripYamlComment(s: String): String {
     } else if (c == 39u8) {
       inSingle = true;
     } else if (c == 35u8) {
-      if (i == 0 || isWs(s.data[i - 1])) {
+      if (i == 0 || isWs(byteAt(s.data, i - 1))) {
         return s.slice(0, i).trimEnd();
       }
     }
@@ -237,7 +243,7 @@ function parseDoubleQuoted(raw: String, lineNum: i32): String throws Error {
   let i: isize = 1;
   let closed = false;
   while (i < raw.len) {
-    let c = raw.data[i];
+    let c = byteAt(raw.data, i);
     if (c == 34u8) {
       i += 1;
       closed = true;
@@ -246,7 +252,7 @@ function parseDoubleQuoted(raw: String, lineNum: i32): String throws Error {
     if (c == 92u8) {
       i += 1;
       if (i >= raw.len) throw yamlErr(lineNum, "yaml: unterminated escape sequence" as u8*);
-      let esc = raw.data[i];
+      let esc = byteAt(raw.data, i);
       i += 1;
       if (esc == 34u8) buf.writeByte(34);
       else if (esc == 92u8) buf.writeByte(92);
@@ -262,7 +268,7 @@ function parseDoubleQuoted(raw: String, lineNum: i32): String throws Error {
     }
   }
   if (!closed) throw yamlErr(lineNum, "yaml: unterminated double-quoted string" as u8*);
-  while (i < raw.len && isWs(raw.data[i])) i += 1;
+  while (i < raw.len && isWs(byteAt(raw.data, i))) i += 1;
   if (i < raw.len) throw yamlErr(lineNum, "yaml: unexpected trailing characters after quoted string" as u8*);
   return buf.toView();
 }
@@ -272,9 +278,9 @@ function parseSingleQuoted(raw: String, lineNum: i32): String throws Error {
   let i: isize = 1;
   let closed = false;
   while (i < raw.len) {
-    let c = raw.data[i];
+    let c = byteAt(raw.data, i);
     if (c == 39u8) {
-      if (i + 1 < raw.len && raw.data[i + 1] == 39u8) {
+      if (i + 1 < raw.len && byteAt(raw.data, i + 1) == 39u8) {
         buf.writeByte(39);
         i += 2;
         continue;
@@ -287,7 +293,7 @@ function parseSingleQuoted(raw: String, lineNum: i32): String throws Error {
     i += 1;
   }
   if (!closed) throw yamlErr(lineNum, "yaml: unterminated single-quoted string" as u8*);
-  while (i < raw.len && isWs(raw.data[i])) i += 1;
+  while (i < raw.len && isWs(byteAt(raw.data, i))) i += 1;
   if (i < raw.len) throw yamlErr(lineNum, "yaml: unexpected trailing characters after quoted string" as u8*);
   return buf.toView();
 }
@@ -295,12 +301,12 @@ function parseSingleQuoted(raw: String, lineNum: i32): String throws Error {
 function looksLikeInt(s: String): bool {
   if (s.len == 0) return false;
   let i: isize = 0;
-  if (s.data[0] == 45u8 || s.data[0] == 43u8) {
+  if (byteAt(s.data, 0) == 45u8 || byteAt(s.data, 0) == 43u8) {
     i = 1;
     if (i >= s.len) return false;
   }
   while (i < s.len) {
-    if (!isDigit(s.data[i])) return false;
+    if (!isDigit(byteAt(s.data, i))) return false;
     i += 1;
   }
   return true;
@@ -309,14 +315,14 @@ function looksLikeInt(s: String): bool {
 function looksLikeFloat(s: String): bool {
   if (s.len == 0) return false;
   let i: isize = 0;
-  if (s.data[0] == 45u8 || s.data[0] == 43u8) {
+  if (byteAt(s.data, 0) == 45u8 || byteAt(s.data, 0) == 43u8) {
     i = 1;
     if (i >= s.len) return false;
   }
   let sawDigit = false;
   let sawDotOrExp = false;
   while (i < s.len) {
-    let c = s.data[i];
+    let c = byteAt(s.data, i);
     if (isDigit(c)) {
       sawDigit = true;
       i += 1;
@@ -326,8 +332,8 @@ function looksLikeFloat(s: String): bool {
     } else if ((c == 101u8 || c == 69u8) && sawDigit) {
       sawDotOrExp = true;
       i += 1;
-      if (i < s.len && (s.data[i] == 45u8 || s.data[i] == 43u8)) i += 1;
-      if (i >= s.len || !isDigit(s.data[i])) return false;
+      if (i < s.len && (byteAt(s.data, i) == 45u8 || byteAt(s.data, i) == 43u8)) i += 1;
+      if (i >= s.len || !isDigit(byteAt(s.data, i))) return false;
     } else {
       return false;
     }
@@ -342,7 +348,7 @@ function equalsCstr(s: String, cstr: u8*): bool {
 function parseScalar(raw: String, lineNum: i32): YamlValue throws Error {
   let s = raw.trim();
   if (s.len == 0) return YamlValue.nullVal();
-  let first = s.data[0];
+  let first = byteAt(s.data, 0);
   if (first == 34u8) {
     return YamlValue.fromStr(parseDoubleQuoted(s, lineNum));
   }
@@ -393,11 +399,11 @@ function parseScalar(raw: String, lineNum: i32): YamlValue throws Error {
 function findMappingColon(s: String): isize {
   if (s.len == 0) return -1;
   let i: isize = 0;
-  let first = s.data[0];
+  let first = byteAt(s.data, 0);
   if (first == 34u8) {
     i = 1;
     while (i < s.len) {
-      let c = s.data[i];
+      let c = byteAt(s.data, i);
       if (c == 92u8 && i + 1 < s.len) {
         i += 2;
         continue;
@@ -408,17 +414,17 @@ function findMappingColon(s: String): isize {
       }
       i += 1;
     }
-    while (i < s.len && isWs(s.data[i])) i += 1;
-    if (i < s.len && s.data[i] == 58u8) {
-      if (i + 1 == s.len || isWs(s.data[i + 1])) return i;
+    while (i < s.len && isWs(byteAt(s.data, i))) i += 1;
+    if (i < s.len && byteAt(s.data, i) == 58u8) {
+      if (i + 1 == s.len || isWs(byteAt(s.data, i + 1))) return i;
     }
     return -1;
   }
   if (first == 39u8) {
     i = 1;
     while (i < s.len) {
-      if (s.data[i] == 39u8) {
-        if (i + 1 < s.len && s.data[i + 1] == 39u8) {
+      if (byteAt(s.data, i) == 39u8) {
+        if (i + 1 < s.len && byteAt(s.data, i + 1) == 39u8) {
           i += 2;
           continue;
         }
@@ -427,17 +433,17 @@ function findMappingColon(s: String): isize {
       }
       i += 1;
     }
-    while (i < s.len && isWs(s.data[i])) i += 1;
-    if (i < s.len && s.data[i] == 58u8) {
-      if (i + 1 == s.len || isWs(s.data[i + 1])) return i;
+    while (i < s.len && isWs(byteAt(s.data, i))) i += 1;
+    if (i < s.len && byteAt(s.data, i) == 58u8) {
+      if (i + 1 == s.len || isWs(byteAt(s.data, i + 1))) return i;
     }
     return -1;
   }
   if (first == 91u8 || first == 123u8) return -1;
   while (i < s.len) {
-    let c = s.data[i];
+    let c = byteAt(s.data, i);
     if (c == 58u8) {
-      if (i + 1 == s.len || isWs(s.data[i + 1])) return i;
+      if (i + 1 == s.len || isWs(byteAt(s.data, i + 1))) return i;
     }
     i += 1;
   }
@@ -447,21 +453,21 @@ function findMappingColon(s: String): isize {
 function unquoteKey(rawKey: String, lineNum: i32): String throws Error {
   let k = rawKey.trim();
   if (k.len == 0) throw yamlErr(lineNum, "yaml: empty mapping key" as u8*);
-  if (k.data[0] == 34u8) return parseDoubleQuoted(k, lineNum);
-  if (k.data[0] == 39u8) return parseSingleQuoted(k, lineNum);
+  if (byteAt(k.data, 0) == 34u8) return parseDoubleQuoted(k, lineNum);
+  if (byteAt(k.data, 0) == 39u8) return parseSingleQuoted(k, lineNum);
   return k;
 }
 
 function isSeqMarker(s: String): bool {
-  if (s.len == 1 && s.data[0] == 45u8) return true;
-  if (s.len >= 2 && s.data[0] == 45u8 && isWs(s.data[1])) return true;
+  if (s.len == 1 && byteAt(s.data, 0) == 45u8) return true;
+  if (s.len >= 2 && byteAt(s.data, 0) == 45u8 && isWs(byteAt(s.data, 1))) return true;
   return false;
 }
 
 function parseFlowValue(raw: String, lineNum: i32, depth: i32): YamlValue throws Error {
   if (depth > MAX_YAML_DEPTH) throw yamlErr(lineNum, "yaml: nesting depth exceeded" as u8*);
   let s = raw.trim();
-  if (s.len >= 2 && s.data[0] == 91u8 && s.data[s.len - 1] == 93u8) {
+  if (s.len >= 2 && byteAt(s.data, 0) == 91u8 && byteAt(s.data, s.len - 1) == 93u8) {
     let seq = YamlValue.newSeq();
     let inner = s.slice(1, s.len - 1).trim();
     if (inner.len == 0) return seq;
@@ -472,7 +478,7 @@ function parseFlowValue(raw: String, lineNum: i32, depth: i32): YamlValue throws
     let nest: i32 = 0;
     while (i <= inner.len) {
       let atEnd = i == inner.len;
-      let c = 0u8 if atEnd else inner.data[i];
+      let c = 0u8 if atEnd else byteAt(inner.data, i);
       if (!atEnd && inDouble) {
         if (c == 92u8 && i + 1 < inner.len) { i += 2; continue; }
         if (c == 34u8) inDouble = false;
@@ -481,7 +487,7 @@ function parseFlowValue(raw: String, lineNum: i32, depth: i32): YamlValue throws
       }
       if (!atEnd && inSingle) {
         if (c == 39u8) {
-          if (i + 1 < inner.len && inner.data[i + 1] == 39u8) { i += 2; continue; }
+          if (i + 1 < inner.len && byteAt(inner.data, i + 1) == 39u8) { i += 2; continue; }
           inSingle = false;
         }
         i += 1;
@@ -503,7 +509,7 @@ function parseFlowValue(raw: String, lineNum: i32, depth: i32): YamlValue throws
     }
     return seq;
   }
-  if (s.len >= 2 && s.data[0] == 123u8 && s.data[s.len - 1] == 125u8) {
+  if (s.len >= 2 && byteAt(s.data, 0) == 123u8 && byteAt(s.data, s.len - 1) == 125u8) {
     let map = YamlValue.newMap();
     let inner = s.slice(1, s.len - 1).trim();
     if (inner.len == 0) return map;
@@ -514,7 +520,7 @@ function parseFlowValue(raw: String, lineNum: i32, depth: i32): YamlValue throws
     let nest: i32 = 0;
     while (i <= inner.len) {
       let atEnd = i == inner.len;
-      let c = 0u8 if atEnd else inner.data[i];
+      let c = 0u8 if atEnd else byteAt(inner.data, i);
       if (!atEnd && inDouble) {
         if (c == 92u8 && i + 1 < inner.len) { i += 2; continue; }
         if (c == 34u8) inDouble = false;
@@ -523,7 +529,7 @@ function parseFlowValue(raw: String, lineNum: i32, depth: i32): YamlValue throws
       }
       if (!atEnd && inSingle) {
         if (c == 39u8) {
-          if (i + 1 < inner.len && inner.data[i + 1] == 39u8) { i += 2; continue; }
+          if (i + 1 < inner.len && byteAt(inner.data, i + 1) == 39u8) { i += 2; continue; }
           inSingle = false;
         }
         i += 1;
@@ -601,7 +607,7 @@ class YamlParser {
       let after = line.content.slice(1, line.content.len);
       let wsCount: i32 = 0;
       let start: isize = 0;
-      while (start < after.len && isWs(after.data[start])) {
+      while (start < after.len && isWs(byteAt(after.data, start))) {
         start += 1;
         wsCount += 1;
       }
@@ -722,14 +728,14 @@ export function parseYaml(text: String): YamlValue throws Error {
   while (pos < len) {
     lineNum += 1;
     let lineStart = pos;
-    while (pos < len && data[pos] != 10u8 && data[pos] != 13u8) {
+    while (pos < len && byteAt(data, pos) != 10u8 && byteAt(data, pos) != 13u8) {
       pos += 1;
     }
     let lineEnd = pos;
-    if (pos < len && data[pos] == 13u8) {
+    if (pos < len && byteAt(data, pos) == 13u8) {
       pos += 1;
-      if (pos < len && data[pos] == 10u8) pos += 1;
-    } else if (pos < len && data[pos] == 10u8) {
+      if (pos < len && byteAt(data, pos) == 10u8) pos += 1;
+    } else if (pos < len && byteAt(data, pos) == 10u8) {
       pos += 1;
     }
 
@@ -737,7 +743,7 @@ export function parseYaml(text: String): YamlValue throws Error {
     let indent: i32 = 0;
     let i: isize = 0;
     while (i < rawLine.len) {
-      let c = rawLine.data[i];
+      let c = byteAt(rawLine.data, i);
       if (c == 32u8) {
         indent += 1;
         i += 1;

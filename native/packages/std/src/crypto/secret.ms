@@ -18,7 +18,10 @@ export class SecretBytes {
 
   static fromBytes(src: u8*, len: isize): SecretBytes {
     let n = len if len > 0 else 0;
-    let buf = alloc((n if n > 0 else 1) as usize) as u8*;
+    let buf: u8* = 0 as u8*;
+    unsafe {
+      buf = alloc((n if n > 0 else 1) as usize) as u8*;
+    }
     if (n > 0 && (src as usize) != 0) copyBytes(buf as usize, src as usize, n as usize);
     return new SecretBytes(buf, n);
   }

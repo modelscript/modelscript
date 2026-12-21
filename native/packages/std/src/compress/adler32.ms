@@ -28,7 +28,9 @@ export class Adler32 {
       let chunkEnd = pos + 5552;
       if (chunkEnd > len) chunkEnd = len;
       while (pos < chunkEnd) {
-        a = a + (data[pos] as u32);
+        unsafe {
+          a = a + (data[pos] as u32);
+        }
         b = b + a;
         pos += 1;
       }

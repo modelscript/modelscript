@@ -9,7 +9,10 @@ import { memZeroize } from "./subtle";
 const HKDF_MAX_OUTPUT: isize = 255 * SHA256_DIGEST_SIZE;
 
 function precomputeHmacPads(key: u8*, keyLen: isize, ipad: u8*, opad: u8*): void {
-  let keyBlock = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+  let keyBlock: u8* = 0 as u8*;
+  unsafe {
+    keyBlock = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+  }
   zeroBytes(keyBlock as usize, SHA256_BLOCK_SIZE as usize);
 
   if (keyLen > SHA256_BLOCK_SIZE) {
@@ -18,9 +21,11 @@ function precomputeHmacPads(key: u8*, keyLen: isize, ipad: u8*, opad: u8*): void
     copyBytes(keyBlock as usize, key as usize, keyLen as usize);
   }
 
-  for (let i: isize = 0; i < SHA256_BLOCK_SIZE; i += 1) {
-    ipad[i] = keyBlock[i] ^ 0x36u8;
-    opad[i] = keyBlock[i] ^ 0x5cu8;
+  unsafe {
+    for (let i: isize = 0; i < SHA256_BLOCK_SIZE; i += 1) {
+      ipad[i] = keyBlock[i] ^ 0x36u8;
+      opad[i] = keyBlock[i] ^ 0x5cu8;
+    }
   }
   memZeroize(keyBlock, SHA256_BLOCK_SIZE);
 }
@@ -36,7 +41,10 @@ export class HkdfSha256 {
     prkOut: u8*
   ): void {
     if (saltLen <= 0 || (salt as usize) == 0) {
-      let zeroSalt = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+      let zeroSalt: u8* = 0 as u8*;
+      unsafe {
+        zeroSalt = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+      }
       zeroBytes(zeroSalt as usize, SHA256_DIGEST_SIZE as usize);
       hmacSha256(zeroSalt, SHA256_DIGEST_SIZE, ikm, ikmLen, prkOut);
       return;
@@ -58,11 +66,18 @@ export class HkdfSha256 {
     if (okmLen == 0) return true;
     if ((okmOut as usize) == 0) return false;
 
-    let ipad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
-    let opad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
-    let innerDigest = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
-    let tBlock = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
-    let ctrBuf = alloc(1) as u8*;
+    let ipad: u8* = 0 as u8*;
+    let opad: u8* = 0 as u8*;
+    let innerDigest: u8* = 0 as u8*;
+    let tBlock: u8* = 0 as u8*;
+    let ctrBuf: u8* = 0 as u8*;
+    unsafe {
+      ipad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+      opad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+      innerDigest = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+      tBlock = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+      ctrBuf = alloc(1) as u8*;
+    }
     precomputeHmacPads(prk, prkLen, ipad, opad);
 
     let inner = new Sha256();
@@ -72,7 +87,9 @@ export class HkdfSha256 {
     let hasPrev = false;
 
     for (let b: isize = 1; b <= blocks; b += 1) {
-      ctrBuf[0] = b as u8;
+      unsafe {
+        ctrBuf[0] = b as u8;
+      }
 
       inner.reset();
       inner.update(ipad, SHA256_BLOCK_SIZE);
@@ -116,7 +133,10 @@ export class HkdfSha256 {
     okmLen: isize
   ): bool {
     if (okmLen < 0 || okmLen > HKDF_MAX_OUTPUT) return false;
-    let prk = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+    let prk: u8* = 0 as u8*;
+    unsafe {
+      prk = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+    }
     HkdfSha256.extract(salt, saltLen, ikm, ikmLen, prk);
     let ok = HkdfSha256.expand(prk, SHA256_DIGEST_SIZE, info, infoLen, okmOut, okmLen);
     memZeroize(prk, SHA256_DIGEST_SIZE);
@@ -178,12 +198,20 @@ export function pbkdf2HmacSha256(
   let blocksU64: u64 = ((dkLen as u64) + (31 as u64)) / (32 as u64);
   if (blocksU64 > maxBlocks) return false;
 
-  let ipad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
-  let opad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
-  let innerDigest = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
-  let uBlock = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
-  let tBlock = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
-  let ctrBuf = alloc(4) as u8*;
+  let ipad: u8* = 0 as u8*;
+  let opad: u8* = 0 as u8*;
+  let innerDigest: u8* = 0 as u8*;
+  let uBlock: u8* = 0 as u8*;
+  let tBlock: u8* = 0 as u8*;
+  let ctrBuf: u8* = 0 as u8*;
+  unsafe {
+    ipad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+    opad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+    innerDigest = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+    uBlock = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+    tBlock = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+    ctrBuf = alloc(4) as u8*;
+  }
   precomputeHmacPads(password, passwordLen, ipad, opad);
 
   let inner = new Sha256();
@@ -192,10 +220,12 @@ export function pbkdf2HmacSha256(
   let blocks = blocksU64 as u32;
 
   for (let b: u32 = 1 as u32; b <= blocks; b = b + (1 as u32)) {
-    ctrBuf[0] = ((b >> (24 as u32)) & (0xff as u32)) as u8;
-    ctrBuf[1] = ((b >> (16 as u32)) & (0xff as u32)) as u8;
-    ctrBuf[2] = ((b >> (8 as u32)) & (0xff as u32)) as u8;
-    ctrBuf[3] = (b & (0xff as u32)) as u8;
+    unsafe {
+      ctrBuf[0] = ((b >> (24 as u32)) & (0xff as u32)) as u8;
+      ctrBuf[1] = ((b >> (16 as u32)) & (0xff as u32)) as u8;
+      ctrBuf[2] = ((b >> (8 as u32)) & (0xff as u32)) as u8;
+      ctrBuf[3] = (b & (0xff as u32)) as u8;
+    }
 
     // U_1 = HMAC-SHA256(password, salt || INT_32_BE(b))
     inner.reset();
@@ -226,8 +256,10 @@ export function pbkdf2HmacSha256(
       outer.update(innerDigest, SHA256_DIGEST_SIZE);
       outer.finalize(uBlock);
 
-      for (let k: isize = 0; k < SHA256_DIGEST_SIZE; k += 1) {
-        tBlock[k] = tBlock[k] ^ uBlock[k];
+      unsafe {
+        for (let k: isize = 0; k < SHA256_DIGEST_SIZE; k += 1) {
+          tBlock[k] = tBlock[k] ^ uBlock[k];
+        }
       }
       j = j + (1 as u32);
     }

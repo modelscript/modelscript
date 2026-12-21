@@ -207,6 +207,12 @@ function alignCode(c: u8): i32 {
   return 0;
 }
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 // Grammar: [:] [[fill]align] [sign] [#] [0] [width] [.precision] [type]
 function parseFormatSpec(spec: String): FormatSpec {
   let hasFill = false;
@@ -222,20 +228,20 @@ function parseFormatSpec(spec: String): FormatSpec {
 
   let n = spec.len if spec.len > 0 else 0;
   let i: isize = 0;
-  if (i < n && spec.data[i] == 58u8) {
+  if (i < n && strByteAt(spec, i) == 58u8) {
     i += 1; // optional leading ':'
   }
-  if (i + 1 < n && isAlignChar(spec.data[i + 1])) {
+  if (i + 1 < n && isAlignChar(strByteAt(spec, i + 1))) {
     hasFill = true;
-    fill = spec.data[i];
-    align = alignCode(spec.data[i + 1]);
+    fill = strByteAt(spec, i);
+    align = alignCode(strByteAt(spec, i + 1));
     i += 2;
-  } else if (i < n && isAlignChar(spec.data[i])) {
-    align = alignCode(spec.data[i]);
+  } else if (i < n && isAlignChar(strByteAt(spec, i))) {
+    align = alignCode(strByteAt(spec, i));
     i += 1;
   }
   if (i < n) {
-    let sc = spec.data[i];
+    let sc = strByteAt(spec, i);
     if (sc == 43u8) {
       sign = 1; // '+'
       i += 1;
@@ -247,28 +253,28 @@ function parseFormatSpec(spec: String): FormatSpec {
       i += 1;
     }
   }
-  if (i < n && spec.data[i] == 35u8) {
+  if (i < n && strByteAt(spec, i) == 35u8) {
     altForm = true; // '#'
     i += 1;
   }
-  if (i < n && spec.data[i] == 48u8) {
+  if (i < n && strByteAt(spec, i) == 48u8) {
     zeroPad = true;
     i += 1;
   }
-  while (i < n && spec.data[i] >= 48u8 && spec.data[i] <= 57u8) {
-    width = width * 10 + ((spec.data[i] - 48u8) as isize);
+  while (i < n && strByteAt(spec, i) >= 48u8 && strByteAt(spec, i) <= 57u8) {
+    width = width * 10 + ((strByteAt(spec, i) - 48u8) as isize);
     i += 1;
   }
-  if (i < n && spec.data[i] == 46u8) {
+  if (i < n && strByteAt(spec, i) == 46u8) {
     hasPrecision = true;
     i += 1;
-    while (i < n && spec.data[i] >= 48u8 && spec.data[i] <= 57u8) {
-      precision = precision * 10 + ((spec.data[i] - 48u8) as i32);
+    while (i < n && strByteAt(spec, i) >= 48u8 && strByteAt(spec, i) <= 57u8) {
+      precision = precision * 10 + ((strByteAt(spec, i) - 48u8) as i32);
       i += 1;
     }
   }
   if (i < n) {
-    kind = spec.data[i];
+    kind = strByteAt(spec, i);
   }
   return FormatSpec {
     hasFill: hasFill,

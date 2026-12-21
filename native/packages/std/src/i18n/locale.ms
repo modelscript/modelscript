@@ -3,6 +3,12 @@
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 function isAsciiLetter(b: i32): bool {
   return (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
 }
@@ -14,7 +20,7 @@ function isAsciiDigit(b: i32): bool {
 function allAsciiLetters(s: String): bool {
   if (s.len <= 0) return false;
   for (let i: isize = 0; i < s.len; i += 1) {
-    if (!isAsciiLetter(s.data[i] as i32)) return false;
+    if (!isAsciiLetter(strByteAt(s, i) as i32)) return false;
   }
   return true;
 }
@@ -22,7 +28,7 @@ function allAsciiLetters(s: String): bool {
 function allAsciiDigits(s: String): bool {
   if (s.len <= 0) return false;
   for (let i: isize = 0; i < s.len; i += 1) {
-    if (!isAsciiDigit(s.data[i] as i32)) return false;
+    if (!isAsciiDigit(strByteAt(s, i) as i32)) return false;
   }
   return true;
 }
@@ -41,7 +47,7 @@ function toLowerCopy(s: String): String {
   if (s.len <= 0) return String.new(0, 0);
   let buf = new ByteBuffer(s.len);
   for (let i: isize = 0; i < s.len; i += 1) {
-    buf.writeByte(asciiLowerByte(s.data[i] as i32));
+    buf.writeByte(asciiLowerByte(strByteAt(s, i) as i32));
   }
   return buf.toView();
 }
@@ -50,7 +56,7 @@ function toUpperCopy(s: String): String {
   if (s.len <= 0) return String.new(0, 0);
   let buf = new ByteBuffer(s.len);
   for (let i: isize = 0; i < s.len; i += 1) {
-    buf.writeByte(asciiUpperByte(s.data[i] as i32));
+    buf.writeByte(asciiUpperByte(strByteAt(s, i) as i32));
   }
   return buf.toView();
 }
@@ -59,7 +65,7 @@ function toTitleCopy(s: String): String {
   if (s.len <= 0) return String.new(0, 0);
   let buf = new ByteBuffer(s.len);
   for (let i: isize = 0; i < s.len; i += 1) {
-    let b = s.data[i] as i32;
+    let b = strByteAt(s, i) as i32;
     buf.writeByte(asciiUpperByte(b) if i == 0 else asciiLowerByte(b));
   }
   return buf.toView();
@@ -85,7 +91,7 @@ export struct Locale {
     let partIndex = 0;
     while (pos <= trimmed.len) {
       let start = pos;
-      while (pos < trimmed.len && trimmed.data[pos] != 45u8 && trimmed.data[pos] != 95u8) {
+      while (pos < trimmed.len && strByteAt(trimmed, pos) != 45u8 && strByteAt(trimmed, pos) != 95u8) {
         pos += 1;
       }
       let part = trimmed.slice(start, pos);

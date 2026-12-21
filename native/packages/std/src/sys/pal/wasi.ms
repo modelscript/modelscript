@@ -85,17 +85,19 @@ const RIGHT_SET_SIZE: i32 = 4194304;
 
 // Writes the whole range, retrying partial writes. Returns bytes written or `-errno`.
 export function writeDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
-  let iov = SCRATCH_IOVEC as i32*;
-  let count = SCRATCH_COUNT as i32*;
   let written: usize = 0;
-  while (written < len) {
-    iov[0] = (ptr + written) as i32;
-    iov[1] = (len - written) as i32;
-    let err = wasiFdWrite(descriptor, SCRATCH_IOVEC, 1, SCRATCH_COUNT);
-    if (err != 0) return -err;
-    let n = count[0];
-    if (n <= 0) break;
-    written += n as usize;
+  unsafe {
+    let iov = SCRATCH_IOVEC as i32*;
+    let count = SCRATCH_COUNT as i32*;
+    while (written < len) {
+      iov[0] = (ptr + written) as i32;
+      iov[1] = (len - written) as i32;
+      let err = wasiFdWrite(descriptor, SCRATCH_IOVEC, 1, SCRATCH_COUNT);
+      if (err != 0) return -err;
+      let n = count[0];
+      if (n <= 0) break;
+      written += n as usize;
+    }
   }
   return written as i32;
 }
@@ -103,16 +105,20 @@ export function writeDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
 // Reads at most `len` bytes with a single call. Returns bytes read (0 = end of stream) or `-errno`.
 export function readDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
   if (len == 0) return 0;
-  let iov = SCRATCH_IOVEC as i32*;
-  iov[0] = ptr as i32;
-  iov[1] = len as i32;
-  let err = wasiFdRead(descriptor, SCRATCH_IOVEC, 1, SCRATCH_COUNT);
-  if (err != 0) return -err;
-  return (SCRATCH_COUNT as i32*)[0];
+  unsafe {
+    let iov = SCRATCH_IOVEC as i32*;
+    iov[0] = ptr as i32;
+    iov[1] = len as i32;
+    let err = wasiFdRead(descriptor, SCRATCH_IOVEC, 1, SCRATCH_COUNT);
+    if (err != 0) return -err;
+    return (SCRATCH_COUNT as i32*)[0];
+  }
 }
 
 export function closeDescriptor(descriptor: i32): i32 {
-  return -wasiFdClose(descriptor);
+  unsafe {
+    return -wasiFdClose(descriptor);
+  }
 }
 
 // Opens `path` relative to the preopened directory. Returns a descriptor or `-errno`.
@@ -132,19 +138,21 @@ export function openPath(pathPtr: usize, pathLen: usize, flags: i32): i32 {
     oflags = oflags | 2;
     rights = rights | RIGHT_FD_READDIR;
   }
-  let err = wasiPathOpen(
-    PREOPEN_DIRECTORY_DESCRIPTOR,
-    LOOKUPFLAGS_SYMLINK_FOLLOW,
-    pathPtr,
-    pathLen as i32,
-    oflags,
-    rights as i64,
-    0 as i64,
-    fdflags,
-    SCRATCH_DESCRIPTOR
-  );
-  if (err != 0) return -err;
-  return (SCRATCH_DESCRIPTOR as i32*)[0];
+  unsafe {
+    let err = wasiPathOpen(
+      PREOPEN_DIRECTORY_DESCRIPTOR,
+      LOOKUPFLAGS_SYMLINK_FOLLOW,
+      pathPtr,
+      pathLen as i32,
+      oflags,
+      rights as i64,
+      0 as i64,
+      fdflags,
+      SCRATCH_DESCRIPTOR
+    );
+    if (err != 0) return -err;
+    return (SCRATCH_DESCRIPTOR as i32*)[0];
+  }
 }
 
 export function writeStdout(ptr: usize, len: usize): i32 {
@@ -171,19 +179,25 @@ function reserveArgumentBuffer(bytes: usize): usize {
 
 // Number of program arguments, excluding the program name.
 export function countArguments(): i32 {
-  let sizes = SCRATCH_SIZES as i32*;
-  if (wasiArgsSizesGet(SCRATCH_SIZES, SCRATCH_SIZES + 4) != 0) return 0;
-  let argc = sizes[0];
-  return (argc - 1) if argc > 0 else 0;
+  unsafe {
+    let sizes = SCRATCH_SIZES as i32*;
+    if (wasiArgsSizesGet(SCRATCH_SIZES, SCRATCH_SIZES + 4) != 0) return 0;
+    let argc = sizes[0];
+    return (argc - 1) if argc > 0 else 0;
+  }
 }
 
 // Copies argument `index` (0 = first after the program name) into `outPtr`, NUL-terminated when it fits.
 // Returns the number of bytes copied (excluding the terminator), or 0 if absent.
 export function copyArgument(index: i32, outPtr: usize, maxLen: usize): i32 {
-  let sizes = SCRATCH_SIZES as i32*;
-  if (wasiArgsSizesGet(SCRATCH_SIZES, SCRATCH_SIZES + 4) != 0) return 0;
-  let argc = sizes[0];
-  let bufSize = sizes[1];
+  let argc: i32 = 0;
+  let bufSize: i32 = 0;
+  unsafe {
+    let sizes = SCRATCH_SIZES as i32*;
+    if (wasiArgsSizesGet(SCRATCH_SIZES, SCRATCH_SIZES + 4) != 0) return 0;
+    argc = sizes[0];
+    bufSize = sizes[1];
+  }
   if (index < 0 || index >= argc - 1) return 0;
   let target = index + 1;
   let argvBytes = (argc as usize) * 4;
@@ -191,18 +205,22 @@ export function copyArgument(index: i32, outPtr: usize, maxLen: usize): i32 {
   if (base == 0) return 0;
   let argv = base;
   let argvBuf = base + argvBytes;
-  if (wasiArgsGet(argv, argvBuf) != 0) return 0;
-  let src = ((argv as i32*)[target]) as usize as u8*;
-  let dst = outPtr as u8*;
-  let n: usize = 0;
-  while (n < maxLen && src[n] != 0u8) {
-    dst[n] = src[n];
-    n += 1;
+  unsafe {
+    if (wasiArgsGet(argv, argvBuf) != 0) return 0;
+    let src = ((argv as i32*)[target]) as usize as u8*;
+    let dst = outPtr as u8*;
+    let n: usize = 0;
+    while (n < maxLen && src[n] != 0u8) {
+      dst[n] = src[n];
+      n += 1;
+    }
+    if (n < maxLen) dst[n] = 0u8;
+    return n as i32;
   }
-  if (n < maxLen) dst[n] = 0u8;
-  return n as i32;
 }
 
 export function exitProcess(code: i32): void {
-  wasiProcExit(code);
+  unsafe {
+    wasiProcExit(code);
+  }
 }

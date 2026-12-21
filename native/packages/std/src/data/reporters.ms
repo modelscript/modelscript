@@ -44,13 +44,18 @@ function hexLowerByte(n: i32): u8 {
   return (48 + d if d < 10 else 87 + d) as u8;
 }
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 function writeJsonStr(b: ByteBuffer, s: String): void {
   b.writeByte('"' as u8);
   if (s.isValid() && s.len > 0) {
-    let data = s.data;
     let n = s.len;
     for (let i: isize = 0; i < n; i += 1) {
-      let c = data[i] as i32;
+      let c = strByteAt(s, i) as i32;
       if (c == 34) { b.writeByte(92); b.writeByte(34); }
       else if (c == 92) { b.writeByte(92); b.writeByte(92); }
       else if (c == 8) { b.writeByte(92); b.writeByte(98); }
@@ -72,10 +77,9 @@ function writeJsonStr(b: ByteBuffer, s: String): void {
 
 function writeXmlEscaped(b: ByteBuffer, s: String): void {
   if (!s.isValid() || s.len <= 0) return;
-  let data = s.data;
   let n = s.len;
   for (let i: isize = 0; i < n; i += 1) {
-    let c = data[i] as i32;
+    let c = strByteAt(s, i) as i32;
     if (c == '&') b.writeString("&amp;" as u8*);
     else if (c == '<') b.writeString("&lt;" as u8*);
     else if (c == '>') b.writeString("&gt;" as u8*);

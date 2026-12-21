@@ -13,7 +13,9 @@ export function memZeroize(ptr: u8*, len: isize): void {
   if ((ptr as usize) == 0 || len <= 0) return;
   let i: isize = 0;
   while (i < len) {
-    volatileStore<u8>(ptr + i, 0 as u8);
+    unsafe {
+      volatileStore<u8>(ptr + i, 0 as u8);
+    }
     i += 1;
   }
 }
@@ -21,7 +23,11 @@ export function memZeroize(ptr: u8*, len: isize): void {
 // Volatile-safe zeroization barrier so dead-store elimination cannot erase secret wiping.
 export function secureZeroBytes(dst: usize, len: usize): void {
   if (dst == 0 || len == 0) return;
-  memZeroize(dst as u8*, len as isize);
+  let ptr: u8* = 0 as u8*;
+  unsafe {
+    ptr = dst as u8*;
+  }
+  memZeroize(ptr, len as isize);
 }
 
 // Constant-time byte comparison over `len` bytes.
@@ -30,8 +36,10 @@ export function constantTimeEqual(a: u8*, b: u8*, len: isize): bool {
   if (len == 0) return true;
   if ((a as usize) == 0 || (b as usize) == 0) return false;
   let diff: i32 = 0;
-  for (let i: isize = 0; i < len; i += 1) {
-    diff = diff | ((a[i] ^ b[i]) as i32);
+  unsafe {
+    for (let i: isize = 0; i < len; i += 1) {
+      diff = diff | ((a[i] ^ b[i]) as i32);
+    }
   }
   return diff == 0;
 }

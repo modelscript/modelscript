@@ -55,7 +55,9 @@ export class SpscRing<T> {
   constructor(initCap: isize) {
     let cap = nextPow2(initCap);
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
-    this.data = alloc(cap * esz) as T*;
+    unsafe {
+      this.data = alloc(cap * esz) as T*;
+    }
     this.cap = cap;
     this.mask = (cap - 1) as u32;
     atomicStore(&this.tail, 0, 0);
@@ -94,7 +96,9 @@ export class SpscRing<T> {
     let head = atomicLoad(&this.head, 0);
     if (((tail - head) as u32) >= (this.cap as u32)) return false;
     let slot = ((tail as u32) & this.mask) as isize;
-    this.data[slot] = val;
+    unsafe {
+      this.data[slot] = val;
+    }
     atomicStore(&this.tail, tail + 1, 0);
     return true;
   }
@@ -105,7 +109,10 @@ export class SpscRing<T> {
     let tail = atomicLoad(&this.tail, 0);
     if (head == tail) return null;
     let slot = ((head as u32) & this.mask) as isize;
-    let val = this.data[slot];
+    let val: T;
+    unsafe {
+      val = this.data[slot];
+    }
     atomicStore(&this.head, head + 1, 0);
     return val;
   }

@@ -76,7 +76,9 @@ function initBitSetHeap(b: BitSet, numBits: isize): BitSet {
   let w: u64* = 0 as u64*;
   if (wc > 0) {
     let bytes: usize = (wc * 8) as usize;
-    w = Heap.allocate(bytes) as u64*;
+    unsafe {
+      w = Heap.allocate(bytes) as u64*;
+    }
     zeroBytes(w as usize, bytes);
   }
   b.words = w;
@@ -103,7 +105,9 @@ export class BitSet {
     let cap: isize = numBits if numBits > 0 else 0;
     let wc: isize = (cap + 63) >> 6;
     if (wc > 0) {
-      this.words = alloc((wc * 8) as usize) as u64*;
+      unsafe {
+        this.words = alloc((wc * 8) as usize) as u64*;
+      }
     } else {
       this.words = 0 as u64*;
     }
@@ -134,7 +138,9 @@ export class BitSet {
     if (tail != 0 && this.wordCount > 0) {
       let mask: u64 = ((1 as u64) << (tail as u64)) - (1 as u64);
       let lastIdx: isize = this.wordCount - 1;
-      this.words[lastIdx] = this.words[lastIdx] & mask;
+      unsafe {
+        this.words[lastIdx] = this.words[lastIdx] & mask;
+      }
     }
   }
 
@@ -142,48 +148,62 @@ export class BitSet {
     if (bit < 0 || bit >= this.bitCapacity) return false;
     let wi = bit >> 6;
     let mask = (1 as u64) << ((bit & 63) as u64);
-    return (this.words[wi] & mask) != (0 as u64);
+    unsafe {
+      return (this.words[wi] & mask) != (0 as u64);
+    }
   }
 
   testUnchecked(bit: isize): bool {
     require bit >= 0 && bit < this.bitCapacity;
     let wi = bit >> 6;
     let mask = (1 as u64) << ((bit & 63) as u64);
-    return (this.words[wi] & mask) != (0 as u64);
+    unsafe {
+      return (this.words[wi] & mask) != (0 as u64);
+    }
   }
 
   set(bit: isize): void {
     if (bit < 0 || bit >= this.bitCapacity) return;
     let wi = bit >> 6;
     let mask = (1 as u64) << ((bit & 63) as u64);
-    this.words[wi] = this.words[wi] | mask;
+    unsafe {
+      this.words[wi] = this.words[wi] | mask;
+    }
   }
 
   setUnchecked(bit: isize): void {
     require bit >= 0 && bit < this.bitCapacity;
     let wi = bit >> 6;
     let mask = (1 as u64) << ((bit & 63) as u64);
-    this.words[wi] = this.words[wi] | mask;
+    unsafe {
+      this.words[wi] = this.words[wi] | mask;
+    }
   }
 
   clear(bit: isize): void {
     if (bit < 0 || bit >= this.bitCapacity) return;
     let wi = bit >> 6;
     let mask = (1 as u64) << ((bit & 63) as u64);
-    this.words[wi] = this.words[wi] & ~mask;
+    unsafe {
+      this.words[wi] = this.words[wi] & ~mask;
+    }
   }
 
   toggle(bit: isize): void {
     if (bit < 0 || bit >= this.bitCapacity) return;
     let wi = bit >> 6;
     let mask = (1 as u64) << ((bit & 63) as u64);
-    this.words[wi] = this.words[wi] ^ mask;
+    unsafe {
+      this.words[wi] = this.words[wi] ^ mask;
+    }
   }
 
   clearAll(): void {
     let z: u64 = 0 as u64;
-    for (let i: isize = 0; i < this.wordCount; i += 1) {
-      this.words[i] = z;
+    unsafe {
+      for (let i: isize = 0; i < this.wordCount; i += 1) {
+        this.words[i] = z;
+      }
     }
   }
 
@@ -191,24 +211,28 @@ export class BitSet {
     if (this.bitCapacity <= 0 || this.wordCount <= 0) return;
     let ones: u64 = ~(0 as u64);
     let last = this.wordCount - 1;
-    for (let i: isize = 0; i < last; i += 1) {
-      this.words[i] = ones;
-    }
     let tail: isize = this.bitCapacity & 63;
-    if (tail == 0) {
-      this.words[last] = ones;
-    } else {
-      this.words[last] = ((1 as u64) << (tail as u64)) - (1 as u64);
+    unsafe {
+      for (let i: isize = 0; i < last; i += 1) {
+        this.words[i] = ones;
+      }
+      if (tail == 0) {
+        this.words[last] = ones;
+      } else {
+        this.words[last] = ((1 as u64) << (tail as u64)) - (1 as u64);
+      }
     }
   }
 
   countOnes(): isize {
     ensure result >= 0;
     let total: isize = 0;
-    for (let i: isize = 0; i < this.wordCount; i += 1) {
-      let w = this.words[i];
-      if (w != (0 as u64)) {
-        total += popcountU64(w);
+    unsafe {
+      for (let i: isize = 0; i < this.wordCount; i += 1) {
+        let w = this.words[i];
+        if (w != (0 as u64)) {
+          total += popcountU64(w);
+        }
       }
     }
     return total;
@@ -221,60 +245,70 @@ export class BitSet {
     let wi = start >> 6;
     let bitOff = start & 63;
     let firstMask: u64 = (~(0 as u64)) << (bitOff as u64);
-    let w: u64 = this.words[wi] & firstMask;
-    if (w != (0 as u64)) {
-      let bit = (wi << 6) + ctzU64(w);
-      return bit if bit < this.bitCapacity else -1;
-    }
-    wi += 1;
-    while (wi < this.wordCount) {
-      let cur = this.words[wi];
-      if (cur != (0 as u64)) {
-        let bit = (wi << 6) + ctzU64(cur);
+    unsafe {
+      let w: u64 = this.words[wi] & firstMask;
+      if (w != (0 as u64)) {
+        let bit = (wi << 6) + ctzU64(w);
         return bit if bit < this.bitCapacity else -1;
       }
       wi += 1;
+      while (wi < this.wordCount) {
+        let cur = this.words[wi];
+        if (cur != (0 as u64)) {
+          let bit = (wi << 6) + ctzU64(cur);
+          return bit if bit < this.bitCapacity else -1;
+        }
+        wi += 1;
+      }
     }
     return -1;
   }
 
   unionInPlace(other: BitSet): void {
     let n = this.wordCount if this.wordCount < other.wordCount else other.wordCount;
-    for (let i: isize = 0; i < n; i += 1) {
-      this.words[i] = this.words[i] | other.words[i];
+    unsafe {
+      for (let i: isize = 0; i < n; i += 1) {
+        this.words[i] = this.words[i] | other.words[i];
+      }
     }
     this.maskTail();
   }
 
   intersectInPlace(other: BitSet): void {
     let n = this.wordCount if this.wordCount < other.wordCount else other.wordCount;
-    for (let i: isize = 0; i < n; i += 1) {
-      this.words[i] = this.words[i] & other.words[i];
-    }
     let z: u64 = 0 as u64;
-    for (let i: isize = n; i < this.wordCount; i += 1) {
-      this.words[i] = z;
+    unsafe {
+      for (let i: isize = 0; i < n; i += 1) {
+        this.words[i] = this.words[i] & other.words[i];
+      }
+      for (let i: isize = n; i < this.wordCount; i += 1) {
+        this.words[i] = z;
+      }
     }
   }
 
   differenceInPlace(other: BitSet): void {
     let n = this.wordCount if this.wordCount < other.wordCount else other.wordCount;
-    for (let i: isize = 0; i < n; i += 1) {
-      this.words[i] = this.words[i] & ~other.words[i];
+    unsafe {
+      for (let i: isize = 0; i < n; i += 1) {
+        this.words[i] = this.words[i] & ~other.words[i];
+      }
     }
   }
 
   equals(other: BitSet): bool {
     let n = this.wordCount if this.wordCount < other.wordCount else other.wordCount;
-    for (let i: isize = 0; i < n; i += 1) {
-      if (this.words[i] != other.words[i]) return false;
-    }
     let z: u64 = 0 as u64;
-    for (let i: isize = n; i < this.wordCount; i += 1) {
-      if (this.words[i] != z) return false;
-    }
-    for (let i: isize = n; i < other.wordCount; i += 1) {
-      if (other.words[i] != z) return false;
+    unsafe {
+      for (let i: isize = 0; i < n; i += 1) {
+        if (this.words[i] != other.words[i]) return false;
+      }
+      for (let i: isize = n; i < this.wordCount; i += 1) {
+        if (this.words[i] != z) return false;
+      }
+      for (let i: isize = n; i < other.wordCount; i += 1) {
+        if (other.words[i] != z) return false;
+      }
     }
     return true;
   }

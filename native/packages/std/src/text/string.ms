@@ -17,32 +17,34 @@ function isUtf8Cont(b: i32): bool {
 // invalid lead/continuation bytes, and truncated sequences. Returns -1 on invalid/OOB.
 export function utf8DecodeAt(bytes: u8*, len: isize, byteOff: isize): i32 {
   if ((bytes as usize) == 0 || len <= 0 || byteOff < 0 || byteOff >= len) return -1;
-  let b0 = bytes[byteOff] as i32;
-  if (b0 < 0x80) return b0;
-  if (b0 >= 0xC2 && b0 <= 0xDF) {
-    if (byteOff + 2 > len) return -1;
-    let b1 = bytes[byteOff + 1] as i32;
-    if (!isUtf8Cont(b1)) return -1;
-    return ((b0 & 0x1F) << 6) | (b1 & 0x3F);
-  }
-  if (b0 >= 0xE0 && b0 <= 0xEF) {
-    if (byteOff + 3 > len) return -1;
-    let b1 = bytes[byteOff + 1] as i32;
-    let b2 = bytes[byteOff + 2] as i32;
-    if (!isUtf8Cont(b1) || !isUtf8Cont(b2)) return -1;
-    if (b0 == 0xE0 && b1 < 0xA0) return -1;
-    if (b0 == 0xED && b1 > 0x9F) return -1;
-    return ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
-  }
-  if (b0 >= 0xF0 && b0 <= 0xF4) {
-    if (byteOff + 4 > len) return -1;
-    let b1 = bytes[byteOff + 1] as i32;
-    let b2 = bytes[byteOff + 2] as i32;
-    let b3 = bytes[byteOff + 3] as i32;
-    if (!isUtf8Cont(b1) || !isUtf8Cont(b2) || !isUtf8Cont(b3)) return -1;
-    if (b0 == 0xF0 && b1 < 0x90) return -1;
-    if (b0 == 0xF4 && b1 > 0x8F) return -1;
-    return ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
+  unsafe {
+    let b0 = bytes[byteOff] as i32;
+    if (b0 < 0x80) return b0;
+    if (b0 >= 0xC2 && b0 <= 0xDF) {
+      if (byteOff + 2 > len) return -1;
+      let b1 = bytes[byteOff + 1] as i32;
+      if (!isUtf8Cont(b1)) return -1;
+      return ((b0 & 0x1F) << 6) | (b1 & 0x3F);
+    }
+    if (b0 >= 0xE0 && b0 <= 0xEF) {
+      if (byteOff + 3 > len) return -1;
+      let b1 = bytes[byteOff + 1] as i32;
+      let b2 = bytes[byteOff + 2] as i32;
+      if (!isUtf8Cont(b1) || !isUtf8Cont(b2)) return -1;
+      if (b0 == 0xE0 && b1 < 0xA0) return -1;
+      if (b0 == 0xED && b1 > 0x9F) return -1;
+      return ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
+    }
+    if (b0 >= 0xF0 && b0 <= 0xF4) {
+      if (byteOff + 4 > len) return -1;
+      let b1 = bytes[byteOff + 1] as i32;
+      let b2 = bytes[byteOff + 2] as i32;
+      let b3 = bytes[byteOff + 3] as i32;
+      if (!isUtf8Cont(b1) || !isUtf8Cont(b2) || !isUtf8Cont(b3)) return -1;
+      if (b0 == 0xF0 && b1 < 0x90) return -1;
+      if (b0 == 0xF4 && b1 > 0x8F) return -1;
+      return ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
+    }
   }
   return -1;
 }
@@ -108,26 +110,28 @@ export function utf8ByteOffsetOfChar(bytes: u8*, len: isize, charIdx: isize): is
 export function utf8EncodeChar(cp: i32, out: u8*): isize {
   if ((out as usize) == 0 || cp < 0 || cp > 0x10FFFF) return 0;
   if (cp >= 0xD800 && cp <= 0xDFFF) return 0;
-  if (cp < 0x80) {
-    out[0] = cp as u8;
-    return 1;
+  unsafe {
+    if (cp < 0x80) {
+      out[0] = cp as u8;
+      return 1;
+    }
+    if (cp < 0x800) {
+      out[0] = (0xC0 | (cp >> 6)) as u8;
+      out[1] = (0x80 | (cp & 0x3F)) as u8;
+      return 2;
+    }
+    if (cp < 0x10000) {
+      out[0] = (0xE0 | (cp >> 12)) as u8;
+      out[1] = (0x80 | ((cp >> 6) & 0x3F)) as u8;
+      out[2] = (0x80 | (cp & 0x3F)) as u8;
+      return 3;
+    }
+    out[0] = (0xF0 | (cp >> 18)) as u8;
+    out[1] = (0x80 | ((cp >> 12) & 0x3F)) as u8;
+    out[2] = (0x80 | ((cp >> 6) & 0x3F)) as u8;
+    out[3] = (0x80 | (cp & 0x3F)) as u8;
+    return 4;
   }
-  if (cp < 0x800) {
-    out[0] = (0xC0 | (cp >> 6)) as u8;
-    out[1] = (0x80 | (cp & 0x3F)) as u8;
-    return 2;
-  }
-  if (cp < 0x10000) {
-    out[0] = (0xE0 | (cp >> 12)) as u8;
-    out[1] = (0x80 | ((cp >> 6) & 0x3F)) as u8;
-    out[2] = (0x80 | (cp & 0x3F)) as u8;
-    return 3;
-  }
-  out[0] = (0xF0 | (cp >> 18)) as u8;
-  out[1] = (0x80 | ((cp >> 12) & 0x3F)) as u8;
-  out[2] = (0x80 | ((cp >> 6) & 0x3F)) as u8;
-  out[3] = (0x80 | (cp & 0x3F)) as u8;
-  return 4;
 }
 
 // Zero-GC iterator yielding UTF-8 Unicode scalar values (`i32`), or -1 for each invalid byte.
@@ -160,7 +164,9 @@ export struct String {
   len: isize;
 
   new(ptr: usize, len: isize): String {
-    return String { data: ptr as u8*, len: len };
+    unsafe {
+      return String { data: ptr as u8*, len: len };
+    }
   }
 
   fromBytes(data: u8*, len: isize): String {
@@ -184,10 +190,12 @@ export struct String {
     let h: u64 = 14695981039346656037 as u64;
     let prime: u64 = 1099511628211 as u64;
     let i: isize = 0;
-    while (i < this.len) {
-      h = h ^ (this.data[i] as u64);
-      h = h * prime;
-      i += 1;
+    unsafe {
+      while (i < this.len) {
+        h = h ^ (this.data[i] as u64);
+        h = h * prime;
+        i += 1;
+      }
     }
     return h;
   }
@@ -270,14 +278,18 @@ export struct String {
   trimStart(): String {
     let lo: isize = 0;
     let hi = this.len if this.len > 0 else 0;
-    while (lo < hi && isAsciiWhitespace(this.data[lo])) lo += 1;
+    unsafe {
+      while (lo < hi && isAsciiWhitespace(this.data[lo])) lo += 1;
+    }
     return this.slice(lo, hi);
   }
 
   // Strips ASCII whitespace (space, \t, \n, \r) from the end.
   trimEnd(): String {
     let hi = this.len if this.len > 0 else 0;
-    while (hi > 0 && isAsciiWhitespace(this.data[hi - 1])) hi -= 1;
+    unsafe {
+      while (hi > 0 && isAsciiWhitespace(this.data[hi - 1])) hi -= 1;
+    }
     return this.slice(0, hi);
   }
 
@@ -317,7 +329,9 @@ export struct String {
         }
         pos += nLen;
       } else {
-        (dst as u8*)[outPos] = this.data[pos];
+        unsafe {
+          (dst as u8*)[outPos] = this.data[pos];
+        }
         outPos += 1;
         pos += 1;
       }
@@ -329,19 +343,23 @@ export struct String {
   toLowerCase(): String {
     let aLen = this.len if this.len > 0 else 0;
     let hasUpper = false;
-    for (let i: isize = 0; i < aLen; i += 1) {
-      let c = this.data[i] as i32;
-      if (c >= 65 && c <= 90) {
-        hasUpper = true;
-        break;
+    unsafe {
+      for (let i: isize = 0; i < aLen; i += 1) {
+        let c = this.data[i] as i32;
+        if (c >= 65 && c <= 90) {
+          hasUpper = true;
+          break;
+        }
       }
     }
     if (!hasUpper) return this;
     let dst = allocUninit(aLen as usize);
-    for (let i: isize = 0; i < aLen; i += 1) {
-      let c = this.data[i] as i32;
-      if (c >= 65 && c <= 90) c += 32;
-      (dst as u8*)[i] = c as u8;
+    unsafe {
+      for (let i: isize = 0; i < aLen; i += 1) {
+        let c = this.data[i] as i32;
+        if (c >= 65 && c <= 90) c += 32;
+        (dst as u8*)[i] = c as u8;
+      }
     }
     return String.new(dst, aLen);
   }
@@ -350,19 +368,23 @@ export struct String {
   toUpperCase(): String {
     let aLen = this.len if this.len > 0 else 0;
     let hasLower = false;
-    for (let i: isize = 0; i < aLen; i += 1) {
-      let c = this.data[i] as i32;
-      if (c >= 97 && c <= 122) {
-        hasLower = true;
-        break;
+    unsafe {
+      for (let i: isize = 0; i < aLen; i += 1) {
+        let c = this.data[i] as i32;
+        if (c >= 97 && c <= 122) {
+          hasLower = true;
+          break;
+        }
       }
     }
     if (!hasLower) return this;
     let dst = allocUninit(aLen as usize);
-    for (let i: isize = 0; i < aLen; i += 1) {
-      let c = this.data[i] as i32;
-      if (c >= 97 && c <= 122) c -= 32;
-      (dst as u8*)[i] = c as u8;
+    unsafe {
+      for (let i: isize = 0; i < aLen; i += 1) {
+        let c = this.data[i] as i32;
+        if (c >= 97 && c <= 122) c -= 32;
+        (dst as u8*)[i] = c as u8;
+      }
     }
     return String.new(dst, aLen);
   }

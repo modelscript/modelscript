@@ -28,6 +28,12 @@ struct FlagDef {
   description: String;
 }
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 function cliErr(prefix: u8*, detail: String): Error {
   let buf = new ByteBuffer(64);
   buf.writeString(prefix);
@@ -78,7 +84,7 @@ export class CliParser {
 
   private shortByte(shortFlag: String): u8 {
     if (shortFlag.len <= 0) return 0u8;
-    return shortFlag.data[0];
+    return strByteAt(shortFlag, 0);
   }
 
   addBool(longName: String, shortName: String): void {
@@ -332,7 +338,7 @@ export class CliParser {
       }
 
       // Long flag: --name or --name=value
-      if (arg.len >= 3 && arg.data[0] == 45u8 && arg.data[1] == 45u8) {
+      if (arg.len >= 3 && strByteAt(arg, 0) == 45u8 && strByteAt(arg, 1) == 45u8) {
         let body = arg.slice(2, arg.len);
         let eqIdx = body.indexOf(61u8);
         if (eqIdx >= 0) {
@@ -365,9 +371,9 @@ export class CliParser {
       }
 
       // Short flag: -f, -f val, -f=val, or bundled bool flags -ab
-      if (arg.len >= 2 && arg.data[0] == 45u8) {
-        if (arg.len >= 3 && arg.data[2] == 61u8) {
-          let ch = arg.data[1];
+      if (arg.len >= 2 && strByteAt(arg, 0) == 45u8) {
+        if (arg.len >= 3 && strByteAt(arg, 2) == 61u8) {
+          let ch = strByteAt(arg, 1);
           let defIdx = this.findShort(ch);
           let shortView = arg.slice(1, 2);
           if (defIdx < 0) throw cliErr("cli: unknown flag: -" as u8*, shortView);
@@ -375,7 +381,7 @@ export class CliParser {
           let val = arg.slice(3, arg.len);
           this.applyFlagWithInlineValue(result, def, shortView, val);
         } else if (arg.len == 2) {
-          let ch = arg.data[1];
+          let ch = strByteAt(arg, 1);
           let defIdx = this.findShort(ch);
           let shortView = arg.slice(1, 2);
           if (defIdx < 0) throw cliErr("cli: unknown flag: -" as u8*, shortView);
@@ -396,7 +402,7 @@ export class CliParser {
           }
         } else {
           for (let j: isize = 1; j < arg.len; j += 1) {
-            let ch = arg.data[j];
+            let ch = strByteAt(arg, j);
             let defIdx = this.findShort(ch);
             let shortView = arg.slice(j, j + 1);
             if (defIdx < 0) throw cliErr("cli: unknown flag: -" as u8*, shortView);

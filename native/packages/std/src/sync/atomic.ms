@@ -12,9 +12,11 @@ export class Atomic<T> {
   cell: T*;
 
   constructor(initial: T) {
-    let p = alloc(8) as T*;
-    atomicStore(p, initial, 0);
-    this.cell = p;
+    unsafe {
+      let p = alloc(8) as T*;
+      atomicStore(p, initial, 0);
+      this.cell = p;
+    }
   }
 
   load(): T {

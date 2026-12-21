@@ -38,19 +38,21 @@ function regUnit(
   offset: f64
 ): void {
   if (gUnitCount >= MAX_UNITS) return;
-  let u: UnitSpec = ((gUnitsPtr + ((gUnitCount * sizeof(UnitSpec)) as usize)) as UnitSpec);
-  u.namePtr = namePtr;
-  u.nameLen = nameLen;
-  u.m = m;
-  u.kg = kg;
-  u.s = s;
-  u.a = a;
-  u.k = k;
-  u.mol = mol;
-  u.cd = cd;
-  u.scale = scale;
-  u.offset = offset;
-  gUnitCount += 1;
+  unsafe {
+    let u: UnitSpec = ((gUnitsPtr + ((gUnitCount * sizeof(UnitSpec)) as usize)) as UnitSpec);
+    u.namePtr = namePtr;
+    u.nameLen = nameLen;
+    u.m = m;
+    u.kg = kg;
+    u.s = s;
+    u.a = a;
+    u.k = k;
+    u.mol = mol;
+    u.cd = cd;
+    u.scale = scale;
+    u.offset = offset;
+    gUnitCount += 1;
+  }
 }
 
 export function unitInitTable(): void {
@@ -120,84 +122,102 @@ export function unitLookup(namePtr: usize, nameLen: i32): usize {
   if (namePtr == 0 || nameLen <= 0) return 0;
   for (let i: i32 = 0; i < gUnitCount; i += 1) {
     let uPtr: usize = gUnitsPtr + ((i * sizeof(UnitSpec)) as usize);
-    let u: UnitSpec = (uPtr as UnitSpec);
-    if (bytesSliceEqual(u.namePtr, u.nameLen as usize, namePtr, nameLen as usize)) return uPtr;
+    unsafe {
+      let u: UnitSpec = (uPtr as UnitSpec);
+      if (bytesSliceEqual(u.namePtr, u.nameLen as usize, namePtr, nameLen as usize)) return uPtr;
+    }
   }
   return 0;
 }
 
 export function unitCompatible(aPtr: usize, bPtr: usize): bool {
   if (aPtr == 0 || bPtr == 0) return false;
-  let a: UnitSpec = (aPtr as UnitSpec);
-  let b: UnitSpec = (bPtr as UnitSpec);
-  return (
-    a.m == b.m &&
-    a.kg == b.kg &&
-    a.s == b.s &&
-    a.a == b.a &&
-    a.k == b.k &&
-    a.mol == b.mol &&
-    a.cd == b.cd
-  );
+  unsafe {
+    let a: UnitSpec = (aPtr as UnitSpec);
+    let b: UnitSpec = (bPtr as UnitSpec);
+    return (
+      a.m == b.m &&
+      a.kg == b.kg &&
+      a.s == b.s &&
+      a.a == b.a &&
+      a.k == b.k &&
+      a.mol == b.mol &&
+      a.cd == b.cd
+    );
+  }
 }
 
 export function unitToSI(uPtr: usize, val: f64): f64 {
   if (uPtr == 0) return val;
-  let u: UnitSpec = (uPtr as UnitSpec);
-  return val * u.scale + u.offset;
+  unsafe {
+    let u: UnitSpec = (uPtr as UnitSpec);
+    return val * u.scale + u.offset;
+  }
 }
 
 export function unitFromSI(uPtr: usize, siVal: f64): f64 {
   if (uPtr == 0) return siVal;
-  let u: UnitSpec = (uPtr as UnitSpec);
-  if (u.scale == 0.0) return siVal;
-  return (siVal - u.offset) / u.scale;
+  unsafe {
+    let u: UnitSpec = (uPtr as UnitSpec);
+    if (u.scale == 0.0) return siVal;
+    return (siVal - u.offset) / u.scale;
+  }
 }
 
 export function unitNewDim(m: i32, kg: i32, s: i32, a: i32, k: i32, mol: i32, cd: i32, scale: f64): usize {
   unitInitTable();
   let sc: f64 = scale if scale > 0.0 else 1.0;
   let up: usize = alloc(sizeof(UnitSpec) as usize);
-  let u: UnitSpec = (up as UnitSpec);
-  u.namePtr = 0;
-  u.nameLen = 0;
-  u.m = m;
-  u.kg = kg;
-  u.s = s;
-  u.a = a;
-  u.k = k;
-  u.mol = mol;
-  u.cd = cd;
-  u.scale = sc;
-  u.offset = 0.0;
+  unsafe {
+    let u: UnitSpec = (up as UnitSpec);
+    u.namePtr = 0;
+    u.nameLen = 0;
+    u.m = m;
+    u.kg = kg;
+    u.s = s;
+    u.a = a;
+    u.k = k;
+    u.mol = mol;
+    u.cd = cd;
+    u.scale = sc;
+    u.offset = 0.0;
+  }
   return up;
 }
 
 export function unitIsDimensionless(uPtr: usize): bool {
   if (uPtr == 0) return true;
-  let u: UnitSpec = (uPtr as UnitSpec);
-  return u.m == 0 && u.kg == 0 && u.s == 0 && u.a == 0 && u.k == 0 && u.mol == 0 && u.cd == 0;
+  unsafe {
+    let u: UnitSpec = (uPtr as UnitSpec);
+    return u.m == 0 && u.kg == 0 && u.s == 0 && u.a == 0 && u.k == 0 && u.mol == 0 && u.cd == 0;
+  }
 }
 
 export function unitMul(aPtr: usize, bPtr: usize): usize {
   if (aPtr == 0 || bPtr == 0) return 0;
-  let a: UnitSpec = (aPtr as UnitSpec);
-  let b: UnitSpec = (bPtr as UnitSpec);
-  return unitNewDim(a.m + b.m, a.kg + b.kg, a.s + b.s, a.a + b.a, a.k + b.k, a.mol + b.mol, a.cd + b.cd, a.scale * b.scale);
+  unsafe {
+    let a: UnitSpec = (aPtr as UnitSpec);
+    let b: UnitSpec = (bPtr as UnitSpec);
+    return unitNewDim(a.m + b.m, a.kg + b.kg, a.s + b.s, a.a + b.a, a.k + b.k, a.mol + b.mol, a.cd + b.cd, a.scale * b.scale);
+  }
 }
 
 export function unitDiv(aPtr: usize, bPtr: usize): usize {
   if (aPtr == 0 || bPtr == 0) return 0;
-  let a: UnitSpec = (aPtr as UnitSpec);
-  let b: UnitSpec = (bPtr as UnitSpec);
-  let sc: f64 = (a.scale / b.scale) if b.scale != 0.0 else a.scale;
-  return unitNewDim(a.m - b.m, a.kg - b.kg, a.s - b.s, a.a - b.a, a.k - b.k, a.mol - b.mol, a.cd - b.cd, sc);
+  unsafe {
+    let a: UnitSpec = (aPtr as UnitSpec);
+    let b: UnitSpec = (bPtr as UnitSpec);
+    let sc: f64 = (a.scale / b.scale) if b.scale != 0.0 else a.scale;
+    return unitNewDim(a.m - b.m, a.kg - b.kg, a.s - b.s, a.a - b.a, a.k - b.k, a.mol - b.mol, a.cd - b.cd, sc);
+  }
 }
 
 export function unitPow(uPtr: usize, exp: i32): usize {
   if (uPtr == 0) return 0;
-  let u: UnitSpec = (uPtr as UnitSpec);
-  return unitNewDim(u.m * exp, u.kg * exp, u.s * exp, u.a * exp, u.k * exp, u.mol * exp, u.cd * exp, 1.0);
+  unsafe {
+    let u: UnitSpec = (uPtr as UnitSpec);
+    return unitNewDim(u.m * exp, u.kg * exp, u.s * exp, u.a * exp, u.k * exp, u.mol * exp, u.cd * exp, 1.0);
+  }
 }
 
 export function unitConvert(fromPtr: usize, toPtr: usize, val: f64): f64 {
@@ -330,17 +350,19 @@ export class UnitRegistry {
   static lookup(name: String): Unit? {
     let ptr = unitLookup(name.data as usize, name.len as i32);
     if (ptr == 0) return null;
-    let spec: UnitSpec = (ptr as UnitSpec);
-    return Unit {
-      m: spec.m,
-      kg: spec.kg,
-      s: spec.s,
-      a: spec.a,
-      k: spec.k,
-      mol: spec.mol,
-      cd: spec.cd,
-      scale: spec.scale,
-      offset: spec.offset,
-    };
+    unsafe {
+      let spec: UnitSpec = (ptr as UnitSpec);
+      return Unit {
+        m: spec.m,
+        kg: spec.kg,
+        s: spec.s,
+        a: spec.a,
+        k: spec.k,
+        mol: spec.mol,
+        cd: spec.cd,
+        scale: spec.scale,
+        offset: spec.offset,
+      };
+    }
   }
 }

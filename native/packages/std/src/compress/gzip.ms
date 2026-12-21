@@ -10,15 +10,25 @@ function gzipErr(kind: i32, msg: u8*): Error {
   return Error.withMessage(kind, 0, String.fromCString(msg as usize));
 }
 
+function byteAt(data: u8*, pos: isize): u8 {
+  unsafe {
+    return data[pos];
+  }
+}
+
 function readU16LE(data: u8*, pos: isize): u32 {
-  return (data[pos] as u32) | ((data[pos + 1] as u32) << (8 as u32));
+  unsafe {
+    return (data[pos] as u32) | ((data[pos + 1] as u32) << (8 as u32));
+  }
 }
 
 function readU32LE(data: u8*, pos: isize): u32 {
-  return (data[pos] as u32) |
-    ((data[pos + 1] as u32) << (8 as u32)) |
-    ((data[pos + 2] as u32) << (16 as u32)) |
-    ((data[pos + 3] as u32) << (24 as u32));
+  unsafe {
+    return (data[pos] as u32) |
+      ((data[pos + 1] as u32) << (8 as u32)) |
+      ((data[pos + 2] as u32) << (16 as u32)) |
+      ((data[pos + 3] as u32) << (24 as u32));
+  }
 }
 
 function writeU32LE(buf: ByteBuffer, v: u32): void {
@@ -52,13 +62,13 @@ export function gzipDecompressWithLimit(data: u8*, len: isize, maxOutputBytes: i
   if ((data as usize) == 0 || len < 18) {
     throw gzipErr(ErrorKind.UnexpectedEof, "gzip: input too short" as u8*);
   }
-  if (data[0] != 0x1Fu8 || data[1] != 0x8Bu8) {
+  if (byteAt(data, 0) != 0x1Fu8 || byteAt(data, 1) != 0x8Bu8) {
     throw gzipErr(ErrorKind.InvalidInput, "gzip: invalid magic header" as u8*);
   }
-  if (data[2] != 8u8) {
+  if (byteAt(data, 2) != 8u8) {
     throw gzipErr(ErrorKind.InvalidInput, "gzip: unsupported compression method" as u8*);
   }
-  let flg = data[3] as i32;
+  let flg = byteAt(data, 3) as i32;
   if ((flg & 0xE0) != 0) {
     throw gzipErr(ErrorKind.InvalidInput, "gzip: reserved header flag bits set" as u8*);
   }
@@ -81,7 +91,7 @@ export function gzipDecompressWithLimit(data: u8*, len: isize, maxOutputBytes: i
 
   // FNAME (0x08)
   if ((flg & 0x08) != 0) {
-    while (pos < payloadEnd && data[pos] != 0u8) pos += 1;
+    while (pos < payloadEnd && byteAt(data, pos) != 0u8) pos += 1;
     if (pos >= payloadEnd) {
       throw gzipErr(ErrorKind.UnexpectedEof, "gzip: unterminated FNAME string" as u8*);
     }
@@ -90,7 +100,7 @@ export function gzipDecompressWithLimit(data: u8*, len: isize, maxOutputBytes: i
 
   // FCOMMENT (0x10)
   if ((flg & 0x10) != 0) {
-    while (pos < payloadEnd && data[pos] != 0u8) pos += 1;
+    while (pos < payloadEnd && byteAt(data, pos) != 0u8) pos += 1;
     if (pos >= payloadEnd) {
       throw gzipErr(ErrorKind.UnexpectedEof, "gzip: unterminated FCOMMENT string" as u8*);
     }
@@ -114,7 +124,11 @@ export function gzipDecompressWithLimit(data: u8*, len: isize, maxOutputBytes: i
     throw gzipErr(ErrorKind.UnexpectedEof, "gzip: missing deflate payload" as u8*);
   }
 
-  let out = inflateRawWithLimit((data as usize + pos as usize) as u8*, payloadEnd - pos, maxOutputBytes);
+  let payloadPtr: u8* = 0 as u8*;
+  unsafe {
+    payloadPtr = ((data as usize) + (pos as usize)) as u8*;
+  }
+  let out = inflateRawWithLimit(payloadPtr, payloadEnd - pos, maxOutputBytes);
 
   let expectedCrc = readU32LE(data, payloadEnd);
   let expectedSize = readU32LE(data, payloadEnd + 4);

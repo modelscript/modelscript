@@ -75,6 +75,12 @@ export struct SocketAddress implements Eq<SocketAddress>, Ord<SocketAddress> {
   }
 }
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 function ipv6HexValue(b: u8): i32 {
   if (b >= 48u8 && b <= 57u8) return (b as i32) - 48;
   if (b >= 65u8 && b <= 70u8) return (b as i32) - 55;
@@ -86,7 +92,7 @@ function parseIpv6Group(group: String): i32 {
   if (group.len <= 0 || group.len > 4) return -1;
   let val = 0;
   for (let i: isize = 0; i < group.len; i += 1) {
-    let d = ipv6HexValue(group.data[i]);
+    let d = ipv6HexValue(strByteAt(group, i));
     if (d < 0) return -1;
     val = (val << 4) | d;
   }
@@ -95,7 +101,7 @@ function parseIpv6Group(group: String): i32 {
 
 function parseIpv6Side(side: String, out: i32*, offset: i32, maxCount: i32): i32 {
   if (side.isEmpty()) return 0;
-  if (side.data[0] == 58u8 || side.data[side.len - 1] == 58u8) return -1;
+  if (strByteAt(side, 0) == 58u8 || strByteAt(side, side.len - 1) == 58u8) return -1;
   let count = 0;
   let pos: isize = 0;
   while (pos < side.len) {
@@ -104,7 +110,9 @@ function parseIpv6Side(side: String, out: i32*, offset: i32, maxCount: i32): i32
     let group = rest.slice(0, colon) if colon >= 0 else rest;
     let parsed = parseIpv6Group(group);
     if (parsed < 0 || count >= maxCount) return -1;
-    out[offset + count] = parsed;
+    unsafe {
+      out[offset + count] = parsed;
+    }
     count += 1;
     if (colon < 0) break;
     pos = pos + colon + 1;
@@ -193,10 +201,15 @@ export struct Ipv6Address implements Eq<Ipv6Address>, Ord<Ipv6Address> {
     let dcIdx = text.find(dblColon);
     let mark = scratchMark();
     let baseAddr: usize = scratchAlloc(96);
-    let segs = baseAddr as i32*;
-    for (let k = 0; k < 24; k += 1) segs[k] = 0;
-    let leftBuf = (baseAddr + 32) as i32*;
-    let rightBuf = (baseAddr + 64) as i32*;
+    let segs: i32* = 0 as i32*;
+    let leftBuf: i32* = 0 as i32*;
+    let rightBuf: i32* = 0 as i32*;
+    unsafe {
+      segs = baseAddr as i32*;
+      for (let k = 0; k < 24; k += 1) segs[k] = 0;
+      leftBuf = (baseAddr + 32) as i32*;
+      rightBuf = (baseAddr + 64) as i32*;
+    }
 
     if (dcIdx >= 0) {
       let after = text.slice(dcIdx + 2, text.len);
@@ -220,12 +233,14 @@ export struct Ipv6Address implements Eq<Ipv6Address>, Ord<Ipv6Address> {
         scratchReset(mark);
         throw Error.new(ErrorKind.InvalidInput, 0);
       }
-      for (let i = 0; i < leftCount; i += 1) {
-        segs[i] = leftBuf[i];
-      }
-      let rightStart = 8 - rightCount;
-      for (let j = 0; j < rightCount; j += 1) {
-        segs[rightStart + j] = rightBuf[j];
+      unsafe {
+        for (let i = 0; i < leftCount; i += 1) {
+          segs[i] = leftBuf[i];
+        }
+        let rightStart = 8 - rightCount;
+        for (let j = 0; j < rightCount; j += 1) {
+          segs[rightStart + j] = rightBuf[j];
+        }
       }
     } else {
       let count = parseIpv6Side(text, segs, 0, 8);
@@ -235,16 +250,19 @@ export struct Ipv6Address implements Eq<Ipv6Address>, Ord<Ipv6Address> {
       }
     }
 
-    let result = Ipv6Address.new(
-      segs[0] as u16,
-      segs[1] as u16,
-      segs[2] as u16,
-      segs[3] as u16,
-      segs[4] as u16,
-      segs[5] as u16,
-      segs[6] as u16,
-      segs[7] as u16
-    );
+    let result = Ipv6Address.unspecified();
+    unsafe {
+      result = Ipv6Address.new(
+        segs[0] as u16,
+        segs[1] as u16,
+        segs[2] as u16,
+        segs[3] as u16,
+        segs[4] as u16,
+        segs[5] as u16,
+        segs[6] as u16,
+        segs[7] as u16
+      );
+    }
     scratchReset(mark);
     return result;
   }

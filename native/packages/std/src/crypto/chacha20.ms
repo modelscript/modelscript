@@ -6,24 +6,30 @@ export function rotl32(x: u32, n: u32): u32 {
 }
 
 export function loadLe32(p: u8*, offset: isize): u32 {
-  return (p[offset] as u32)
-    | ((p[offset + 1] as u32) << (8 as u32))
-    | ((p[offset + 2] as u32) << (16 as u32))
-    | ((p[offset + 3] as u32) << (24 as u32));
+  unsafe {
+    return (p[offset] as u32)
+      | ((p[offset + 1] as u32) << (8 as u32))
+      | ((p[offset + 2] as u32) << (16 as u32))
+      | ((p[offset + 3] as u32) << (24 as u32));
+  }
 }
 
 export function storeLe32(p: u8*, offset: isize, v: u32): void {
-  p[offset] = (v & (0xff as u32)) as u8;
-  p[offset + 1] = ((v >> (8 as u32)) & (0xff as u32)) as u8;
-  p[offset + 2] = ((v >> (16 as u32)) & (0xff as u32)) as u8;
-  p[offset + 3] = ((v >> (24 as u32)) & (0xff as u32)) as u8;
+  unsafe {
+    p[offset] = (v & (0xff as u32)) as u8;
+    p[offset + 1] = ((v >> (8 as u32)) & (0xff as u32)) as u8;
+    p[offset + 2] = ((v >> (16 as u32)) & (0xff as u32)) as u8;
+    p[offset + 3] = ((v >> (24 as u32)) & (0xff as u32)) as u8;
+  }
 }
 
 function xorWordBytes(input: u8*, output: u8*, offset: isize, limit: isize, word: u32): void {
-  if (offset < limit) output[offset] = input[offset] ^ ((word & (0xff as u32)) as u8);
-  if (offset + 1 < limit) output[offset + 1] = input[offset + 1] ^ (((word >> (8 as u32)) & (0xff as u32)) as u8);
-  if (offset + 2 < limit) output[offset + 2] = input[offset + 2] ^ (((word >> (16 as u32)) & (0xff as u32)) as u8);
-  if (offset + 3 < limit) output[offset + 3] = input[offset + 3] ^ (((word >> (24 as u32)) & (0xff as u32)) as u8);
+  unsafe {
+    if (offset < limit) output[offset] = input[offset] ^ ((word & (0xff as u32)) as u8);
+    if (offset + 1 < limit) output[offset + 1] = input[offset + 1] ^ (((word >> (8 as u32)) & (0xff as u32)) as u8);
+    if (offset + 2 < limit) output[offset + 2] = input[offset + 2] ^ (((word >> (16 as u32)) & (0xff as u32)) as u8);
+    if (offset + 3 < limit) output[offset + 3] = input[offset + 3] ^ (((word >> (24 as u32)) & (0xff as u32)) as u8);
+  }
 }
 
 // RFC 8439 §2.3: Computes a single 64-byte ChaCha20 keystream block.

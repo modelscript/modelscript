@@ -44,11 +44,13 @@ export class OrderedHashMap<K, V> {
     let vSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<V>() else (sizeof(V) as isize);
     let iSz: isize = sizeof(isize) as isize;
     this.index = new HashMap<K, isize>(c);
-    this.keysBuf = alloc((c * kSz) as usize) as K*;
-    this.valsBuf = alloc((c * vSz) as usize) as V*;
-    this.prev = alloc((c * iSz) as usize) as isize*;
-    this.next = alloc((c * iSz) as usize) as isize*;
-    this.freeStack = alloc((c * iSz) as usize) as isize*;
+    unsafe {
+      this.keysBuf = alloc((c * kSz) as usize) as K*;
+      this.valsBuf = alloc((c * vSz) as usize) as V*;
+      this.prev = alloc((c * iSz) as usize) as isize*;
+      this.next = alloc((c * iSz) as usize) as isize*;
+      this.freeStack = alloc((c * iSz) as usize) as isize*;
+    }
     this.freeTop = 0;
     this.bump = 0;
     this.head = -1;
@@ -63,11 +65,18 @@ export class OrderedHashMap<K, V> {
     let kSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<K>() else (sizeof(K) as isize);
     let vSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<V>() else (sizeof(V) as isize);
     let iSz: isize = sizeof(isize) as isize;
-    let newKeys = alloc((newCap * kSz) as usize) as K*;
-    let newVals = alloc((newCap * vSz) as usize) as V*;
-    let newPrev = alloc((newCap * iSz) as usize) as isize*;
-    let newNext = alloc((newCap * iSz) as usize) as isize*;
-    let newFree = alloc((newCap * iSz) as usize) as isize*;
+    let newKeys: K* = 0 as K*;
+    let newVals: V* = 0 as V*;
+    let newPrev: isize* = 0 as isize*;
+    let newNext: isize* = 0 as isize*;
+    let newFree: isize* = 0 as isize*;
+    unsafe {
+      newKeys = alloc((newCap * kSz) as usize) as K*;
+      newVals = alloc((newCap * vSz) as usize) as V*;
+      newPrev = alloc((newCap * iSz) as usize) as isize*;
+      newNext = alloc((newCap * iSz) as usize) as isize*;
+      newFree = alloc((newCap * iSz) as usize) as isize*;
+    }
     if (this.bump > 0) {
       copyBytes(newKeys as usize, this.keysBuf as usize, (this.bump * kSz) as usize);
       copyBytes(newVals as usize, this.valsBuf as usize, (this.bump * vSz) as usize);
@@ -88,7 +97,9 @@ export class OrderedHashMap<K, V> {
   private allocSlot(): isize {
     if (this.freeTop > 0) {
       this.freeTop -= 1;
-      return this.freeStack[this.freeTop];
+      unsafe {
+        return this.freeStack[this.freeTop];
+      }
     }
     if (this.bump >= this.cap) {
       this.grow();
@@ -102,18 +113,22 @@ export class OrderedHashMap<K, V> {
   set(key: K, value: V): void {
     let existing = this.index.get(key);
     if (existing != null) {
-      this.valsBuf[existing] = value;
+      unsafe {
+        this.valsBuf[existing] = value;
+      }
       return;
     }
     let idx = this.allocSlot();
-    this.keysBuf[idx] = key;
-    this.valsBuf[idx] = value;
-    this.prev[idx] = this.tail;
-    this.next[idx] = -1;
-    if (this.tail >= 0) {
-      this.next[this.tail] = idx;
-    } else {
-      this.head = idx;
+    unsafe {
+      this.keysBuf[idx] = key;
+      this.valsBuf[idx] = value;
+      this.prev[idx] = this.tail;
+      this.next[idx] = -1;
+      if (this.tail >= 0) {
+        this.next[this.tail] = idx;
+      } else {
+        this.head = idx;
+      }
     }
     this.tail = idx;
     this.index.put(key, idx);
@@ -123,7 +138,9 @@ export class OrderedHashMap<K, V> {
   get(key: K): V? {
     let idx = this.index.get(key);
     if (idx == null) return null;
-    return this.valsBuf[idx];
+    unsafe {
+      return this.valsBuf[idx];
+    }
   }
 
   has(key: K): bool {
@@ -133,22 +150,26 @@ export class OrderedHashMap<K, V> {
   remove(key: K): bool {
     let idx = this.index.get(key);
     if (idx == null) return false;
-    let p = this.prev[idx];
-    let n = this.next[idx];
-    if (p >= 0) {
-      this.next[p] = n;
-    } else {
-      this.head = n;
+    unsafe {
+      let p = this.prev[idx];
+      let n = this.next[idx];
+      if (p >= 0) {
+        this.next[p] = n;
+      } else {
+        this.head = n;
+      }
+      if (n >= 0) {
+        this.prev[n] = p;
+      } else {
+        this.tail = p;
+      }
+      this.prev[idx] = -1;
+      this.next[idx] = -1;
     }
-    if (n >= 0) {
-      this.prev[n] = p;
-    } else {
-      this.tail = p;
-    }
-    this.prev[idx] = -1;
-    this.next[idx] = -1;
     this.index.remove(key);
-    this.freeStack[this.freeTop] = idx;
+    unsafe {
+      this.freeStack[this.freeTop] = idx;
+    }
     this.freeTop += 1;
     this.count -= 1;
     return true;
@@ -166,9 +187,11 @@ export class OrderedHashMap<K, V> {
     let initCap = this.count if this.count > 8 else 8;
     let out = new Vector<K>(initCap);
     let cur = this.head;
-    while (cur >= 0) {
-      out.push(this.keysBuf[cur]);
-      cur = this.next[cur];
+    unsafe {
+      while (cur >= 0) {
+        out.push(this.keysBuf[cur]);
+        cur = this.next[cur];
+      }
     }
     return out;
   }
@@ -177,9 +200,11 @@ export class OrderedHashMap<K, V> {
     let initCap = this.count if this.count > 8 else 8;
     let out = new Vector<V>(initCap);
     let cur = this.head;
-    while (cur >= 0) {
-      out.push(this.valsBuf[cur]);
-      cur = this.next[cur];
+    unsafe {
+      while (cur >= 0) {
+        out.push(this.valsBuf[cur]);
+        cur = this.next[cur];
+      }
     }
     return out;
   }

@@ -152,7 +152,9 @@ export class ChaCha20Poly1305 {
   private wiped: bool;
 
   constructor(key32: u8*) {
-    this.key = alloc(32) as u8*;
+    unsafe {
+      this.key = alloc(32) as u8*;
+    }
     if ((key32 as usize) != 0) {
       copyBytes(this.key as usize, key32 as usize, 32);
     }

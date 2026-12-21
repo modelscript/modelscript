@@ -21,15 +21,25 @@ function zipErr(kind: i32, msg: u8*): Error {
   return Error.withMessage(kind, 0, String.fromCString(msg as usize));
 }
 
+function ptrAdd(data: u8*, off: isize): u8* {
+  unsafe {
+    return ((data as usize) + (off as usize)) as u8*;
+  }
+}
+
 function readU16LE(data: u8*, pos: isize): u32 {
-  return (data[pos] as u32) | ((data[pos + 1] as u32) << (8 as u32));
+  unsafe {
+    return (data[pos] as u32) | ((data[pos + 1] as u32) << (8 as u32));
+  }
 }
 
 function readU32LE(data: u8*, pos: isize): u32 {
-  return (data[pos] as u32)
-    | ((data[pos + 1] as u32) << (8 as u32))
-    | ((data[pos + 2] as u32) << (16 as u32))
-    | ((data[pos + 3] as u32) << (24 as u32));
+  unsafe {
+    return (data[pos] as u32)
+      | ((data[pos + 1] as u32) << (8 as u32))
+      | ((data[pos + 2] as u32) << (16 as u32))
+      | ((data[pos + 3] as u32) << (24 as u32));
+  }
 }
 
 function writeU16LE(buf: ByteBuffer, v: u32): void {
@@ -254,7 +264,7 @@ export class ZipReader {
         throw zipErr(ErrorKind.UnexpectedEof, "zip: truncated central directory entry fields" as u8*);
       }
 
-      let name = String.fromBytes((this.data as usize + (pos + 46) as usize) as u8*, nameLen);
+      let name = String.fromBytes(ptrAdd(this.data, pos + 46), nameLen);
 
       if (localOff < 0 || localOff + 30 > this.len) {
         throw zipErr(ErrorKind.UnexpectedEof, "zip: truncated local file header" as u8*);
@@ -301,7 +311,7 @@ export class ZipReader {
       throw zipErr(ErrorKind.UnexpectedEof, "zip: entry data out of bounds" as u8*);
     }
 
-    let payload = ((this.data as usize) + (entry.dataOffset as usize)) as u8*;
+    let payload = ptrAdd(this.data, entry.dataOffset);
     let out = new ByteBuffer(0);
 
     if (entry.method == ZIP_METHOD_STORE) {

@@ -16,7 +16,9 @@ export class BufferedInputStream implements InputStream {
   constructor(inner: InputStream, cap: isize) {
     this.inner = inner;
     this.cap = cap if cap > 0 else 4096;
-    this.data = alloc(this.cap) as u8*;
+    unsafe {
+      this.data = alloc(this.cap) as u8*;
+    }
     this.pos = 0;
     this.filled = 0;
   }
@@ -50,7 +52,10 @@ export class BufferedInputStream implements InputStream {
       let got = this.refill();
       if (got <= 0) return null;
     }
-    let b = this.data[this.pos];
+    let b: u8 = 0u8;
+    unsafe {
+      b = this.data[this.pos];
+    }
     this.pos += 1;
     return b;
   }
@@ -67,7 +72,9 @@ export class BufferedInputStream implements InputStream {
       out.writeByte(b as i32);
     }
     if (!sawAny) return null;
-    if (out.len > 0 && out.data[out.len - 1] == '\r') out.len -= 1;
+    unsafe {
+      if (out.len > 0 && out.data[out.len - 1] == '\r') out.len -= 1;
+    }
     return out.toView();
   }
 
@@ -100,7 +107,9 @@ export class BufferedOutputStream implements OutputStream {
   constructor(inner: OutputStream, cap: isize) {
     this.inner = inner;
     this.cap = cap if cap > 0 else 4096;
-    this.data = alloc(this.cap) as u8*;
+    unsafe {
+      this.data = alloc(this.cap) as u8*;
+    }
     this.len = 0;
   }
 
@@ -129,7 +138,11 @@ export class BufferedOutputStream implements OutputStream {
   flush(): void throws Error {
     let written: isize = 0;
     while (written < this.len) {
-      let n = this.inner.write(((this.data as usize) + (written as usize)) as u8*, (this.len - written) as usize) catch (e) {
+      let ptr: u8* = 0 as u8*;
+      unsafe {
+        ptr = ((this.data as usize) + (written as usize)) as u8*;
+      }
+      let n = this.inner.write(ptr, (this.len - written) as usize) catch (e) {
         if (written > 0) {
           let rem = this.len - written;
           moveBytes(this.data as usize, (this.data as usize) + (written as usize), rem as usize);

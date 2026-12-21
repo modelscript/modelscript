@@ -7,6 +7,12 @@ import { String } from "@modelscript/std/text/string";
 import { parseI64 } from "@modelscript/std/text/parse";
 import { JsonReader, JsonToken, JsonTokenKind } from "@modelscript/std/json/stream";
 
+function byteAt(data: u8*, idx: isize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 export const MAX_PATH_DEPTH: i32 = 32;
 
 const SEG_KEY: i32 = 0;
@@ -164,7 +170,7 @@ class CompiledJsonPath {
     if (tokText.len != wantLen) return false;
     let start = this.keyStarts[level];
     for (let i: isize = 0; i < wantLen; i += 1) {
-      if (tokText.data[i] != this.src[start + i]) return false;
+      if (byteAt(tokText.data, i) != byteAt(this.src, start + i)) return false;
     }
     return true;
   }
@@ -173,7 +179,7 @@ class CompiledJsonPath {
 function parseKeySegment(compiled: CompiledJsonPath, data: u8*, len: isize, pos: isize): isize throws Error {
   let start = pos;
   let i = pos;
-  while (i < len && isKeyChar(data[i])) {
+  while (i < len && isKeyChar(byteAt(data, i))) {
     i += 1;
   }
   let keyLen = i - start;
@@ -189,9 +195,9 @@ function parseBracketSegment(compiled: CompiledJsonPath, data: u8*, len: isize, 
   if (pos >= len) {
     throw queryErr(pos, "json-query: unclosed bracket" as u8*);
   }
-  if (data[pos] == 42u8) {
+  if (byteAt(data, pos) == 42u8) {
     // '*'
-    if (pos + 1 >= len || data[pos + 1] != 93u8) {
+    if (pos + 1 >= len || byteAt(data, pos + 1) != 93u8) {
       throw queryErr(pos + 1, "json-query: expected ']' after '*'" as u8*);
     }
     compiled.pushWildcard(pos);
@@ -200,8 +206,8 @@ function parseBracketSegment(compiled: CompiledJsonPath, data: u8*, len: isize, 
   let start = pos;
   let i = pos;
   let acc: i64 = 0;
-  while (i < len && isDigit(data[i])) {
-    let d = (data[i] - 48u8) as i64;
+  while (i < len && isDigit(byteAt(data, i))) {
+    let d = (byteAt(data, i) - 48u8) as i64;
     if (acc > (MAX_ARRAY_INDEX - d) / (10 as i64)) {
       throw queryErr(i, "json-query: array index overflow" as u8*);
     }
@@ -211,7 +217,7 @@ function parseBracketSegment(compiled: CompiledJsonPath, data: u8*, len: isize, 
   if (i == start) {
     throw queryErr(pos, "json-query: expected array index or '*'" as u8*);
   }
-  if (i >= len || data[i] != 93u8) {
+  if (i >= len || byteAt(data, i) != 93u8) {
     throw queryErr(i, "json-query: expected ']' after array index" as u8*);
   }
   compiled.pushIndex(start, acc as isize);
@@ -227,19 +233,19 @@ function compilePath(path: String): CompiledJsonPath throws Error {
   let len = path.len;
   let i: isize = 0;
 
-  if (data[i] == 36u8) {
+  if (byteAt(data, i) == 36u8) {
     // Optional leading '$'.
     i += 1;
-    if (i < len && data[i] != 46u8 && data[i] != 91u8) {
+    if (i < len && byteAt(data, i) != 46u8 && byteAt(data, i) != 91u8) {
       throw queryErr(i, "json-query: expected '.' or '[' after '$'" as u8*);
     }
-  } else if (data[i] != 46u8 && data[i] != 91u8) {
+  } else if (byteAt(data, i) != 46u8 && byteAt(data, i) != 91u8) {
     // Optional leading key without dot.
     i = parseKeySegment(compiled, data, len, i);
   }
 
   while (i < len) {
-    let c = data[i];
+    let c = byteAt(data, i);
     if (c == 46u8) {
       i += 1;
       i = parseKeySegment(compiled, data, len, i);

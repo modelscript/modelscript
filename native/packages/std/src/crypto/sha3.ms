@@ -16,25 +16,29 @@ function rotl64(x: u64, n: u64): u64 {
 }
 
 function loadLe64(p: u8*, off: isize): u64 {
-  return (p[off] as u64)
-    | ((p[off + 1] as u64) << (8 as u64))
-    | ((p[off + 2] as u64) << (16 as u64))
-    | ((p[off + 3] as u64) << (24 as u64))
-    | ((p[off + 4] as u64) << (32 as u64))
-    | ((p[off + 5] as u64) << (40 as u64))
-    | ((p[off + 6] as u64) << (48 as u64))
-    | ((p[off + 7] as u64) << (56 as u64));
+  unsafe {
+    return (p[off] as u64)
+      | ((p[off + 1] as u64) << (8 as u64))
+      | ((p[off + 2] as u64) << (16 as u64))
+      | ((p[off + 3] as u64) << (24 as u64))
+      | ((p[off + 4] as u64) << (32 as u64))
+      | ((p[off + 5] as u64) << (40 as u64))
+      | ((p[off + 6] as u64) << (48 as u64))
+      | ((p[off + 7] as u64) << (56 as u64));
+  }
 }
 
 function storeLe64(p: u8*, off: isize, v: u64): void {
-  p[off] = (v & (0xff as u64)) as u8;
-  p[off + 1] = ((v >> (8 as u64)) & (0xff as u64)) as u8;
-  p[off + 2] = ((v >> (16 as u64)) & (0xff as u64)) as u8;
-  p[off + 3] = ((v >> (24 as u64)) & (0xff as u64)) as u8;
-  p[off + 4] = ((v >> (32 as u64)) & (0xff as u64)) as u8;
-  p[off + 5] = ((v >> (40 as u64)) & (0xff as u64)) as u8;
-  p[off + 6] = ((v >> (48 as u64)) & (0xff as u64)) as u8;
-  p[off + 7] = ((v >> (56 as u64)) & (0xff as u64)) as u8;
+  unsafe {
+    p[off] = (v & (0xff as u64)) as u8;
+    p[off + 1] = ((v >> (8 as u64)) & (0xff as u64)) as u8;
+    p[off + 2] = ((v >> (16 as u64)) & (0xff as u64)) as u8;
+    p[off + 3] = ((v >> (24 as u64)) & (0xff as u64)) as u8;
+    p[off + 4] = ((v >> (32 as u64)) & (0xff as u64)) as u8;
+    p[off + 5] = ((v >> (40 as u64)) & (0xff as u64)) as u8;
+    p[off + 6] = ((v >> (48 as u64)) & (0xff as u64)) as u8;
+    p[off + 7] = ((v >> (56 as u64)) & (0xff as u64)) as u8;
+  }
 }
 
 function keccakRC(round: i32): u64 {
@@ -125,46 +129,50 @@ function keccakPiLane(i: i32): i32 {
 }
 
 function keccakF1600(st: u64*, bc: u64*): void {
-  for (let round: i32 = 0; round < 24; round += 1) {
-    // Theta
-    for (let i: i32 = 0; i < 5; i += 1) {
-      bc[i] = st[i] ^ st[i + 5] ^ st[i + 10] ^ st[i + 15] ^ st[i + 20];
-    }
-    for (let i: i32 = 0; i < 5; i += 1) {
-      let t = bc[(i + 4) % 5] ^ rotl64(bc[(i + 1) % 5], 1 as u64);
+  unsafe {
+    for (let round: i32 = 0; round < 24; round += 1) {
+      // Theta
+      for (let i: i32 = 0; i < 5; i += 1) {
+        bc[i] = st[i] ^ st[i + 5] ^ st[i + 10] ^ st[i + 15] ^ st[i + 20];
+      }
+      for (let i: i32 = 0; i < 5; i += 1) {
+        let t = bc[(i + 4) % 5] ^ rotl64(bc[(i + 1) % 5], 1 as u64);
+        for (let j: i32 = 0; j < 25; j += 5) {
+          st[j + i] = st[j + i] ^ t;
+        }
+      }
+
+      // Rho and Pi
+      let t = st[1];
+      for (let i: i32 = 0; i < 24; i += 1) {
+        let j = keccakPiLane(i);
+        bc[0] = st[j];
+        st[j] = rotl64(t, keccakRot(i));
+        t = bc[0];
+      }
+
+      // Chi
       for (let j: i32 = 0; j < 25; j += 5) {
-        st[j + i] = st[j + i] ^ t;
+        for (let i: i32 = 0; i < 5; i += 1) {
+          bc[i] = st[j + i];
+        }
+        for (let i: i32 = 0; i < 5; i += 1) {
+          st[j + i] = st[j + i] ^ ((~bc[(i + 1) % 5]) & bc[(i + 2) % 5]);
+        }
       }
-    }
 
-    // Rho and Pi
-    let t = st[1];
-    for (let i: i32 = 0; i < 24; i += 1) {
-      let j = keccakPiLane(i);
-      bc[0] = st[j];
-      st[j] = rotl64(t, keccakRot(i));
-      t = bc[0];
+      // Iota
+      st[0] = st[0] ^ keccakRC(round);
     }
-
-    // Chi
-    for (let j: i32 = 0; j < 25; j += 5) {
-      for (let i: i32 = 0; i < 5; i += 1) {
-        bc[i] = st[j + i];
-      }
-      for (let i: i32 = 0; i < 5; i += 1) {
-        st[j + i] = st[j + i] ^ ((~bc[(i + 1) % 5]) & bc[(i + 2) % 5]);
-      }
-    }
-
-    // Iota
-    st[0] = st[0] ^ keccakRC(round);
   }
 }
 
 function absorbBlock(st: u64*, block: u8*, rate: isize, bc: u64*): void {
   let lanes = rate / 8;
-  for (let i: isize = 0; i < lanes; i += 1) {
-    st[i] = st[i] ^ loadLe64(block, i * 8);
+  unsafe {
+    for (let i: isize = 0; i < lanes; i += 1) {
+      st[i] = st[i] ^ loadLe64(block, i * 8);
+    }
   }
   keccakF1600(st, bc);
 }
@@ -177,9 +185,11 @@ export class Sha3_256 {
   private bufLen: isize;
 
   constructor() {
-    this.st = alloc(25 * 8) as u64*;
-    this.bc = alloc(5 * 8) as u64*;
-    this.buf = alloc(SHA3_256_RATE as usize) as u8*;
+    unsafe {
+      this.st = alloc(25 * 8) as u64*;
+      this.bc = alloc(5 * 8) as u64*;
+      this.buf = alloc(SHA3_256_RATE as usize) as u8*;
+    }
     this.bufLen = 0;
     this.reset();
   }
@@ -205,7 +215,9 @@ export class Sha3_256 {
       }
     }
     while (off + SHA3_256_RATE <= len) {
-      absorbBlock(this.st, ((data as usize) + (off as usize)) as u8*, SHA3_256_RATE, this.bc);
+      unsafe {
+        absorbBlock(this.st, ((data as usize) + (off as usize)) as u8*, SHA3_256_RATE, this.bc);
+      }
       off += SHA3_256_RATE;
     }
     let rem = len - off;
@@ -222,18 +234,26 @@ export class Sha3_256 {
   // Idempotent finish: writes the 32-byte digest into `out32` without mutating state.
   finish(out32: u8*): void {
     if ((out32 as usize) == 0) return;
-    let saved = alloc(25 * 8) as u64*;
-    let pad = alloc(SHA3_256_RATE as usize) as u8*;
+    let saved: u64* = 0 as u64*;
+    let pad: u8* = 0 as u8*;
+    unsafe {
+      saved = alloc(25 * 8) as u64*;
+      pad = alloc(SHA3_256_RATE as usize) as u8*;
+    }
     copyBytes(saved as usize, this.st as usize, 25 * 8);
     zeroBytes(pad as usize, SHA3_256_RATE as usize);
     if (this.bufLen > 0) {
       copyBytes(pad as usize, this.buf as usize, this.bufLen as usize);
     }
-    pad[this.bufLen] = pad[this.bufLen] ^ 0x06u8;
-    pad[SHA3_256_RATE - 1] = pad[SHA3_256_RATE - 1] ^ 0x80u8;
+    unsafe {
+      pad[this.bufLen] = pad[this.bufLen] ^ 0x06u8;
+      pad[SHA3_256_RATE - 1] = pad[SHA3_256_RATE - 1] ^ 0x80u8;
+    }
     absorbBlock(saved, pad, SHA3_256_RATE, this.bc);
-    for (let i: isize = 0; i < 4; i += 1) {
-      storeLe64(out32, i * 8, saved[i]);
+    unsafe {
+      for (let i: isize = 0; i < 4; i += 1) {
+        storeLe64(out32, i * 8, saved[i]);
+      }
     }
   }
 }
@@ -245,7 +265,10 @@ export function sha3_256(data: u8*, len: isize, out32: u8*): void {
 }
 
 export function sha3_256Hex(sv: String): String {
-  let d = alloc(SHA3_256_DIGEST_SIZE as usize) as u8*;
+  let d: u8* = 0 as u8*;
+  unsafe {
+    d = alloc(SHA3_256_DIGEST_SIZE as usize) as u8*;
+  }
   sha3_256(sv.data, sv.len, d);
   return bytesToLowerHex(d, SHA3_256_DIGEST_SIZE);
 }
@@ -258,9 +281,11 @@ export class Sha3_512 {
   private bufLen: isize;
 
   constructor() {
-    this.st = alloc(25 * 8) as u64*;
-    this.bc = alloc(5 * 8) as u64*;
-    this.buf = alloc(SHA3_512_RATE as usize) as u8*;
+    unsafe {
+      this.st = alloc(25 * 8) as u64*;
+      this.bc = alloc(5 * 8) as u64*;
+      this.buf = alloc(SHA3_512_RATE as usize) as u8*;
+    }
     this.bufLen = 0;
     this.reset();
   }
@@ -286,7 +311,9 @@ export class Sha3_512 {
       }
     }
     while (off + SHA3_512_RATE <= len) {
-      absorbBlock(this.st, ((data as usize) + (off as usize)) as u8*, SHA3_512_RATE, this.bc);
+      unsafe {
+        absorbBlock(this.st, ((data as usize) + (off as usize)) as u8*, SHA3_512_RATE, this.bc);
+      }
       off += SHA3_512_RATE;
     }
     let rem = len - off;
@@ -303,18 +330,26 @@ export class Sha3_512 {
   // Idempotent finish: writes the 64-byte digest into `out64` without mutating state.
   finish(out64: u8*): void {
     if ((out64 as usize) == 0) return;
-    let saved = alloc(25 * 8) as u64*;
-    let pad = alloc(SHA3_512_RATE as usize) as u8*;
+    let saved: u64* = 0 as u64*;
+    let pad: u8* = 0 as u8*;
+    unsafe {
+      saved = alloc(25 * 8) as u64*;
+      pad = alloc(SHA3_512_RATE as usize) as u8*;
+    }
     copyBytes(saved as usize, this.st as usize, 25 * 8);
     zeroBytes(pad as usize, SHA3_512_RATE as usize);
     if (this.bufLen > 0) {
       copyBytes(pad as usize, this.buf as usize, this.bufLen as usize);
     }
-    pad[this.bufLen] = pad[this.bufLen] ^ 0x06u8;
-    pad[SHA3_512_RATE - 1] = pad[SHA3_512_RATE - 1] ^ 0x80u8;
+    unsafe {
+      pad[this.bufLen] = pad[this.bufLen] ^ 0x06u8;
+      pad[SHA3_512_RATE - 1] = pad[SHA3_512_RATE - 1] ^ 0x80u8;
+    }
     absorbBlock(saved, pad, SHA3_512_RATE, this.bc);
-    for (let i: isize = 0; i < 8; i += 1) {
-      storeLe64(out64, i * 8, saved[i]);
+    unsafe {
+      for (let i: isize = 0; i < 8; i += 1) {
+        storeLe64(out64, i * 8, saved[i]);
+      }
     }
   }
 }
@@ -326,7 +361,10 @@ export function sha3_512(data: u8*, len: isize, out64: u8*): void {
 }
 
 export function sha3_512Hex(sv: String): String {
-  let d = alloc(SHA3_512_DIGEST_SIZE as usize) as u8*;
+  let d: u8* = 0 as u8*;
+  unsafe {
+    d = alloc(SHA3_512_DIGEST_SIZE as usize) as u8*;
+  }
   sha3_512(sv.data, sv.len, d);
   return bytesToLowerHex(d, SHA3_512_DIGEST_SIZE);
 }

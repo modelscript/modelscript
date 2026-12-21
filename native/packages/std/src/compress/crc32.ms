@@ -9,7 +9,10 @@ let gCrc32Table: u32* = 0 as u32*;
 
 function getCrc32Table(): u32* {
   if ((gCrc32Table as usize) != 0) return gCrc32Table;
-  let table = alloc(1024) as u32*;
+  let table: u32* = 0 as u32*;
+  unsafe {
+    table = alloc(1024) as u32*;
+  }
   for (let n: i32 = 0; n < 256; n += 1) {
     let c = n as u32;
     for (let k = 0; k < 8; k += 1) {
@@ -19,7 +22,9 @@ function getCrc32Table(): u32* {
         c = c >> (1 as u32);
       }
     }
-    table[n] = c;
+    unsafe {
+      table[n] = c;
+    }
   }
   gCrc32Table = table;
   return table;
@@ -42,7 +47,9 @@ export class Crc32 {
     let crc = this.state;
     if (len < 32) {
       for (let i: isize = 0; i < len; i += 1) {
-        crc = crc ^ (data[i] as u32);
+        unsafe {
+          crc = crc ^ (data[i] as u32);
+        }
         for (let b = 0; b < 8; b += 1) {
           if ((crc & (1 as u32)) != (0 as u32)) {
             crc = (crc >> (1 as u32)) ^ CRC32_POLY;
@@ -57,8 +64,10 @@ export class Crc32 {
 
     let table = getCrc32Table();
     for (let i: isize = 0; i < len; i += 1) {
-      let idx = ((crc ^ (data[i] as u32)) & (255 as u32)) as isize;
-      crc = table[idx] ^ (crc >> (8 as u32));
+      unsafe {
+        let idx = ((crc ^ (data[i] as u32)) & (255 as u32)) as isize;
+        crc = table[idx] ^ (crc >> (8 as u32));
+      }
     }
     this.state = crc;
   }

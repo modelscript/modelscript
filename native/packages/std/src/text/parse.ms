@@ -4,12 +4,18 @@ import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { String } from "@modelscript/std/text/string";
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 function parseMagnitude(text: String, limit: u64): u64 throws Error {
   if (text.len <= 0) throw Error.new(ErrorKind.InvalidInput, 0);
   let ten = 10 as u64;
   let acc = 0 as u64;
   for (let i: isize = 0; i < text.len; i += 1) {
-    let c = text.data[i] as i32;
+    let c = strByteAt(text, i) as i32;
     if (c < 48 || c > 57) throw Error.new(ErrorKind.InvalidInput, 0);
     let digit = (c - 48) as u64;
     if (acc > (limit - digit) / ten) throw Error.new(ErrorKind.OutOfBounds, 0);
@@ -19,9 +25,9 @@ function parseMagnitude(text: String, limit: u64): u64 throws Error {
 }
 
 export function parseI64(text: String): i64 throws Error {
-  let negative = text.len > 0 && text.data[0] == 45u8;
+  let negative = text.len > 0 && strByteAt(text, 0) == 45u8;
   let digits = text;
-  if (negative || (text.len > 0 && text.data[0] == 43u8)) digits = text.slice(1, text.len);
+  if (negative || (text.len > 0 && strByteAt(text, 0) == 43u8)) digits = text.slice(1, text.len);
   let limit = 9223372036854775807 as u64;
   if (negative) limit = limit + (1 as u64);
   let magnitude = parseMagnitude(digits, limit);
@@ -42,7 +48,7 @@ function parseMagnitudeRadix(text: String, radix: i32, limit: u64): u64 throws E
   let r = radix as u64;
   let acc = 0 as u64;
   for (let i: isize = 0; i < text.len; i += 1) {
-    let dv = digitValueForRadix(text.data[i] as i32);
+    let dv = digitValueForRadix(strByteAt(text, i) as i32);
     if (dv < 0 || dv >= radix) throw Error.new(ErrorKind.InvalidInput, 0);
     let digit = dv as u64;
     if (acc > (limit - digit) / r) throw Error.new(ErrorKind.OutOfBounds, 0);
@@ -53,9 +59,9 @@ function parseMagnitudeRadix(text: String, radix: i32, limit: u64): u64 throws E
 
 export function parseI64Radix(text: String, radix: i32): i64 throws Error {
   if (radix < 2 || radix > 36) throw Error.new(ErrorKind.InvalidInput, 0);
-  let negative = text.len > 0 && text.data[0] == 45u8;
+  let negative = text.len > 0 && strByteAt(text, 0) == 45u8;
   let digits = text;
-  if (negative || (text.len > 0 && text.data[0] == 43u8)) digits = text.slice(1, text.len);
+  if (negative || (text.len > 0 && strByteAt(text, 0) == 43u8)) digits = text.slice(1, text.len);
   let limit = 9223372036854775807 as u64;
   if (negative) limit = limit + (1 as u64);
   let magnitude = parseMagnitudeRadix(digits, radix, limit);
@@ -66,7 +72,7 @@ export function parseI64Radix(text: String, radix: i32): i64 throws Error {
 export function parseU64Radix(text: String, radix: i32): u64 throws Error {
   if (radix < 2 || radix > 36) throw Error.new(ErrorKind.InvalidInput, 0);
   let digits = text;
-  if (text.len > 0 && text.data[0] == 43u8) digits = text.slice(1, text.len);
+  if (text.len > 0 && strByteAt(text, 0) == 43u8) digits = text.slice(1, text.len);
   return parseMagnitudeRadix(digits, radix, 0xFFFFFFFFFFFFFFFF as u64);
 }
 
@@ -89,14 +95,16 @@ function fpBiMulAddU32(a: u32*, len: i32, mul: u32, add: u32): i32 {
   let carry = add as u64;
   let m64 = mul as u64;
   let curLen = len;
-  for (let i = 0; i < curLen; i += 1) {
-    let prod = (a[i] as u64) * m64 + carry;
-    a[i] = prod as u32;
-    carry = prod >> 32;
-  }
-  if (carry != (0 as u64) && curLen < FP_BIG_WORDS) {
-    a[curLen] = carry as u32;
-    curLen += 1;
+  unsafe {
+    for (let i = 0; i < curLen; i += 1) {
+      let prod = (a[i] as u64) * m64 + carry;
+      a[i] = prod as u32;
+      carry = prod >> 32;
+    }
+    if (carry != (0 as u64) && curLen < FP_BIG_WORDS) {
+      a[curLen] = carry as u32;
+      curLen += 1;
+    }
   }
   return curLen;
 }
@@ -120,56 +128,65 @@ function fpBiShl(a: u32*, len: i32, bits: i32): i32 {
   if (len <= 0 || bits <= 0) return len;
   let wordShift = bits >> 5;
   let bitShift = bits & 31;
-  if (bitShift == 0) {
-    let newLen = len + wordShift;
-    if (newLen > FP_BIG_WORDS) newLen = FP_BIG_WORDS;
-    for (let i = newLen - 1; i >= wordShift; i -= 1) {
-      let src = i - wordShift;
-      a[i] = a[src] if src < len else (0 as u32);
+  unsafe {
+    if (bitShift == 0) {
+      let newLen = len + wordShift;
+      if (newLen > FP_BIG_WORDS) newLen = FP_BIG_WORDS;
+      for (let i = newLen - 1; i >= wordShift; i -= 1) {
+        let src = i - wordShift;
+        a[i] = a[src] if src < len else (0 as u32);
+      }
+      let zeroEnd = wordShift if wordShift < FP_BIG_WORDS else FP_BIG_WORDS;
+      for (let i = 0; i < zeroEnd; i += 1) a[i] = 0 as u32;
+      while (newLen > 0 && a[newLen - 1] == (0 as u32)) newLen -= 1;
+      return newLen;
     }
-    let zeroEnd = wordShift if wordShift < FP_BIG_WORDS else FP_BIG_WORDS;
-    for (let i = 0; i < zeroEnd; i += 1) a[i] = 0 as u32;
+    let inv = 32 - bitShift;
+    let newLen = len + wordShift + 1;
+    if (newLen > FP_BIG_WORDS) newLen = FP_BIG_WORDS;
+    for (let i = newLen - 1; i >= 0; i -= 1) {
+      let hi = 0 as u32;
+      let lo = 0 as u32;
+      let srcHi = i - wordShift;
+      let srcLo = srcHi - 1;
+      if (srcHi >= 0 && srcHi < len) hi = a[srcHi] << bitShift;
+      if (srcLo >= 0 && srcLo < len) lo = a[srcLo] >> inv;
+      a[i] = hi | lo;
+    }
     while (newLen > 0 && a[newLen - 1] == (0 as u32)) newLen -= 1;
     return newLen;
   }
-  let inv = 32 - bitShift;
-  let newLen = len + wordShift + 1;
-  if (newLen > FP_BIG_WORDS) newLen = FP_BIG_WORDS;
-  for (let i = newLen - 1; i >= 0; i -= 1) {
-    let hi = 0 as u32;
-    let lo = 0 as u32;
-    let srcHi = i - wordShift;
-    let srcLo = srcHi - 1;
-    if (srcHi >= 0 && srcHi < len) hi = a[srcHi] << bitShift;
-    if (srcLo >= 0 && srcLo < len) lo = a[srcLo] >> inv;
-    a[i] = hi | lo;
-  }
-  while (newLen > 0 && a[newLen - 1] == (0 as u32)) newLen -= 1;
-  return newLen;
 }
 
 function fpBiCopyShl(dst: u32*, src: u32*, len: i32, bits: i32): i32 {
   if (len <= 0) return 0;
   let copyLen = len if len <= FP_BIG_WORDS else FP_BIG_WORDS;
-  for (let i = 0; i < copyLen; i += 1) dst[i] = src[i];
+  unsafe {
+    for (let i = 0; i < copyLen; i += 1) dst[i] = src[i];
+  }
   return fpBiShl(dst, copyLen, bits);
 }
 
 function fpBiShr1(a: u32*, len: i32): i32 {
   let carry = 0 as u32;
-  for (let i = len - 1; i >= 0; i -= 1) {
-    let w = a[i];
-    a[i] = (w >> 1) | carry;
-    carry = (w & (1 as u32)) << 31;
+  unsafe {
+    for (let i = len - 1; i >= 0; i -= 1) {
+      let w = a[i];
+      a[i] = (w >> 1) | carry;
+      carry = (w & (1 as u32)) << 31;
+    }
+    let curLen = len;
+    while (curLen > 0 && a[curLen - 1] == (0 as u32)) curLen -= 1;
+    return curLen;
   }
-  let curLen = len;
-  while (curLen > 0 && a[curLen - 1] == (0 as u32)) curLen -= 1;
-  return curLen;
 }
 
 function fpBiBitLen(a: u32*, len: i32): i32 {
   if (len <= 0) return 0;
-  let top = a[len - 1];
+  let top: u32 = 0 as u32;
+  unsafe {
+    top = a[len - 1];
+  }
   let b = 0;
   while (top != (0 as u32)) {
     b += 1;
@@ -180,10 +197,12 @@ function fpBiBitLen(a: u32*, len: i32): i32 {
 
 function fpBiCmp(a: u32*, al: i32, b: u32*, bl: i32): i32 {
   if (al != bl) return 1 if al > bl else -1;
-  for (let i = al - 1; i >= 0; i -= 1) {
-    let av = a[i];
-    let bv = b[i];
-    if (av != bv) return 1 if av > bv else -1;
+  unsafe {
+    for (let i = al - 1; i >= 0; i -= 1) {
+      let av = a[i];
+      let bv = b[i];
+      if (av != bv) return 1 if av > bv else -1;
+    }
   }
   return 0;
 }
@@ -191,26 +210,30 @@ function fpBiCmp(a: u32*, al: i32, b: u32*, bl: i32): i32 {
 function fpBiSub(a: u32*, al: i32, b: u32*, bl: i32): i32 {
   let borrow = 0 as u64;
   let base = (1 as u64) << 32;
-  for (let i = 0; i < al; i += 1) {
-    let av = a[i] as u64;
-    let bv = (b[i] as u64) if i < bl else (0 as u64);
-    let sub = bv + borrow;
-    if (av >= sub) {
-      a[i] = (av - sub) as u32;
-      borrow = 0 as u64;
-    } else {
-      a[i] = (base + av - sub) as u32;
-      borrow = 1 as u64;
+  unsafe {
+    for (let i = 0; i < al; i += 1) {
+      let av = a[i] as u64;
+      let bv = (b[i] as u64) if i < bl else (0 as u64);
+      let sub = bv + borrow;
+      if (av >= sub) {
+        a[i] = (av - sub) as u32;
+        borrow = 0 as u64;
+      } else {
+        a[i] = (base + av - sub) as u32;
+        borrow = 1 as u64;
+      }
     }
+    let curLen = al;
+    while (curLen > 0 && a[curLen - 1] == (0 as u32)) curLen -= 1;
+    return curLen;
   }
-  let curLen = al;
-  while (curLen > 0 && a[curLen - 1] == (0 as u32)) curLen -= 1;
-  return curLen;
 }
 
 function fpBitsToF64(bits: u64, buf: usize): f64 {
-  (buf as u64*)[0] = bits;
-  return (buf as f64*)[0];
+  unsafe {
+    (buf as u64*)[0] = bits;
+    return (buf as f64*)[0];
+  }
 }
 
 function fpBuildDecimal(num: u32*, digits: u8*, count: i32): i32 {
@@ -221,10 +244,12 @@ function fpBuildDecimal(num: u32*, digits: u8*, count: i32): i32 {
     let mul = 1 as u32;
     let end = i + 9;
     if (end > count) end = count;
-    while (i < end) {
-      chunk = chunk * (10 as u32) + (digits[i] as u32);
-      mul = mul * (10 as u32);
-      i += 1;
+    unsafe {
+      while (i < end) {
+        chunk = chunk * (10 as u32) + (digits[i] as u32);
+        mul = mul * (10 as u32);
+        i += 1;
+      }
     }
     len = fpBiMulAddU32(num, len, mul, chunk);
   }
@@ -235,17 +260,21 @@ function fpBuildDecimal(num: u32*, digits: u8*, count: i32): i32 {
 function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrunc: bool): f64 {
   let sigDigits = sigDigitsIn;
   let decExp = decExpIn;
-  while (sigDigits > 0 && (digits[sigDigits - 1] as i32) == 0) {
-    sigDigits -= 1;
-    decExp += 1;
+  unsafe {
+    while (sigDigits > 0 && (digits[sigDigits - 1] as i32) == 0) {
+      sigDigits -= 1;
+      decExp += 1;
+    }
   }
   if (sigDigits == 0) return 0.0;
 
   // Fast path (Clinger 1990): exact in binary64 when M < 10^15 and |e| <= 22.
   if (!stickyTrunc && sigDigits <= 15 && decExp >= -22 && decExp <= 22) {
     let m = 0 as u64;
-    for (let k = 0; k < sigDigits; k += 1) {
-      m = m * (10 as u64) + (digits[k] as u64);
+    unsafe {
+      for (let k = 0; k < sigDigits; k += 1) {
+        m = m * (10 as u64) + (digits[k] as u64);
+      }
     }
     let mf = m as f64;
     if (decExp == 0) return mf;
@@ -263,11 +292,18 @@ function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrun
   if (sciExp > 310) return fpBitsToF64(posInfBits, bitsBuf);
 
   // Exact BigInt fallback: V = (num / den) * 2^binExp.
-  let num = scratchAlloc(FP_BIG_WORDS * 4) as u32*;
-  let den = scratchAlloc(FP_BIG_WORDS * 4) as u32*;
-  let tmp = scratchAlloc(FP_BIG_WORDS * 4) as u32*;
+  let num: u32* = 0 as u32*;
+  let den: u32* = 0 as u32*;
+  let tmp: u32* = 0 as u32*;
+  unsafe {
+    num = scratchAlloc(FP_BIG_WORDS * 4) as u32*;
+    den = scratchAlloc(FP_BIG_WORDS * 4) as u32*;
+    tmp = scratchAlloc(FP_BIG_WORDS * 4) as u32*;
+  }
   let numLen = fpBuildDecimal(num, digits, sigDigits);
-  den[0] = 1 as u32;
+  unsafe {
+    den[0] = 1 as u32;
+  }
   let denLen = 1;
   let binExp = decExp;
   if (decExp > 0) {
@@ -356,33 +392,33 @@ export function parseF64(text: String): f64 throws Error {
   let i: isize = 0;
   if (n <= 0) throw Error.new(ErrorKind.InvalidInput, 0);
   let negative = false;
-  if (text.data[0] == 45u8) {
+  if (strByteAt(text, 0) == 45u8) {
     negative = true;
     i = 1;
-  } else if (text.data[0] == 43u8) {
+  } else if (strByteAt(text, 0) == 43u8) {
     i = 1;
   }
   let start = i;
   let sawDigit = false;
-  while (i < n && text.data[i] >= 48u8 && text.data[i] <= 57u8) {
+  while (i < n && strByteAt(text, i) >= 48u8 && strByteAt(text, i) <= 57u8) {
     sawDigit = true;
     i += 1;
   }
-  if (i < n && text.data[i] == 46u8) {
+  if (i < n && strByteAt(text, i) == 46u8) {
     i += 1;
-    while (i < n && text.data[i] >= 48u8 && text.data[i] <= 57u8) {
+    while (i < n && strByteAt(text, i) >= 48u8 && strByteAt(text, i) <= 57u8) {
       sawDigit = true;
       i += 1;
     }
   }
   if (!sawDigit) throw Error.new(ErrorKind.InvalidInput, 0);
-  if (i < n && (text.data[i] == 101u8 || text.data[i] == 69u8)) {
+  if (i < n && (strByteAt(text, i) == 101u8 || strByteAt(text, i) == 69u8)) {
     i += 1;
-    if (i < n && (text.data[i] == 45u8 || text.data[i] == 43u8)) {
+    if (i < n && (strByteAt(text, i) == 45u8 || strByteAt(text, i) == 43u8)) {
       i += 1;
     }
     let sawExp = false;
-    while (i < n && text.data[i] >= 48u8 && text.data[i] <= 57u8) {
+    while (i < n && strByteAt(text, i) >= 48u8 && strByteAt(text, i) <= 57u8) {
       sawExp = true;
       i += 1;
     }
@@ -391,17 +427,22 @@ export function parseF64(text: String): f64 throws Error {
   if (i != n) throw Error.new(ErrorKind.InvalidInput, 0);
 
   let mark = scratchMark();
-  let digits = scratchAlloc(FP_MAX_DIGITS + 2) as u8*;
+  let digits: u8* = 0 as u8*;
+  unsafe {
+    digits = scratchAlloc(FP_MAX_DIGITS + 2) as u8*;
+  }
   let sigDigits = 0;
   let decExp = 0;
   let stickyTrunc = false;
   let p = start;
-  while (p < n && text.data[p] >= 48u8 && text.data[p] <= 57u8) {
-    let dv = (text.data[p] as i32) - 48;
+  while (p < n && strByteAt(text, p) >= 48u8 && strByteAt(text, p) <= 57u8) {
+    let dv = (strByteAt(text, p) as i32) - 48;
     if (sigDigits == 0 && dv == 0) {
       // skip leading zeros
     } else if (sigDigits < FP_MAX_DIGITS) {
-      digits[sigDigits] = dv as u8;
+      unsafe {
+        digits[sigDigits] = dv as u8;
+      }
       sigDigits += 1;
     } else {
       decExp += 1;
@@ -409,14 +450,16 @@ export function parseF64(text: String): f64 throws Error {
     }
     p += 1;
   }
-  if (p < n && text.data[p] == 46u8) {
+  if (p < n && strByteAt(text, p) == 46u8) {
     p += 1;
-    while (p < n && text.data[p] >= 48u8 && text.data[p] <= 57u8) {
-      let dv = (text.data[p] as i32) - 48;
+    while (p < n && strByteAt(text, p) >= 48u8 && strByteAt(text, p) <= 57u8) {
+      let dv = (strByteAt(text, p) as i32) - 48;
       if (sigDigits == 0 && dv == 0) {
         decExp -= 1;
       } else if (sigDigits < FP_MAX_DIGITS) {
-        digits[sigDigits] = dv as u8;
+        unsafe {
+          digits[sigDigits] = dv as u8;
+        }
         sigDigits += 1;
         decExp -= 1;
       } else {
@@ -425,16 +468,16 @@ export function parseF64(text: String): f64 throws Error {
       p += 1;
     }
   }
-  if (p < n && (text.data[p] == 101u8 || text.data[p] == 69u8)) {
+  if (p < n && (strByteAt(text, p) == 101u8 || strByteAt(text, p) == 69u8)) {
     p += 1;
     let expNeg = false;
-    if (p < n && (text.data[p] == 45u8 || text.data[p] == 43u8)) {
-      expNeg = text.data[p] == 45u8;
+    if (p < n && (strByteAt(text, p) == 45u8 || strByteAt(text, p) == 43u8)) {
+      expNeg = strByteAt(text, p) == 45u8;
       p += 1;
     }
     let expVal = 0;
-    while (p < n && text.data[p] >= 48u8 && text.data[p] <= 57u8) {
-      if (expVal < 100000) expVal = expVal * 10 + ((text.data[p] as i32) - 48);
+    while (p < n && strByteAt(text, p) >= 48u8 && strByteAt(text, p) <= 57u8) {
+      if (expVal < 100000) expVal = expVal * 10 + ((strByteAt(text, p) as i32) - 48);
       p += 1;
     }
     if (expNeg) decExp -= expVal;

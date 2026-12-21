@@ -86,7 +86,10 @@ export class HttpServer {
     let reqBuf = new ByteBuffer(4096);
     let mark = scratchMark();
     let chunkCap: usize = 4096;
-    let chunk = scratchAlloc(chunkCap) as u8*;
+    let chunk: u8* = 0 as u8*;
+    unsafe {
+      chunk = scratchAlloc(chunkCap) as u8*;
+    }
     try {
       while (true) {
         let n = stream.read(chunk, chunkCap);
@@ -99,7 +102,11 @@ export class HttpServer {
       let wire = formatHttpResponse(res);
       let sent: isize = 0;
       while (sent < wire.len) {
-        let w = stream.write(((wire.data as usize) + (sent as usize)) as u8*, (wire.len - sent) as usize);
+        let ptr: u8* = 0 as u8*;
+        unsafe {
+          ptr = ((wire.data as usize) + (sent as usize)) as u8*;
+        }
+        let w = stream.write(ptr, (wire.len - sent) as usize);
         if (w <= 0) {
           throw httpErr(ErrorKind.BrokenPipe, "http: short write on TCP stream" as u8*);
         }

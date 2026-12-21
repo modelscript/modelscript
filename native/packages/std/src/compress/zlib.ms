@@ -10,11 +10,19 @@ function zlibErr(kind: i32, msg: u8*): Error {
   return Error.withMessage(kind, 0, String.fromCString(msg as usize));
 }
 
+function byteAt(data: u8*, pos: isize): u8 {
+  unsafe {
+    return data[pos];
+  }
+}
+
 function readU32BE(data: u8*, pos: isize): u32 {
-  return ((data[pos] as u32) << (24 as u32)) |
-    ((data[pos + 1] as u32) << (16 as u32)) |
-    ((data[pos + 2] as u32) << (8 as u32)) |
-    (data[pos + 3] as u32);
+  unsafe {
+    return ((data[pos] as u32) << (24 as u32)) |
+      ((data[pos + 1] as u32) << (16 as u32)) |
+      ((data[pos + 2] as u32) << (8 as u32)) |
+      (data[pos + 3] as u32);
+  }
 }
 
 function writeU32BE(buf: ByteBuffer, v: u32): void {
@@ -43,8 +51,8 @@ export function zlibDecompressWithLimit(data: u8*, len: isize, maxOutputBytes: i
   if ((data as usize) == 0 || len < 7) {
     throw zlibErr(ErrorKind.UnexpectedEof, "zlib: input too short" as u8*);
   }
-  let cmf = data[0] as u32;
-  let flg = data[1] as u32;
+  let cmf = byteAt(data, 0) as u32;
+  let flg = byteAt(data, 1) as u32;
   if ((((cmf << (8 as u32)) | flg) % (31 as u32)) != (0 as u32)) {
     throw zlibErr(ErrorKind.InvalidInput, "zlib: invalid header checksum" as u8*);
   }
@@ -59,7 +67,11 @@ export function zlibDecompressWithLimit(data: u8*, len: isize, maxOutputBytes: i
   }
 
   let payloadLen = len - 6;
-  let out = inflateRawWithLimit((data as usize + 2) as u8*, payloadLen, maxOutputBytes);
+  let payloadPtr: u8* = 0 as u8*;
+  unsafe {
+    payloadPtr = ((data as usize) + 2) as u8*;
+  }
+  let out = inflateRawWithLimit(payloadPtr, payloadLen, maxOutputBytes);
 
   let expectedAdler = readU32BE(data, len - 4);
   let actualAdler = adler32(out.data, out.len);

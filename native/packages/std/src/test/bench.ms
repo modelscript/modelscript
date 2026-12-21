@@ -66,51 +66,53 @@ export function runBenchStats(name: String, iterations: i64, fn: () => void): Be
     };
   }
   let n = iterations as isize;
-  let samples = alloc((n * 8) as usize) as u64*;
-  let totalNs: i64 = 0 as i64;
-  let minNs: i64 = 0 as i64;
-  let maxNs: i64 = 0 as i64;
-  for (let i: isize = 0; i < n; i += 1) {
-    let t0 = monotonicNowNs() as i64;
-    fn();
-    let t1 = monotonicNowNs() as i64;
-    let dt = (t1 - t0) if t1 >= t0 else (0 as i64);
-    samples[i] = dt as u64;
-    totalNs += dt;
-    if (i == 0 || dt < minNs) minNs = dt;
-    if (dt > maxNs) maxNs = dt;
+  unsafe {
+    let samples = alloc((n * 8) as usize) as u64*;
+    let totalNs: i64 = 0 as i64;
+    let minNs: i64 = 0 as i64;
+    let maxNs: i64 = 0 as i64;
+    for (let i: isize = 0; i < n; i += 1) {
+      let t0 = monotonicNowNs() as i64;
+      fn();
+      let t1 = monotonicNowNs() as i64;
+      let dt = (t1 - t0) if t1 >= t0 else (0 as i64);
+      samples[i] = dt as u64;
+      totalNs += dt;
+      if (i == 0 || dt < minNs) minNs = dt;
+      if (dt > maxNs) maxNs = dt;
+    }
+    let meanNs = (totalNs as f64) / (iterations as f64);
+    let sumSqDiff = 0.0;
+    for (let i: isize = 0; i < n; i += 1) {
+      let d = (samples[i] as f64) - meanNs;
+      sumSqDiff += d * d;
+    }
+    let stddevNs = sqrt(sumSqDiff / (iterations as f64));
+    sortSlice<u64>(samples, n);
+    let medianNs: u64 = 0u64;
+    if ((n & 1) == 1) {
+      medianNs = samples[n / 2];
+    } else {
+      let lo = samples[n / 2 - 1];
+      let hi = samples[n / 2];
+      medianNs = lo + (hi - lo) / 2u64;
+    }
+    let p95Idx: isize = ((n * 95 + 99) / 100) - 1;
+    if (p95Idx < 0) p95Idx = 0;
+    if (p95Idx >= n) p95Idx = n - 1;
+    let p95Ns = samples[p95Idx];
+    let opsPerSec = ((iterations as f64) * 1.0e9 / (totalNs as f64)) if totalNs > (0 as i64) else 0.0;
+    return BenchStats {
+      name: name,
+      iterations: iterations,
+      totalNs: totalNs,
+      minNs: minNs,
+      maxNs: maxNs,
+      meanNs: meanNs,
+      opsPerSec: opsPerSec,
+      medianNs: medianNs,
+      p95Ns: p95Ns,
+      stddevNs: stddevNs,
+    };
   }
-  let meanNs = (totalNs as f64) / (iterations as f64);
-  let sumSqDiff = 0.0;
-  for (let i: isize = 0; i < n; i += 1) {
-    let d = (samples[i] as f64) - meanNs;
-    sumSqDiff += d * d;
-  }
-  let stddevNs = sqrt(sumSqDiff / (iterations as f64));
-  sortSlice<u64>(samples, n);
-  let medianNs: u64 = 0u64;
-  if ((n & 1) == 1) {
-    medianNs = samples[n / 2];
-  } else {
-    let lo = samples[n / 2 - 1];
-    let hi = samples[n / 2];
-    medianNs = lo + (hi - lo) / 2u64;
-  }
-  let p95Idx: isize = ((n * 95 + 99) / 100) - 1;
-  if (p95Idx < 0) p95Idx = 0;
-  if (p95Idx >= n) p95Idx = n - 1;
-  let p95Ns = samples[p95Idx];
-  let opsPerSec = ((iterations as f64) * 1.0e9 / (totalNs as f64)) if totalNs > (0 as i64) else 0.0;
-  return BenchStats {
-    name: name,
-    iterations: iterations,
-    totalNs: totalNs,
-    minNs: minNs,
-    maxNs: maxNs,
-    meanNs: meanNs,
-    opsPerSec: opsPerSec,
-    medianNs: medianNs,
-    p95Ns: p95Ns,
-    stddevNs: stddevNs,
-  };
 }

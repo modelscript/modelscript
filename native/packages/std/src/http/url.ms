@@ -20,6 +20,12 @@ export struct QueryParam {
   value: String;
 }
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 function urlErr(kind: i32, msg: u8*): Error {
   return Error.withMessage(kind, 0, String.fromCString(msg as usize));
 }
@@ -32,7 +38,7 @@ function toLowerByte(b: u8): u8 {
 function asciiEqualIgnoreCase(a: String, b: String): bool {
   if (a.len != b.len) return false;
   for (let i: isize = 0; i < a.len; i += 1) {
-    if (toLowerByte(a.data[i]) != toLowerByte(b.data[i])) return false;
+    if (toLowerByte(strByteAt(a, i)) != toLowerByte(strByteAt(b, i))) return false;
   }
   return true;
 }
@@ -51,9 +57,9 @@ function isUnreserved(b: u8): bool {
 
 function isValidScheme(scheme: String): bool {
   if (scheme.len <= 0) return false;
-  if (!isAsciiAlpha(scheme.data[0])) return false;
+  if (!isAsciiAlpha(strByteAt(scheme, 0))) return false;
   for (let i: isize = 1; i < scheme.len; i += 1) {
-    let b = scheme.data[i];
+    let b = strByteAt(scheme, i);
     if (!isAsciiAlpha(b) && !isAsciiDigit(b) && b != 43u8 && b != 45u8 && b != 46u8) {
       return false;
     }
@@ -76,7 +82,7 @@ function hexUpperChar(nibble: i32): i32 {
 function lastIndexOfByte(v: String, byte: u8): isize {
   let i = v.len - 1;
   while (i >= 0) {
-    if (v.data[i] == byte) return i;
+    if (strByteAt(v, i) == byte) return i;
     i -= 1;
   }
   return -1;
@@ -131,7 +137,7 @@ export function parseUrl(raw: String): UrlParts throws Error {
   let portStr = String.new(0, 0);
   let hasPort = false;
 
-  if (hostPort.data[0] == 91u8) {
+  if (strByteAt(hostPort, 0) == 91u8) {
     // IPv6 bracketed literal: [::1] or [::1]:8080
     let closeIdx = hostPort.indexOf(93u8); // ']'
     if (closeIdx <= 1) {
@@ -139,7 +145,7 @@ export function parseUrl(raw: String): UrlParts throws Error {
     }
     host = hostPort.slice(1, closeIdx);
     if (closeIdx + 1 < hostPort.len) {
-      if (hostPort.data[closeIdx + 1] != 58u8) {
+      if (strByteAt(hostPort, closeIdx + 1) != 58u8) {
         throw urlErr(ErrorKind.InvalidInput, "http: invalid character after IPv6 host" as u8*);
       }
       portStr = hostPort.slice(closeIdx + 2, hostPort.len);
@@ -164,7 +170,7 @@ export function parseUrl(raw: String): UrlParts throws Error {
       throw urlErr(ErrorKind.InvalidInput, "http: empty URL port" as u8*);
     }
     for (let i: isize = 0; i < portStr.len; i += 1) {
-      if (!isAsciiDigit(portStr.data[i])) {
+      if (!isAsciiDigit(strByteAt(portStr, i))) {
         throw urlErr(ErrorKind.InvalidInput, "http: invalid URL port" as u8*);
       }
     }
@@ -198,7 +204,7 @@ export function urlEncode(s: String): String {
   if (s.len <= 0) return String.new(0, 0);
   let buf = new ByteBuffer(s.len);
   for (let i: isize = 0; i < s.len; i += 1) {
-    let b = s.data[i];
+    let b = strByteAt(s, i);
     if (isUnreserved(b)) {
       buf.writeByte(b as i32);
     } else {
@@ -217,13 +223,13 @@ export function urlDecode(s: String): String {
   let buf = new ByteBuffer(s.len);
   let i: isize = 0;
   while (i < s.len) {
-    let b = s.data[i];
+    let b = strByteAt(s, i);
     if (b == 43u8) {
       buf.writeByte(32);
       i += 1;
     } else if (b == 37u8 && i + 2 < s.len) {
-      let hi = hexDigitValue(s.data[i + 1]);
-      let lo = hexDigitValue(s.data[i + 2]);
+      let hi = hexDigitValue(strByteAt(s, i + 1));
+      let lo = hexDigitValue(strByteAt(s, i + 2));
       if (hi >= 0 && lo >= 0) {
         buf.writeByte((hi << 4) | lo);
         i += 3;
@@ -242,7 +248,7 @@ export function urlDecode(s: String): String {
 export function parseQueryString(query: String): Vector<QueryParam> {
   let params = new Vector<QueryParam>(8);
   let q = query;
-  if (q.len > 0 && q.data[0] == 63u8) {
+  if (q.len > 0 && strByteAt(q, 0) == 63u8) {
     q = q.slice(1, q.len);
   }
   if (q.len <= 0) return params;

@@ -156,9 +156,11 @@ export class Rng implements RngSource {
     let i = n - 1;
     while (i > 0) {
       let j = this.nextRangeI64(0i64, (i + 1) as i64) as isize;
-      let tmp = data[i];
-      data[i] = data[j];
-      data[j] = tmp;
+      unsafe {
+        let tmp = data[i];
+        data[i] = data[j];
+        data[j] = tmp;
+      }
       i -= 1;
     }
   }
@@ -169,9 +171,11 @@ export class Rng implements RngSource {
     let i = n - 1;
     while (i > 0) {
       let j = this.nextRangeI64(0i64, (i + 1) as i64) as isize;
-      let tmp = data[i];
-      data[i] = data[j];
-      data[j] = tmp;
+      unsafe {
+        let tmp = data[i];
+        data[i] = data[j];
+        data[j] = tmp;
+      }
       i -= 1;
     }
   }

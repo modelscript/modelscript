@@ -4,6 +4,12 @@ import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { Vector } from "@modelscript/std/coll/vector";
 import { String } from "@modelscript/std/text/string";
 
+function byteAt(data: u8*, idx: isize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 export const OP_LITERAL: i32 = 0;
 export const OP_ANY: i32 = 1;
 export const OP_CLASS: i32 = 2;
@@ -240,7 +246,7 @@ class RegexCompiler {
 
   private peek(): i32 {
     if (this.pos >= this.len) return -1;
-    return this.data[this.pos] as i32;
+    return byteAt(this.data, this.pos) as i32;
   }
 
   private addState(op: i32, val: i32, out: i32, out1: i32): i32 {
@@ -352,7 +358,7 @@ class RegexCompiler {
     let start = this.pos;
     let acc: i32 = 0;
     while (this.pos < this.len) {
-      let c = this.data[this.pos] as i32;
+      let c = byteAt(this.data, this.pos) as i32;
       if (c < 48 || c > 57) break;
       let d = c - 48;
       if (acc > (MAX_REGEX_REPEAT - d) / 10) {
@@ -373,7 +379,7 @@ class RegexCompiler {
     }
     this.pos += 1; // '{'
     let nameStart = this.pos;
-    while (this.pos < this.len && this.data[this.pos] != 125u8) {
+    while (this.pos < this.len && byteAt(this.data, this.pos) != 125u8) {
       this.pos += 1;
     }
     if (this.pos >= this.len) {
@@ -384,7 +390,7 @@ class RegexCompiler {
     if (nameLen != 1) {
       throw regexErr(nameStart, "regex: unsupported unicode property class" as u8*);
     }
-    let ch = this.data[nameStart] as i32;
+    let ch = byteAt(this.data, nameStart) as i32;
     let kind: i32 = -1;
     if (ch == 76) kind = UCLASS_LETTER;         // L
     else if (ch == 78) kind = UCLASS_NUMBER;    // N
@@ -420,7 +426,7 @@ class RegexCompiler {
       if (c == 92) {
         this.pos += 1;
         if (this.pos >= this.len) throw regexErr(this.pos, "regex: trailing backslash in character class" as u8*);
-        let esc = this.data[this.pos] as i32;
+        let esc = byteAt(this.data, this.pos) as i32;
         this.pos += 1;
         if (isShorthandEscape(esc)) {
           cc = addShorthandClass(cc, esc);
@@ -432,13 +438,13 @@ class RegexCompiler {
         this.pos += 1;
       }
       if (!isShort) {
-        if (this.pos + 1 < this.len && this.data[this.pos] == 45u8 && this.data[this.pos + 1] != 93u8) {
+        if (this.pos + 1 < this.len && byteAt(this.data, this.pos) == 45u8 && byteAt(this.data, this.pos + 1) != 93u8) {
           this.pos += 1; // '-'
-          let hi = this.data[this.pos] as i32;
+          let hi = byteAt(this.data, this.pos) as i32;
           if (hi == 92) {
             this.pos += 1;
             if (this.pos >= this.len) throw regexErr(this.pos, "regex: trailing backslash in character range" as u8*);
-            hi = decodeEscapeByte(this.data[this.pos] as i32);
+            hi = decodeEscapeByte(byteAt(this.data, this.pos) as i32);
           }
           this.pos += 1;
           if (hi < chVal) throw regexErr(this.pos, "regex: inverted character range" as u8*);
@@ -453,7 +459,7 @@ class RegexCompiler {
 
   private parseGroup(): Frag throws Error {
     // At '('
-    if (this.pos + 2 < this.len && this.data[this.pos + 1] == 63u8) {
+    if (this.pos + 2 < this.len && byteAt(this.data, this.pos + 1) == 63u8) {
       let idx = this.pos + 2;
       let neg = false;
       let newIgnore = this.ignoreCase;
@@ -462,7 +468,7 @@ class RegexCompiler {
       let sawFlag = false;
       let validFlags = true;
       while (idx < this.len) {
-        let ch = this.data[idx] as i32;
+        let ch = byteAt(this.data, idx) as i32;
         if (ch == 41 || ch == 58) break;
         if (ch == 45) {
           neg = true;
@@ -485,7 +491,7 @@ class RegexCompiler {
         }
       }
       if (validFlags && idx < this.len) {
-        let term = this.data[idx] as i32;
+        let term = byteAt(this.data, idx) as i32;
         if (term == 41 && sawFlag) {
           // (?flags) applies to remainder of enclosing group/pattern
           this.pos = idx + 1;
@@ -581,7 +587,7 @@ class RegexCompiler {
       // '\'
       this.pos += 1;
       if (this.pos >= this.len) throw regexErr(this.pos, "regex: trailing backslash" as u8*);
-      let esc = this.data[this.pos] as i32;
+      let esc = byteAt(this.data, this.pos) as i32;
       this.pos += 1;
       if (esc == 98) {
         // \b word boundary

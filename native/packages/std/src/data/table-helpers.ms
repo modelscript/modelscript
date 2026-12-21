@@ -24,17 +24,23 @@ export struct ColSummary {
   stddev: f64;
 }
 
+function byteAt(data: u8*, idx: isize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 export function makeInvalidInput(msg: u8*): Error {
   return Error.withMessage(ErrorKind.InvalidInput, 0, String.fromCString(msg as usize));
 }
 
 export function isBoolTrue(s: String): bool {
-  if (s.len == 1 && s.data[0] == 49u8) return true;
+  if (s.len == 1 && byteAt(s.data, 0) == 49u8) return true;
   if (s.len == 4) {
-    let c0 = s.data[0];
-    let c1 = s.data[1];
-    let c2 = s.data[2];
-    let c3 = s.data[3];
+    let c0 = byteAt(s.data, 0);
+    let c1 = byteAt(s.data, 1);
+    let c2 = byteAt(s.data, 2);
+    let c3 = byteAt(s.data, 3);
     if (c0 == 116u8 && c1 == 114u8 && c2 == 117u8 && c3 == 101u8) return true;
     if (c0 == 84u8 && c1 == 82u8 && c2 == 85u8 && c3 == 69u8) return true;
   }
@@ -42,13 +48,13 @@ export function isBoolTrue(s: String): bool {
 }
 
 export function isBoolFalse(s: String): bool {
-  if (s.len == 1 && s.data[0] == 48u8) return true;
+  if (s.len == 1 && byteAt(s.data, 0) == 48u8) return true;
   if (s.len == 5) {
-    let c0 = s.data[0];
-    let c1 = s.data[1];
-    let c2 = s.data[2];
-    let c3 = s.data[3];
-    let c4 = s.data[4];
+    let c0 = byteAt(s.data, 0);
+    let c1 = byteAt(s.data, 1);
+    let c2 = byteAt(s.data, 2);
+    let c3 = byteAt(s.data, 3);
+    let c4 = byteAt(s.data, 4);
     if (c0 == 102u8 && c1 == 97u8 && c2 == 108u8 && c3 == 115u8 && c4 == 101u8) return true;
     if (c0 == 70u8 && c1 == 65u8 && c2 == 76u8 && c3 == 83u8 && c4 == 69u8) return true;
   }
@@ -62,37 +68,41 @@ function compareKeyF64(a: f64, b: f64, ascending: bool): i32 {
 }
 
 function insertionSortIdxF64(keys: f64*, order: isize*, lo: isize, hi: isize, ascending: bool): void {
-  let i = lo + 1;
-  while (i <= hi) {
-    let idx = order[i];
-    let key = keys[idx];
-    let j = i - 1;
-    while (j >= lo && compareKeyF64(keys[order[j]], key, ascending) > 0) {
-      order[j + 1] = order[j];
-      j -= 1;
+  unsafe {
+    let i = lo + 1;
+    while (i <= hi) {
+      let idx = order[i];
+      let key = keys[idx];
+      let j = i - 1;
+      while (j >= lo && compareKeyF64(keys[order[j]], key, ascending) > 0) {
+        order[j + 1] = order[j];
+        j -= 1;
+      }
+      order[j + 1] = idx;
+      i += 1;
     }
-    order[j + 1] = idx;
-    i += 1;
   }
 }
 
 function siftDownIdxF64(keys: f64*, order: isize*, lo: isize, start: isize, end: isize, ascending: bool): void {
-  let root = start;
-  while (true) {
-    let child = root * 2 + 1;
-    if (child > end) break;
-    let swapIdx = root;
-    if (compareKeyF64(keys[order[lo + swapIdx]], keys[order[lo + child]], ascending) < 0) {
-      swapIdx = child;
+  unsafe {
+    let root = start;
+    while (true) {
+      let child = root * 2 + 1;
+      if (child > end) break;
+      let swapIdx = root;
+      if (compareKeyF64(keys[order[lo + swapIdx]], keys[order[lo + child]], ascending) < 0) {
+        swapIdx = child;
+      }
+      if (child + 1 <= end && compareKeyF64(keys[order[lo + swapIdx]], keys[order[lo + child + 1]], ascending) < 0) {
+        swapIdx = child + 1;
+      }
+      if (swapIdx == root) break;
+      let tmp = order[lo + root];
+      order[lo + root] = order[lo + swapIdx];
+      order[lo + swapIdx] = tmp;
+      root = swapIdx;
     }
-    if (child + 1 <= end && compareKeyF64(keys[order[lo + swapIdx]], keys[order[lo + child + 1]], ascending) < 0) {
-      swapIdx = child + 1;
-    }
-    if (swapIdx == root) break;
-    let tmp = order[lo + root];
-    order[lo + root] = order[lo + swapIdx];
-    order[lo + swapIdx] = tmp;
-    root = swapIdx;
   }
 }
 
@@ -106,9 +116,11 @@ function heapSortIdxF64(keys: f64*, order: isize*, lo: isize, hi: isize, ascendi
   }
   let end = count - 1;
   while (end > 0) {
-    let tmp = order[lo + end];
-    order[lo + end] = order[lo];
-    order[lo] = tmp;
+    unsafe {
+      let tmp = order[lo + end];
+      order[lo + end] = order[lo];
+      order[lo] = tmp;
+    }
     end -= 1;
     siftDownIdxF64(keys, order, lo, 0, end, ascending);
   }
@@ -118,33 +130,35 @@ export function quickSortIdxF64(keys: f64*, order: isize*, loIn: isize, hiIn: is
   let lo = loIn;
   let hi = hiIn;
   let depth = depthIn;
-  while (hi - lo > 16) {
-    if (depth <= 0) {
-      heapSortIdxF64(keys, order, lo, hi, ascending);
-      return;
-    }
-    depth -= 1;
-    let mid = lo + ((hi - lo) >> 1);
-    let pivot = keys[order[mid]];
-    let i = lo;
-    let j = hi;
-    while (i <= j) {
-      while (i <= hi && compareKeyF64(keys[order[i]], pivot, ascending) < 0) i += 1;
-      while (j >= lo && compareKeyF64(keys[order[j]], pivot, ascending) > 0) j -= 1;
-      if (i <= j) {
-        let tmp = order[i];
-        order[i] = order[j];
-        order[j] = tmp;
-        i += 1;
-        j -= 1;
+  unsafe {
+    while (hi - lo > 16) {
+      if (depth <= 0) {
+        heapSortIdxF64(keys, order, lo, hi, ascending);
+        return;
       }
-    }
-    if (j - lo < hi - i) {
-      if (lo < j) quickSortIdxF64(keys, order, lo, j, depth, ascending);
-      lo = i;
-    } else {
-      if (i < hi) quickSortIdxF64(keys, order, i, hi, depth, ascending);
-      hi = j;
+      depth -= 1;
+      let mid = lo + ((hi - lo) >> 1);
+      let pivot = keys[order[mid]];
+      let i = lo;
+      let j = hi;
+      while (i <= j) {
+        while (i <= hi && compareKeyF64(keys[order[i]], pivot, ascending) < 0) i += 1;
+        while (j >= lo && compareKeyF64(keys[order[j]], pivot, ascending) > 0) j -= 1;
+        if (i <= j) {
+          let tmp = order[i];
+          order[i] = order[j];
+          order[j] = tmp;
+          i += 1;
+          j -= 1;
+        }
+      }
+      if (j - lo < hi - i) {
+        if (lo < j) quickSortIdxF64(keys, order, lo, j, depth, ascending);
+        lo = i;
+      } else {
+        if (i < hi) quickSortIdxF64(keys, order, i, hi, depth, ascending);
+        hi = j;
+      }
     }
   }
   if (lo < hi) insertionSortIdxF64(keys, order, lo, hi, ascending);
@@ -157,37 +171,41 @@ function compareKeyI64(a: i64, b: i64, ascending: bool): i32 {
 }
 
 function insertionSortIdxI64(keys: i64*, order: isize*, lo: isize, hi: isize, ascending: bool): void {
-  let i = lo + 1;
-  while (i <= hi) {
-    let idx = order[i];
-    let key = keys[idx];
-    let j = i - 1;
-    while (j >= lo && compareKeyI64(keys[order[j]], key, ascending) > 0) {
-      order[j + 1] = order[j];
-      j -= 1;
+  unsafe {
+    let i = lo + 1;
+    while (i <= hi) {
+      let idx = order[i];
+      let key = keys[idx];
+      let j = i - 1;
+      while (j >= lo && compareKeyI64(keys[order[j]], key, ascending) > 0) {
+        order[j + 1] = order[j];
+        j -= 1;
+      }
+      order[j + 1] = idx;
+      i += 1;
     }
-    order[j + 1] = idx;
-    i += 1;
   }
 }
 
 function siftDownIdxI64(keys: i64*, order: isize*, lo: isize, start: isize, end: isize, ascending: bool): void {
-  let root = start;
-  while (true) {
-    let child = root * 2 + 1;
-    if (child > end) break;
-    let swapIdx = root;
-    if (compareKeyI64(keys[order[lo + swapIdx]], keys[order[lo + child]], ascending) < 0) {
-      swapIdx = child;
+  unsafe {
+    let root = start;
+    while (true) {
+      let child = root * 2 + 1;
+      if (child > end) break;
+      let swapIdx = root;
+      if (compareKeyI64(keys[order[lo + swapIdx]], keys[order[lo + child]], ascending) < 0) {
+        swapIdx = child;
+      }
+      if (child + 1 <= end && compareKeyI64(keys[order[lo + swapIdx]], keys[order[lo + child + 1]], ascending) < 0) {
+        swapIdx = child + 1;
+      }
+      if (swapIdx == root) break;
+      let tmp = order[lo + root];
+      order[lo + root] = order[lo + swapIdx];
+      order[lo + swapIdx] = tmp;
+      root = swapIdx;
     }
-    if (child + 1 <= end && compareKeyI64(keys[order[lo + swapIdx]], keys[order[lo + child + 1]], ascending) < 0) {
-      swapIdx = child + 1;
-    }
-    if (swapIdx == root) break;
-    let tmp = order[lo + root];
-    order[lo + root] = order[lo + swapIdx];
-    order[lo + swapIdx] = tmp;
-    root = swapIdx;
   }
 }
 
@@ -201,9 +219,11 @@ function heapSortIdxI64(keys: i64*, order: isize*, lo: isize, hi: isize, ascendi
   }
   let end = count - 1;
   while (end > 0) {
-    let tmp = order[lo + end];
-    order[lo + end] = order[lo];
-    order[lo] = tmp;
+    unsafe {
+      let tmp = order[lo + end];
+      order[lo + end] = order[lo];
+      order[lo] = tmp;
+    }
     end -= 1;
     siftDownIdxI64(keys, order, lo, 0, end, ascending);
   }
@@ -213,33 +233,35 @@ export function quickSortIdxI64(keys: i64*, order: isize*, loIn: isize, hiIn: is
   let lo = loIn;
   let hi = hiIn;
   let depth = depthIn;
-  while (hi - lo > 16) {
-    if (depth <= 0) {
-      heapSortIdxI64(keys, order, lo, hi, ascending);
-      return;
-    }
-    depth -= 1;
-    let mid = lo + ((hi - lo) >> 1);
-    let pivot = keys[order[mid]];
-    let i = lo;
-    let j = hi;
-    while (i <= j) {
-      while (i <= hi && compareKeyI64(keys[order[i]], pivot, ascending) < 0) i += 1;
-      while (j >= lo && compareKeyI64(keys[order[j]], pivot, ascending) > 0) j -= 1;
-      if (i <= j) {
-        let tmp = order[i];
-        order[i] = order[j];
-        order[j] = tmp;
-        i += 1;
-        j -= 1;
+  unsafe {
+    while (hi - lo > 16) {
+      if (depth <= 0) {
+        heapSortIdxI64(keys, order, lo, hi, ascending);
+        return;
       }
-    }
-    if (j - lo < hi - i) {
-      if (lo < j) quickSortIdxI64(keys, order, lo, j, depth, ascending);
-      lo = i;
-    } else {
-      if (i < hi) quickSortIdxI64(keys, order, i, hi, depth, ascending);
-      hi = j;
+      depth -= 1;
+      let mid = lo + ((hi - lo) >> 1);
+      let pivot = keys[order[mid]];
+      let i = lo;
+      let j = hi;
+      while (i <= j) {
+        while (i <= hi && compareKeyI64(keys[order[i]], pivot, ascending) < 0) i += 1;
+        while (j >= lo && compareKeyI64(keys[order[j]], pivot, ascending) > 0) j -= 1;
+        if (i <= j) {
+          let tmp = order[i];
+          order[i] = order[j];
+          order[j] = tmp;
+          i += 1;
+          j -= 1;
+        }
+      }
+      if (j - lo < hi - i) {
+        if (lo < j) quickSortIdxI64(keys, order, lo, j, depth, ascending);
+        lo = i;
+      } else {
+        if (i < hi) quickSortIdxI64(keys, order, i, hi, depth, ascending);
+        hi = j;
+      }
     }
   }
   if (lo < hi) insertionSortIdxI64(keys, order, lo, hi, ascending);
@@ -267,7 +289,7 @@ export function formatF64Compact(buf: StringBuffer, value: f64): void {
   let hasDot = false;
   let hasExp = false;
   for (let i: isize = startLen; i < end; i += 1) {
-    let ch = buf.buffer.data[i];
+    let ch = byteAt(buf.buffer.data, i);
     if (ch == 46u8) {
       hasDot = true;
     } else if (ch == 101u8 || ch == 69u8) {
@@ -275,10 +297,10 @@ export function formatF64Compact(buf: StringBuffer, value: f64): void {
     }
   }
   if (hasDot && !hasExp) {
-    while (buf.buffer.len > startLen && buf.buffer.data[buf.buffer.len - 1] == 48u8) {
+    while (buf.buffer.len > startLen && byteAt(buf.buffer.data, buf.buffer.len - 1) == 48u8) {
       buf.buffer.len -= 1;
     }
-    if (buf.buffer.len > startLen && buf.buffer.data[buf.buffer.len - 1] == 46u8) {
+    if (buf.buffer.len > startLen && byteAt(buf.buffer.data, buf.buffer.len - 1) == 46u8) {
       buf.buffer.len -= 1;
     }
     buf.terminate();
@@ -287,14 +309,14 @@ export function formatF64Compact(buf: StringBuffer, value: f64): void {
 
 function writeJsonHexByte(buf: StringBuffer, b: i32): void {
   let digits = "0123456789abcdef" as u8*;
-  buf.appendByte(digits[(b >> 4) & 15] as i32);
-  buf.appendByte(digits[b & 15] as i32);
+  buf.appendByte(byteAt(digits, (b >> 4) & 15) as i32);
+  buf.appendByte(byteAt(digits, b & 15) as i32);
 }
 
 export function writeJsonString(buf: StringBuffer, s: String): void {
   buf.appendByte(34);
   for (let i: isize = 0; i < s.len; i += 1) {
-    let c = s.data[i] as i32;
+    let c = byteAt(s.data, i) as i32;
     if (c == 34) buf.appendCString("\\\"" as u8*);
     else if (c == 92) buf.appendCString("\\\\" as u8*);
     else if (c == 8) buf.appendCString("\\b" as u8*);
@@ -340,7 +362,7 @@ export function fnv1a32(data: u8*, len: isize): u32 {
   let h: u32 = 2166136261 as u32;
   let prime: u32 = 16777619 as u32;
   for (let i: isize = 0; i < len; i += 1) {
-    h = (h ^ (data[i] as u32)) * prime;
+    h = (h ^ (byteAt(data, i) as u32)) * prime;
   }
   return h;
 }
@@ -356,11 +378,13 @@ export function writeI64LE(buf: ByteBuffer, v: i64): void {
 }
 
 export function readU32LE(data: u8*, pos: isize): u32 {
-  let b0 = data[pos] as u32;
-  let b1 = (data[pos + 1] as u32) << (8 as u32);
-  let b2 = (data[pos + 2] as u32) << (16 as u32);
-  let b3 = (data[pos + 3] as u32) << (24 as u32);
-  return b0 | b1 | b2 | b3;
+  unsafe {
+    let b0 = data[pos] as u32;
+    let b1 = (data[pos + 1] as u32) << (8 as u32);
+    let b2 = (data[pos + 2] as u32) << (16 as u32);
+    let b3 = (data[pos + 3] as u32) << (24 as u32);
+    return b0 | b1 | b2 | b3;
+  }
 }
 
 export function readI64LE(data: u8*, pos: isize): i64 {
@@ -370,13 +394,17 @@ export function readI64LE(data: u8*, pos: isize): i64 {
 }
 
 export function writeF64LE(buf: ByteBuffer, v: f64, scratch: u8*): void {
-  store<f64>(scratch as usize, v);
+  unsafe {
+    store<f64>(scratch as usize, v);
+  }
   buf.writeBytes(scratch, 8);
 }
 
 export function readF64LE(data: u8*, pos: isize, scratch: u8*): f64 {
   copyBytes(scratch as usize, (data as usize) + (pos as usize), 8);
-  return load<f64>(scratch as usize);
+  unsafe {
+    return load<f64>(scratch as usize);
+  }
 }
 
 export function copyStrToArena(data: u8*, pos: isize, strLen: isize): String {

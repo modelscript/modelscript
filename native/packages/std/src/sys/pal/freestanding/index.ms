@@ -69,7 +69,9 @@ export function setFreestandingExitHook(fn: (i32) => void): void {
 // Performs a single volatile byte store to a memory-mapped UART TX register.
 @effects(no_alloc, no_throws, no_block)
 export function freestandingUartWriteByte(uartAddr: usize, b: u8): void {
-  volatileStore<u8>(uartAddr as u8*, b);
+  unsafe {
+    volatileStore<u8>(uartAddr as u8*, b);
+  }
 }
 
 // Initializes the static linear-memory bump pool over `[base, base + size)`.
@@ -92,11 +94,13 @@ export function freestandingStaticAlloc(bytes: usize): usize {
   }
   let addr = gStaticPoolBase + cur;
   gStaticPoolOffset = cur + alignedBytes;
-  let dst = addr as u8*;
-  let i: usize = 0;
-  while (i < alignedBytes) {
-    dst[i] = 0u8;
-    i += 1;
+  unsafe {
+    let dst = addr as u8*;
+    let i: usize = 0;
+    while (i < alignedBytes) {
+      dst[i] = 0u8;
+      i += 1;
+    }
   }
   return addr;
 }
@@ -121,11 +125,13 @@ export function writeDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
   }
   let uart = gUartAddr;
   if (uart != 0) {
-    let src = ptr as u8*;
-    let i: usize = 0;
-    while (i < len) {
-      freestandingUartWriteByte(uart, src[i]);
-      i += 1;
+    unsafe {
+      let src = ptr as u8*;
+      let i: usize = 0;
+      while (i < len) {
+        freestandingUartWriteByte(uart, src[i]);
+        i += 1;
+      }
     }
     return len as i32;
   }

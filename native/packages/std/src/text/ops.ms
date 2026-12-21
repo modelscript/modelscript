@@ -4,12 +4,18 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { Vector } from "@modelscript/std/coll/vector";
 
+function strByteAt(s: String, idx: isize): u8 {
+  unsafe {
+    return s.data[idx];
+  }
+}
+
 // Splits `text` on every occurrence of `delimiter` byte.
 export function splitByte(text: String, delimiter: u8): Vector<String> {
   let parts: Vector<String> = new Vector<String>(8);
   let start: isize = 0;
   for (let i: isize = 0; i < text.len; i += 1) {
-    if (text.data[i] == delimiter) {
+    if (strByteAt(text, i) == delimiter) {
       parts.push(text.slice(start, i));
       start = i + 1;
     }

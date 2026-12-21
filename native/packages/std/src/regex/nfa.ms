@@ -52,13 +52,17 @@ export struct RegexMatch {
   groupStart(index: i32): i32 {
     if (index == 0) return this.start;
     if (index < 1 || index > this.groupCount || (this.caps as usize) == 0) return -1;
-    return this.caps[(index - 1) * 2];
+    unsafe {
+      return this.caps[(index - 1) * 2];
+    }
   }
 
   groupEnd(index: i32): i32 {
     if (index == 0) return this.end;
     if (index < 1 || index > this.groupCount || (this.caps as usize) == 0) return -1;
-    return this.caps[(index - 1) * 2 + 1];
+    unsafe {
+      return this.caps[(index - 1) * 2 + 1];
+    }
   }
 
   groupText(text: String, index: i32): String {
@@ -138,85 +142,87 @@ export class Regex {
     let outLen = targetLen;
     let sp: isize = 0;
     let undoSp: isize = 0;
-    stack[sp] = stateIdx;
-    sp += 1;
-    while (sp > 0) {
-      sp -= 1;
-      let sIdx = stack[sp];
-      if (sIdx < 0) {
-        let undoSlot = -(sIdx + 1);
-        undoSp -= 1;
-        workSlots[undoSlot] = undoVals[undoSp];
-        continue;
-      }
-      if (seenRow[sIdx] == gen) continue;
-      seenRow[sIdx] = gen;
-      let st = this.states.getUnchecked(sIdx as isize);
-      if (st.op == OP_SPLIT) {
-        if (st.out1 >= 0) {
-          stack[sp] = st.out1;
-          sp += 1;
+    unsafe {
+      stack[sp] = stateIdx;
+      sp += 1;
+      while (sp > 0) {
+        sp -= 1;
+        let sIdx = stack[sp];
+        if (sIdx < 0) {
+          let undoSlot = -(sIdx + 1);
+          undoSp -= 1;
+          workSlots[undoSlot] = undoVals[undoSp];
+          continue;
         }
-        if (st.out >= 0) {
-          stack[sp] = st.out;
-          sp += 1;
-        }
-      } else if (st.op == OP_SAVE) {
-        if (slotCount > 0 && st.val >= 0 && (st.val as isize) < slotCount) {
-          let svIdx = st.val as isize;
-          undoVals[undoSp] = workSlots[svIdx];
-          undoSp += 1;
-          workSlots[svIdx] = pos as i32;
-          stack[sp] = -(st.val + 1);
-          sp += 1;
-        }
-        if (st.out >= 0) {
-          stack[sp] = st.out;
-          sp += 1;
-        }
-      } else if (st.op == OP_BOL) {
-        if (pos == 0 && st.out >= 0) {
-          stack[sp] = st.out;
-          sp += 1;
-        }
-      } else if (st.op == OP_BOL_ML) {
-        if ((pos == 0 || textData[pos - 1] == 10u8) && st.out >= 0) {
-          stack[sp] = st.out;
-          sp += 1;
-        }
-      } else if (st.op == OP_EOL) {
-        if (pos == textLen && st.out >= 0) {
-          stack[sp] = st.out;
-          sp += 1;
-        }
-      } else if (st.op == OP_EOL_ML) {
-        if ((pos == textLen || textData[pos] == 10u8) && st.out >= 0) {
-          stack[sp] = st.out;
-          sp += 1;
-        }
-      } else if (st.op == OP_WB) {
-        let prevWord = pos > 0 && isWordByte(textData[pos - 1] as i32);
-        let currWord = pos < textLen && isWordByte(textData[pos] as i32);
-        if (prevWord != currWord && st.out >= 0) {
-          stack[sp] = st.out;
-          sp += 1;
-        }
-      } else if (st.op == OP_NWB) {
-        let prevWord = pos > 0 && isWordByte(textData[pos - 1] as i32);
-        let currWord = pos < textLen && isWordByte(textData[pos] as i32);
-        if (prevWord == currWord && st.out >= 0) {
-          stack[sp] = st.out;
-          sp += 1;
-        }
-      } else {
-        targetList[outLen] = sIdx;
-        if (slotCount > 0) {
-          let dstOff = (outLen as isize) * slotCount;
-          for (let k: isize = 0; k < slotCount; k += 1) {
-            targetSlots[dstOff + k] = workSlots[k];
+        if (seenRow[sIdx] == gen) continue;
+        seenRow[sIdx] = gen;
+        let st = this.states.getUnchecked(sIdx as isize);
+        if (st.op == OP_SPLIT) {
+          if (st.out1 >= 0) {
+            stack[sp] = st.out1;
+            sp += 1;
           }
+          if (st.out >= 0) {
+            stack[sp] = st.out;
+            sp += 1;
+          }
+        } else if (st.op == OP_SAVE) {
+          if (slotCount > 0 && st.val >= 0 && (st.val as isize) < slotCount) {
+            let svIdx = st.val as isize;
+            undoVals[undoSp] = workSlots[svIdx];
+            undoSp += 1;
+            workSlots[svIdx] = pos as i32;
+            stack[sp] = -(st.val + 1);
+            sp += 1;
+          }
+          if (st.out >= 0) {
+            stack[sp] = st.out;
+            sp += 1;
+          }
+        } else if (st.op == OP_BOL) {
+          if (pos == 0 && st.out >= 0) {
+            stack[sp] = st.out;
+            sp += 1;
+          }
+        } else if (st.op == OP_BOL_ML) {
+          if ((pos == 0 || textData[pos - 1] == 10u8) && st.out >= 0) {
+            stack[sp] = st.out;
+            sp += 1;
+          }
+        } else if (st.op == OP_EOL) {
+          if (pos == textLen && st.out >= 0) {
+            stack[sp] = st.out;
+            sp += 1;
+          }
+        } else if (st.op == OP_EOL_ML) {
+          if ((pos == textLen || textData[pos] == 10u8) && st.out >= 0) {
+            stack[sp] = st.out;
+            sp += 1;
+          }
+        } else if (st.op == OP_WB) {
+          let prevWord = pos > 0 && isWordByte(textData[pos - 1] as i32);
+          let currWord = pos < textLen && isWordByte(textData[pos] as i32);
+          if (prevWord != currWord && st.out >= 0) {
+            stack[sp] = st.out;
+            sp += 1;
+          }
+        } else if (st.op == OP_NWB) {
+          let prevWord = pos > 0 && isWordByte(textData[pos - 1] as i32);
+          let currWord = pos < textLen && isWordByte(textData[pos] as i32);
+          if (prevWord == currWord && st.out >= 0) {
+            stack[sp] = st.out;
+            sp += 1;
+          }
+        } else {
+          targetList[outLen] = sIdx;
+          if (slotCount > 0) {
+            let dstOff = (outLen as isize) * slotCount;
+            for (let k: isize = 0; k < slotCount; k += 1) {
+              targetSlots[dstOff + k] = workSlots[k];
+            }
+          }
+          outLen += 1;
         }
-        outLen += 1;
       }
     }
     return outLen;
@@ -237,152 +243,154 @@ export class Regex {
     let ringStates = cnt * NUM_RING_SLOTS;
 
     let mark = scratchMark();
-    let lists = scratchAlloc((ringStates as usize) * 4) as i32*;
-    let seen = scratchAlloc((ringStates as usize) * 4) as i32*;
-    let stackCap = cnt * 4 + 64;
-    let stack = scratchAlloc((stackCap as usize) * 4) as i32*;
-    let listLens = scratchAlloc((NUM_RING_SLOTS as usize) * 4) as i32*;
-    let gens = scratchAlloc((NUM_RING_SLOTS as usize) * 4) as i32*;
-    let nextPosBuf = scratchAlloc(8) as isize*;
-
-    let slotPool: i32* = 0 as i32*;
-    let workSlots: i32* = 0 as i32*;
-    let undoVals: i32* = 0 as i32*;
-    let bestSlots: i32* = 0 as i32*;
-    if (trackCaps) {
-      slotPool = scratchAlloc(((ringStates * slotCount) as usize) * 4) as i32*;
-      workSlots = scratchAlloc((slotCount as usize) * 4) as i32*;
-      undoVals = scratchAlloc(((cnt * 2 + 64) as usize) * 4) as i32*;
-      bestSlots = scratchAlloc((slotCount as usize) * 4) as i32*;
-      for (let k: isize = 0; k < slotCount; k += 1) {
-        workSlots[k] = -1;
-        bestSlots[k] = -1;
-      }
-    }
-
-    for (let zi: isize = 0; zi < ringStates; zi += 1) seen[zi] = 0;
-    for (let r: isize = 0; r < NUM_RING_SLOTS; r += 1) {
-      listLens[r] = 0;
-      gens[r] = 1;
-    }
-
-    let curRing: isize = 0;
-    listLens[curRing] = this.addEpsilon(
-      lists,
-      slotPool,
-      0,
-      this.startState,
-      textData,
-      startPos,
-      textLen,
-      seen,
-      gens[curRing],
-      stack,
-      slotCount,
-      workSlots,
-      undoVals
-    );
-
     let bestMatch: i32 = -1;
-    let maxPendingPos = startPos;
-    let pos = startPos;
+    unsafe {
+      let lists = scratchAlloc((ringStates as usize) * 4) as i32*;
+      let seen = scratchAlloc((ringStates as usize) * 4) as i32*;
+      let stackCap = cnt * 4 + 64;
+      let stack = scratchAlloc((stackCap as usize) * 4) as i32*;
+      let listLens = scratchAlloc((NUM_RING_SLOTS as usize) * 4) as i32*;
+      let gens = scratchAlloc((NUM_RING_SLOTS as usize) * 4) as i32*;
+      let nextPosBuf = scratchAlloc(8) as isize*;
 
-    while (pos <= textLen && pos <= maxPendingPos) {
-      let curLen = listLens[curRing];
-      if (curLen > 0) {
-        let curList = (lists as usize + ((curRing * cnt) as usize) * 4) as i32*;
-        let curSlots = (slotPool as usize + ((curRing * cnt * slotCount) as usize) * 4) as i32*;
-        let canAdvance = pos < textLen;
-        let byte = (textData[pos] as i32) if canAdvance else -1;
-        let decodedCp: i32 = -1;
-        let decodedStep: isize = 0;
-        let didDecode = false;
-
-        for (let i = 0; i < curLen; i += 1) {
-          let sIdx = curList[i];
-          let st = this.states.getUnchecked(sIdx as isize);
-          if (st.op == OP_MATCH) {
-            bestMatch = pos as i32;
-            if (trackCaps) {
-              let srcOff = (i as isize) * slotCount;
-              for (let k: isize = 0; k < slotCount; k += 1) {
-                bestSlots[k] = curSlots[srcOff + k];
-              }
-            }
-            // Highest-priority thread matched at `pos`; cut off lower-priority threads.
-            break;
-          }
-          if (!canAdvance) continue;
-
-          let step: isize = 0;
-          if (st.op == OP_LITERAL) {
-            if (byte == st.val) step = 1;
-          } else if (st.op == OP_LITERAL_CI) {
-            if (asciiLower(byte) == st.val) step = 1;
-          } else if (st.op == OP_ANY) {
-            if (byte != 10) step = 1;
-          } else if (st.op == OP_ANY_DOTALL) {
-            step = 1;
-          } else if (st.op == OP_CLASS) {
-            if (classContains(this.classes.getUnchecked(st.val as isize), byte)) step = 1;
-          } else if (st.op == OP_UNICODE_CLASS) {
-            if (!didDecode) {
-              didDecode = true;
-              decodedCp = decodeUtf8WithNext(textData, textLen, pos, nextPosBuf);
-              if (decodedCp >= 0) {
-                decodedStep = nextPosBuf[0] - pos;
-                if (decodedStep < 1 || decodedStep > 4) decodedCp = -1;
-              }
-            }
-            if (decodedCp >= 0 && matchUnicodeClass(st.val, decodedCp)) {
-              step = decodedStep;
-            }
-          }
-
-          if (step > 0 && st.out >= 0) {
-            let nextRing = curRing + step;
-            if (nextRing >= NUM_RING_SLOTS) nextRing -= NUM_RING_SLOTS;
-            let dstList = (lists as usize + ((nextRing * cnt) as usize) * 4) as i32*;
-            let dstSlots = (slotPool as usize + ((nextRing * cnt * slotCount) as usize) * 4) as i32*;
-            let dstSeen = (seen as usize + ((nextRing * cnt) as usize) * 4) as i32*;
-            if (trackCaps) {
-              let srcOff = (i as isize) * slotCount;
-              for (let k: isize = 0; k < slotCount; k += 1) {
-                workSlots[k] = curSlots[srcOff + k];
-              }
-            }
-            let targetPos = pos + step;
-            listLens[nextRing] = this.addEpsilon(
-              dstList,
-              dstSlots,
-              listLens[nextRing],
-              st.out,
-              textData,
-              targetPos,
-              textLen,
-              dstSeen,
-              gens[nextRing],
-              stack,
-              slotCount,
-              workSlots,
-              undoVals
-            );
-            if (targetPos > maxPendingPos) maxPendingPos = targetPos;
-          }
+      let slotPool: i32* = 0 as i32*;
+      let workSlots: i32* = 0 as i32*;
+      let undoVals: i32* = 0 as i32*;
+      let bestSlots: i32* = 0 as i32*;
+      if (trackCaps) {
+        slotPool = scratchAlloc(((ringStates * slotCount) as usize) * 4) as i32*;
+        workSlots = scratchAlloc((slotCount as usize) * 4) as i32*;
+        undoVals = scratchAlloc(((cnt * 2 + 64) as usize) * 4) as i32*;
+        bestSlots = scratchAlloc((slotCount as usize) * 4) as i32*;
+        for (let k: isize = 0; k < slotCount; k += 1) {
+          workSlots[k] = -1;
+          bestSlots[k] = -1;
         }
       }
 
-      // Reset current ring slot for reuse.
-      listLens[curRing] = 0;
-      gens[curRing] += 1;
-      curRing += 1;
-      if (curRing >= NUM_RING_SLOTS) curRing = 0;
-      pos += 1;
-    }
+      for (let zi: isize = 0; zi < ringStates; zi += 1) seen[zi] = 0;
+      for (let r: isize = 0; r < NUM_RING_SLOTS; r += 1) {
+        listLens[r] = 0;
+        gens[r] = 1;
+      }
 
-    if (bestMatch >= 0 && trackCaps && (outCaps as usize) != 0) {
-      for (let k: isize = 0; k < slotCount; k += 1) {
-        outCaps[k] = bestSlots[k];
+      let curRing: isize = 0;
+      listLens[curRing] = this.addEpsilon(
+        lists,
+        slotPool,
+        0,
+        this.startState,
+        textData,
+        startPos,
+        textLen,
+        seen,
+        gens[curRing],
+        stack,
+        slotCount,
+        workSlots,
+        undoVals
+      );
+
+      let maxPendingPos = startPos;
+      let pos = startPos;
+
+      while (pos <= textLen && pos <= maxPendingPos) {
+        let curLen = listLens[curRing];
+        if (curLen > 0) {
+          let curList = (lists as usize + ((curRing * cnt) as usize) * 4) as i32*;
+          let curSlots = (slotPool as usize + ((curRing * cnt * slotCount) as usize) * 4) as i32*;
+          let canAdvance = pos < textLen;
+          let byte = (textData[pos] as i32) if canAdvance else -1;
+          let decodedCp: i32 = -1;
+          let decodedStep: isize = 0;
+          let didDecode = false;
+
+          for (let i = 0; i < curLen; i += 1) {
+            let sIdx = curList[i];
+            let st = this.states.getUnchecked(sIdx as isize);
+            if (st.op == OP_MATCH) {
+              bestMatch = pos as i32;
+              if (trackCaps) {
+                let srcOff = (i as isize) * slotCount;
+                for (let k: isize = 0; k < slotCount; k += 1) {
+                  bestSlots[k] = curSlots[srcOff + k];
+                }
+              }
+              // Highest-priority thread matched at `pos`; cut off lower-priority threads.
+              break;
+            }
+            if (!canAdvance) continue;
+
+            let step: isize = 0;
+            if (st.op == OP_LITERAL) {
+              if (byte == st.val) step = 1;
+            } else if (st.op == OP_LITERAL_CI) {
+              if (asciiLower(byte) == st.val) step = 1;
+            } else if (st.op == OP_ANY) {
+              if (byte != 10) step = 1;
+            } else if (st.op == OP_ANY_DOTALL) {
+              step = 1;
+            } else if (st.op == OP_CLASS) {
+              if (classContains(this.classes.getUnchecked(st.val as isize), byte)) step = 1;
+            } else if (st.op == OP_UNICODE_CLASS) {
+              if (!didDecode) {
+                didDecode = true;
+                decodedCp = decodeUtf8WithNext(textData, textLen, pos, nextPosBuf);
+                if (decodedCp >= 0) {
+                  decodedStep = nextPosBuf[0] - pos;
+                  if (decodedStep < 1 || decodedStep > 4) decodedCp = -1;
+                }
+              }
+              if (decodedCp >= 0 && matchUnicodeClass(st.val, decodedCp)) {
+                step = decodedStep;
+              }
+            }
+
+            if (step > 0 && st.out >= 0) {
+              let nextRing = curRing + step;
+              if (nextRing >= NUM_RING_SLOTS) nextRing -= NUM_RING_SLOTS;
+              let dstList = (lists as usize + ((nextRing * cnt) as usize) * 4) as i32*;
+              let dstSlots = (slotPool as usize + ((nextRing * cnt * slotCount) as usize) * 4) as i32*;
+              let dstSeen = (seen as usize + ((nextRing * cnt) as usize) * 4) as i32*;
+              if (trackCaps) {
+                let srcOff = (i as isize) * slotCount;
+                for (let k: isize = 0; k < slotCount; k += 1) {
+                  workSlots[k] = curSlots[srcOff + k];
+                }
+              }
+              let targetPos = pos + step;
+              listLens[nextRing] = this.addEpsilon(
+                dstList,
+                dstSlots,
+                listLens[nextRing],
+                st.out,
+                textData,
+                targetPos,
+                textLen,
+                dstSeen,
+                gens[nextRing],
+                stack,
+                slotCount,
+                workSlots,
+                undoVals
+              );
+              if (targetPos > maxPendingPos) maxPendingPos = targetPos;
+            }
+          }
+        }
+
+        // Reset current ring slot for reuse.
+        listLens[curRing] = 0;
+        gens[curRing] += 1;
+        curRing += 1;
+        if (curRing >= NUM_RING_SLOTS) curRing = 0;
+        pos += 1;
+      }
+
+      if (bestMatch >= 0 && trackCaps && (outCaps as usize) != 0) {
+        for (let k: isize = 0; k < slotCount; k += 1) {
+          outCaps[k] = bestSlots[k];
+        }
       }
     }
 
@@ -395,11 +403,13 @@ export class Regex {
       return RegexMatch { start: start, end: end, groupCount: 0, caps: 0 as i32* };
     }
     let slotCount: isize = (this.groupCount * 2) as isize;
-    let buf = alloc((slotCount as usize) * 4) as i32*;
-    for (let k: isize = 0; k < slotCount; k += 1) {
-      buf[k] = scratchCaps[k];
+    unsafe {
+      let buf = alloc((slotCount as usize) * 4) as i32*;
+      for (let k: isize = 0; k < slotCount; k += 1) {
+        buf[k] = scratchCaps[k];
+      }
+      return RegexMatch { start: start, end: end, groupCount: this.groupCount, caps: buf };
     }
-    return RegexMatch { start: start, end: end, groupCount: this.groupCount, caps: buf };
   }
 
   // Attempts to match starting at `startPos`. Thread-safe & zero persistent allocation.
@@ -435,7 +445,9 @@ export class Regex {
     let mark = scratchMark();
     let scratchCaps: i32* = 0 as i32*;
     if (slotCount > 0) {
-      scratchCaps = scratchAlloc((slotCount as usize) * 4) as i32*;
+      unsafe {
+        scratchCaps = scratchAlloc((slotCount as usize) * 4) as i32*;
+      }
     }
     let pos: isize = 0;
     while (pos <= text.len) {
@@ -459,7 +471,9 @@ export class Regex {
     let mark = scratchMark();
     let scratchCaps: i32* = 0 as i32*;
     if (slotCount > 0) {
-      scratchCaps = scratchAlloc((slotCount as usize) * 4) as i32*;
+      unsafe {
+        scratchCaps = scratchAlloc((slotCount as usize) * 4) as i32*;
+      }
     }
     let pos: isize = 0;
     let textLen = text.len;

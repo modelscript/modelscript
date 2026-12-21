@@ -8,6 +8,12 @@ import { HashMap } from "@modelscript/std/coll/hash-map";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 
+function byteAt(data: u8*, idx: isize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 function iniErr(line: i32, msg: u8*): Error {
   return Error.withMessage(ErrorKind.InvalidInput, line, String.fromCString(msg as usize));
 }
@@ -45,10 +51,16 @@ export class IniDocument {
   // from calling Heap.deallocate on arena pointers.
   destructor(): void {}
 
+  private sectionAt(idx: isize): IniSection {
+    unsafe {
+      return this.sectionList.get(idx) as IniSection;
+    }
+  }
+
   private getOrCreateSection(section: String): IniSection {
     let idx = this.sectionIndex.getOr(section, -1);
     if (idx >= 0) {
-      return this.sectionList.get(idx) as IniSection;
+      return this.sectionAt(idx);
     }
     let sec = new<Arena> IniSection(section);
     let newIdx = this.sectionList.len;
@@ -68,21 +80,21 @@ export class IniDocument {
   get(section: String, key: String): String? {
     let idx = this.sectionIndex.getOr(section, -1);
     if (idx < 0) return null;
-    let sec = this.sectionList.get(idx) as IniSection;
+    let sec = this.sectionAt(idx);
     return sec.entries.get(key);
   }
 
   has(section: String, key: String): bool {
     let idx = this.sectionIndex.getOr(section, -1);
     if (idx < 0) return false;
-    let sec = this.sectionList.get(idx) as IniSection;
+    let sec = this.sectionAt(idx);
     return sec.entries.contains(key);
   }
 
   sectionKeys(section: String): Vector<String> {
     let idx = this.sectionIndex.getOr(section, -1);
     if (idx < 0) return new<Arena> Vector<String>(0);
-    let sec = this.sectionList.get(idx) as IniSection;
+    let sec = this.sectionAt(idx);
     let src = sec.keys;
     let out = new<Arena> Vector<String>(src.len);
     for (let i: isize = 0; i < src.len; i += 1) {
@@ -94,7 +106,7 @@ export class IniDocument {
   sections(): Vector<String> {
     let out = new<Arena> Vector<String>(this.sectionList.len);
     for (let i: isize = 0; i < this.sectionList.len; i += 1) {
-      let sec = this.sectionList.get(i) as IniSection;
+      let sec = this.sectionAt(i);
       out.push(sec.name);
     }
     return out;
@@ -107,7 +119,7 @@ function parseIniDoubleQuoted(raw: String, lineNum: i32): String throws Error {
   let i: isize = 1;
   let closed = false;
   while (i < raw.len) {
-    let c = raw.data[i];
+    let c = byteAt(raw.data, i);
     if (c == 34u8) {
       i += 1;
       closed = true;
@@ -116,7 +128,7 @@ function parseIniDoubleQuoted(raw: String, lineNum: i32): String throws Error {
     if (c == 92u8) {
       i += 1;
       if (i >= raw.len) throw iniErr(lineNum, "ini: unterminated escape sequence" as u8*);
-      let esc = raw.data[i];
+      let esc = byteAt(raw.data, i);
       i += 1;
       if (esc == 34u8) out.writeByte(34);
       else if (esc == 92u8) out.writeByte(92);
@@ -133,8 +145,8 @@ function parseIniDoubleQuoted(raw: String, lineNum: i32): String throws Error {
     throw iniErr(lineNum, "ini: unterminated double-quoted value" as u8*);
   }
   // Allow only whitespace or comment after closing quote.
-  while (i < raw.len && isIniWs(raw.data[i])) i += 1;
-  if (i < raw.len && raw.data[i] != 35u8 && raw.data[i] != 59u8) {
+  while (i < raw.len && isIniWs(byteAt(raw.data, i))) i += 1;
+  if (i < raw.len && byteAt(raw.data, i) != 35u8 && byteAt(raw.data, i) != 59u8) {
     throw iniErr(lineNum, "ini: unexpected trailing characters after quoted value" as u8*);
   }
   return out.toView();
@@ -143,14 +155,14 @@ function parseIniDoubleQuoted(raw: String, lineNum: i32): String throws Error {
 function parseIniSingleQuoted(raw: String, lineNum: i32): String throws Error {
   // raw starts with '\''
   let i: isize = 1;
-  while (i < raw.len && raw.data[i] != 39u8) i += 1;
+  while (i < raw.len && byteAt(raw.data, i) != 39u8) i += 1;
   if (i >= raw.len) {
     throw iniErr(lineNum, "ini: unterminated single-quoted value" as u8*);
   }
   let val = raw.slice(1, i);
   i += 1;
-  while (i < raw.len && isIniWs(raw.data[i])) i += 1;
-  if (i < raw.len && raw.data[i] != 35u8 && raw.data[i] != 59u8) {
+  while (i < raw.len && isIniWs(byteAt(raw.data, i))) i += 1;
+  if (i < raw.len && byteAt(raw.data, i) != 35u8 && byteAt(raw.data, i) != 59u8) {
     throw iniErr(lineNum, "ini: unexpected trailing characters after quoted value" as u8*);
   }
   return val;
@@ -158,9 +170,9 @@ function parseIniSingleQuoted(raw: String, lineNum: i32): String throws Error {
 
 function stripInlineComment(raw: String): String {
   for (let i: isize = 0; i < raw.len; i += 1) {
-    let c = raw.data[i];
+    let c = byteAt(raw.data, i);
     if (c == 35u8 || c == 59u8) {
-      if (i > 0 && isIniWs(raw.data[i - 1])) {
+      if (i > 0 && isIniWs(byteAt(raw.data, i - 1))) {
         return raw.slice(0, i).trim();
       }
     }
@@ -179,20 +191,20 @@ export function parseIni(text: String): IniDocument throws Error {
   while (pos < len) {
     lineNum += 1;
     let lineStart = pos;
-    while (pos < len && data[pos] != 10u8 && data[pos] != 13u8) {
+    while (pos < len && byteAt(data, pos) != 10u8 && byteAt(data, pos) != 13u8) {
       pos += 1;
     }
     let lineEnd = pos;
-    if (pos < len && data[pos] == 13u8) {
+    if (pos < len && byteAt(data, pos) == 13u8) {
       pos += 1;
-      if (pos < len && data[pos] == 10u8) pos += 1;
-    } else if (pos < len && data[pos] == 10u8) {
+      if (pos < len && byteAt(data, pos) == 10u8) pos += 1;
+    } else if (pos < len && byteAt(data, pos) == 10u8) {
       pos += 1;
     }
 
     let line = text.slice(lineStart, lineEnd).trim();
     if (line.len == 0) continue;
-    let first = line.data[0];
+    let first = byteAt(line.data, 0);
     if (first == 35u8 || first == 59u8) continue;
 
     if (first == 91u8) {
@@ -206,7 +218,7 @@ export function parseIni(text: String): IniDocument throws Error {
         throw iniErr(lineNum, "ini: empty section name" as u8*);
       }
       let tail = line.slice(closeIdx + 1, line.len).trim();
-      if (tail.len > 0 && tail.data[0] != 35u8 && tail.data[0] != 59u8) {
+      if (tail.len > 0 && byteAt(tail.data, 0) != 35u8 && byteAt(tail.data, 0) != 59u8) {
         throw iniErr(lineNum, "ini: unexpected trailing characters after section header" as u8*);
       }
       currentSection = secName;
@@ -223,9 +235,9 @@ export function parseIni(text: String): IniDocument throws Error {
     }
     let rawVal = line.slice(eqIdx + 1, line.len).trimStart();
     let val = String.new(0, 0);
-    if (rawVal.len > 0 && rawVal.data[0] == 34u8) {
+    if (rawVal.len > 0 && byteAt(rawVal.data, 0) == 34u8) {
       val = parseIniDoubleQuoted(rawVal, lineNum);
-    } else if (rawVal.len > 0 && rawVal.data[0] == 39u8) {
+    } else if (rawVal.len > 0 && byteAt(rawVal.data, 0) == 39u8) {
       val = parseIniSingleQuoted(rawVal, lineNum);
     } else {
       val = stripInlineComment(rawVal);

@@ -98,74 +98,80 @@ function sha512K(i: i32): u64 {
 }
 
 function loadBe64(p: u8*, offset: isize): u64 {
-  return ((p[offset] as u64) << (56 as u64))
-    | ((p[offset + 1] as u64) << (48 as u64))
-    | ((p[offset + 2] as u64) << (40 as u64))
-    | ((p[offset + 3] as u64) << (32 as u64))
-    | ((p[offset + 4] as u64) << (24 as u64))
-    | ((p[offset + 5] as u64) << (16 as u64))
-    | ((p[offset + 6] as u64) << (8 as u64))
-    | (p[offset + 7] as u64);
+  unsafe {
+    return ((p[offset] as u64) << (56 as u64))
+      | ((p[offset + 1] as u64) << (48 as u64))
+      | ((p[offset + 2] as u64) << (40 as u64))
+      | ((p[offset + 3] as u64) << (32 as u64))
+      | ((p[offset + 4] as u64) << (24 as u64))
+      | ((p[offset + 5] as u64) << (16 as u64))
+      | ((p[offset + 6] as u64) << (8 as u64))
+      | (p[offset + 7] as u64);
+  }
 }
 
 function storeBe64(p: u8*, offset: isize, v: u64): void {
-  p[offset] = ((v >> (56 as u64)) & (0xff as u64)) as u8;
-  p[offset + 1] = ((v >> (48 as u64)) & (0xff as u64)) as u8;
-  p[offset + 2] = ((v >> (40 as u64)) & (0xff as u64)) as u8;
-  p[offset + 3] = ((v >> (32 as u64)) & (0xff as u64)) as u8;
-  p[offset + 4] = ((v >> (24 as u64)) & (0xff as u64)) as u8;
-  p[offset + 5] = ((v >> (16 as u64)) & (0xff as u64)) as u8;
-  p[offset + 6] = ((v >> (8 as u64)) & (0xff as u64)) as u8;
-  p[offset + 7] = (v & (0xff as u64)) as u8;
+  unsafe {
+    p[offset] = ((v >> (56 as u64)) & (0xff as u64)) as u8;
+    p[offset + 1] = ((v >> (48 as u64)) & (0xff as u64)) as u8;
+    p[offset + 2] = ((v >> (40 as u64)) & (0xff as u64)) as u8;
+    p[offset + 3] = ((v >> (32 as u64)) & (0xff as u64)) as u8;
+    p[offset + 4] = ((v >> (24 as u64)) & (0xff as u64)) as u8;
+    p[offset + 5] = ((v >> (16 as u64)) & (0xff as u64)) as u8;
+    p[offset + 6] = ((v >> (8 as u64)) & (0xff as u64)) as u8;
+    p[offset + 7] = (v & (0xff as u64)) as u8;
+  }
 }
 
 function compressBlock512(state: u64*, block: u8*, w: u64*): void {
-  for (let i = 0; i < 16; i += 1) {
-    w[i] = loadBe64(block, (i * 8) as isize);
+  unsafe {
+    for (let i = 0; i < 16; i += 1) {
+      w[i] = loadBe64(block, (i * 8) as isize);
+    }
+    for (let i = 16; i < 80; i += 1) {
+      let w15 = w[i - 15];
+      let w2 = w[i - 2];
+      let s0 = rotr64(w15, 1 as u64) ^ rotr64(w15, 8 as u64) ^ (w15 >> (7 as u64));
+      let s1 = rotr64(w2, 19 as u64) ^ rotr64(w2, 61 as u64) ^ (w2 >> (6 as u64));
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+
+    let a = state[0];
+    let b = state[1];
+    let c = state[2];
+    let d = state[3];
+    let e = state[4];
+    let f = state[5];
+    let g = state[6];
+    let h = state[7];
+
+    for (let i = 0; i < 80; i += 1) {
+      let bigS1 = rotr64(e, 14 as u64) ^ rotr64(e, 18 as u64) ^ rotr64(e, 41 as u64);
+      let ch = (e & f) ^ ((~e) & g);
+      let temp1 = h + bigS1 + ch + sha512K(i) + w[i];
+      let bigS0 = rotr64(a, 28 as u64) ^ rotr64(a, 34 as u64) ^ rotr64(a, 39 as u64);
+      let maj = (a & b) ^ (a & c) ^ (b & c);
+      let temp2 = bigS0 + maj;
+
+      h = g;
+      g = f;
+      f = e;
+      e = d + temp1;
+      d = c;
+      c = b;
+      b = a;
+      a = temp1 + temp2;
+    }
+
+    state[0] = state[0] + a;
+    state[1] = state[1] + b;
+    state[2] = state[2] + c;
+    state[3] = state[3] + d;
+    state[4] = state[4] + e;
+    state[5] = state[5] + f;
+    state[6] = state[6] + g;
+    state[7] = state[7] + h;
   }
-  for (let i = 16; i < 80; i += 1) {
-    let w15 = w[i - 15];
-    let w2 = w[i - 2];
-    let s0 = rotr64(w15, 1 as u64) ^ rotr64(w15, 8 as u64) ^ (w15 >> (7 as u64));
-    let s1 = rotr64(w2, 19 as u64) ^ rotr64(w2, 61 as u64) ^ (w2 >> (6 as u64));
-    w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-  }
-
-  let a = state[0];
-  let b = state[1];
-  let c = state[2];
-  let d = state[3];
-  let e = state[4];
-  let f = state[5];
-  let g = state[6];
-  let h = state[7];
-
-  for (let i = 0; i < 80; i += 1) {
-    let bigS1 = rotr64(e, 14 as u64) ^ rotr64(e, 18 as u64) ^ rotr64(e, 41 as u64);
-    let ch = (e & f) ^ ((~e) & g);
-    let temp1 = h + bigS1 + ch + sha512K(i) + w[i];
-    let bigS0 = rotr64(a, 28 as u64) ^ rotr64(a, 34 as u64) ^ rotr64(a, 39 as u64);
-    let maj = (a & b) ^ (a & c) ^ (b & c);
-    let temp2 = bigS0 + maj;
-
-    h = g;
-    g = f;
-    f = e;
-    e = d + temp1;
-    d = c;
-    c = b;
-    b = a;
-    a = temp1 + temp2;
-  }
-
-  state[0] = state[0] + a;
-  state[1] = state[1] + b;
-  state[2] = state[2] + c;
-  state[3] = state[3] + d;
-  state[4] = state[4] + e;
-  state[5] = state[5] + f;
-  state[6] = state[6] + g;
-  state[7] = state[7] + h;
 }
 
 export class Sha512 {
@@ -177,9 +183,11 @@ export class Sha512 {
   private totalHi: u64;
 
   constructor() {
-    this.state = alloc(8 * 8) as u64*;
-    this.buf = alloc(SHA512_BLOCK_SIZE as usize) as u8*;
-    this.work = alloc(80 * 8) as u64*;
+    unsafe {
+      this.state = alloc(8 * 8) as u64*;
+      this.buf = alloc(SHA512_BLOCK_SIZE as usize) as u8*;
+      this.work = alloc(80 * 8) as u64*;
+    }
     this.bufLen = 0;
     this.totalLo = 0 as u64;
     this.totalHi = 0 as u64;
@@ -187,14 +195,16 @@ export class Sha512 {
   }
 
   reset(): void {
-    this.state[0] = 0x6a09e667f3bcc908 as u64;
-    this.state[1] = 0xbb67ae8584caa73b as u64;
-    this.state[2] = 0x3c6ef372fe94f82b as u64;
-    this.state[3] = 0xa54ff53a5f1d36f1 as u64;
-    this.state[4] = 0x510e527fade682d1 as u64;
-    this.state[5] = 0x9b05688c2b3e6c1f as u64;
-    this.state[6] = 0x1f83d9abfb41bd6b as u64;
-    this.state[7] = 0x5be0cd19137e2179 as u64;
+    unsafe {
+      this.state[0] = 0x6a09e667f3bcc908 as u64;
+      this.state[1] = 0xbb67ae8584caa73b as u64;
+      this.state[2] = 0x3c6ef372fe94f82b as u64;
+      this.state[3] = 0xa54ff53a5f1d36f1 as u64;
+      this.state[4] = 0x510e527fade682d1 as u64;
+      this.state[5] = 0x9b05688c2b3e6c1f as u64;
+      this.state[6] = 0x1f83d9abfb41bd6b as u64;
+      this.state[7] = 0x5be0cd19137e2179 as u64;
+    }
     this.bufLen = 0;
     this.totalLo = 0 as u64;
     this.totalHi = 0 as u64;
@@ -223,7 +233,9 @@ export class Sha512 {
     }
 
     while (offset + SHA512_BLOCK_SIZE <= len) {
-      compressBlock512(this.state, ((data as usize) + (offset as usize)) as u8*, this.work);
+      unsafe {
+        compressBlock512(this.state, ((data as usize) + (offset as usize)) as u8*, this.work);
+      }
       offset += SHA512_BLOCK_SIZE;
     }
 
@@ -239,8 +251,12 @@ export class Sha512 {
   }
 
   finish(out64: u8*): void {
-    let savedState = alloc(8 * 8) as u64*;
-    let padBuf = alloc(SHA512_BLOCK_SIZE as usize) as u8*;
+    let savedState: u64* = 0 as u64*;
+    let padBuf: u8* = 0 as u8*;
+    unsafe {
+      savedState = alloc(8 * 8) as u64*;
+      padBuf = alloc(SHA512_BLOCK_SIZE as usize) as u8*;
+    }
     copyBytes(savedState as usize, this.state as usize, 8 * 8);
     zeroBytes(padBuf as usize, SHA512_BLOCK_SIZE as usize);
     if (this.bufLen > 0) {
@@ -248,7 +264,9 @@ export class Sha512 {
     }
 
     let idx = this.bufLen;
-    padBuf[idx] = 0x80u8;
+    unsafe {
+      padBuf[idx] = 0x80u8;
+    }
     idx += 1;
 
     if (idx > 112) {
@@ -262,8 +280,10 @@ export class Sha512 {
     storeBe64(padBuf, 120, bitLo);
     compressBlock512(savedState, padBuf, this.work);
 
-    for (let i = 0; i < 8; i += 1) {
-      storeBe64(out64, (i * 8) as isize, savedState[i]);
+    unsafe {
+      for (let i = 0; i < 8; i += 1) {
+        storeBe64(out64, (i * 8) as isize, savedState[i]);
+      }
     }
   }
 }
@@ -275,7 +295,10 @@ export function sha512(data: u8*, len: isize, out64: u8*): void {
 }
 
 export function sha512Hex(sv: String): String {
-  let digest = alloc(SHA512_DIGEST_SIZE as usize) as u8*;
+  let digest: u8* = 0 as u8*;
+  unsafe {
+    digest = alloc(SHA512_DIGEST_SIZE as usize) as u8*;
+  }
   sha512(sv.data, sv.len, digest);
   return bytesToLowerHex(digest, SHA512_DIGEST_SIZE);
 }

@@ -10,6 +10,12 @@ import { String } from "@modelscript/std/text/string";
 import { StringBuffer } from "@modelscript/std/text/string-buffer";
 import { parseF64, parseI64 } from "@modelscript/std/text/parse";
 
+function byteAt(data: u8*, idx: isize): u8 {
+  unsafe {
+    return data[idx];
+  }
+}
+
 export enum TomlKind {
   Str = 0,
   Int = 1,
@@ -123,10 +129,22 @@ export class TomlDocument {
   // from calling Heap.deallocate on arena pointers.
   destructor(): void {}
 
+  private tableAt(idx: isize): TomlTable {
+    unsafe {
+      return this.tableList.get(idx) as TomlTable;
+    }
+  }
+
+  private arrayAt(tbl: TomlTable, slot: isize): Vector<TomlValue> {
+    unsafe {
+      return tbl.arrs.get(slot) as Vector<TomlValue>;
+    }
+  }
+
   private getOrCreateTable(table: String): TomlTable {
     let idx = this.tableIndex.getOr(table, -1);
     if (idx >= 0) {
-      return this.tableList.get(idx) as TomlTable;
+      return this.tableAt(idx);
     }
     let tbl = new<Arena> TomlTable(table);
     let newIdx = this.tableList.len;
@@ -178,28 +196,28 @@ export class TomlDocument {
 
   setStr(table: String, key: String, v: String): void {
     let slot = this.ensureSlot(table, key);
-    let tbl = this.tableList.get(this.tableIndex.getOr(table, 0)) as TomlTable;
+    let tbl = this.tableAt(this.tableIndex.getOr(table, 0));
     tbl.kinds.set(slot, TomlKind.Str as i32);
     tbl.strs.set(slot, v);
   }
 
   setInt(table: String, key: String, v: i64): void {
     let slot = this.ensureSlot(table, key);
-    let tbl = this.tableList.get(this.tableIndex.getOr(table, 0)) as TomlTable;
+    let tbl = this.tableAt(this.tableIndex.getOr(table, 0));
     tbl.kinds.set(slot, TomlKind.Int as i32);
     tbl.ints.set(slot, v);
   }
 
   setFloat(table: String, key: String, v: f64): void {
     let slot = this.ensureSlot(table, key);
-    let tbl = this.tableList.get(this.tableIndex.getOr(table, 0)) as TomlTable;
+    let tbl = this.tableAt(this.tableIndex.getOr(table, 0));
     tbl.kinds.set(slot, TomlKind.Float as i32);
     tbl.floats.set(slot, v);
   }
 
   setBool(table: String, key: String, v: bool): void {
     let slot = this.ensureSlot(table, key);
-    let tbl = this.tableList.get(this.tableIndex.getOr(table, 0)) as TomlTable;
+    let tbl = this.tableAt(this.tableIndex.getOr(table, 0));
     tbl.kinds.set(slot, TomlKind.Bool as i32);
     let bVal: u8 = 0u8;
     if (v) bVal = 1u8;
@@ -208,7 +226,7 @@ export class TomlDocument {
 
   setArray(table: String, key: String, v: Vector<TomlValue>): void {
     let slot = this.ensureSlot(table, key);
-    let tbl = this.tableList.get(this.tableIndex.getOr(table, 0)) as TomlTable;
+    let tbl = this.tableAt(this.tableIndex.getOr(table, 0));
     tbl.kinds.set(slot, TomlKind.Array as i32);
     tbl.arrs.set(slot, v as usize);
   }
@@ -216,14 +234,14 @@ export class TomlDocument {
   get(table: String, key: String): TomlValue? {
     let idx = this.tableIndex.getOr(table, -1);
     if (idx < 0) return null;
-    let tbl = this.tableList.get(idx) as TomlTable;
+    let tbl = this.tableAt(idx);
     let slot = tbl.keyIndex.getOr(key, -1);
     if (slot < 0) return null;
     return TomlValue {
       intVal: tbl.ints.get(slot),
       floatVal: tbl.floats.get(slot),
       strVal: tbl.strs.get(slot),
-      arrVal: tbl.arrs.get(slot) as Vector<TomlValue>,
+      arrVal: this.arrayAt(tbl, slot),
       kind: tbl.kinds.get(slot) as TomlKind,
       boolVal: tbl.bools.get(slot) != 0u8,
     };
@@ -232,14 +250,14 @@ export class TomlDocument {
   has(table: String, key: String): bool {
     let idx = this.tableIndex.getOr(table, -1);
     if (idx < 0) return false;
-    let tbl = this.tableList.get(idx) as TomlTable;
+    let tbl = this.tableAt(idx);
     return tbl.keyIndex.contains(key);
   }
 
   getStr(table: String, key: String): String? {
     let idx = this.tableIndex.getOr(table, -1);
     if (idx < 0) return null;
-    let tbl = this.tableList.get(idx) as TomlTable;
+    let tbl = this.tableAt(idx);
     let slot = tbl.keyIndex.getOr(key, -1);
     if (slot < 0) return null;
     if (tbl.kinds.get(slot) != (TomlKind.Str as i32)) return null;
@@ -249,7 +267,7 @@ export class TomlDocument {
   getInt(table: String, key: String): i64? {
     let idx = this.tableIndex.getOr(table, -1);
     if (idx < 0) return null;
-    let tbl = this.tableList.get(idx) as TomlTable;
+    let tbl = this.tableAt(idx);
     let slot = tbl.keyIndex.getOr(key, -1);
     if (slot < 0) return null;
     if (tbl.kinds.get(slot) != (TomlKind.Int as i32)) return null;
@@ -259,7 +277,7 @@ export class TomlDocument {
   getFloat(table: String, key: String): f64? {
     let idx = this.tableIndex.getOr(table, -1);
     if (idx < 0) return null;
-    let tbl = this.tableList.get(idx) as TomlTable;
+    let tbl = this.tableAt(idx);
     let slot = tbl.keyIndex.getOr(key, -1);
     if (slot < 0) return null;
     if (tbl.kinds.get(slot) != (TomlKind.Float as i32)) return null;
@@ -269,7 +287,7 @@ export class TomlDocument {
   getBool(table: String, key: String): bool? {
     let idx = this.tableIndex.getOr(table, -1);
     if (idx < 0) return null;
-    let tbl = this.tableList.get(idx) as TomlTable;
+    let tbl = this.tableAt(idx);
     let slot = tbl.keyIndex.getOr(key, -1);
     if (slot < 0) return null;
     if (tbl.kinds.get(slot) != (TomlKind.Bool as i32)) return null;
@@ -280,17 +298,17 @@ export class TomlDocument {
   getArray(table: String, key: String): Vector<TomlValue>? {
     let idx = this.tableIndex.getOr(table, -1);
     if (idx < 0) return null;
-    let tbl = this.tableList.get(idx) as TomlTable;
+    let tbl = this.tableAt(idx);
     let slot = tbl.keyIndex.getOr(key, -1);
     if (slot < 0) return null;
     if (tbl.kinds.get(slot) != (TomlKind.Array as i32)) return null;
-    return tbl.arrs.get(slot) as Vector<TomlValue>;
+    return this.arrayAt(tbl, slot);
   }
 
   tableKeys(table: String): Vector<String> {
     let idx = this.tableIndex.getOr(table, -1);
     if (idx < 0) return new<Arena> Vector<String>(0);
-    let tbl = this.tableList.get(idx) as TomlTable;
+    let tbl = this.tableAt(idx);
     let src = tbl.keys;
     let out = new<Arena> Vector<String>(src.len);
     for (let i: isize = 0; i < src.len; i += 1) {
@@ -302,7 +320,7 @@ export class TomlDocument {
   tables(): Vector<String> {
     let out = new<Arena> Vector<String>(this.tableList.len);
     for (let i: isize = 0; i < this.tableList.len; i += 1) {
-      let tbl = this.tableList.get(i) as TomlTable;
+      let tbl = this.tableAt(i);
       out.push(tbl.name);
     }
     return out;
@@ -350,21 +368,21 @@ class TomlParser {
 
   private peek(): i32 {
     if (this.pos >= this.len) return -1;
-    return this.data[this.pos] as i32;
+    return byteAt(this.data, this.pos) as i32;
   }
 
   private skipInlineWs(): void {
-    while (this.pos < this.len && isInlineWs(this.data[this.pos])) {
+    while (this.pos < this.len && isInlineWs(byteAt(this.data, this.pos))) {
       this.pos += 1;
     }
   }
 
   private consumeNewline(): bool {
     if (this.pos >= this.len) return false;
-    let c = this.data[this.pos];
+    let c = byteAt(this.data, this.pos);
     if (c == 13u8) {
       this.pos += 1;
-      if (this.pos < this.len && this.data[this.pos] == 10u8) this.pos += 1;
+      if (this.pos < this.len && byteAt(this.data, this.pos) == 10u8) this.pos += 1;
       this.line += 1;
       return true;
     }
@@ -378,14 +396,14 @@ class TomlParser {
 
   private skipWsAndComments(): void {
     while (this.pos < this.len) {
-      let c = this.data[this.pos];
+      let c = byteAt(this.data, this.pos);
       if (c == 32u8 || c == 9u8) {
         this.pos += 1;
       } else if (c == 13u8 || c == 10u8) {
         this.consumeNewline();
       } else if (c == 35u8) {
         // '#' comment to end of line
-        while (this.pos < this.len && this.data[this.pos] != 10u8 && this.data[this.pos] != 13u8) {
+        while (this.pos < this.len && byteAt(this.data, this.pos) != 10u8 && byteAt(this.data, this.pos) != 13u8) {
           this.pos += 1;
         }
       } else {
@@ -397,9 +415,9 @@ class TomlParser {
   private expectLineEndOrComment(): void throws Error {
     this.skipInlineWs();
     if (this.pos >= this.len) return;
-    let c = this.data[this.pos];
+    let c = byteAt(this.data, this.pos);
     if (c == 35u8) {
-      while (this.pos < this.len && this.data[this.pos] != 10u8 && this.data[this.pos] != 13u8) {
+      while (this.pos < this.len && byteAt(this.data, this.pos) != 10u8 && byteAt(this.data, this.pos) != 13u8) {
         this.pos += 1;
       }
       if (this.pos < this.len) this.consumeNewline();
@@ -418,7 +436,7 @@ class TomlParser {
     let start = this.pos;
     let hasEscape = false;
     while (this.pos < this.len) {
-      let c = this.data[this.pos];
+      let c = byteAt(this.data, this.pos);
       if (c == 34u8) {
         let s = String.new((this.data as usize) + (start as usize), this.pos - start);
         this.pos += 1;
@@ -441,7 +459,7 @@ class TomlParser {
       out.append(String.new((this.data as usize) + (start as usize), this.pos - start));
     }
     while (this.pos < this.len) {
-      let c = this.data[this.pos];
+      let c = byteAt(this.data, this.pos);
       if (c == 34u8) {
         this.pos += 1;
         return out.toString();
@@ -452,7 +470,7 @@ class TomlParser {
       if (c == 92u8) {
         this.pos += 1;
         if (this.pos >= this.len) throw tomlErr(this.line, "toml: unterminated escape sequence" as u8*);
-        let esc = this.data[this.pos];
+        let esc = byteAt(this.data, this.pos);
         this.pos += 1;
         if (esc == 34u8) out.appendByte(34);
         else if (esc == 92u8) out.appendByte(92);
@@ -475,7 +493,7 @@ class TomlParser {
     this.pos += 1;
     let start = this.pos;
     while (this.pos < this.len) {
-      let c = this.data[this.pos];
+      let c = byteAt(this.data, this.pos);
       if (c == 39u8) {
         let s = String.new((this.data as usize) + (start as usize), this.pos - start);
         this.pos += 1;
@@ -494,7 +512,7 @@ class TomlParser {
     if (c == 34) return this.parseBasicString();
     if (c == 39) return this.parseLiteralString();
     let start = this.pos;
-    while (this.pos < this.len && isBareKeyChar(this.data[this.pos])) {
+    while (this.pos < this.len && isBareKeyChar(byteAt(this.data, this.pos))) {
       this.pos += 1;
     }
     if (this.pos == start) {
@@ -551,14 +569,14 @@ class TomlParser {
     let isFloat = false;
     let prevUnderscore = false;
 
-    if (this.pos < this.len && (this.data[this.pos] == 43u8 || this.data[this.pos] == 45u8)) {
-      clean.writeByte(this.data[this.pos] as i32);
+    if (this.pos < this.len && (byteAt(this.data, this.pos) == 43u8 || byteAt(this.data, this.pos) == 45u8)) {
+      clean.writeByte(byteAt(this.data, this.pos) as i32);
       this.pos += 1;
     }
 
     let intDigits = 0;
     while (this.pos < this.len) {
-      let c = this.data[this.pos];
+      let c = byteAt(this.data, this.pos);
       if (isDigitByte(c)) {
         clean.writeByte(c as i32);
         intDigits += 1;
@@ -578,14 +596,14 @@ class TomlParser {
       throw tomlErr(this.line, "toml: invalid number" as u8*);
     }
 
-    if (this.pos < this.len && this.data[this.pos] == 46u8) {
+    if (this.pos < this.len && byteAt(this.data, this.pos) == 46u8) {
       isFloat = true;
       clean.writeByte(46);
       this.pos += 1;
       let fracDigits = 0;
       prevUnderscore = false;
       while (this.pos < this.len) {
-        let c = this.data[this.pos];
+        let c = byteAt(this.data, this.pos);
         if (isDigitByte(c)) {
           clean.writeByte(c as i32);
           fracDigits += 1;
@@ -606,18 +624,18 @@ class TomlParser {
       }
     }
 
-    if (this.pos < this.len && (this.data[this.pos] == 101u8 || this.data[this.pos] == 69u8)) {
+    if (this.pos < this.len && (byteAt(this.data, this.pos) == 101u8 || byteAt(this.data, this.pos) == 69u8)) {
       isFloat = true;
       clean.writeByte(101);
       this.pos += 1;
-      if (this.pos < this.len && (this.data[this.pos] == 43u8 || this.data[this.pos] == 45u8)) {
-        clean.writeByte(this.data[this.pos] as i32);
+      if (this.pos < this.len && (byteAt(this.data, this.pos) == 43u8 || byteAt(this.data, this.pos) == 45u8)) {
+        clean.writeByte(byteAt(this.data, this.pos) as i32);
         this.pos += 1;
       }
       let expDigits = 0;
       prevUnderscore = false;
       while (this.pos < this.len) {
-        let c = this.data[this.pos];
+        let c = byteAt(this.data, this.pos);
         if (isDigitByte(c)) {
           clean.writeByte(c as i32);
           expDigits += 1;
@@ -656,9 +674,9 @@ class TomlParser {
   private matchKeyword(lit: u8*, litLen: isize): bool {
     if (this.pos + litLen > this.len) return false;
     for (let i: isize = 0; i < litLen; i += 1) {
-      if (this.data[this.pos + i] != lit[i]) return false;
+      if (byteAt(this.data, this.pos + i) != byteAt(lit, i)) return false;
     }
-    if (this.pos + litLen < this.len && isBareKeyChar(this.data[this.pos + litLen])) {
+    if (this.pos + litLen < this.len && isBareKeyChar(byteAt(this.data, this.pos + litLen))) {
       return false;
     }
     this.pos += litLen;
