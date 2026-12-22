@@ -5,6 +5,48 @@
 // multi-lane subgroup ops (add/min/max/shuffle/ballot). Zero generics.
 import { alloc } from "@modelscript/std/mem/arena";
 
+// Unified GPU execution backend selection with deterministic fallback:
+//   Vulkan -> Wgpu -> CpuSim
+export const GPU_BACKEND_AUTO: i32 = 0;
+export const GPU_BACKEND_VULKAN: i32 = 1;
+export const GPU_BACKEND_WGPU: i32 = 2;
+export const GPU_BACKEND_CPU_SIM: i32 = 3;
+
+export class GpuBackendCaps {
+  vulkanAvailable: bool;
+  wgpuAvailable: bool;
+  activeBackend: i32;
+  wgpuVersion: u32;
+
+  constructor(vulkanAvailable: bool, wgpuAvailable: bool, requested: i32, wgpuVersion: u32) {
+    this.vulkanAvailable = vulkanAvailable;
+    this.wgpuAvailable = wgpuAvailable;
+    this.activeBackend = selectGpuBackend(requested, vulkanAvailable, wgpuAvailable);
+    this.wgpuVersion = wgpuVersion;
+  }
+}
+
+export function selectGpuBackend(requested: i32, vulkanReady: bool, wgpuReady: bool): i32 {
+  if (requested == GPU_BACKEND_CPU_SIM) return GPU_BACKEND_CPU_SIM;
+  if (requested == GPU_BACKEND_WGPU) {
+    return GPU_BACKEND_WGPU if wgpuReady else GPU_BACKEND_CPU_SIM;
+  }
+  if (vulkanReady) return GPU_BACKEND_VULKAN;
+  if (wgpuReady) return GPU_BACKEND_WGPU;
+  return GPU_BACKEND_CPU_SIM;
+}
+
+export function selectGpuBackendAuto(vulkanReady: bool, wgpuReady: bool): i32 {
+  return selectGpuBackend(GPU_BACKEND_AUTO, vulkanReady, wgpuReady);
+}
+
+export function gpuBackendName(backend: i32): u8* {
+  if (backend == GPU_BACKEND_VULKAN) return "vulkan" as u8*;
+  if (backend == GPU_BACKEND_WGPU) return "wgpu" as u8*;
+  if (backend == GPU_BACKEND_CPU_SIM) return "cpu-sim" as u8*;
+  return "auto" as u8*;
+}
+
 function simSafeSize(n: i32): i32 {
   return n if n > 0 else 1;
 }

@@ -27,18 +27,20 @@ function sosMagnitudeAt(sos: f64*, nSections: isize, w: f64): f64 {
   let mag = 1.0;
   for (let k: isize = 0; k < nSections; k += 1) {
     let off = k * 5;
-    let b0 = sos[off];
-    let b1 = sos[off + 1];
-    let b2 = sos[off + 2];
-    let a1 = sos[off + 3];
-    let a2 = sos[off + 4];
-    let numRe = b0 + b1 * c1 + b2 * c2;
-    let numIm = b1 * s1 + b2 * s2;
-    let denRe = 1.0 + a1 * c1 + a2 * c2;
-    let denIm = a1 * s1 + a2 * s2;
-    let numMag = sqrt(numRe * numRe + numIm * numIm);
-    let denMag = sqrt(denRe * denRe + denIm * denIm);
-    mag = mag * (numMag / denMag);
+    unsafe {
+      let b0 = sos[off];
+      let b1 = sos[off + 1];
+      let b2 = sos[off + 2];
+      let a1 = sos[off + 3];
+      let a2 = sos[off + 4];
+      let numRe = b0 + b1 * c1 + b2 * c2;
+      let numIm = b1 * s1 + b2 * s2;
+      let denRe = 1.0 + a1 * c1 + a2 * c2;
+      let denIm = a1 * s1 + a2 * s2;
+      let numMag = sqrt(numRe * numRe + numIm * numIm);
+      let denMag = sqrt(denRe * denRe + denIm * denIm);
+      mag = mag * (numMag / denMag);
+    }
   }
   return mag;
 }
@@ -71,12 +73,14 @@ function runFft2dKernel(
   if (fft2dInPlace(re, 0 as f64*, 8, 16, scratch)) return 10;
 
   // 2) 1x1 edge case (and null scratch allowed when rows == 1).
-  re[0] = 4.25;
-  im[0] = -1.75;
+  unsafe {
+    re[0] = 4.25;
+    im[0] = -1.75;
+  }
   if (!fft2dInPlace(re, im, 1, 1, 0 as f64*)) return 11;
-  if (re[0] != 4.25 || im[0] != -1.75) return 12;
+  unsafe { if (re[0] != 4.25 || im[0] != -1.75) return 12; }
   if (!ifft2dInPlace(re, im, 1, 1, 0 as f64*)) return 13;
-  if (re[0] != 4.25 || im[0] != -1.75) return 14;
+  unsafe { if (re[0] != 4.25 || im[0] != -1.75) return 14; }
 
   // 3) 8x16 complex round-trip (< 1e-12) and 2D Parseval energy conservation.
   let timeEnergy = 0.0;
@@ -87,10 +91,12 @@ function runFft2dKernel(
       let idx = r * cols + c;
       let rv = 0.8 * cos(TAU * (rf + 2.0 * cf)) - 0.35 * sin(TAU * (3.0 * rf - cf)) + 0.15;
       let iv = -0.45 * cos(TAU * (2.0 * rf + 3.0 * cf)) + 0.6 * sin(TAU * (rf - 4.0 * cf));
-      origRe[idx] = rv;
-      origIm[idx] = iv;
-      re[idx] = rv;
-      im[idx] = iv;
+      unsafe {
+        origRe[idx] = rv;
+        origIm[idx] = iv;
+        re[idx] = rv;
+        im[idx] = iv;
+      }
       timeEnergy = timeEnergy + rv * rv + iv * iv;
     }
   }
@@ -99,15 +105,17 @@ function runFft2dKernel(
 
   let freqEnergy = 0.0;
   for (let i: isize = 0; i < total; i += 1) {
-    freqEnergy = freqEnergy + re[i] * re[i] + im[i] * im[i];
+    unsafe { freqEnergy = freqEnergy + re[i] * re[i] + im[i] * im[i]; }
   }
   let parsevalErr = abs(freqEnergy - totalF * timeEnergy);
   if (parsevalErr >= 1e-10 * totalF * timeEnergy) return 16;
 
   if (!ifft2dInPlace(re, im, rows, cols, scratch)) return 17;
   for (let i: isize = 0; i < total; i += 1) {
-    if (abs(re[i] - origRe[i]) >= 1e-12) return 18;
-    if (abs(im[i] - origIm[i]) >= 1e-12) return 19;
+    unsafe {
+      if (abs(re[i] - origRe[i]) >= 1e-12) return 18;
+      if (abs(im[i] - origIm[i]) >= 1e-12) return 19;
+    }
   }
 
   // 4) 2D pure cosine wave peak at exact (ky, kx) and conjugate (rows-ky, cols-kx).
@@ -119,8 +127,10 @@ function runFft2dKernel(
     for (let c: isize = 0; c < cols; c += 1) {
       let idx = r * cols + c;
       let phase = TAU * ((ky as f64) * (r as f64) / rowsF + (kx as f64) * (c as f64) / colsF);
-      re[idx] = cos(phase);
-      im[idx] = 0.0;
+      unsafe {
+        re[idx] = cos(phase);
+        im[idx] = 0.0;
+      }
     }
   }
   if (!fft2dInPlace(re, im, rows, cols, scratch)) return 20;
@@ -129,29 +139,39 @@ function runFft2dKernel(
   for (let r: isize = 0; r < rows; r += 1) {
     for (let c: isize = 0; c < cols; c += 1) {
       let idx = r * cols + c;
-      let mag = sqrt(re[idx] * re[idx] + im[idx] * im[idx]);
-      let isPeak = (r == ky && c == kx) || (r == kyConj && c == kxConj);
-      let expected = expectedPeak if isPeak else 0.0;
-      if (abs(mag - expected) >= 1e-9) return 21;
+      unsafe {
+        let mag = sqrt(re[idx] * re[idx] + im[idx] * im[idx]);
+        let isPeak = (r == ky && c == kx) || (r == kyConj && c == kxConj);
+        let expected = expectedPeak if isPeak else 0.0;
+        if (abs(mag - expected) >= 1e-9) return 21;
+      }
     }
   }
 
   // 5) 1x16 row-only FFT (null scratch allowed) and 8x1 column-only FFT.
   for (let c: isize = 0; c < cols; c += 1) {
-    re[c] = cos(TAU * 3.0 * (c as f64) / colsF);
-    im[c] = 0.0;
+    unsafe {
+      re[c] = cos(TAU * 3.0 * (c as f64) / colsF);
+      im[c] = 0.0;
+    }
   }
   if (!fft2dInPlace(re, im, 1, cols, 0 as f64*)) return 22;
-  let m3 = sqrt(re[3] * re[3] + im[3] * im[3]);
-  if (abs(m3 - 0.5 * colsF) >= 1e-9) return 23;
+  unsafe {
+    let m3 = sqrt(re[3] * re[3] + im[3] * im[3]);
+    if (abs(m3 - 0.5 * colsF) >= 1e-9) return 23;
+  }
 
   for (let r: isize = 0; r < rows; r += 1) {
-    re[r] = cos(TAU * 2.0 * (r as f64) / rowsF);
-    im[r] = 0.0;
+    unsafe {
+      re[r] = cos(TAU * 2.0 * (r as f64) / rowsF);
+      im[r] = 0.0;
+    }
   }
   if (!fft2dInPlace(re, im, rows, 1, scratch)) return 24;
-  let m2 = sqrt(re[2] * re[2] + im[2] * im[2]);
-  if (abs(m2 - 0.5 * rowsF) >= 1e-9) return 25;
+  unsafe {
+    let m2 = sqrt(re[2] * re[2] + im[2] * im[2]);
+    if (abs(m2 - 0.5 * rowsF) >= 1e-9) return 25;
+  }
 
   return 0;
 }
@@ -159,36 +179,40 @@ function runFft2dKernel(
 export function test_fft2d_no_alloc(): i32 {
   arenaInit(8);
   let total: usize = 8 * 16;
-  let re = alloc(total * 8) as f64*;
-  let im = alloc(total * 8) as f64*;
-  let origRe = alloc(total * 8) as f64*;
-  let origIm = alloc(total * 8) as f64*;
-  let scratch = alloc(2 * 8 * 8) as f64*;
+  unsafe {
+    let re = alloc(total * 8) as f64*;
+    let im = alloc(total * 8) as f64*;
+    let origRe = alloc(total * 8) as f64*;
+    let origIm = alloc(total * 8) as f64*;
+    let scratch = alloc(2 * 8 * 8) as f64*;
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runFft2dKernel(re, im, origRe, origIm, scratch);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runFft2dKernel(re, im, origRe, origIm, scratch);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }
 
 @effects(no_alloc)
 function dominantBin(frame: f64*, bins: isize): isize {
   let bestIdx: isize = 0;
-  let bestVal = frame[0];
-  for (let k: isize = 1; k < bins; k += 1) {
-    if (frame[k] > bestVal) {
-      bestVal = frame[k];
-      bestIdx = k;
-    }
+  unsafe {
+    let bestVal = frame[0];
+    for (let k: isize = 1; k < bins; k += 1) {
+      if (frame[k] > bestVal) {
+        bestVal = frame[k];
+        bestIdx = k;
+      }
+  }
   }
   return bestIdx;
 }
 
 @effects(no_alloc)
 function offsetPtr(base: f64*, offset: isize): f64* {
-  return ((base as usize) + ((offset as usize) * sizeof(f64))) as f64*;
+  unsafe { return ((base as usize) + ((offset as usize) * sizeof(f64))) as f64*; }
 }
 
 @effects(no_alloc)
@@ -219,7 +243,7 @@ function runStftKernel(
   let winLenF = winLen as f64;
   for (let i: isize = 0; i < n; i += 1) {
     let targetBin = (lowBin as f64) if i < 128 else (highBin as f64);
-    sig[i] = sin(TAU * targetBin * (i as f64) / winLenF);
+    unsafe { sig[i] = sin(TAU * targetBin * (i as f64) / winLenF); }
   }
 
   hannWindow(win, winLen);
@@ -250,27 +274,31 @@ function runStftKernel(
   // 4) Rectangular window (null windowBuf): exact magnitude winLen / 2 at tone bin.
   let rectFrames = stftMagnitude(sig, n, winLen, hopSize, 0 as f64*, reBuf, imBuf, outMag, maxFrames);
   if (rectFrames != 7) return 31;
-  let f0Low = outMag[lowBin];
-  if (abs(f0Low - 0.5 * winLenF) >= 1e-9) return 32;
-  let f6High = outMag[6 * bins + highBin];
-  if (abs(f6High - 0.5 * winLenF) >= 1e-9) return 33;
+  unsafe {
+    let f0Low = outMag[lowBin];
+    if (abs(f0Low - 0.5 * winLenF) >= 1e-9) return 32;
+    let f6High = outMag[6 * bins + highBin];
+    if (abs(f6High - 0.5 * winLenF) >= 1e-9) return 33;
+  }
 
   return 0;
 }
 
 export function test_stft_magnitude_no_alloc(): i32 {
   arenaInit(8);
-  let sig = alloc(256 * 8) as f64*;
-  let win = alloc(64 * 8) as f64*;
-  let reBuf = alloc(64 * 8) as f64*;
-  let imBuf = alloc(64 * 8) as f64*;
-  let outMag = alloc(8 * 33 * 8) as f64*;
+  unsafe {
+    let sig = alloc(256 * 8) as f64*;
+    let win = alloc(64 * 8) as f64*;
+    let reBuf = alloc(64 * 8) as f64*;
+    let imBuf = alloc(64 * 8) as f64*;
+    let outMag = alloc(8 * 33 * 8) as f64*;
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runStftKernel(sig, win, reBuf, imBuf, outMag);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runStftKernel(sig, win, reBuf, imBuf, outMag);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }
 
@@ -381,7 +409,7 @@ function runButterworthKernel(
   if (nSec != 3) return 140;
   let blockLen: isize = 64;
   for (let i: isize = 0; i < blockLen; i += 1) {
-    inBuf[i] = sin(TAU * 400.0 * (i as f64) / sr) + 0.5 * cos(TAU * 2500.0 * (i as f64) / sr);
+    unsafe { inBuf[i] = sin(TAU * 400.0 * (i as f64) / sr) + 0.5 * cos(TAU * 2500.0 * (i as f64) / sr); }
   }
   sosReset(state, nSec);
   sosProcessBlock(sos, state, nSec, inBuf, outBuf, blockLen);
@@ -389,7 +417,7 @@ function runButterworthKernel(
   sosReset(state, nSec);
   sosProcessBlock(sos, state, nSec, inBuf, inBuf, blockLen);
   for (let i: isize = 0; i < blockLen; i += 1) {
-    if (abs(inBuf[i] - outBuf[i]) >= 1e-15) return 141;
+    unsafe { if (abs(inBuf[i] - outBuf[i]) >= 1e-15) return 141; }
   }
 
   return 0;
@@ -397,15 +425,17 @@ function runButterworthKernel(
 
 export function test_butterworth_sos_no_alloc(): i32 {
   arenaInit(8);
-  let sos = alloc(4 * 5 * 8) as f64*;
-  let state = alloc(4 * 2 * 8) as f64*;
-  let inBuf = alloc(64 * 8) as f64*;
-  let outBuf = alloc(64 * 8) as f64*;
+  unsafe {
+    let sos = alloc(4 * 5 * 8) as f64*;
+    let state = alloc(4 * 2 * 8) as f64*;
+    let inBuf = alloc(64 * 8) as f64*;
+    let outBuf = alloc(64 * 8) as f64*;
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runButterworthKernel(sos, state, inBuf, outBuf);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runButterworthKernel(sos, state, inBuf, outBuf);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }

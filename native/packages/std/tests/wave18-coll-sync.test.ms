@@ -43,19 +43,22 @@ class PoolCounter {
 }
 
 function addTask(ctx: usize): void {
-  let c = ctx as PoolCounter;
+  let c: PoolCounter;
+  unsafe { c = ctx as PoolCounter; }
   c.sum += 10;
   c.count += 1;
 }
 
 function addOneTask(ctx: usize): void {
-  let c = ctx as PoolCounter;
+  let c: PoolCounter;
+  unsafe { c = ctx as PoolCounter; }
   c.sum += 1;
   c.count += 1;
 }
 
 function reentrantTask(ctx: usize): void {
-  let c = ctx as PoolCounter;
+  let c: PoolCounter;
+  unsafe { c = ctx as PoolCounter; }
   c.count += 1;
   if (!c.reentrantSubmitted) {
     c.reentrantSubmitted = true;

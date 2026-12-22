@@ -45,7 +45,7 @@ export function test_ws_frame_encode_decode_7_16_64bit(): i32 {
   // 1) Empty unmasked Close frame (7-bit length = 0)
   let emptyEnc = wsEncodeFrame(WsOpcode.Close, sv("" as u8*), false, 0 as u32);
   if (emptyEnc.len != 2) return 1;
-  if (emptyEnc.data[0] != 0x88u8 || emptyEnc.data[1] != 0x00u8) return 2;
+  unsafe { if (emptyEnc.data[0] != 0x88u8 || emptyEnc.data[1] != 0x00u8) return 2; }
   let emptyDec = wsDecodeFrame(emptyEnc.data, emptyEnc.len) catch (_e) { return 3; };
   if (!emptyDec.fin || emptyDec.opcode != (WsOpcode.Close as i32) || emptyDec.masked) return 4;
   if (emptyDec.payload.len != 0 || emptyDec.bytesConsumed != 2) return 5;
@@ -56,10 +56,12 @@ export function test_ws_frame_encode_decode_7_16_64bit(): i32 {
   let enc7 = wsEncodeFrame(WsOpcode.Text, hello, true, maskKey);
   // 2 header + 4 mask + 5 payload = 11 bytes
   if (enc7.len != 11) return 6;
-  if (enc7.data[0] != 0x81u8 || enc7.data[1] != 0x85u8) return 7;
+  unsafe { if (enc7.data[0] != 0x81u8 || enc7.data[1] != 0x85u8) return 7; }
   // Verify payload bytes match RFC 6455 §5.7 masked example: 7f 9f 4d 51 58
-  if (enc7.data[6] != 0x7fu8 || enc7.data[7] != 0x9fu8 || enc7.data[8] != 0x4du8 || enc7.data[9] != 0x51u8 || enc7.data[10] != 0x58u8) {
-    return 8;
+  unsafe {
+    if (enc7.data[6] != 0x7fu8 || enc7.data[7] != 0x9fu8 || enc7.data[8] != 0x4du8 || enc7.data[9] != 0x51u8 || enc7.data[10] != 0x58u8) {
+      return 8;
+    }
   }
   let dec7 = wsDecodeFrame(enc7.data, enc7.len) catch (_e) { return 9; };
   if (!dec7.fin || dec7.opcode != (WsOpcode.Text as i32) || !dec7.masked) return 10;
@@ -70,8 +72,10 @@ export function test_ws_frame_encode_decode_7_16_64bit(): i32 {
   for (let i = 0; i < 300; i += 1) med.writeByte((i * 7 + 3) & 0xff);
   let enc16 = wsEncodeFrame(WsOpcode.Binary, med.toView(), true, 0xa1b2c3d4 as u32);
   if (enc16.len != 2 + 2 + 4 + 300) return 12;
-  if ((enc16.data[1] & 0x7fu8) != 126u8) return 13;
-  if (enc16.data[2] != 0x01u8 || enc16.data[3] != 0x2cu8) return 14; // 300 = 0x012c
+  unsafe {
+    if ((enc16.data[1] & 0x7fu8) != 126u8) return 13;
+    if (enc16.data[2] != 0x01u8 || enc16.data[3] != 0x2cu8) return 14; // 300 = 0x012c
+  }
   let dec16 = wsDecodeFrame(enc16.data, enc16.len) catch (_e) { return 15; };
   if (dec16.opcode != (WsOpcode.Binary as i32) || !dec16.masked || dec16.bytesConsumed != enc16.len) return 16;
   if (!dec16.payload.toView().equals(med.toView())) return 17;
@@ -82,9 +86,9 @@ export function test_ws_frame_encode_decode_7_16_64bit(): i32 {
   for (let i: isize = 0; i < bigLen; i += 1) big.writeByte(((i as i32) * 13) & 0xff);
   let enc64 = wsEncodeFrame(WsOpcode.Binary, big.toView(), false, 0 as u32);
   if (enc64.len != 2 + 8 + bigLen) return 18;
-  if (enc64.data[1] != 127u8) return 19;
+  unsafe { if (enc64.data[1] != 127u8) return 19; }
   // 70000 = 0x0000000000011170
-  if (enc64.data[7] != 0x01u8 || enc64.data[8] != 0x11u8 || enc64.data[9] != 0x70u8) return 20;
+  unsafe { if (enc64.data[7] != 0x01u8 || enc64.data[8] != 0x11u8 || enc64.data[9] != 0x70u8) return 20; }
   let dec64 = wsDecodeFrame(enc64.data, enc64.len) catch (_e) { return 21; };
   if (dec64.opcode != (WsOpcode.Binary as i32) || dec64.masked || dec64.bytesConsumed != enc64.len) return 22;
   if (!dec64.payload.toView().equals(big.toView())) return 23;
@@ -152,8 +156,10 @@ export function test_tls_record_codec(): i32 {
     return 1;
   };
   if (wire.len != TLS_RECORD_HEADER_SIZE + body.len) return 2;
-  if (wire.data[0] != (TlsContentType.Handshake as u8)) return 3;
-  if (wire.data[1] != 0x03u8 || wire.data[2] != 0x03u8) return 4;
+  unsafe {
+    if (wire.data[0] != (TlsContentType.Handshake as u8)) return 3;
+    if (wire.data[1] != 0x03u8 || wire.data[2] != 0x03u8) return 4;
+  }
 
   let dec = decodeTlsRecord(wire.data, wire.len) catch (_e) { return 5; };
   if (dec.contentType != (TlsContentType.Handshake as i32)) return 6;
@@ -182,77 +188,79 @@ export function test_tls_record_codec(): i32 {
 
 export function test_tls_key_schedule_and_record_cipher(): i32 {
   arenaInit(16);
-  let secret = alloc(32) as u8*;
-  let transcript = alloc(32) as u8*;
-  for (let i = 0; i < 32; i += 1) {
-    secret[i] = (i * 5 + 1) as u8;
-    transcript[i] = (i * 3 + 7) as u8;
+  unsafe {
+    let secret = alloc(32) as u8*;
+    let transcript = alloc(32) as u8*;
+    for (let i = 0; i < 32; i += 1) {
+      secret[i] = (i * 5 + 1) as u8;
+      transcript[i] = (i * 3 + 7) as u8;
+    }
+
+    let derived = alloc(32) as u8*;
+    let ok = TlsKeySchedule.deriveSecret(secret, sv("c hs traffic" as u8*), transcript, derived);
+    if (!ok) return 1;
+
+    let derived2 = alloc(32) as u8*;
+    let ok2 = TlsKeySchedule.deriveSecret(secret, sv("s hs traffic" as u8*), transcript, derived2);
+    if (!ok2) return 2;
+    // Different labels must yield distinct secrets
+    let diff = false;
+    for (let i = 0; i < 32; i += 1) {
+      if (derived[i] != derived2[i]) diff = true;
+    }
+    if (!diff) return 3;
+
+    let key = alloc(32) as u8*;
+    let iv = alloc(12) as u8*;
+    if (!TlsKeySchedule.trafficKeyIv(derived, key, iv)) return 4;
+
+    // Round-trip two sequential records (verifies nonce XOR seq increment)
+    let sealer = new TlsRecordCipher(key, iv);
+    let opener = new TlsRecordCipher(key, iv);
+
+    let msg1 = sv("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n" as u8*);
+    let ct1 = sealer.sealRecord(TlsContentType.ApplicationData, msg1.data, msg1.len) catch (_e) { return 5; };
+    if (sealer.sequenceNumber() != (1 as u64)) return 6;
+    let pt1 = opener.openRecord(ct1.data, ct1.len) catch (_e) { return 7; };
+    if (opener.sequenceNumber() != (1 as u64)) return 8;
+    if (pt1.contentType != (TlsContentType.ApplicationData as i32)) return 9;
+    if (!pt1.payload.toView().equals(msg1)) return 10;
+
+    // Second record with inner padding and Handshake inner content type
+    let msg2 = sv("finished-verify-data" as u8*);
+    let ct2 = sealer.sealRecordPadded(TlsContentType.Handshake, msg2.data, msg2.len, 16) catch (_e) { return 11; };
+    let pt2 = opener.openRecord(ct2.data, ct2.len) catch (_e) { return 12; };
+    if (pt2.contentType != (TlsContentType.Handshake as i32)) return 13;
+    if (!pt2.payload.toView().equals(msg2)) return 14;
+
+    // Tamper rejection: flipping a ciphertext byte must fail and not advance opener seq
+    let msg3 = sv("secret-payload" as u8*);
+    let ct3 = sealer.sealRecord(TlsContentType.ApplicationData, msg3.data, msg3.len) catch (_e) { return 15; };
+    let badBuf = new ByteBuffer(ct3.len);
+    badBuf.writeBytes(ct3.data, ct3.len);
+    badBuf.data[TLS_RECORD_HEADER_SIZE + 2] = badBuf.data[TLS_RECORD_HEADER_SIZE + 2] ^ 0x01u8;
+
+    let tamperErr = 0;
+    opener.openRecord(badBuf.data, badBuf.len) catch (e) { tamperErr = e.kind; };
+    if (tamperErr != (ErrorKind.InvalidInput as i32)) return 16;
+    if (opener.sequenceNumber() != (2 as u64)) return 17;
+
+    // Tamper rejection: modifying AAD header must fail
+    let badAad = new ByteBuffer(ct3.len);
+    badAad.writeBytes(ct3.data, ct3.len);
+    badAad.data[1] = 0x04u8;
+    tamperErr = 0;
+    opener.openRecord(badAad.data, badAad.len) catch (e) { tamperErr = e.kind; };
+    if (tamperErr != (ErrorKind.InvalidInput as i32)) return 18;
+
+    // Unmodified record still opens cleanly at seq 2
+    let pt3 = opener.openRecord(ct3.data, ct3.len) catch (_e) { return 19; };
+    if (!pt3.payload.toView().equals(msg3)) return 20;
+    if (opener.sequenceNumber() != (3 as u64)) return 21;
+
+    sealer.zeroize();
+    opener.zeroize();
   }
-
-  let derived = alloc(32) as u8*;
-  let ok = TlsKeySchedule.deriveSecret(secret, sv("c hs traffic" as u8*), transcript, derived);
-  if (!ok) return 1;
-
-  let derived2 = alloc(32) as u8*;
-  let ok2 = TlsKeySchedule.deriveSecret(secret, sv("s hs traffic" as u8*), transcript, derived2);
-  if (!ok2) return 2;
-  // Different labels must yield distinct secrets
-  let diff = false;
-  for (let i = 0; i < 32; i += 1) {
-    if (derived[i] != derived2[i]) diff = true;
-  }
-  if (!diff) return 3;
-
-  let key = alloc(32) as u8*;
-  let iv = alloc(12) as u8*;
-  if (!TlsKeySchedule.trafficKeyIv(derived, key, iv)) return 4;
-
-  // Round-trip two sequential records (verifies nonce XOR seq increment)
-  let sealer = new TlsRecordCipher(key, iv);
-  let opener = new TlsRecordCipher(key, iv);
-
-  let msg1 = sv("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n" as u8*);
-  let ct1 = sealer.sealRecord(TlsContentType.ApplicationData, msg1.data, msg1.len) catch (_e) { return 5; };
-  if (sealer.sequenceNumber() != (1 as u64)) return 6;
-  let pt1 = opener.openRecord(ct1.data, ct1.len) catch (_e) { return 7; };
-  if (opener.sequenceNumber() != (1 as u64)) return 8;
-  if (pt1.contentType != (TlsContentType.ApplicationData as i32)) return 9;
-  if (!pt1.payload.toView().equals(msg1)) return 10;
-
-  // Second record with inner padding and Handshake inner content type
-  let msg2 = sv("finished-verify-data" as u8*);
-  let ct2 = sealer.sealRecordPadded(TlsContentType.Handshake, msg2.data, msg2.len, 16) catch (_e) { return 11; };
-  let pt2 = opener.openRecord(ct2.data, ct2.len) catch (_e) { return 12; };
-  if (pt2.contentType != (TlsContentType.Handshake as i32)) return 13;
-  if (!pt2.payload.toView().equals(msg2)) return 14;
-
-  // Tamper rejection: flipping a ciphertext byte must fail and not advance opener seq
-  let msg3 = sv("secret-payload" as u8*);
-  let ct3 = sealer.sealRecord(TlsContentType.ApplicationData, msg3.data, msg3.len) catch (_e) { return 15; };
-  let badBuf = new ByteBuffer(ct3.len);
-  badBuf.writeBytes(ct3.data, ct3.len);
-  badBuf.data[TLS_RECORD_HEADER_SIZE + 2] = badBuf.data[TLS_RECORD_HEADER_SIZE + 2] ^ 0x01u8;
-
-  let tamperErr = 0;
-  opener.openRecord(badBuf.data, badBuf.len) catch (e) { tamperErr = e.kind; };
-  if (tamperErr != (ErrorKind.InvalidInput as i32)) return 16;
-  if (opener.sequenceNumber() != (2 as u64)) return 17;
-
-  // Tamper rejection: modifying AAD header must fail
-  let badAad = new ByteBuffer(ct3.len);
-  badAad.writeBytes(ct3.data, ct3.len);
-  badAad.data[1] = 0x04u8;
-  tamperErr = 0;
-  opener.openRecord(badAad.data, badAad.len) catch (e) { tamperErr = e.kind; };
-  if (tamperErr != (ErrorKind.InvalidInput as i32)) return 18;
-
-  // Unmodified record still opens cleanly at seq 2
-  let pt3 = opener.openRecord(ct3.data, ct3.len) catch (_e) { return 19; };
-  if (!pt3.payload.toView().equals(msg3)) return 20;
-  if (opener.sequenceNumber() != (3 as u64)) return 21;
-
-  sealer.zeroize();
-  opener.zeroize();
   return 0;
 }
 
@@ -264,7 +272,7 @@ export function test_tls_client_hello(): i32 {
   let sni = sv("api.example.com" as u8*);
   let ch = TlsClientHello.new(rnd, sni);
   let wire = ch.encode() catch (_e) { return 1; };
-  if (wire.data[0] != 1u8) return 2;
+  unsafe { if (wire.data[0] != 1u8) return 2; }
 
   let parsed = TlsClientHello.parse(wire.data, wire.len) catch (_e) { return 3; };
   if (!parsed.random.toView().equals(rnd.toView())) return 4;

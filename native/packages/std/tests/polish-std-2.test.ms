@@ -38,7 +38,7 @@ import {
 function strEq(a: String, b: String): bool {
   if (a.len != b.len) return false;
   for (let i: isize = 0; i < a.len; i += 1) {
-    if (a.data[i] != b.data[i]) return false;
+    unsafe { if (a.data[i] != b.data[i]) return false; }
   }
   return true;
 }
@@ -82,12 +82,14 @@ export function test_unicode_graphemes_and_normalization(): i32 {
   if (graphemeClusterCount(flags) != 2) return 17;
 
   // Canonical decomposition / composition spot checks
-  let pair = alloc(8) as i32*;
-  if (!decomposeCanonical(0x00E9, &pair[0], &pair[1])) return 18; // é
-  if (pair[0] != 0x0065 || pair[1] != 0x0301) return 19;
-  if (composeCanonical(0x0065, 0x0301) != 0x00E9) return 20;
-  if (!decomposeCanonical(0x00C7, &pair[0], &pair[1])) return 21; // Ç
-  if (pair[0] != 0x0043 || pair[1] != 0x0327) return 22;
+  unsafe {
+    let pair = alloc(8) as i32*;
+    if (!decomposeCanonical(0x00E9, &pair[0], &pair[1])) return 18; // é
+    if (pair[0] != 0x0065 || pair[1] != 0x0301) return 19;
+    if (composeCanonical(0x0065, 0x0301) != 0x00E9) return 20;
+    if (!decomposeCanonical(0x00C7, &pair[0], &pair[1])) return 21; // Ç
+    if (pair[0] != 0x0043 || pair[1] != 0x0327) return 22;
+  }
   if (composeCanonical(0x0043, 0x0327) != 0x00C7) return 23;
   if (composeCanonical(0x00DC, 0x0301) != -1) return 24;
   if (composeCanonical(0x0061, 0x0062) != -1) return 25;
@@ -175,55 +177,63 @@ export function test_container_vstd_contracts(): i32 {
 
 function rhsExpDecay(t: f64, y: f64*, dy: f64*): void {
   let _t = t;
-  dy[0] = -y[0];
+  unsafe { dy[0] = -y[0]; }
 }
 
 function rhsHarmonic(t: f64, y: f64*, dy: f64*): void {
   let _t = t;
-  dy[0] = y[1];
-  dy[1] = -y[0];
+  unsafe {
+    dy[0] = y[1];
+    dy[1] = -y[0];
+  }
 }
 
 function rhsStiff500(t: f64, y: f64*, dy: f64*): void {
   let _t = t;
-  dy[0] = -500.0 * y[0];
+  unsafe { dy[0] = -500.0 * y[0]; }
 }
 
 export function test_ode_ext_tsit5_and_sdirk2(): i32 {
   arenaInit(16);
 
   // 1. Tsit5 on y' = -y over [0, 2]
-  let y1 = alloc(8) as f64*;
-  let s1 = alloc(8 * 8) as f64*;
-  y1[0] = 1.0;
-  let r1 = tsit5Integrate(rhsExpDecay, 0.0, 2.0, 0.1, y1, s1, 1, 1e-10, 1e-12, 10000);
-  if (!r1.converged) return 1;
-  if (abs(y1[0] - exp(-2.0)) > 1e-8) return 2;
+  unsafe {
+    let y1 = alloc(8) as f64*;
+    let s1 = alloc(8 * 8) as f64*;
+    y1[0] = 1.0;
+    let r1 = tsit5Integrate(rhsExpDecay, 0.0, 2.0, 0.1, y1, s1, 1, 1e-10, 1e-12, 10000);
+    if (!r1.converged) return 1;
+    if (abs(y1[0] - exp(-2.0)) > 1e-8) return 2;
+  }
 
   // 2. Tsit5 on harmonic oscillator y'' = -y over [0, 3.0]
-  let y2 = alloc(2 * 8) as f64*;
-  let s2 = alloc(16 * 8) as f64*;
-  y2[0] = 1.0;
-  y2[1] = 0.0;
-  let r2 = tsit5Integrate(rhsHarmonic, 0.0, 3.0, 0.1, y2, s2, 2, 1e-10, 1e-12, 10000);
-  if (!r2.converged) return 3;
-  if (abs(y2[0] - cos(3.0)) > 1e-8) return 4;
-  if (abs(y2[1] + sin(3.0)) > 1e-8) return 5;
+  unsafe {
+    let y2 = alloc(2 * 8) as f64*;
+    let s2 = alloc(16 * 8) as f64*;
+    y2[0] = 1.0;
+    y2[1] = 0.0;
+    let r2 = tsit5Integrate(rhsHarmonic, 0.0, 3.0, 0.1, y2, s2, 2, 1e-10, 1e-12, 10000);
+    if (!r2.converged) return 3;
+    if (abs(y2[0] - cos(3.0)) > 1e-8) return 4;
+    if (abs(y2[1] + sin(3.0)) > 1e-8) return 5;
+  }
 
   // 3. SDIRK2 single stiff step on y' = -500 y with dt = 0.05 (L-stable: |R(-25)| < 0.2)
-  let y3 = alloc(8) as f64*;
-  let y3Out = alloc(8) as f64*;
-  let s3 = alloc(9 * 8) as f64*;
-  y3[0] = 1.0;
-  let st = sdirk2Step(rhsStiff500, 0.0, 0.05, y3, y3Out, s3, 1, 1.0, 1.0);
-  if (!st.accepted) return 6;
-  if (abs(y3Out[0]) > 0.25) return 7; // Bounded, no blow-up!
+  unsafe {
+    let y3 = alloc(8) as f64*;
+    let y3Out = alloc(8) as f64*;
+    let s3 = alloc(9 * 8) as f64*;
+    y3[0] = 1.0;
+    let st = sdirk2Step(rhsStiff500, 0.0, 0.05, y3, y3Out, s3, 1, 1.0, 1.0);
+    if (!st.accepted) return 6;
+    if (abs(y3Out[0]) > 0.25) return 7; // Bounded, no blow-up!
 
-  // 4. SDIRK2 adaptive integrate on stiff y' = -500 y from 0 to 0.2 starting at dtInit = 0.05
-  y3[0] = 1.0;
-  let r3 = sdirk2Integrate(rhsStiff500, 0.0, 0.2, 0.05, y3, s3, 1, 1e-3, 1e-6, 5000);
-  if (!r3.converged) return 8;
-  if (abs(y3[0] - exp(-100.0)) > 1e-3) return 9;
+    // 4. SDIRK2 adaptive integrate on stiff y' = -500 y from 0 to 0.2 starting at dtInit = 0.05
+    y3[0] = 1.0;
+    let r3 = sdirk2Integrate(rhsStiff500, 0.0, 0.2, 0.05, y3, s3, 1, 1e-3, 1e-6, 5000);
+    if (!r3.converged) return 8;
+    if (abs(y3[0] - exp(-100.0)) > 1e-3) return 9;
+  }
   return 0;
 }
 
@@ -232,152 +242,166 @@ export function test_opt_ext_simplex_and_nsga2(): i32 {
 
   // 1. Standard LP: max 3x1 + 2x2 s.t. x1 + x2 <= 4, x1 <= 2, x2 <= 3, x >= 0
   //    Optimal: x = (2, 2), obj = 10.
-  let c1 = alloc(2 * 8) as f64*;
-  let a1 = alloc(6 * 8) as f64*;
-  let b1 = alloc(3 * 8) as f64*;
-  let x1 = alloc(2 * 8) as f64*;
-  c1[0] = 3.0; c1[1] = 2.0;
-  a1[0] = 1.0; a1[1] = 1.0; b1[0] = 4.0;
-  a1[2] = 1.0; a1[3] = 0.0; b1[1] = 2.0;
-  a1[4] = 0.0; a1[5] = 1.0; b1[2] = 3.0;
-  let res1 = simplexSolveLP(c1, a1, b1, 3, 2, x1, 100);
-  if (res1.status != SimplexStatus.Optimal) return 1;
-  if (abs(x1[0] - 2.0) > 1e-7 || abs(x1[1] - 2.0) > 1e-7 || abs(res1.objVal - 10.0) > 1e-7) return 2;
+  unsafe {
+    let c1 = alloc(2 * 8) as f64*;
+    let a1 = alloc(6 * 8) as f64*;
+    let b1 = alloc(3 * 8) as f64*;
+    let x1 = alloc(2 * 8) as f64*;
+    c1[0] = 3.0; c1[1] = 2.0;
+    a1[0] = 1.0; a1[1] = 1.0; b1[0] = 4.0;
+    a1[2] = 1.0; a1[3] = 0.0; b1[1] = 2.0;
+    a1[4] = 0.0; a1[5] = 1.0; b1[2] = 3.0;
+    let res1 = simplexSolveLP(c1, a1, b1, 3, 2, x1, 100);
+    if (res1.status != SimplexStatus.Optimal) return 1;
+    if (abs(x1[0] - 2.0) > 1e-7 || abs(x1[1] - 2.0) > 1e-7 || abs(res1.objVal - 10.0) > 1e-7) return 2;
+  }
 
   // 2. LP with negative RHS (exercises Phase I): max x1 + x2 s.t. x1 + x2 <= 5, -x1 - x2 <= -3
   //    Feasible region: 3 <= x1 + x2 <= 5, optimal obj = 5.
-  let c2 = alloc(2 * 8) as f64*;
-  let a2 = alloc(4 * 8) as f64*;
-  let b2 = alloc(2 * 8) as f64*;
-  let x2 = alloc(2 * 8) as f64*;
-  c2[0] = 1.0; c2[1] = 1.0;
-  a2[0] = 1.0; a2[1] = 1.0; b2[0] = 5.0;
-  a2[2] = -1.0; a2[3] = -1.0; b2[1] = -3.0;
-  let res2 = simplexSolveLP(c2, a2, b2, 2, 2, x2, 100);
-  if (res2.status != SimplexStatus.Optimal) return 3;
-  if (abs(res2.objVal - 5.0) > 1e-7) return 4;
+  unsafe {
+    let c2 = alloc(2 * 8) as f64*;
+    let a2 = alloc(4 * 8) as f64*;
+    let b2 = alloc(2 * 8) as f64*;
+    let x2 = alloc(2 * 8) as f64*;
+    c2[0] = 1.0; c2[1] = 1.0;
+    a2[0] = 1.0; a2[1] = 1.0; b2[0] = 5.0;
+    a2[2] = -1.0; a2[3] = -1.0; b2[1] = -3.0;
+    let res2 = simplexSolveLP(c2, a2, b2, 2, 2, x2, 100);
+    if (res2.status != SimplexStatus.Optimal) return 3;
+    if (abs(res2.objVal - 5.0) > 1e-7) return 4;
 
-  // 3. Infeasible LP: x1 + x2 <= 2 and -x1 - x2 <= -5 (sum >= 5)
-  let b3 = alloc(2 * 8) as f64*;
-  b3[0] = 2.0; b3[1] = -5.0;
-  let res3 = simplexSolveLP(c2, a2, b3, 2, 2, x2, 100);
-  if (res3.status != SimplexStatus.Infeasible) return 5;
+    // 3. Infeasible LP: x1 + x2 <= 2 and -x1 - x2 <= -5 (sum >= 5)
+    let b3 = alloc(2 * 8) as f64*;
+    b3[0] = 2.0; b3[1] = -5.0;
+    let res3 = simplexSolveLP(c2, a2, b3, 2, 2, x2, 100);
+    if (res3.status != SimplexStatus.Infeasible) return 5;
 
-  // 4. Unbounded LP: max x1 + x2 s.t. x1 - x2 <= 1, x >= 0
-  let a4 = alloc(2 * 8) as f64*;
-  let b4 = alloc(8) as f64*;
-  a4[0] = 1.0; a4[1] = -1.0; b4[0] = 1.0;
-  let res4 = simplexSolveLP(c2, a4, b4, 1, 2, x2, 100);
-  if (res4.status != SimplexStatus.Unbounded) return 6;
+    // 4. Unbounded LP: max x1 + x2 s.t. x1 - x2 <= 1, x >= 0
+    let a4 = alloc(2 * 8) as f64*;
+    let b4 = alloc(8) as f64*;
+    a4[0] = 1.0; a4[1] = -1.0; b4[0] = 1.0;
+    let res4 = simplexSolveLP(c2, a4, b4, 1, 2, x2, 100);
+    if (res4.status != SimplexStatus.Unbounded) return 6;
+  }
 
   // 5. NSGA-II non-dominated sort & crowding distance on 2 objectives (5 points)
   // Front 0: p0=(1,5), p1=(2,3), p2=(5,1)
   // Front 1: p3=(3,4) dominated by p1=(2,3)
   // Front 2: p4=(4,5) dominated by p3=(3,4)
-  let objs = alloc(10 * 8) as f64*;
-  let ranks = alloc((5 as usize) * (sizeof(isize) as usize)) as isize*;
-  let crowd = alloc(5 * 8) as f64*;
-  objs[0] = 1.0; objs[1] = 5.0;
-  objs[2] = 2.0; objs[3] = 3.0;
-  objs[4] = 5.0; objs[5] = 1.0;
-  objs[6] = 3.0; objs[7] = 4.0;
-  objs[8] = 4.0; objs[9] = 5.0;
+  unsafe {
+    let objs = alloc(10 * 8) as f64*;
+    let ranks = alloc((5 as usize) * (sizeof(isize) as usize)) as isize*;
+    let crowd = alloc(5 * 8) as f64*;
+    objs[0] = 1.0; objs[1] = 5.0;
+    objs[2] = 2.0; objs[3] = 3.0;
+    objs[4] = 5.0; objs[5] = 1.0;
+    objs[6] = 3.0; objs[7] = 4.0;
+    objs[8] = 4.0; objs[9] = 5.0;
 
-  let nFronts = nsga2NonDominatedSort(objs, 5, 2, ranks);
-  if (nFronts != 3) return 7;
-  if (ranks[0] != 0 || ranks[1] != 0 || ranks[2] != 0) return 8;
-  if (ranks[3] != 1 || ranks[4] != 2) return 9;
+    let nFronts = nsga2NonDominatedSort(objs, 5, 2, ranks);
+    if (nFronts != 3) return 7;
+    if (ranks[0] != 0 || ranks[1] != 0 || ranks[2] != 0) return 8;
+    if (ranks[3] != 1 || ranks[4] != 2) return 9;
 
-  nsga2CrowdingDistance(objs, ranks, 5, 2, crowd);
-  let inf = 1.0 / 0.0;
-  if (crowd[0] != inf || crowd[2] != inf) return 10;
-  // Interior front-0 point p1: (5-1)/4 + (5-1)/4 = 2.0
-  if (abs(crowd[1] - 2.0) > 1e-12) return 11;
+    nsga2CrowdingDistance(objs, ranks, 5, 2, crowd);
+    let inf = 1.0 / 0.0;
+    if (crowd[0] != inf || crowd[2] != inf) return 10;
+    // Interior front-0 point p1: (5-1)/4 + (5-1)/4 = 2.0
+    if (abs(crowd[1] - 2.0) > 1e-12) return 11;
+  }
   return 0;
 }
 
 // Constant-velocity 2D state: [px, py, vx, vy] with dt = 1.0
 function ukfCvTransition(xIn: f64*, xOut: f64*, ctx: usize): void {
   let _c = ctx;
-  xOut[0] = xIn[0] + xIn[2];
-  xOut[1] = xIn[1] + xIn[3];
-  xOut[2] = xIn[2];
-  xOut[3] = xIn[3];
+  unsafe {
+    xOut[0] = xIn[0] + xIn[2];
+    xOut[1] = xIn[1] + xIn[3];
+    xOut[2] = xIn[2];
+    xOut[3] = xIn[3];
+  }
 }
 
 // Position measurement: [px, py]
 function ukfPosMeas(xIn: f64*, zOut: f64*, ctx: usize): void {
   let _c = ctx;
-  zOut[0] = xIn[0];
-  zOut[1] = xIn[1];
+  unsafe {
+    zOut[0] = xIn[0];
+    zOut[1] = xIn[1];
+  }
 }
 
 export function test_uq_ext_ukf_and_particle_filter(): i32 {
   arenaInit(16);
 
   // 1. UKF tracking a 2D constant-velocity target moving at (1.0, 0.5) per step
-  let x = alloc(4 * 8) as f64*;
-  let cov = alloc(16 * 8) as f64*;
-  let q = alloc(16 * 8) as f64*;
-  let r = alloc(4 * 8) as f64*;
-  let z = alloc(2 * 8) as f64*;
+  unsafe {
+    let x = alloc(4 * 8) as f64*;
+    let cov = alloc(16 * 8) as f64*;
+    let q = alloc(16 * 8) as f64*;
+    let r = alloc(4 * 8) as f64*;
+    let z = alloc(2 * 8) as f64*;
 
-  for (let i: isize = 0; i < 4; i += 1) x[i] = 0.0;
-  for (let i: isize = 0; i < 16; i += 1) {
-    cov[i] = 0.0;
-    q[i] = 0.0;
-  }
-  cov[0] = 4.0; cov[5] = 4.0; cov[10] = 1.0; cov[15] = 1.0;
-  q[0] = 0.01; q[5] = 0.01; q[10] = 0.01; q[15] = 0.01;
-  r[0] = 0.1; r[1] = 0.0; r[2] = 0.0; r[3] = 0.1;
+    for (let i: isize = 0; i < 4; i += 1) x[i] = 0.0;
+    for (let i: isize = 0; i < 16; i += 1) {
+      cov[i] = 0.0;
+      q[i] = 0.0;
+    }
+    cov[0] = 4.0; cov[5] = 4.0; cov[10] = 1.0; cov[15] = 1.0;
+    q[0] = 0.01; q[5] = 0.01; q[10] = 0.01; q[15] = 0.01;
+    r[0] = 0.1; r[1] = 0.0; r[2] = 0.0; r[3] = 0.1;
 
-  let initPosVar = cov[0];
-  for (let step: isize = 1; step <= 8; step += 1) {
-    if (!ukfPredict(ukfCvTransition, 0 as usize, x, cov, q, 4, 0.5, 2.0, 0.0)) return 1;
-    z[0] = step as f64;
-    z[1] = 0.5 * (step as f64);
-    if (!ukfUpdate(ukfPosMeas, 0 as usize, x, cov, z, r, 4, 2, 0.5, 2.0, 0.0)) return 2;
+    let initPosVar = cov[0];
+    for (let step: isize = 1; step <= 8; step += 1) {
+      if (!ukfPredict(ukfCvTransition, 0 as usize, x, cov, q, 4, 0.5, 2.0, 0.0)) return 1;
+      z[0] = step as f64;
+      z[1] = 0.5 * (step as f64);
+      if (!ukfUpdate(ukfPosMeas, 0 as usize, x, cov, z, r, 4, 2, 0.5, 2.0, 0.0)) return 2;
+    }
+    if (abs(x[0] - 8.0) > 0.25 || abs(x[1] - 4.0) > 0.25) return 3;
+    if (abs(x[2] - 1.0) > 0.25 || abs(x[3] - 0.5) > 0.25) return 4;
+    if (!(cov[0] < initPosVar)) return 5; // Covariance reduced!
   }
-  if (abs(x[0] - 8.0) > 0.25 || abs(x[1] - 4.0) > 0.25) return 3;
-  if (abs(x[2] - 1.0) > 0.25 || abs(x[3] - 0.5) > 0.25) return 4;
-  if (!(cov[0] < initPosVar)) return 5; // Covariance reduced!
 
   // 2. Particle filter log-sum-exp normalization, ESS, and systematic resampling
-  let logW = alloc(5 * 8) as f64*;
-  let w = alloc(5 * 8) as f64*;
-  let idx = alloc((5 as usize) * (sizeof(isize) as usize)) as isize*;
-  // Use large negative offset to verify log-sum-exp numerical stability.
-  logW[0] = -1005.0;
-  logW[1] = -1005.0;
-  logW[2] = -1000.0; // Dominant particle
-  logW[3] = -1005.0;
-  logW[4] = -1005.0;
+  unsafe {
+    let logW = alloc(5 * 8) as f64*;
+    let w = alloc(5 * 8) as f64*;
+    let idx = alloc((5 as usize) * (sizeof(isize) as usize)) as isize*;
+    // Use large negative offset to verify log-sum-exp numerical stability.
+    logW[0] = -1005.0;
+    logW[1] = -1005.0;
+    logW[2] = -1000.0; // Dominant particle
+    logW[3] = -1005.0;
+    logW[4] = -1005.0;
 
-  let logZ = particleFilterNormalizeWeights(logW, 5, w);
-  if (logZ < -1001.0 || logZ > -999.0) return 6;
+    let logZ = particleFilterNormalizeWeights(logW, 5, w);
+    if (logZ < -1001.0 || logZ > -999.0) return 6;
 
-  let wSum = 0.0;
-  for (let i: isize = 0; i < 5; i += 1) wSum += w[i];
-  if (abs(wSum - 1.0) > 1e-12) return 7;
-  if (w[2] < 0.95) return 8;
+    let wSum = 0.0;
+    for (let i: isize = 0; i < 5; i += 1) wSum += w[i];
+    if (abs(wSum - 1.0) > 1e-12) return 7;
+    if (w[2] < 0.95) return 8;
 
-  let ess = particleFilterEss(w, 5);
-  if (ess <= 1.0 || ess > 1.2) return 9;
+    let ess = particleFilterEss(w, 5);
+    if (ess <= 1.0 || ess > 1.2) return 9;
 
-  // Uniform weights should yield ESS == N.
-  let uLogW = alloc(4 * 8) as f64*;
-  let uW = alloc(4 * 8) as f64*;
-  for (let i: isize = 0; i < 4; i += 1) uLogW[i] = 0.0;
-  let _uz = particleFilterNormalizeWeights(uLogW, 4, uW);
-  if (abs(particleFilterEss(uW, 4) - 4.0) > 1e-12) return 10;
+    // Uniform weights should yield ESS == N.
+    let uLogW = alloc(4 * 8) as f64*;
+    let uW = alloc(4 * 8) as f64*;
+    for (let i: isize = 0; i < 4; i += 1) uLogW[i] = 0.0;
+    let _uz = particleFilterNormalizeWeights(uLogW, 4, uW);
+    if (abs(particleFilterEss(uW, 4) - 4.0) > 1e-12) return 10;
 
-  // Systematic resampling must preserve dominant particle index 2 in majority of slots.
-  particleFilterResampleSystematic(w, 5, 0.37, idx);
-  let domCount: isize = 0;
-  for (let i: isize = 0; i < 5; i += 1) {
-    if (idx[i] < 0 || idx[i] >= 5) return 11;
-    if (idx[i] == 2) domCount += 1;
+    // Systematic resampling must preserve dominant particle index 2 in majority of slots.
+    particleFilterResampleSystematic(w, 5, 0.37, idx);
+    let domCount: isize = 0;
+    for (let i: isize = 0; i < 5; i += 1) {
+      if (idx[i] < 0 || idx[i] >= 5) return 11;
+      if (idx[i] == 2) domCount += 1;
+    }
+    if (domCount < 4) return 12;
   }
-  if (domCount < 4) return 12;
   return 0;
 }

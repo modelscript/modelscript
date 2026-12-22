@@ -50,8 +50,10 @@ function runNoAllocSamplingKernel(rng: Rng, bufI64: i64*, bufF64: f64*): i32 {
   if (_r < -5i64 || _r >= 5i64) return 8;
 
   for (let i: isize = 0; i < 16; i += 1) {
-    bufI64[i] = i as i64;
-    bufF64[i] = i as f64;
+    unsafe {
+      bufI64[i] = i as i64;
+      bufF64[i] = i as f64;
+    }
   }
   rng.shuffleI64(bufI64, 16);
   rng.shuffleF64(bufF64, 16);
@@ -162,16 +164,18 @@ export function test_range_bool_shuffle_jump(): i32 {
   if (rng.nextRangeI64(-4i64, -3i64) != -4i64) return 3;
 
   // Bounds & full coverage for nextRangeI64(-5, 5).
-  let counts = alloc(10 * 4) as i32*;
-  for (let k: isize = 0; k < 10; k += 1) counts[k] = 0;
-  for (let i: i32 = 0; i < 10000; i += 1) {
-    let v = rng.nextRangeI64(-5i64, 5i64);
-    if (v < -5i64 || v >= 5i64) return 4;
-    let idx = (v + 5i64) as isize;
-    counts[idx] = counts[idx] + 1;
+  unsafe {
+    let counts = alloc(10 * 4) as i32*;
+    for (let k: isize = 0; k < 10; k += 1) counts[k] = 0;
+    for (let i: i32 = 0; i < 10000; i += 1) {
+      let v = rng.nextRangeI64(-5i64, 5i64);
+      if (v < -5i64 || v >= 5i64) return 4;
+      let idx = (v + 5i64) as isize;
+      counts[idx] = counts[idx] + 1;
+    }
+    for (let k: isize = 0; k < 10; k += 1) {
+      if (counts[k] == 0) return 5;
   }
-  for (let k: isize = 0; k < 10; k += 1) {
-    if (counts[k] == 0) return 5;
   }
 
   // nextBool edge cases and probability sanity.
@@ -187,40 +191,44 @@ export function test_range_bool_shuffle_jump(): i32 {
 
   // shuffleI64 preserves permutation of 0..31 and actually permutes.
   let n: isize = 32;
-  let arrI = alloc(32 * 8) as i64*;
-  let seen = alloc(32 * 4) as i32*;
-  for (let i: isize = 0; i < n; i += 1) {
-    arrI[i] = i as i64;
-    seen[i] = 0;
-  }
-  rng.shuffleI64(arrI, n);
   let movedI: i32 = 0;
-  for (let i: isize = 0; i < n; i += 1) {
-    let val = arrI[i];
-    if (val < 0i64 || val >= (n as i64)) return 9;
-    let idx = val as isize;
-    seen[idx] = seen[idx] + 1;
-    if (val != (i as i64)) movedI += 1;
-  }
-  for (let i: isize = 0; i < n; i += 1) {
-    if (seen[i] != 1) return 10;
+  unsafe {
+    let arrI = alloc(32 * 8) as i64*;
+    let seen = alloc(32 * 4) as i32*;
+    for (let i: isize = 0; i < n; i += 1) {
+      arrI[i] = i as i64;
+      seen[i] = 0;
+    }
+    rng.shuffleI64(arrI, n);
+    for (let i: isize = 0; i < n; i += 1) {
+      let val = arrI[i];
+      if (val < 0i64 || val >= (n as i64)) return 9;
+      let idx = val as isize;
+      seen[idx] = seen[idx] + 1;
+      if (val != (i as i64)) movedI += 1;
+    }
+    for (let i: isize = 0; i < n; i += 1) {
+      if (seen[i] != 1) return 10;
+    }
   }
   if (movedI == 0) return 11;
 
   // shuffleF64 preserves sum and actually permutes.
-  let arrF = alloc(32 * 8) as f64*;
   let origSum = 0.0;
-  for (let i: isize = 0; i < n; i += 1) {
-    let v = (i + 1) as f64;
-    arrF[i] = v;
-    origSum += v;
-  }
-  rng.shuffleF64(arrF, n);
   let shufSum = 0.0;
   let movedF: i32 = 0;
-  for (let i: isize = 0; i < n; i += 1) {
-    shufSum += arrF[i];
-    if (arrF[i] != ((i + 1) as f64)) movedF += 1;
+  unsafe {
+    let arrF = alloc(32 * 8) as f64*;
+    for (let i: isize = 0; i < n; i += 1) {
+      let v = (i + 1) as f64;
+      arrF[i] = v;
+      origSum += v;
+    }
+    rng.shuffleF64(arrF, n);
+    for (let i: isize = 0; i < n; i += 1) {
+      shufSum += arrF[i];
+      if (arrF[i] != ((i + 1) as f64)) movedF += 1;
+    }
   }
   if (abs(shufSum - origSum) > 1e-12) return 12;
   if (movedF == 0) return 13;
@@ -254,13 +262,15 @@ export function test_range_bool_shuffle_jump(): i32 {
 export function test_no_alloc_sampling_loops(): i32 {
   arenaInit(4);
   let rng = Rng.fromSeed(999u64);
-  let bufI64 = alloc(16 * 8) as i64*;
-  let bufF64 = alloc(16 * 8) as f64*;
+  unsafe {
+    let bufI64 = alloc(16 * 8) as i64*;
+    let bufF64 = alloc(16 * 8) as f64*;
 
-  let before = arenaAllocatedBytes();
-  let rc = runNoAllocSamplingKernel(rng, bufI64, bufF64);
-  let after = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (after != before) return 99;
+    let before = arenaAllocatedBytes();
+    let rc = runNoAllocSamplingKernel(rng, bufI64, bufF64);
+    let after = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (after != before) return 99;
+  }
   return 0;
 }

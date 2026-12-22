@@ -19,8 +19,9 @@ import { String } from "@modelscript/std/text/string";
 
 export function test_arena_leak_fixes(): i32 {
   arenaInit(16);
-  let buf = alloc(64) as u8*;
-  for (let i = 0; i < 64; i += 1) buf[i] = i as u8;
+  let buf: u8*;
+  unsafe { buf = alloc(64) as u8*; }
+  unsafe { for (let i = 0; i < 64; i += 1) buf[i] = i as u8; }
   // Warm up CRC-32 cached table and regex
   let _w = crc32(buf, 64);
   let re = compileRegex(String.fromCString("ab+c" as usize)) catch (e) { let _e = e; return 1; };
@@ -52,23 +53,25 @@ export function test_siphash24_official_vector(): i32 {
   arenaInit(16);
   let k0: u64 = 0x0706050403020100 as u64;
   let k1: u64 = 0x0f0e0d0c0b0a0908 as u64;
-  let msg = alloc(15) as u8*;
-  for (let i = 0; i < 15; i += 1) msg[i] = i as u8;
-  let expected: u64 = 0xa129ca6149be45e5 as u64;
+  unsafe {
+    let msg = alloc(15) as u8*;
+    for (let i = 0; i < 15; i += 1) msg[i] = i as u8;
+    let expected: u64 = 0xa129ca6149be45e5 as u64;
 
-  let h1 = sipHash24(k0, k1, msg, 15);
-  if (h1 != expected) return 1;
+    let h1 = sipHash24(k0, k1, msg, 15);
+    if (h1 != expected) return 1;
 
-  // Streaming SipHasher across uneven chunks MUST match one-shot
-  let sh = new SipHasher(k0, k1);
-  sh.write(msg, 3);
-  sh.write((msg as usize + 3) as u8*, 5);
-  sh.write((msg as usize + 8) as u8*, 7);
-  if (sh.finish() != expected) return 2;
+    // Streaming SipHasher across uneven chunks MUST match one-shot
+    let sh = new SipHasher(k0, k1);
+    sh.write(msg, 3);
+    sh.write((msg as usize + 3) as u8*, 5);
+    sh.write((msg as usize + 8) as u8*, 7);
+    if (sh.finish() != expected) return 2;
 
-  // Different key must produce different output
-  let h2 = sipHash24(k0 + (1 as u64), k1, msg, 15);
-  if (h2 == expected) return 3;
+    // Different key must produce different output
+    let h2 = sipHash24(k0 + (1 as u64), k1, msg, 15);
+    if (h2 == expected) return 3;
+  }
   return 0;
 }
 
@@ -81,10 +84,10 @@ export function test_secret_bytes_zeroize(): i32 {
   s1.zeroize();
   if (!s1.wiped) return 2;
   for (let i = 0; i < 16; i += 1) {
-    if (s1.data[i] != 0u8) return 3;
+    unsafe { if (s1.data[i] != 0u8) return 3; }
   }
   s2.close();
-  if (!s2.wiped || s2.data[0] != 0u8) return 4;
+  unsafe { if (!s2.wiped || s2.data[0] != 0u8) return 4; }
   return 0;
 }
 
@@ -111,19 +114,21 @@ export function test_http_smuggling_and_chunked(): i32 {
 
 export function test_inflate_zip_bomb_cap(): i32 {
   arenaInit(16);
-  let big = alloc(4096) as u8*;
-  for (let i = 0; i < 4096; i += 1) big[i] = 65u8; // 'A'
-  let comp = deflateRaw(big, 4096);
+  unsafe {
+    let big = alloc(4096) as u8*;
+    for (let i = 0; i < 4096; i += 1) big[i] = 65u8; // 'A'
+    let comp = deflateRaw(big, 4096);
 
-  let capped = false;
-  let _fail = inflateRawWithLimit(comp.data, comp.len, 1024) catch (e) {
-    if (e.kind == ErrorKind.OutOfBounds) capped = true;
-  };
-  if (!capped) return 1;
+    let capped = false;
+    let _fail = inflateRawWithLimit(comp.data, comp.len, 1024) catch (e) {
+      if (e.kind == ErrorKind.OutOfBounds) capped = true;
+    };
+    if (!capped) return 1;
 
-  let ok = inflateRawWithLimit(comp.data, comp.len, 8192) catch (e) { let _e = e; return 2; };
-  if (ok.len != 4096) return 3;
-  if (ok.data[0] != 65u8 || ok.data[4095] != 65u8) return 4;
+    let ok = inflateRawWithLimit(comp.data, comp.len, 8192) catch (e) { let _e = e; return 2; };
+    if (ok.len != 4096) return 3;
+    if (ok.data[0] != 65u8 || ok.data[4095] != 65u8) return 4;
+  }
   return 0;
 }
 
@@ -146,16 +151,20 @@ export function test_json_precision_and_stream_unescape(): i32 {
   let rawEsc = String.fromCString("hello\\n\\t\\\"world\\\" \\u0041 \\uD83D\\uDE00" as usize);
   let dec = unescapeJsonString(rawEsc) catch (e) { let _e = e; return 40; };
   // Check \n, \t, ", 'A', and 4-byte UTF-8 emoji F0 9F 98 80
-  if (dec.data[5] != 10u8 || dec.data[6] != 9u8 || dec.data[7] != 34u8) return 41;
-  if (dec.data[15] != 65u8) return 42;
+  unsafe {
+    if (dec.data[5] != 10u8 || dec.data[6] != 9u8 || dec.data[7] != 34u8) return 41;
+    if (dec.data[15] != 65u8) return 42;
+  }
   let el = dec.len;
-  if (dec.data[el - 4] != 0xF0u8 || dec.data[el - 3] != 0x9Fu8 || dec.data[el - 2] != 0x98u8 || dec.data[el - 1] != 0x80u8) return 43;
+  unsafe {
+    if (dec.data[el - 4] != 0xF0u8 || dec.data[el - 3] != 0x9Fu8 || dec.data[el - 2] != 0x98u8 || dec.data[el - 1] != 0x80u8) return 43;
+  }
 
   let jr = new JsonReader(String.fromCString("\"a\\nb\"" as usize));
   let tok = jr.nextToken() catch (e) { let _e = e; return 44; };
   if (tok.kind != JsonTokenKind.String) return 45;
   let ut = tok.unescapedText() catch (e) { let _e = e; return 46; };
-  if (ut.len != 3 || ut.data[1] != 10u8) return 47;
+  unsafe { if (ut.len != 3 || ut.data[1] != 10u8) return 47; }
   return 0;
 }
 
@@ -176,7 +185,7 @@ export function test_encoding_hex_and_base64(): i32 {
   let uenc = base64UrlEncode(&bin[0], 3);
   if (!uenc.equals(String.fromCString("-__-" as usize))) return 8;
   let udec = base64UrlDecode(uenc) catch (e) { let _e = e; return 9; };
-  if (udec.len != 3 || udec.data[0] != 0xFBu8 || udec.data[2] != 0xFEu8) return 10;
+  unsafe { if (udec.len != 3 || udec.data[0] != 0xFBu8 || udec.data[2] != 0xFEu8) return 10; }
 
   let badB64 = false;
   let _bb = base64Decode(String.fromCString("abc" as usize)) catch (e) { let _e = e; badB64 = true; };
@@ -186,7 +195,7 @@ export function test_encoding_hex_and_base64(): i32 {
   if (!hexEncode(&bin[0], 3).equals(String.fromCString("fbfffe" as usize))) return 12;
   if (!hexEncodeUpper(&bin[0], 3).equals(String.fromCString("FBFFFE" as usize))) return 13;
   let hdec = hexDecode(String.fromCString("fbFFfe" as usize)) catch (e) { let _e = e; return 14; };
-  if (hdec.len != 3 || hdec.data[1] != 0xFFu8) return 15;
+  unsafe { if (hdec.len != 3 || hdec.data[1] != 0xFFu8) return 15; }
   let badHex = false;
   let _bh = hexDecode(String.fromCString("zz" as usize)) catch (e) { let _e = e; badHex = true; };
   if (!badHex) return 16;

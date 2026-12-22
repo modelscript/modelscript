@@ -60,8 +60,10 @@ export function test_json_primitives_and_escapes(): i32 {
   switch (vStr) {
     JsonValue.Str(st) => {
       if (st.len != 6) return 12;
-      if (st.data[0] != 104u8 || st.data[1] != 105u8 || st.data[2] != 10u8) return 13;
-      if (st.data[3] != 34u8 || st.data[4] != 92u8 || st.data[5] != 65u8) return 14;
+      unsafe {
+        if (st.data[0] != 104u8 || st.data[1] != 105u8 || st.data[2] != 10u8) return 13;
+        if (st.data[3] != 34u8 || st.data[4] != 92u8 || st.data[5] != 65u8) return 14;
+      }
     }
     _ => { return 15; }
   }
@@ -73,7 +75,9 @@ export function test_json_primitives_and_escapes(): i32 {
   switch (vEmo) {
     JsonValue.Str(st) => {
       if (st.len != 4) return 17;
-      if (st.data[0] != 0xF0u8 || st.data[1] != 0x9Fu8 || st.data[2] != 0x98u8 || st.data[3] != 0x80u8) return 18;
+      unsafe {
+        if (st.data[0] != 0xF0u8 || st.data[1] != 0x9Fu8 || st.data[2] != 0x98u8 || st.data[3] != 0x80u8) return 18;
+      }
     }
     _ => { return 19; }
   }
@@ -212,7 +216,8 @@ class CounterTask {
 }
 
 function pollCounterTask(ctx: usize): bool {
-  let t = ctx as CounterTask;
+  let t: CounterTask;
+  unsafe { t = ctx as CounterTask; }
   t.log.push(t.id);
   t.remaining -= 1;
   return t.remaining <= 0;
@@ -229,7 +234,8 @@ class ParkedTask {
 }
 
 function pollParkedTask(ctx: usize): bool {
-  let t = ctx as ParkedTask;
+  let t: ParkedTask;
+  unsafe { t = ctx as ParkedTask; }
   t.polls += 1;
   return t.readyFlag;
 }

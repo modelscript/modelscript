@@ -68,10 +68,12 @@ export function test_coo_csr_and_spmv(): i32 {
 
   // Verify sorted column indices inside every row.
   for (let r: isize = 0; r < a.rows; r += 1) {
-    let start = a.rowPtr[r];
-    let end = a.rowPtr[r + 1];
-    for (let k: isize = start + 1; k < end; k += 1) {
-      if (a.colIdx[k] <= a.colIdx[k - 1]) return 2;
+    unsafe {
+      let start = a.rowPtr[r];
+      let end = a.rowPtr[r + 1];
+      for (let k: isize = start + 1; k < end; k += 1) {
+        if (a.colIdx[k] <= a.colIdx[k - 1]) return 2;
+      }
     }
   }
 
@@ -89,22 +91,24 @@ export function test_coo_csr_and_spmv(): i32 {
   if (a.get(-1, 0) != 0.0 || a.get(4, 0) != 0.0 || a.get(0, -1) != 0.0 || a.get(0, 4) != 0.0) return 13;
 
   // Verify spmv allocates 0 arena bytes and matches exact values.
-  let x = alloc(4 * 8) as f64*;
-  let y = alloc(4 * 8) as f64*;
-  x[0] = 1.0;
-  x[1] = 2.0;
-  x[2] = -1.0;
-  x[3] = 3.0;
-  let m0 = arenaAllocatedBytes();
-  runSpmvKernel(a, x, y);
-  let m1 = arenaAllocatedBytes();
-  if (m1 != m0) return 14;
+  unsafe {
+    let x = alloc(4 * 8) as f64*;
+    let y = alloc(4 * 8) as f64*;
+    x[0] = 1.0;
+    x[1] = 2.0;
+    x[2] = -1.0;
+    x[3] = 3.0;
+    let m0 = arenaAllocatedBytes();
+    runSpmvKernel(a, x, y);
+    let m1 = arenaAllocatedBytes();
+    if (m1 != m0) return 14;
 
-  // Expected: [4*1 + 2*(-1), 1*1 + 5*2, -3*2 + 6*(-1) + 1*3, 2*(-1) + 7*3] = [2, 11, -9, 19]
-  if (abs(y[0] - 2.0) > 1e-14) return 15;
-  if (abs(y[1] - 11.0) > 1e-14) return 16;
-  if (abs(y[2] - (-9.0)) > 1e-14) return 17;
-  if (abs(y[3] - 19.0) > 1e-14) return 18;
+    // Expected: [4*1 + 2*(-1), 1*1 + 5*2, -3*2 + 6*(-1) + 1*3, 2*(-1) + 7*3] = [2, 11, -9, 19]
+    if (abs(y[0] - 2.0) > 1e-14) return 15;
+    if (abs(y[1] - 11.0) > 1e-14) return 16;
+    if (abs(y[2] - (-9.0)) > 1e-14) return 17;
+    if (abs(y[3] - 19.0) > 1e-14) return 18;
+  }
 
   // Wrap raw buffers via CsrMatrix.fromRaw (non-owning); freeing must leave owner buffers intact.
   let raw = CsrMatrix.fromRaw(a.rows, a.cols, a.nnz, a.rowPtr, a.colIdx, a.values);
@@ -125,7 +129,7 @@ export function test_coo_csr_and_spmv(): i32 {
   let wideCsr = wide.toCsr();
   if (wideCsr.nnz != 24) return 22;
   for (let c: isize = 0; c < 24; c += 1) {
-    if (wideCsr.colIdx[c] != c) return 23;
+    unsafe { if (wideCsr.colIdx[c] != c) return 23; }
   }
   if (abs(wideCsr.get(0, 5) - 16.0) > 1e-14) return 24;
   if (abs(wideCsr.get(0, 20) - 20.0) > 1e-14) return 25;
@@ -151,57 +155,59 @@ export function test_cg_poisson_50x50_no_alloc(): i32 {
     return 1;
   }
 
-  let xExact = alloc((n as usize) * 8) as f64*;
-  let b = alloc((n as usize) * 8) as f64*;
-  let x = alloc((n as usize) * 8) as f64*;
-  let ax = alloc((n as usize) * 8) as f64*;
-  let scratch = alloc(((3 * n) as usize) * 8) as f64*;
+  unsafe {
+    let xExact = alloc((n as usize) * 8) as f64*;
+    let b = alloc((n as usize) * 8) as f64*;
+    let x = alloc((n as usize) * 8) as f64*;
+    let ax = alloc((n as usize) * 8) as f64*;
+    let scratch = alloc(((3 * n) as usize) * 8) as f64*;
 
-  for (let i: isize = 0; i < n; i += 1) {
-    let t = ((i + 1) as f64) / ((n + 1) as f64);
-    xExact[i] = sin(3.141592653589793 * t) + 0.5 * t;
-    x[i] = 0.0;
-  }
-  spmv(a, xExact, b);
+    for (let i: isize = 0; i < n; i += 1) {
+      let t = ((i + 1) as f64) / ((n + 1) as f64);
+      xExact[i] = sin(3.141592653589793 * t) + 0.5 * t;
+      x[i] = 0.0;
+    }
+    spmv(a, xExact, b);
 
-  let m0 = arenaAllocatedBytes();
-  let res = runCgKernel(a, b, x, scratch, 1e-12, 500);
-  let m1 = arenaAllocatedBytes();
-  if (m1 != m0) {
-    a.free();
-    return 99;
-  }
+    let m0 = arenaAllocatedBytes();
+    let res = runCgKernel(a, b, x, scratch, 1e-12, 500);
+    let m1 = arenaAllocatedBytes();
+    if (m1 != m0) {
+      a.free();
+      return 99;
+    }
 
-  if (!res.converged) {
-    a.free();
-    return 2;
-  }
-  if (res.residualNorm >= 1e-10) {
-    a.free();
-    return 3;
-  }
-  if (res.iters <= 0 || res.iters > 500) {
-    a.free();
-    return 4;
-  }
+    if (!res.converged) {
+      a.free();
+      return 2;
+    }
+    if (res.residualNorm >= 1e-10) {
+      a.free();
+      return 3;
+    }
+    if (res.iters <= 0 || res.iters > 500) {
+      a.free();
+      return 4;
+    }
 
-  // Verify true residual ||b - A*x||_2 and solution accuracy.
-  spmv(a, x, ax);
-  let resSq = 0.0;
-  let maxErr = 0.0;
-  for (let i: isize = 0; i < n; i += 1) {
-    let r = b[i] - ax[i];
-    resSq += r * r;
-    let err = abs(x[i] - xExact[i]);
-    if (err > maxErr) maxErr = err;
-  }
-  if (sqrt(resSq) >= 1e-10) {
-    a.free();
-    return 5;
-  }
-  if (maxErr >= 1e-8) {
-    a.free();
-    return 6;
+    // Verify true residual ||b - A*x||_2 and solution accuracy.
+    spmv(a, x, ax);
+    let resSq = 0.0;
+    let maxErr = 0.0;
+    for (let i: isize = 0; i < n; i += 1) {
+      let r = b[i] - ax[i];
+      resSq += r * r;
+      let err = abs(x[i] - xExact[i]);
+      if (err > maxErr) maxErr = err;
+    }
+    if (sqrt(resSq) >= 1e-10) {
+      a.free();
+      return 5;
+    }
+    if (maxErr >= 1e-8) {
+      a.free();
+      return 6;
+    }
   }
 
   a.free();
@@ -226,57 +232,59 @@ export function test_bicgstab_convdiff_40x40_no_alloc(): i32 {
     return 1;
   }
 
-  let xExact = alloc((n as usize) * 8) as f64*;
-  let b = alloc((n as usize) * 8) as f64*;
-  let x = alloc((n as usize) * 8) as f64*;
-  let ax = alloc((n as usize) * 8) as f64*;
-  let scratch = alloc(((6 * n) as usize) * 8) as f64*;
+  unsafe {
+    let xExact = alloc((n as usize) * 8) as f64*;
+    let b = alloc((n as usize) * 8) as f64*;
+    let x = alloc((n as usize) * 8) as f64*;
+    let ax = alloc((n as usize) * 8) as f64*;
+    let scratch = alloc(((6 * n) as usize) * 8) as f64*;
 
-  for (let i: isize = 0; i < n; i += 1) {
-    let t = ((i + 1) as f64) / ((n + 1) as f64);
-    xExact[i] = 1.0 + 2.0 * t - t * t;
-    x[i] = 0.0;
-  }
-  spmv(a, xExact, b);
+    for (let i: isize = 0; i < n; i += 1) {
+      let t = ((i + 1) as f64) / ((n + 1) as f64);
+      xExact[i] = 1.0 + 2.0 * t - t * t;
+      x[i] = 0.0;
+    }
+    spmv(a, xExact, b);
 
-  let m0 = arenaAllocatedBytes();
-  let res = runBiCgStabKernel(a, b, x, scratch, 1e-12, 400);
-  let m1 = arenaAllocatedBytes();
-  if (m1 != m0) {
-    a.free();
-    return 99;
-  }
+    let m0 = arenaAllocatedBytes();
+    let res = runBiCgStabKernel(a, b, x, scratch, 1e-12, 400);
+    let m1 = arenaAllocatedBytes();
+    if (m1 != m0) {
+      a.free();
+      return 99;
+    }
 
-  if (!res.converged) {
-    a.free();
-    return 2;
-  }
-  if (res.residualNorm >= 1e-10) {
-    a.free();
-    return 3;
-  }
-  if (res.iters <= 0 || res.iters > 400) {
-    a.free();
-    return 4;
-  }
+    if (!res.converged) {
+      a.free();
+      return 2;
+    }
+    if (res.residualNorm >= 1e-10) {
+      a.free();
+      return 3;
+    }
+    if (res.iters <= 0 || res.iters > 400) {
+      a.free();
+      return 4;
+    }
 
-  // Verify true residual ||b - A*x||_2 and solution accuracy.
-  spmv(a, x, ax);
-  let resSq = 0.0;
-  let maxErr = 0.0;
-  for (let i: isize = 0; i < n; i += 1) {
-    let r = b[i] - ax[i];
-    resSq += r * r;
-    let err = abs(x[i] - xExact[i]);
-    if (err > maxErr) maxErr = err;
-  }
-  if (sqrt(resSq) >= 1e-10) {
-    a.free();
-    return 5;
-  }
-  if (maxErr >= 1e-10) {
-    a.free();
-    return 6;
+    // Verify true residual ||b - A*x||_2 and solution accuracy.
+    spmv(a, x, ax);
+    let resSq = 0.0;
+    let maxErr = 0.0;
+    for (let i: isize = 0; i < n; i += 1) {
+      let r = b[i] - ax[i];
+      resSq += r * r;
+      let err = abs(x[i] - xExact[i]);
+      if (err > maxErr) maxErr = err;
+    }
+    if (sqrt(resSq) >= 1e-10) {
+      a.free();
+      return 5;
+    }
+    if (maxErr >= 1e-10) {
+      a.free();
+      return 6;
+    }
   }
 
   a.free();
@@ -294,50 +302,52 @@ export function test_breakdown_and_edge_cases(): i32 {
     return 1;
   }
 
-  let b = alloc(3 * 8) as f64*;
-  let x = alloc(3 * 8) as f64*;
-  let scratch = alloc(18 * 8) as f64*; // 6 * 3
-  b[0] = 1.0; b[1] = 2.0; b[2] = 3.0;
-  x[0] = 0.0; x[1] = 0.0; x[2] = 0.0;
+  unsafe {
+    let b = alloc(3 * 8) as f64*;
+    let x = alloc(3 * 8) as f64*;
+    let scratch = alloc(18 * 8) as f64*; // 6 * 3
+    b[0] = 1.0; b[1] = 2.0; b[2] = 3.0;
+    x[0] = 0.0; x[1] = 0.0; x[2] = 0.0;
 
-  // Zero matrix triggers clean breakdown in both CG and BiCGSTAB.
-  let cgZero = runCgKernel(emptyMat, b, x, scratch, 1e-10, 20);
-  if (cgZero.converged) {
-    emptyMat.free();
-    return 2;
-  }
-  let biZero = runBiCgStabKernel(emptyMat, b, x, scratch, 1e-10, 20);
-  if (biZero.converged) {
-    emptyMat.free();
-    return 3;
-  }
+    // Zero matrix triggers clean breakdown in both CG and BiCGSTAB.
+    let cgZero = runCgKernel(emptyMat, b, x, scratch, 1e-10, 20);
+    if (cgZero.converged) {
+      emptyMat.free();
+      return 2;
+    }
+    let biZero = runBiCgStabKernel(emptyMat, b, x, scratch, 1e-10, 20);
+    if (biZero.converged) {
+      emptyMat.free();
+      return 3;
+    }
 
-  // Zero RHS with zero initial guess converges immediately in 0 iterations.
-  b[0] = 0.0; b[1] = 0.0; b[2] = 0.0;
-  let cgTriv = runCgKernel(emptyMat, b, x, scratch, 1e-10, 20);
-  if (!cgTriv.converged || cgTriv.iters != 0 || cgTriv.residualNorm != 0.0) {
+    // Zero RHS with zero initial guess converges immediately in 0 iterations.
+    b[0] = 0.0; b[1] = 0.0; b[2] = 0.0;
+    let cgTriv = runCgKernel(emptyMat, b, x, scratch, 1e-10, 20);
+    if (!cgTriv.converged || cgTriv.iters != 0 || cgTriv.residualNorm != 0.0) {
+      emptyMat.free();
+      return 4;
+    }
+    let biTriv = runBiCgStabKernel(emptyMat, b, x, scratch, 1e-10, 20);
+    if (!biTriv.converged || biTriv.iters != 0 || biTriv.residualNorm != 0.0) {
+      emptyMat.free();
+      return 5;
+    }
     emptyMat.free();
-    return 4;
-  }
-  let biTriv = runBiCgStabKernel(emptyMat, b, x, scratch, 1e-10, 20);
-  if (!biTriv.converged || biTriv.iters != 0 || biTriv.residualNorm != 0.0) {
-    emptyMat.free();
-    return 5;
-  }
-  emptyMat.free();
 
-  // Rectangular matrix rejected cleanly.
-  let rectBuilder = new CooBuilder(2, 3);
-  rectBuilder.add(0, 0, 1.0);
-  let rectMat = rectBuilder.toCsr();
-  let cgRect = runCgKernel(rectMat, b, x, scratch, 1e-10, 10);
-  let biRect = runBiCgStabKernel(rectMat, b, x, scratch, 1e-10, 10);
-  rectMat.free();
-  if (cgRect.converged || biRect.converged) return 6;
+    // Rectangular matrix rejected cleanly.
+    let rectBuilder = new CooBuilder(2, 3);
+    rectBuilder.add(0, 0, 1.0);
+    let rectMat = rectBuilder.toCsr();
+    let cgRect = runCgKernel(rectMat, b, x, scratch, 1e-10, 10);
+    let biRect = runBiCgStabKernel(rectMat, b, x, scratch, 1e-10, 10);
+    rectMat.free();
+    if (cgRect.converged || biRect.converged) return 6;
 
-  // Double-check dotF64 odd-length view sanity on BiCGSTAB scratch (n=3).
-  let d = dotF64(b, b, 3);
-  if (d != 0.0) return 7;
+    // Double-check dotF64 odd-length view sanity on BiCGSTAB scratch (n=3).
+    let d = dotF64(b, b, 3);
+    if (d != 0.0) return 7;
+  }
 
   return 0;
 }

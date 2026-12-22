@@ -99,59 +99,71 @@ function runWindowsAndConvolveKernel(
 
   // Hann: [0, 0.5, 1.0, 0.5, 0] (within core/math trig Taylor precision ~6e-12)
   hannWindow(win, n);
-  if (abs(win[0]) >= 1e-10 || abs(win[4]) >= 1e-10) return 1;
-  if (abs(win[1] - 0.5) >= 1e-10 || abs(win[3] - 0.5) >= 1e-10) return 2;
-  if (abs(win[2] - 1.0) >= 1e-10) return 3;
+  unsafe {
+    if (abs(win[0]) >= 1e-10 || abs(win[4]) >= 1e-10) return 1;
+    if (abs(win[1] - 0.5) >= 1e-10 || abs(win[3] - 0.5) >= 1e-10) return 2;
+    if (abs(win[2] - 1.0) >= 1e-10) return 3;
+  }
 
   // Hamming: endpoints 0.08, midpoint 1.0, symmetric
   hammingWindow(win, n);
-  if (abs(win[0] - 0.08) >= 1e-10 || abs(win[4] - 0.08) >= 1e-10) return 4;
-  if (abs(win[2] - 1.0) >= 1e-10) return 5;
-  if (abs(win[1] - win[3]) >= 1e-10) return 6;
+  unsafe {
+    if (abs(win[0] - 0.08) >= 1e-10 || abs(win[4] - 0.08) >= 1e-10) return 4;
+    if (abs(win[2] - 1.0) >= 1e-10) return 5;
+    if (abs(win[1] - win[3]) >= 1e-10) return 6;
+  }
 
   // Blackman: endpoints ~0, midpoint 1.0, symmetric
   blackmanWindow(win, n);
-  if (abs(win[0]) >= 1e-10 || abs(win[4]) >= 1e-10) return 7;
-  if (abs(win[2] - 1.0) >= 1e-10) return 8;
-  if (abs(win[1] - win[3]) >= 1e-10) return 9;
+  unsafe {
+    if (abs(win[0]) >= 1e-10 || abs(win[4]) >= 1e-10) return 7;
+    if (abs(win[2] - 1.0) >= 1e-10) return 8;
+    if (abs(win[1] - win[3]) >= 1e-10) return 9;
+  }
 
   // Edge case n == 1
   hannWindow(win, 1);
-  if (win[0] != 1.0) return 10;
+  unsafe { if (win[0] != 1.0) return 10; }
   hammingWindow(win, 1);
-  if (win[0] != 1.0) return 11;
+  unsafe { if (win[0] != 1.0) return 11; }
   blackmanWindow(win, 1);
-  if (win[0] != 1.0) return 12;
+  unsafe { if (win[0] != 1.0) return 12; }
 
   // convolve1D([1, 2, 3], [0.5, 1.0, -0.5]) -> [0.5, 2.0, 3.0, 2.0, -1.5]
-  sig[0] = 1.0;
-  sig[1] = 2.0;
-  sig[2] = 3.0;
-  kernel[0] = 0.5;
-  kernel[1] = 1.0;
-  kernel[2] = -0.5;
+  unsafe {
+    sig[0] = 1.0;
+    sig[1] = 2.0;
+    sig[2] = 3.0;
+    kernel[0] = 0.5;
+    kernel[1] = 1.0;
+    kernel[2] = -0.5;
+  }
   convolve1D(sig, 3, kernel, 3, out);
-  if (abs(out[0] - 0.5) >= 1e-12) return 13;
-  if (abs(out[1] - 2.0) >= 1e-12) return 14;
-  if (abs(out[2] - 3.0) >= 1e-12) return 15;
-  if (abs(out[3] - 2.0) >= 1e-12) return 16;
-  if (abs(out[4] + 1.5) >= 1e-12) return 17;
+  unsafe {
+    if (abs(out[0] - 0.5) >= 1e-12) return 13;
+    if (abs(out[1] - 2.0) >= 1e-12) return 14;
+    if (abs(out[2] - 3.0) >= 1e-12) return 15;
+    if (abs(out[3] - 2.0) >= 1e-12) return 16;
+    if (abs(out[4] + 1.5) >= 1e-12) return 17;
+  }
 
   return 0;
 }
 
 export function test_windows_and_convolve_no_alloc(): i32 {
   arenaInit(4);
-  let win = alloc(8 * 8) as f64*;
-  let sig = alloc(8 * 8) as f64*;
-  let kernel = alloc(8 * 8) as f64*;
-  let out = alloc(16 * 8) as f64*;
+  unsafe {
+    let win = alloc(8 * 8) as f64*;
+    let sig = alloc(8 * 8) as f64*;
+    let kernel = alloc(8 * 8) as f64*;
+    let out = alloc(16 * 8) as f64*;
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runWindowsAndConvolveKernel(win, sig, kernel, out);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runWindowsAndConvolveKernel(win, sig, kernel, out);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }
 
@@ -176,12 +188,14 @@ function runBiquadKernel(
   lp.reset();
   let lpNyqPeak = 0.0;
   for (let i: isize = 0; i < n; i += 1) {
-    inBuf[i] = 1.0 if ((i & 1) == 0) else -1.0;
+    unsafe { inBuf[i] = 1.0 if ((i & 1) == 0) else -1.0; }
   }
   lp.processBlock(inBuf, outBuf, n);
   for (let i: isize = n - 64; i < n; i += 1) {
-    let v = abs(outBuf[i]);
-    if (v > lpNyqPeak) lpNyqPeak = v;
+    unsafe {
+      let v = abs(outBuf[i]);
+      if (v > lpNyqPeak) lpNyqPeak = v;
+    }
   }
   if (lpNyqPeak >= 1e-3) return 2;
 
@@ -197,8 +211,10 @@ function runBiquadKernel(
   hp.processBlock(inBuf, outBuf, n);
   let hpNyqPeak = 0.0;
   for (let i: isize = n - 64; i < n; i += 1) {
-    let v = abs(outBuf[i]);
-    if (v > hpNyqPeak) hpNyqPeak = v;
+    unsafe {
+      let v = abs(outBuf[i]);
+      if (v > hpNyqPeak) hpNyqPeak = v;
+    }
   }
   if (abs(hpNyqPeak - 1.0) >= 0.05) return 4;
 
@@ -249,14 +265,16 @@ export function test_biquad_filter_no_alloc(): i32 {
   let hp = BiquadFilter.highPass(sr, 400.0, 0.7071067811865476);
   let bp = BiquadFilter.bandPass(sr, 1000.0, 4.0);
   let n: isize = 512;
-  let inBuf = alloc((n as usize) * 8) as f64*;
-  let outBuf = alloc((n as usize) * 8) as f64*;
+  unsafe {
+    let inBuf = alloc((n as usize) * 8) as f64*;
+    let outBuf = alloc((n as usize) * 8) as f64*;
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runBiquadKernel(lp, hp, bp, inBuf, outBuf, n, sr);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runBiquadKernel(lp, hp, bp, inBuf, outBuf, n, sr);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }
 

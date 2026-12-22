@@ -200,19 +200,23 @@ export function test_rc_container_no_double_dtor(): i32 {
 export function test_introsort_and_bad_comparator(): i32 {
   arenaInit(4);
   let n: isize = 200;
-  let buf = alloc((n as usize) * 4usize) as i32*;
-  for (let i: isize = 0; i < n; i += 1) {
-    buf[i] = (n - i) as i32;
+  unsafe {
+    let buf = alloc((n as usize) * 4usize) as i32*;
+    for (let i: isize = 0; i < n; i += 1) {
+      buf[i] = (n - i) as i32;
+    }
+    sortSlice<i32>(buf, n);
+    for (let i: isize = 1; i < n; i += 1) {
+      if (buf[i - 1] > buf[i]) return 1;
   }
-  sortSlice<i32>(buf, n);
-  for (let i: isize = 1; i < n; i += 1) {
-    if (buf[i - 1] > buf[i]) return 1;
   }
 
   // Adversarial inconsistent comparator (always returns -1): must NOT go out of bounds or overflow stack!
-  let small = alloc(40 * 4) as i32*;
-  for (let i: isize = 0; i < 40; i += 1) small[i] = i as i32;
-  sortBy<i32>(small, 40, (a: i32, b: i32): i32 => -1);
+  unsafe {
+    let small = alloc(40 * 4) as i32*;
+    for (let i: isize = 0; i < 40; i += 1) small[i] = i as i32;
+    sortBy<i32>(small, 40, (a: i32, b: i32): i32 => -1);
+  }
 
   // Non-power-of-two alignment in allocAligned must round up safely
   let al = allocAligned(16, 24);

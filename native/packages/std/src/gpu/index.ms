@@ -23,8 +23,42 @@ export {
   workgroupReduceAddF32Auto,
 } from "./collective";
 export {
+  GPU_BACKEND_AUTO,
+  GPU_BACKEND_CPU_SIM,
+  GPU_BACKEND_VULKAN,
+  GPU_BACKEND_WGPU,
+  GpuBackendCaps,
   GpuSimState,
   createGpuSimState,
   dispatch3D,
   dispatch3DPhases,
+  gpuBackendName,
+  selectGpuBackend,
+  selectGpuBackendAuto,
 } from "./dispatch";
+export {
+  VULKAN_LIB_PATH,
+  VK_API_VERSION_1_2,
+  VK_API_VERSION_1_3,
+  VK_SUCCESS,
+  VulkanBufferHandle,
+  VulkanContext,
+  vulkanClose,
+  vulkanDlopen,
+  vulkanFindMemoryType,
+  vulkanFindSymbol,
+  vulkanIsAvailable,
+} from "./vulkan-ffi";
+export {
+  WGPU_LIB_PATH,
+  WgpuContext,
+  wgpuClose,
+  wgpuDlopen,
+  wgpuFindSymbol,
+  wgpuIsAvailable,
+  wgpuNativeVersion,
+  wgpuVersionBuild,
+  wgpuVersionMajor,
+  wgpuVersionMinor,
+  wgpuVersionPatch,
+} from "./wgpu-ffi";

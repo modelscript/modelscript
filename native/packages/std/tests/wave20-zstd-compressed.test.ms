@@ -21,26 +21,30 @@ function hexNibble(c: u8): i32 {
 
 function cstrLen(s: u8*): isize {
   let n: isize = 0;
-  while (s[n] != 0u8) n += 1;
+  unsafe { while (s[n] != 0u8) n += 1; }
   return n;
 }
 
 function decodeHex(hex: u8*): u8* {
   let n = cstrLen(hex);
   let byteLen = n / 2;
-  let out = alloc((byteLen if byteLen > 0 else 1) as usize) as u8*;
-  for (let i: isize = 0; i < byteLen; i += 1) {
-    out[i] = ((hexNibble(hex[i * 2]) << 4) | hexNibble(hex[i * 2 + 1])) as u8;
+  unsafe {
+    let out = alloc((byteLen if byteLen > 0 else 1) as usize) as u8*;
+    for (let i: isize = 0; i < byteLen; i += 1) {
+      out[i] = ((hexNibble(hex[i * 2]) << 4) | hexNibble(hex[i * 2 + 1])) as u8;
+    }
+    return out;
   }
-  return out;
 }
 
 function cloneBytes(src: u8*, len: isize): u8* {
-  let dst = alloc((len if len > 0 else 1) as usize) as u8*;
-  for (let i: isize = 0; i < len; i += 1) {
-    dst[i] = src[i];
+  unsafe {
+    let dst = alloc((len if len > 0 else 1) as usize) as u8*;
+    for (let i: isize = 0; i < len; i += 1) {
+      dst[i] = src[i];
+    }
+    return dst;
   }
-  return dst;
 }
 
 function checkVectorHex(compHex: u8*, plainHex: u8*): bool {
@@ -176,7 +180,7 @@ export function test_zstd_compressed_errors_and_limits(): i32 {
 
   // 3. Checksum tamper on compressed frame -> InvalidInput.
   let badCk = cloneBytes(v3, v3Len);
-  badCk[v3Len - 1] = badCk[v3Len - 1] ^ 0x01u8;
+  unsafe { badCk[v3Len - 1] = badCk[v3Len - 1] ^ 0x01u8; }
   let ckErr = false;
   let _ck = zstdDecompress(badCk, v3Len) catch (e) {
     if (e.kind == ErrorKind.InvalidInput) ckErr = true;
@@ -220,7 +224,7 @@ export function test_zstd_compressed_errors_and_limits(): i32 {
   let v2Hex = "28b52ffd0458e50b0086255e15a0a50ef9a14d995f52d31a495b64e9ff7f5fd53c015600580056004a0db7a278da343ff98034f6cbb29006aefcf153cdd6a6b8b02d8098099a41115a739bb3770d1b75491670689000808ea08a13b5e2b15df8fcac23591c9b23d72f6929538b5f9871f2afcfa666bd69984fb0e6e9d219add23632a47a9e3e699442de1ffd65c84125dd4ed89238af79c876cfa4973418e9dbc1a65a3b4022f13c81392898b106b16074c98197e953c609dc1cdc22fcbcce225b40f60735aa82439827f8ba8e72eaa11a40a91e0a072a6f39b725bebbcdfaa3c501eda1a89cc96e86019adfcf93bc414bcfaa9122ac97098d9e5360d604e2c11a219efd773a99eb0b67fb9ab504ec8d973eec657f0aec13783323a207953447c33ee4120765ac2b759c6a7989831bcc38e2b76e384110c42007fe2c1a5891517c4103a3bd6f0b8e72fc6c6842b80a0ae4cb863fd60e405d5531cb43b875d91ef063d696101a9d67d2ec36b0ee1a6ae451bfd51657902ef959528a46f94cd1ce9cb87502008295d9ad" as u8*;
   let v2Len = cstrLen(v2Hex) / 2;
   let badHuf = cloneBytes(decodeHex(v2Hex), v2Len);
-  badHuf[60] = badHuf[60] ^ 0xFFu8;
+  unsafe { badHuf[60] = badHuf[60] ^ 0xFFu8; }
   let hfErr = false;
   let _hf = zstdDecompress(badHuf, v2Len) catch (e) {
     if (e.kind == ErrorKind.InvalidInput) hfErr = true;

@@ -51,36 +51,38 @@ export function test_sha256_nist_vectors(): i32 {
   }
 
   // Incremental update matches one-shot digest (and reset works)
-  let dOne = alloc(32) as u8*;
-  let dInc = alloc(32) as u8*;
-  sha256View(m448, dOne);
+  unsafe {
+    let dOne = alloc(32) as u8*;
+    let dInc = alloc(32) as u8*;
+    sha256View(m448, dOne);
 
-  let hasher = new Sha256();
-  hasher.updateView(sv("abcdbcdecdefdefg" as u8*));
-  hasher.updateView(sv("efghfghighijhijkijkljklmklmnlmnomnopnopq" as u8*));
-  hasher.finalize(dInc);
-  if (!constantTimeEqual(dOne, dInc, 32)) return 4;
+    let hasher = new Sha256();
+    hasher.updateView(sv("abcdbcdecdefdefg" as u8*));
+    hasher.updateView(sv("efghfghighijhijkijkljklmklmnlmnomnopnopq" as u8*));
+    hasher.finalize(dInc);
+    if (!constantTimeEqual(dOne, dInc, 32)) return 4;
 
-  // Idempotent finalize check
-  let dAgain = alloc(32) as u8*;
-  hasher.finalize(dAgain);
-  if (!constantTimeEqual(dOne, dAgain, 32)) return 5;
+    // Idempotent finalize check
+    let dAgain = alloc(32) as u8*;
+    hasher.finalize(dAgain);
+    if (!constantTimeEqual(dOne, dAgain, 32)) return 5;
 
-  // Reset + raw update
-  hasher.reset();
-  let abc = sv("abc" as u8*);
-  hasher.update(abc.data, abc.len);
-  let dAbc1 = alloc(32) as u8*;
-  let dAbc2 = alloc(32) as u8*;
-  hasher.finalize(dAbc1);
-  sha256(abc.data, abc.len, dAbc2);
-  if (!constantTimeEqual(dAbc1, dAbc2, 32)) return 6;
+    // Reset + raw update
+    hasher.reset();
+    let abc = sv("abc" as u8*);
+    hasher.update(abc.data, abc.len);
+    let dAbc1 = alloc(32) as u8*;
+    let dAbc2 = alloc(32) as u8*;
+    hasher.finalize(dAbc1);
+    sha256(abc.data, abc.len, dAbc2);
+    if (!constantTimeEqual(dAbc1, dAbc2, 32)) return 6;
 
-  // Constant-time mismatch detection
-  dAbc2[31] = dAbc2[31] ^ 1u8;
-  if (constantTimeEqual(dAbc1, dAbc2, 32)) return 7;
-  if (constantTimeEqual(dAbc1, dAbc2, -1)) return 8;
-  if (!constantTimeEqual(dAbc1, dAbc2, 0)) return 9;
+    // Constant-time mismatch detection
+    dAbc2[31] = dAbc2[31] ^ 1u8;
+    if (constantTimeEqual(dAbc1, dAbc2, 32)) return 7;
+    if (constantTimeEqual(dAbc1, dAbc2, -1)) return 8;
+    if (!constantTimeEqual(dAbc1, dAbc2, 0)) return 9;
+  }
 
   return 0;
 }
@@ -94,19 +96,23 @@ export function test_hmac_sha256_vectors(): i32 {
     return 1;
   }
 
-  let d1 = alloc(32) as u8*;
-  let d2 = alloc(32) as u8*;
-  hmacSha256(key2.data, key2.len, msg2.data, msg2.len, d1);
-  hmacSha256View(key2, msg2, d2);
-  if (!constantTimeEqual(d1, d2, 32)) return 2;
+  unsafe {
+    let d1 = alloc(32) as u8*;
+    let d2 = alloc(32) as u8*;
+    hmacSha256(key2.data, key2.len, msg2.data, msg2.len, d1);
+    hmacSha256View(key2, msg2, d2);
+    if (!constantTimeEqual(d1, d2, 32)) return 2;
+  }
 
   // RFC 4231 test case #6: key longer than 64-byte block size (131 bytes of 0xaa)
-  let longKey = alloc(131) as u8*;
-  fillBytes(longKey as usize, 0xaau8, 131);
-  let msg6 = sv("Test Using Larger Than Block-Size Key - Hash Key First" as u8*);
-  let mac6Hex = hmacSha256Hex(String.fromBytes(longKey, 131), msg6);
-  if (!mac6Hex.equals(sv("60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54" as u8*))) {
-    return 3;
+  unsafe {
+    let longKey = alloc(131) as u8*;
+    fillBytes(longKey as usize, 0xaau8, 131);
+    let msg6 = sv("Test Using Larger Than Block-Size Key - Hash Key First" as u8*);
+    let mac6Hex = hmacSha256Hex(String.fromBytes(longKey, 131), msg6);
+    if (!mac6Hex.equals(sv("60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54" as u8*))) {
+      return 3;
+    }
   }
 
   return 0;

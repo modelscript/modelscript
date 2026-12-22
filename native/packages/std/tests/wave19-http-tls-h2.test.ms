@@ -72,7 +72,7 @@ export function test_tls_server_hello_codec(): i32 {
 
   let sh = TlsServerHello.new(rnd, ks, TLS_CHACHA20_POLY1305_SHA256);
   let wire = sh.encode() catch (_e) { return 1; };
-  if (wire.data[0] != 2u8) return 2;
+  unsafe { if (wire.data[0] != 2u8) return 2; }
 
   let parsed = TlsServerHello.parse(wire.data, wire.len) catch (_e) { return 3; };
   if (!parsed.random.toView().equals(rnd.toView())) return 4;
@@ -99,7 +99,7 @@ export function test_tls_server_hello_codec(): i32 {
   // Reject wrong handshake type
   let badType = new ByteBuffer(wire.len);
   badType.writeBytes(wire.data, wire.len);
-  badType.data[0] = 1u8;
+  unsafe { badType.data[0] = 1u8; }
   errKind = 0;
   TlsServerHello.parse(badType.data, badType.len) catch (e) { errKind = e.kind; };
   if (errKind != (ErrorKind.InvalidInput as i32)) return 10;
@@ -114,44 +114,46 @@ export function test_tls_handshake_transcript(): i32 {
   arenaInit(32);
   let tx = new TlsHandshakeTranscript();
 
-  let emptyOut = alloc(32) as u8*;
-  let emptyRef = alloc(32) as u8*;
-  tx.currentHash(emptyOut);
-  sha256(0 as u8*, 0, emptyRef);
-  for (let i: isize = 0; i < 32; i += 1) {
-    if (emptyOut[i] != emptyRef[i]) return 1;
-  }
+  unsafe {
+    let emptyOut = alloc(32) as u8*;
+    let emptyRef = alloc(32) as u8*;
+    tx.currentHash(emptyOut);
+    sha256(0 as u8*, 0, emptyRef);
+    for (let i: isize = 0; i < 32; i += 1) {
+      if (emptyOut[i] != emptyRef[i]) return 1;
+    }
 
-  let part1 = sv("ClientHello-bytes" as u8*);
-  let part2 = sv("ServerHello-bytes" as u8*);
-  tx.update(part1.data, part1.len);
-  let snap1 = tx.currentHashBuffer();
-  let ref1 = new Sha256();
-  ref1.update(part1.data, part1.len);
-  let ref1Bytes = alloc(32) as u8*;
-  ref1.finalize(ref1Bytes);
-  for (let i: isize = 0; i < 32; i += 1) {
-    if (snap1.data[i] != ref1Bytes[i]) return 2;
-  }
+    let part1 = sv("ClientHello-bytes" as u8*);
+    let part2 = sv("ServerHello-bytes" as u8*);
+    tx.update(part1.data, part1.len);
+    let snap1 = tx.currentHashBuffer();
+    let ref1 = new Sha256();
+    ref1.update(part1.data, part1.len);
+    let ref1Bytes = alloc(32) as u8*;
+    ref1.finalize(ref1Bytes);
+    for (let i: isize = 0; i < 32; i += 1) {
+      if (snap1.data[i] != ref1Bytes[i]) return 2;
+    }
 
-  // Updating after snapshot must continue the running hash cleanly
-  let part2Buf = new ByteBuffer(part2.len);
-  part2Buf.writeView(part2);
-  tx.updateBuffer(part2Buf);
-  let snap2 = tx.currentHashBuffer();
-  ref1.update(part2.data, part2.len);
-  let ref2Bytes = alloc(32) as u8*;
-  ref1.finalize(ref2Bytes);
-  for (let i: isize = 0; i < 32; i += 1) {
-    if (snap2.data[i] != ref2Bytes[i]) return 3;
-  }
+    // Updating after snapshot must continue the running hash cleanly
+    let part2Buf = new ByteBuffer(part2.len);
+    part2Buf.writeView(part2);
+    tx.updateBuffer(part2Buf);
+    let snap2 = tx.currentHashBuffer();
+    ref1.update(part2.data, part2.len);
+    let ref2Bytes = alloc(32) as u8*;
+    ref1.finalize(ref2Bytes);
+    for (let i: isize = 0; i < 32; i += 1) {
+      if (snap2.data[i] != ref2Bytes[i]) return 3;
+    }
 
-  // Reset returns to empty SHA-256
-  tx.reset();
-  let afterReset = alloc(32) as u8*;
-  tx.currentHash(afterReset);
-  for (let i: isize = 0; i < 32; i += 1) {
-    if (afterReset[i] != emptyRef[i]) return 4;
+    // Reset returns to empty SHA-256
+    tx.reset();
+    let afterReset = alloc(32) as u8*;
+    tx.currentHash(afterReset);
+    for (let i: isize = 0; i < 32; i += 1) {
+      if (afterReset[i] != emptyRef[i]) return 4;
+  }
   }
 
   return 0;
@@ -300,7 +302,7 @@ export function test_tls13_rejects_tampered_finished(): i32 {
   let sf = server.buildServerFinished() catch (_e) { return 7; };
   let badCt = new ByteBuffer(sf.len);
   badCt.writeBytes(sf.data, sf.len);
-  badCt.data[TLS_RECORD_HEADER_SIZE + 3] = badCt.data[TLS_RECORD_HEADER_SIZE + 3] ^ 0x01u8;
+  unsafe { badCt.data[TLS_RECORD_HEADER_SIZE + 3] = badCt.data[TLS_RECORD_HEADER_SIZE + 3] ^ 0x01u8; }
   let errKind = 0;
   client.processServerFinished(badCt) catch (e) { errKind = e.kind; };
   if (errKind != (ErrorKind.InvalidInput as i32)) return 8;
@@ -308,55 +310,57 @@ export function test_tls13_rejects_tampered_finished(): i32 {
 
   // Build a VALID-AEAD Finished record with corrupted verify_data (seq = 1 after EE)
   let sHsSecret = server.serverHsTrafficSecret() catch (_e) { return 10; };
-  let sHsKey = alloc(32) as u8*;
-  let sHsIv = alloc(12) as u8*;
-  if (!TlsKeySchedule.trafficKeyIv(sHsSecret.data, sHsKey, sHsIv)) return 11;
-  let spoofSealer = new TlsRecordCipher(sHsKey, sHsIv);
-  let dummy = new ByteBuffer(6);
-  dummy.writeByte(8);
-  dummy.writeByte(0);
-  dummy.writeByte(0);
-  dummy.writeByte(2);
-  dummy.writeByte(0);
-  dummy.writeByte(0);
-  // Advance spoofSealer seq from 0 -> 1 to match EncryptedExtensions
-  let _skip = spoofSealer.sealRecord(TlsContentType.Handshake, dummy.data, dummy.len) catch (_e) { return 12; };
-  let badFinMsg = new ByteBuffer(36);
-  badFinMsg.writeByte(20);
-  badFinMsg.writeByte(0);
-  badFinMsg.writeByte(0);
-  badFinMsg.writeByte(32);
-  for (let i = 0; i < 32; i += 1) badFinMsg.writeByte(0xaa);
-  let forgedSf = spoofSealer.sealRecord(TlsContentType.Handshake, badFinMsg.data, badFinMsg.len) catch (_e) { return 13; };
+  unsafe {
+    let sHsKey = alloc(32) as u8*;
+    let sHsIv = alloc(12) as u8*;
+    if (!TlsKeySchedule.trafficKeyIv(sHsSecret.data, sHsKey, sHsIv)) return 11;
+    let spoofSealer = new TlsRecordCipher(sHsKey, sHsIv);
+    let dummy = new ByteBuffer(6);
+    dummy.writeByte(8);
+    dummy.writeByte(0);
+    dummy.writeByte(0);
+    dummy.writeByte(2);
+    dummy.writeByte(0);
+    dummy.writeByte(0);
+    // Advance spoofSealer seq from 0 -> 1 to match EncryptedExtensions
+    let _skip = spoofSealer.sealRecord(TlsContentType.Handshake, dummy.data, dummy.len) catch (_e) { return 12; };
+    let badFinMsg = new ByteBuffer(36);
+    badFinMsg.writeByte(20);
+    badFinMsg.writeByte(0);
+    badFinMsg.writeByte(0);
+    badFinMsg.writeByte(32);
+    for (let i = 0; i < 32; i += 1) badFinMsg.writeByte(0xaa);
+    let forgedSf = spoofSealer.sealRecord(TlsContentType.Handshake, badFinMsg.data, badFinMsg.len) catch (_e) { return 13; };
 
-  errKind = 0;
-  client.processServerFinished(forgedSf) catch (e) { errKind = e.kind; };
-  if (errKind != (ErrorKind.InvalidInput as i32)) return 14;
-  if (client.isComplete()) return 15;
+    errKind = 0;
+    client.processServerFinished(forgedSf) catch (e) { errKind = e.kind; };
+    if (errKind != (ErrorKind.InvalidInput as i32)) return 14;
+    if (client.isComplete()) return 15;
 
-  // Fresh handshake to test tampered ClientFinished verify_data rejection
-  let c2 = new TlsClientHandshake(makeBuf32(0x41).data, makeBuf32(0x42).data, sv("sec.example" as u8*));
-  let s2 = new TlsServerHandshake(makeBuf32(0x51).data, makeBuf32(0x52).data);
-  let ch2 = c2.startClientHello() catch (_e) { return 16; };
-  s2.processClientHello(ch2) catch (_e) { return 17; };
-  let sh2 = s2.buildServerHello() catch (_e) { return 18; };
-  c2.processServerHello(sh2) catch (_e) { return 19; };
-  let ee2 = s2.buildEncryptedExtensions() catch (_e) { return 20; };
-  c2.processEncryptedExtensions(ee2) catch (_e) { return 21; };
-  let sf2 = s2.buildServerFinished() catch (_e) { return 22; };
-  c2.processServerFinished(sf2) catch (_e) { return 23; };
+    // Fresh handshake to test tampered ClientFinished verify_data rejection
+    let c2 = new TlsClientHandshake(makeBuf32(0x41).data, makeBuf32(0x42).data, sv("sec.example" as u8*));
+    let s2 = new TlsServerHandshake(makeBuf32(0x51).data, makeBuf32(0x52).data);
+    let ch2 = c2.startClientHello() catch (_e) { return 16; };
+    s2.processClientHello(ch2) catch (_e) { return 17; };
+    let sh2 = s2.buildServerHello() catch (_e) { return 18; };
+    c2.processServerHello(sh2) catch (_e) { return 19; };
+    let ee2 = s2.buildEncryptedExtensions() catch (_e) { return 20; };
+    c2.processEncryptedExtensions(ee2) catch (_e) { return 21; };
+    let sf2 = s2.buildServerFinished() catch (_e) { return 22; };
+    c2.processServerFinished(sf2) catch (_e) { return 23; };
 
-  let cHsSecret2 = c2.clientHsTrafficSecret() catch (_e) { return 24; };
-  let cHsKey2 = alloc(32) as u8*;
-  let cHsIv2 = alloc(12) as u8*;
-  if (!TlsKeySchedule.trafficKeyIv(cHsSecret2.data, cHsKey2, cHsIv2)) return 25;
-  let spoofClient = new TlsRecordCipher(cHsKey2, cHsIv2);
-  let forgedCf = spoofClient.sealRecord(TlsContentType.Handshake, badFinMsg.data, badFinMsg.len) catch (_e) { return 26; };
+    let cHsSecret2 = c2.clientHsTrafficSecret() catch (_e) { return 24; };
+    let cHsKey2 = alloc(32) as u8*;
+    let cHsIv2 = alloc(12) as u8*;
+    if (!TlsKeySchedule.trafficKeyIv(cHsSecret2.data, cHsKey2, cHsIv2)) return 25;
+    let spoofClient = new TlsRecordCipher(cHsKey2, cHsIv2);
+    let forgedCf = spoofClient.sealRecord(TlsContentType.Handshake, badFinMsg.data, badFinMsg.len) catch (_e) { return 26; };
 
-  errKind = 0;
-  s2.processClientFinished(forgedCf) catch (e) { errKind = e.kind; };
-  if (errKind != (ErrorKind.InvalidInput as i32)) return 27;
-  if (s2.isComplete()) return 28;
+    errKind = 0;
+    s2.processClientFinished(forgedCf) catch (e) { errKind = e.kind; };
+    if (errKind != (ErrorKind.InvalidInput as i32)) return 27;
+    if (s2.isComplete()) return 28;
+  }
 
   return 0;
 }
@@ -438,7 +442,7 @@ export function test_hpack_static_table_and_headers_frame(): i32 {
 
   let encoded = hpackEncodeHeaders(hdrs);
   // First 3 bytes MUST be exact RFC 7541 indexed static entries: 0x82, 0x87, 0x84
-  if (encoded.data[0] != 0x82u8 || encoded.data[1] != 0x87u8 || encoded.data[2] != 0x84u8) return 1;
+  unsafe { if (encoded.data[0] != 0x82u8 || encoded.data[1] != 0x87u8 || encoded.data[2] != 0x84u8) return 1; }
 
   // Wrap inside HTTP/2 HEADERS frame and round-trip both framing + HPACK
   let frameBytes = h2EncodeFrame(
@@ -461,7 +465,7 @@ export function test_hpack_static_table_and_headers_frame(): i32 {
   longHdrs.push(makeHeader(":status" as u8*, "200" as u8*));
   longHdrs.push(HttpHeader { name: sv("x-big" as u8*), value: longVal.toView() });
   let longEnc = hpackEncodeHeaders(longHdrs);
-  if (longEnc.data[0] != 0x88u8) return 7; // :status: 200 -> index 8
+  unsafe { if (longEnc.data[0] != 0x88u8) return 7; } // :status: 200 -> index 8
   let longDec = hpackDecodeHeaders(longEnc.data, longEnc.len) catch (_e) { return 8; };
   if (!headersEqual(longHdrs, longDec)) return 9;
 

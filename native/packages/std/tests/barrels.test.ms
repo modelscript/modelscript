@@ -80,8 +80,10 @@ export function test_namespace_barrels(): i32 {
   fillBytes(tmp1, 7u8, 4);
   zeroBytes(tmp2, 4);
   swapBytes(tmp1, tmp2, 4);
-  if (assertEqual((tmp2 as u8*)[0], 7u8) != 0) return 18;
-  if (assertEqual((tmp1 as u8*)[0], 0u8) != 0) return 19;
+  unsafe {
+    if (assertEqual((tmp2 as u8*)[0], 7u8) != 0) return 18;
+    if (assertEqual((tmp1 as u8*)[0], 0u8) != 0) return 19;
+  }
 
   return 0;
 }

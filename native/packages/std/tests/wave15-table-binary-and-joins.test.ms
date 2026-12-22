@@ -15,16 +15,18 @@ function testFnv1a32(data: u8*, len: isize): u32 {
   let h: u32 = 2166136261 as u32;
   let prime: u32 = 16777619 as u32;
   for (let i: isize = 0; i < len; i += 1) {
-    h = (h ^ (data[i] as u32)) * prime;
+    unsafe { h = (h ^ (data[i] as u32)) * prime; }
   }
   return h;
 }
 
 function writeTestU32LE(data: u8*, pos: isize, v: u32): void {
-  data[pos] = (v & (255 as u32)) as u8;
-  data[pos + 1] = ((v >> (8 as u32)) & (255 as u32)) as u8;
-  data[pos + 2] = ((v >> (16 as u32)) & (255 as u32)) as u8;
-  data[pos + 3] = ((v >> (24 as u32)) & (255 as u32)) as u8;
+  unsafe {
+    data[pos] = (v & (255 as u32)) as u8;
+    data[pos + 1] = ((v >> (8 as u32)) & (255 as u32)) as u8;
+    data[pos + 2] = ((v >> (16 as u32)) & (255 as u32)) as u8;
+    data[pos + 3] = ((v >> (24 as u32)) & (255 as u32)) as u8;
+  }
 }
 
 export function test_inner_join_on_str(): i32 {
@@ -286,7 +288,9 @@ export function test_table_binary_roundtrip_all_types(): i32 {
   let buf = t.toBinary();
   if (assertTrue(buf.len > 20) != 0) return 1;
   // Check magic "MSCT"
-  if (buf.data[0] != 0x4du8 || buf.data[1] != 0x53u8 || buf.data[2] != 0x43u8 || buf.data[3] != 0x54u8) return 2;
+  unsafe {
+    if (buf.data[0] != 0x4du8 || buf.data[1] != 0x53u8 || buf.data[2] != 0x43u8 || buf.data[3] != 0x54u8) return 2;
+  }
 
   let decoded = Table.create();
   let decodeOk = true;
@@ -335,7 +339,7 @@ export function test_table_binary_roundtrip_all_types(): i32 {
   if (assertTrue(decoded.getBool(3, 3)) != 0) return 31;
 
   // Mutating original buffer after decode must NOT corrupt decoded string data.
-  buf.data[buf.len - 10] = 0x58u8;
+  unsafe { buf.data[buf.len - 10] = 0x58u8; }
   if (!decoded.getStr(2, 0).equals(sv("hello" as u8*))) return 32;
 
   return 0;
@@ -401,29 +405,29 @@ export function test_table_binary_corruption_detection(): i32 {
   if (assertTrue(threwTrunc) != 0) return 1;
 
   // 2. Flipped payload byte
-  buf.data[18] = (buf.data[18] ^ 0x01u8);
+  unsafe { buf.data[18] = (buf.data[18] ^ 0x01u8); }
   let threwFlip = false;
   try {
     let _ = Table.fromBinary(buf.data, buf.len);
   } catch (err) {
     threwFlip = (err.kind == ErrorKind.InvalidInput);
   }
-  buf.data[18] = (buf.data[18] ^ 0x01u8);
+  unsafe { buf.data[18] = (buf.data[18] ^ 0x01u8); }
   if (assertTrue(threwFlip) != 0) return 2;
 
   // 3. Flipped checksum byte
-  buf.data[buf.len - 1] = (buf.data[buf.len - 1] ^ 0xffu8);
+  unsafe { buf.data[buf.len - 1] = (buf.data[buf.len - 1] ^ 0xffu8); }
   let threwCsum = false;
   try {
     let _ = Table.fromBinary(buf.data, buf.len);
   } catch (err) {
     threwCsum = (err.kind == ErrorKind.InvalidInput);
   }
-  buf.data[buf.len - 1] = (buf.data[buf.len - 1] ^ 0xffu8);
+  unsafe { buf.data[buf.len - 1] = (buf.data[buf.len - 1] ^ 0xffu8); }
   if (assertTrue(threwCsum) != 0) return 3;
 
   // 4. Bad magic with valid recomputed checksum
-  buf.data[0] = 0x58u8; // 'X'
+  unsafe { buf.data[0] = 0x58u8; } // 'X'
   let badMagicSum = testFnv1a32(buf.data, buf.len - 4);
   writeTestU32LE(buf.data, buf.len - 4, badMagicSum);
   let threwMagic = false;
@@ -435,7 +439,7 @@ export function test_table_binary_corruption_detection(): i32 {
   if (assertTrue(threwMagic) != 0) return 4;
 
   // 5. Restore magic, set bad version with valid checksum
-  buf.data[0] = 0x4du8; // 'M'
+  unsafe { buf.data[0] = 0x4du8; } // 'M'
   writeTestU32LE(buf.data, 4, 99 as u32);
   let badVerSum = testFnv1a32(buf.data, buf.len - 4);
   writeTestU32LE(buf.data, buf.len - 4, badVerSum);

@@ -131,17 +131,25 @@ export function test_io_data_reader_writer(): i32 {
 
   let raw = w.buffer().data;
   // Verify BE byte order for U16BE at offset 1..2: 0x12, 0x34
-  if (assertEqual(raw[1], 0x12u8) != 0) return 1;
-  if (assertEqual(raw[2], 0x34u8) != 0) return 2;
+  unsafe {
+    if (assertEqual(raw[1], 0x12u8) != 0) return 1;
+    if (assertEqual(raw[2], 0x34u8) != 0) return 2;
+  }
   // Verify LE byte order for U16LE at offset 3..4: 0x34, 0x12
-  if (assertEqual(raw[3], 0x34u8) != 0) return 3;
-  if (assertEqual(raw[4], 0x12u8) != 0) return 4;
+  unsafe {
+    if (assertEqual(raw[3], 0x34u8) != 0) return 3;
+    if (assertEqual(raw[4], 0x12u8) != 0) return 4;
+  }
   // Verify BE byte order for U32BE at offset 5..8: 01 02 03 04
-  if (assertEqual(raw[5], 0x01u8) != 0) return 5;
-  if (assertEqual(raw[8], 0x04u8) != 0) return 6;
+  unsafe {
+    if (assertEqual(raw[5], 0x01u8) != 0) return 5;
+    if (assertEqual(raw[8], 0x04u8) != 0) return 6;
+  }
   // Verify LE byte order for U32LE at offset 9..12: 04 03 02 01
-  if (assertEqual(raw[9], 0x04u8) != 0) return 7;
-  if (assertEqual(raw[12], 0x01u8) != 0) return 8;
+  unsafe {
+    if (assertEqual(raw[9], 0x04u8) != 0) return 7;
+    if (assertEqual(raw[12], 0x01u8) != 0) return 8;
+  }
 
   let r = DataReader.fromBuffer(w.buffer());
   if (assertEqual(r.position(), 0 as isize) != 0) return 9;

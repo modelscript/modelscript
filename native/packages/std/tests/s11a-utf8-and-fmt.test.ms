@@ -220,11 +220,13 @@ export function test_utf8_encode_and_string_buffer(): i32 {
   let out = new ByteBuffer(8);
 
   if (assertEqual(utf8EncodeChar(0x41, out.data), 1 as isize) != 0) return 1;
-  if (assertEqual(out.data[0], 0x41u8) != 0) return 2;
+  unsafe { if (assertEqual(out.data[0], 0x41u8) != 0) return 2; }
 
   if (assertEqual(utf8EncodeChar(0xE9, out.data), 2 as isize) != 0) return 3;
-  if (assertEqual(out.data[0], 0xC3u8) != 0) return 4;
-  if (assertEqual(out.data[1], 0xA9u8) != 0) return 5;
+  unsafe {
+    if (assertEqual(out.data[0], 0xC3u8) != 0) return 4;
+    if (assertEqual(out.data[1], 0xA9u8) != 0) return 5;
+  }
 
   if (assertEqual(utf8EncodeChar(0x4E2D, out.data), 3 as isize) != 0) return 6;
   if (assertEqual(utf8DecodeAt(out.data, 3, 0), 0x4E2D) != 0) return 7;
@@ -256,7 +258,7 @@ export function test_utf8_encode_and_string_buffer(): i32 {
   if (assertEqual(sb.codePointAt(2), 0x4E2D) != 0) return 25;
   if (assertEqual(sb.sliceChars(2, 4).charCount(), 2 as isize) != 0) return 26;
   if (assertEqual(sb.sliceChars(2, 4).codePointAt(1), 0x1F600) != 0) return 27;
-  if (assertEqual(sb.cString()[10], 0u8) != 0) return 28;
+  unsafe { if (assertEqual(sb.cString()[10], 0u8) != 0) return 28; }
   let sit = sb.chars();
   if (assertEqual(sit.next(), 0x41) != 0) return 29;
   if (assertEqual(sit.next(), 0xE9) != 0) return 30;

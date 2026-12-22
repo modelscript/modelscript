@@ -314,95 +314,105 @@ export function test_quantiles_and_hypothesis_tests(): i32 {
   arenaInit(4);
   let tol = 1.0e-11;
 
-  let qd = alloc(10 * 8) as f64*;
-  let scratch = alloc(10 * 8) as f64*;
-  qd[0] = 9.0; qd[1] = 1.0; qd[2] = 5.0; qd[3] = 3.0; qd[4] = 7.0;
-  qd[5] = 2.0; qd[6] = 8.0; qd[7] = 4.0; qd[8] = 6.0; qd[9] = 10.0;
+  unsafe {
+    let qd = alloc(10 * 8) as f64*;
+    let scratch = alloc(10 * 8) as f64*;
+    qd[0] = 9.0; qd[1] = 1.0; qd[2] = 5.0; qd[3] = 3.0; qd[4] = 7.0;
+    qd[5] = 2.0; qd[6] = 8.0; qd[7] = 4.0; qd[8] = 6.0; qd[9] = 10.0;
 
-  if (quantileF64(qd, scratch, 10, 0.0) != 1.0) return 1;
-  if (!approxClose(quantileF64(qd, scratch, 10, 0.25), 3.25, 1.0e-14)) return 2;
-  if (!approxClose(medianF64(qd, scratch, 10), 5.5, 1.0e-14)) return 3;
-  if (!approxClose(quantileF64(qd, scratch, 10, 0.75), 7.75, 1.0e-14)) return 4;
-  if (quantileF64(qd, scratch, 10, 1.0) != 10.0) return 5;
-  if (!approxClose(iqrF64(qd, scratch, 10), 4.5, 1.0e-14)) return 6;
-  // Verify input was NOT mutated
-  if (qd[0] != 9.0 || qd[1] != 1.0) return 7;
-  // Odd length median
-  if (!approxClose(medianF64(qd, scratch, 5), 5.0, 1.0e-14)) return 8;
-  // Invalid params
-  if (!isNaN(quantileF64(qd, scratch, 0, 0.5)) || !isNaN(quantileF64(qd, scratch, 10, 1.5))) return 9;
+    if (quantileF64(qd, scratch, 10, 0.0) != 1.0) return 1;
+    if (!approxClose(quantileF64(qd, scratch, 10, 0.25), 3.25, 1.0e-14)) return 2;
+    if (!approxClose(medianF64(qd, scratch, 10), 5.5, 1.0e-14)) return 3;
+    if (!approxClose(quantileF64(qd, scratch, 10, 0.75), 7.75, 1.0e-14)) return 4;
+    if (quantileF64(qd, scratch, 10, 1.0) != 10.0) return 5;
+    if (!approxClose(iqrF64(qd, scratch, 10), 4.5, 1.0e-14)) return 6;
+    // Verify input was NOT mutated
+    if (qd[0] != 9.0 || qd[1] != 1.0) return 7;
+    // Odd length median
+    if (!approxClose(medianF64(qd, scratch, 5), 5.0, 1.0e-14)) return 8;
+    // Invalid params
+    if (!isNaN(quantileF64(qd, scratch, 0, 0.5)) || !isNaN(quantileF64(qd, scratch, 10, 1.5))) return 9;
+  }
 
   // One-sample t-test
-  let tdata = alloc(8 * 8) as f64*;
-  tdata[0] = 2.1; tdata[1] = 2.5; tdata[2] = 2.3; tdata[3] = 2.8;
-  tdata[4] = 2.4; tdata[5] = 2.6; tdata[6] = 2.2; tdata[7] = 2.7;
-  let r1 = oneSampleTTest(tdata, 8, 2.0);
-  if (!approxRel(r1.tStat, 5.196152422706635, tol)) return 10;
-  if (r1.df != 7.0) return 11;
-  if (!approxRel(r1.pValue, 0.0012583202339363005, tol)) return 12;
-  if (!isNaN(oneSampleTTest(tdata, 1, 2.0).tStat)) return 13;
+  unsafe {
+    let tdata = alloc(8 * 8) as f64*;
+    tdata[0] = 2.1; tdata[1] = 2.5; tdata[2] = 2.3; tdata[3] = 2.8;
+    tdata[4] = 2.4; tdata[5] = 2.6; tdata[6] = 2.2; tdata[7] = 2.7;
+    let r1 = oneSampleTTest(tdata, 8, 2.0);
+    if (!approxRel(r1.tStat, 5.196152422706635, tol)) return 10;
+    if (r1.df != 7.0) return 11;
+    if (!approxRel(r1.pValue, 0.0012583202339363005, tol)) return 12;
+    if (!isNaN(oneSampleTTest(tdata, 1, 2.0).tStat)) return 13;
+  }
 
   // Two-sample Welch's t-test
-  let ta = alloc(5 * 8) as f64*;
-  let tb = alloc(6 * 8) as f64*;
-  ta[0] = 10.0; ta[1] = 12.0; ta[2] = 11.0; ta[3] = 13.0; ta[4] = 14.0;
-  tb[0] = 8.0; tb[1] = 7.0; tb[2] = 9.0; tb[3] = 6.0; tb[4] = 10.0; tb[5] = 8.0;
-  let r2 = twoSampleWelchTTest(ta, 5, tb, 6);
-  if (!approxRel(r2.tStat, 4.3817804600413295, tol)) return 20;
-  if (!approxRel(r2.df, 8.196721311475407, tol)) return 21;
-  if (!approxRel(r2.pValue, 0.002210474515509633, tol)) return 22;
+  unsafe {
+    let ta = alloc(5 * 8) as f64*;
+    let tb = alloc(6 * 8) as f64*;
+    ta[0] = 10.0; ta[1] = 12.0; ta[2] = 11.0; ta[3] = 13.0; ta[4] = 14.0;
+    tb[0] = 8.0; tb[1] = 7.0; tb[2] = 9.0; tb[3] = 6.0; tb[4] = 10.0; tb[5] = 8.0;
+    let r2 = twoSampleWelchTTest(ta, 5, tb, 6);
+    if (!approxRel(r2.tStat, 4.3817804600413295, tol)) return 20;
+    if (!approxRel(r2.df, 8.196721311475407, tol)) return 21;
+    if (!approxRel(r2.pValue, 0.002210474515509633, tol)) return 22;
+  }
 
   // Chi-square goodness-of-fit test
-  let obs = alloc(6 * 8) as f64*;
-  let expv = alloc(6 * 8) as f64*;
-  obs[0] = 16.0; obs[1] = 18.0; obs[2] = 16.0; obs[3] = 14.0; obs[4] = 12.0; obs[5] = 24.0;
-  let e = 100.0 / 6.0;
-  expv[0] = e; expv[1] = e; expv[2] = e; expv[3] = e; expv[4] = e; expv[5] = e;
-  let r3 = chiSquareGofTest(obs, expv, 6);
-  if (!approxRel(r3.chi2Stat, 5.12, tol)) return 30;
-  if (r3.df != 5.0) return 31;
-  if (!approxRel(r3.pValue, 0.40141159324609554, tol)) return 32;
-  expv[0] = 0.0;
-  if (!isNaN(chiSquareGofTest(obs, expv, 6).chi2Stat)) return 33;
+  unsafe {
+    let obs = alloc(6 * 8) as f64*;
+    let expv = alloc(6 * 8) as f64*;
+    obs[0] = 16.0; obs[1] = 18.0; obs[2] = 16.0; obs[3] = 14.0; obs[4] = 12.0; obs[5] = 24.0;
+    let e = 100.0 / 6.0;
+    expv[0] = e; expv[1] = e; expv[2] = e; expv[3] = e; expv[4] = e; expv[5] = e;
+    let r3 = chiSquareGofTest(obs, expv, 6);
+    if (!approxRel(r3.chi2Stat, 5.12, tol)) return 30;
+    if (r3.df != 5.0) return 31;
+    if (!approxRel(r3.pValue, 0.40141159324609554, tol)) return 32;
+    expv[0] = 0.0;
+    if (!isNaN(chiSquareGofTest(obs, expv, 6).chi2Stat)) return 33;
+  }
 
   return 0;
 }
 
 export function test_zero_arena_alloc_all_functions(): i32 {
   arenaInit(4);
-  let data = alloc(8 * 8) as f64*;
-  let data2 = alloc(6 * 8) as f64*;
-  let scratch = alloc(8 * 8) as f64*;
-  let obs = alloc(6 * 8) as f64*;
-  let expv = alloc(6 * 8) as f64*;
+  unsafe {
+    let data = alloc(8 * 8) as f64*;
+    let data2 = alloc(6 * 8) as f64*;
+    let scratch = alloc(8 * 8) as f64*;
+    let obs = alloc(6 * 8) as f64*;
+    let expv = alloc(6 * 8) as f64*;
 
-  data[0] = 2.1; data[1] = 2.5; data[2] = 2.3; data[3] = 2.8;
-  data[4] = 2.4; data[5] = 2.6; data[6] = 2.2; data[7] = 2.7;
-  data2[0] = 8.0; data2[1] = 7.0; data2[2] = 9.0; data2[3] = 6.0; data2[4] = 10.0; data2[5] = 8.0;
-  obs[0] = 16.0; obs[1] = 18.0; obs[2] = 16.0; obs[3] = 14.0; obs[4] = 12.0; obs[5] = 24.0;
-  let e = 100.0 / 6.0;
-  expv[0] = e; expv[1] = e; expv[2] = e; expv[3] = e; expv[4] = e; expv[5] = e;
+    data[0] = 2.1; data[1] = 2.5; data[2] = 2.3; data[3] = 2.8;
+    data[4] = 2.4; data[5] = 2.6; data[6] = 2.2; data[7] = 2.7;
+    data2[0] = 8.0; data2[1] = 7.0; data2[2] = 9.0; data2[3] = 6.0; data2[4] = 10.0; data2[5] = 8.0;
+    obs[0] = 16.0; obs[1] = 18.0; obs[2] = 16.0; obs[3] = 14.0; obs[4] = 12.0; obs[5] = 24.0;
+    let e = 100.0 / 6.0;
+    expv[0] = e; expv[1] = e; expv[2] = e; expv[3] = e; expv[4] = e; expv[5] = e;
 
-  let before = arenaAllocatedBytes();
-  let acc = 0.0;
-  acc += erf(0.7) + erfc(1.3) + lgamma(3.5) + tgamma(4.5) + lbeta(2.0, 3.0) + betaFn(2.0, 3.0);
-  acc += gammaIncLowerP(2.5, 3.0) + gammaIncUpperQ(2.5, 3.0) + betaIncI(0.3, 2.0, 5.0);
-  acc += normalPdf(0.5, 0.0, 1.0) + normalCdf(0.5, 0.0, 1.0) + normalQuantile(0.7, 0.0, 1.0);
-  acc += studentTPdf(1.2, 5.0) + studentTCdf(1.2, 5.0) + studentTQuantile(0.9, 5.0);
-  acc += chiSquarePdf(3.0, 4.0) + chiSquareCdf(3.0, 4.0) + chiSquareQuantile(0.95, 4.0);
-  acc += expPdf(1.0, 2.0) + expCdf(1.0, 2.0) + expQuantile(0.5, 2.0);
-  acc += gammaPdf(2.0, 3.0, 1.5) + gammaCdf(2.0, 3.0, 1.5);
-  acc += betaPdf(0.4, 2.5, 3.5) + betaCdf(0.4, 2.5, 3.5);
-  acc += poissonPmf(3, 2.5) + poissonCdf(3, 2.5);
-  acc += binomialPmf(4, 10, 0.3) + binomialCdf(4, 10, 0.3);
-  acc += quantileF64(data, scratch, 8, 0.25) + medianF64(data, scratch, 8) + iqrF64(data, scratch, 8);
-  let r1 = oneSampleTTest(data, 8, 2.0);
-  let r2 = twoSampleWelchTTest(data, 8, data2, 6);
-  let r3 = chiSquareGofTest(obs, expv, 6);
-  acc += r1.pValue + r2.pValue + r3.pValue;
-  let after = arenaAllocatedBytes();
+    let before = arenaAllocatedBytes();
+    let acc = 0.0;
+    acc += erf(0.7) + erfc(1.3) + lgamma(3.5) + tgamma(4.5) + lbeta(2.0, 3.0) + betaFn(2.0, 3.0);
+    acc += gammaIncLowerP(2.5, 3.0) + gammaIncUpperQ(2.5, 3.0) + betaIncI(0.3, 2.0, 5.0);
+    acc += normalPdf(0.5, 0.0, 1.0) + normalCdf(0.5, 0.0, 1.0) + normalQuantile(0.7, 0.0, 1.0);
+    acc += studentTPdf(1.2, 5.0) + studentTCdf(1.2, 5.0) + studentTQuantile(0.9, 5.0);
+    acc += chiSquarePdf(3.0, 4.0) + chiSquareCdf(3.0, 4.0) + chiSquareQuantile(0.95, 4.0);
+    acc += expPdf(1.0, 2.0) + expCdf(1.0, 2.0) + expQuantile(0.5, 2.0);
+    acc += gammaPdf(2.0, 3.0, 1.5) + gammaCdf(2.0, 3.0, 1.5);
+    acc += betaPdf(0.4, 2.5, 3.5) + betaCdf(0.4, 2.5, 3.5);
+    acc += poissonPmf(3, 2.5) + poissonCdf(3, 2.5);
+    acc += binomialPmf(4, 10, 0.3) + binomialCdf(4, 10, 0.3);
+    acc += quantileF64(data, scratch, 8, 0.25) + medianF64(data, scratch, 8) + iqrF64(data, scratch, 8);
+    let r1 = oneSampleTTest(data, 8, 2.0);
+    let r2 = twoSampleWelchTTest(data, 8, data2, 6);
+    let r3 = chiSquareGofTest(obs, expv, 6);
+    acc += r1.pValue + r2.pValue + r3.pValue;
+    let after = arenaAllocatedBytes();
 
-  if (isNaN(acc) || acc <= 0.0) return 1;
-  if (after != before) return 99;
+    if (isNaN(acc) || acc <= 0.0) return 1;
+    if (after != before) return 99;
+  }
   return 0;
 }

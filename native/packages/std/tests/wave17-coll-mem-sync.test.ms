@@ -243,7 +243,7 @@ export function test_rc_class(): i32 {
 
   // fromRaw interop
   let raw2 = rcAlloc(4);
-  (raw2 as i32*)[0] = 77;
+  unsafe { (raw2 as i32*)[0] = 77; }
   let r3 = Rc<i32>.fromRaw(raw2);
   if (assertEqual(r3.get(), 77) != 0) return 16;
   r3.retain();
@@ -282,17 +282,21 @@ export function test_region_raii_and_mem_barrel(): i32 {
     let r = new Region();
     if (assertTrue(r.isActive()) != 0) return 7;
     if (assertEqual(r.depth(), baseDepth + 1) != 0) return 8;
-    let p = r.alloc(128) as u8*;
-    if (assertEqual(p[0], 0u8) != 0) return 9;
-    if (assertEqual(p[127], 0u8) != 0) return 10;
-    p[0] = 55u8;
-    if (assertEqual(p[0], 55u8) != 0) return 11;
+    unsafe {
+      let p = r.alloc(128) as u8*;
+      if (assertEqual(p[0], 0u8) != 0) return 9;
+      if (assertEqual(p[127], 0u8) != 0) return 10;
+      p[0] = 55u8;
+      if (assertEqual(p[0], 55u8) != 0) return 11;
+    }
     if (assertTrue(r.allocatedBytes() >= baseBytes + 128) != 0) return 12;
     {
       let g = new RegionGuard();
       if (assertEqual(regionActiveDepth(), baseDepth + 2) != 0) return 13;
-      let q = g.allocUninit(64) as u8*;
-      if (assertTrue((q as usize) != 0) != 0) return 14;
+      unsafe {
+        let q = g.allocUninit(64) as u8*;
+        if (assertTrue((q as usize) != 0) != 0) return 14;
+      }
       g.dispose();
     }
     if (assertEqual(regionActiveDepth(), baseDepth + 1) != 0) return 15;

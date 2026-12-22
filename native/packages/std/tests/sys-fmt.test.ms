@@ -59,7 +59,7 @@ export function test_string_ops(): i32 {
   s.appendCString("n=" as u8*);
   s.appendI32(7);
   if (assertTrue(s.equals(view("n=7" as u8*))) != 0) return 7;
-  if (assertEqual(s.cString()[3], 0u8) != 0) return 8;
+  unsafe { if (assertEqual(s.cString()[3], 0u8) != 0) return 8; }
   return 0;
 }
 

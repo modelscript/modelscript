@@ -13,23 +13,29 @@ import { assertEqual, assertFalse, assertNearF64, assertNotEqual, assertTrue } f
 
 export function test_bytes_extended(): i32 {
   arenaInit(16);
-  let a: u8* = alloc(16) as u8*;
-  let b: u8* = alloc(16) as u8*;
+  let a: u8*;
+  unsafe { a = alloc(16) as u8*; }
+  let b: u8*;
+  unsafe { b = alloc(16) as u8*; }
   fillBytes(a as usize, 7u8, 16);
-  if (assertEqual(a[15], 7u8) != 0) return 1;
+  unsafe { if (assertEqual(a[15], 7u8) != 0) return 1; }
   zeroBytes(a as usize, 16);
-  if (assertEqual(a[3], 0u8) != 0) return 2;
-  a[0] = 1u8;
-  b[0] = 2u8;
+  unsafe {
+    if (assertEqual(a[3], 0u8) != 0) return 2;
+    a[0] = 1u8;
+    b[0] = 2u8;
+  }
   if (assertTrue(compareBytes(a as usize, 1, b as usize, 1) < 0) != 0) return 3;
   if (assertEqual(compareBytes(a as usize, 1, a as usize, 1), 0) != 0) return 4;
   if (assertTrue(compareBytes(a as usize, 1, a as usize, 2) < 0) != 0) return 5;
-  a[5] = 9u8;
+  unsafe { a[5] = 9u8; }
   if (assertEqual(findByte(a as usize, 16, 9u8), 5 as isize) != 0) return 6;
   if (assertEqual(findByte(a as usize, 16, 200u8), -1 as isize) != 0) return 7;
   swapBytes(a as usize, b as usize, 1);
-  if (assertEqual(a[0], 2u8) != 0) return 8;
-  if (assertEqual(b[0], 1u8) != 0) return 9;
+  unsafe {
+    if (assertEqual(a[0], 2u8) != 0) return 8;
+    if (assertEqual(b[0], 1u8) != 0) return 9;
+  }
   return 0;
 }
 
@@ -37,22 +43,29 @@ export function test_bytes_extended(): i32 {
 export function test_arena_growth_and_reset(): i32 {
   arenaInit(1);
   let mark = arenaMark();
-  let first: u8* = alloc(1000) as u8*;
-  first[999] = 5u8;
+  let first: u8*;
+  unsafe { first = alloc(1000) as u8*; }
+  unsafe { first[999] = 5u8; }
   for (let i = 0; i < 12; i += 1) {
-    let big: u8* = alloc(300000) as u8*;
-    big[299999] = 1u8;
-    if (assertEqual(big[0], 0u8) != 0) return 1;
+    let big: u8*;
+    unsafe { big = alloc(300000) as u8*; }
+    unsafe {
+      big[299999] = 1u8;
+      if (assertEqual(big[0], 0u8) != 0) return 1;
+    }
   }
-  if (assertEqual(first[999], 5u8) != 0) return 2;
+  unsafe { if (assertEqual(first[999], 5u8) != 0) return 2; }
   arenaReset(mark);
   if (assertTrue(arenaMark() == mark) != 0) return 3;
-  let again: u8* = alloc(1000) as u8*;
-  if (assertEqual(again[999], 0u8) != 0) return 4;
+  let again: u8*;
+  unsafe { again = alloc(1000) as u8*; }
+  unsafe { if (assertEqual(again[999], 0u8) != 0) return 4; }
 
   let smark = scratchMark();
-  let s = scratchAlloc(5000) as u8*;
-  s[4999] = 3u8;
+  unsafe {
+    let s = scratchAlloc(5000) as u8*;
+    s[4999] = 3u8;
+  }
   scratchReset(smark);
   if (assertTrue(scratchMark() == smark) != 0) return 5;
 
@@ -140,16 +153,18 @@ export function test_heap_allocator_and_aligned(): i32 {
   let a = heap.allocate(32);
   let b = heap.allocate(32);
   if (assertTrue(a != 0 && b != 0 && a != b) != 0) return 2;
-  (a as i32*)[0] = 12345;
+  unsafe { (a as i32*)[0] = 12345; }
   heap.free(a);
   // Freed block should be reused on next 32-byte allocation.
   let c = heap.allocate(32);
   if (assertTrue(c == a) != 0) return 3;
   // Zeroed on re-allocation.
-  if (assertEqual((c as i32*)[0], 0) != 0) return 4;
-  (c as i32*)[0] = 77;
+  unsafe {
+    if (assertEqual((c as i32*)[0], 0) != 0) return 4;
+    (c as i32*)[0] = 77;
+  }
   let grown = heap.reallocate(c, 128);
-  if (assertEqual((grown as i32*)[0], 77) != 0) return 5;
+  unsafe { if (assertEqual((grown as i32*)[0], 77) != 0) return 5; }
   heap.free(b);
   heap.free(grown);
   return 0;
@@ -165,12 +180,14 @@ export function test_box_and_rc(): i32 {
   b.drop();
 
   let rcPtr = rcAlloc(4);
-  (rcPtr as i32*)[0] = 7;
+  unsafe { (rcPtr as i32*)[0] = 7; }
   if (assertEqual(rcStrongCount(rcPtr), 1) != 0) return 3;
   rcRetain(rcPtr);
   if (assertEqual(rcStrongCount(rcPtr), 2) != 0) return 4;
-  (rcPtr as i32*)[0] = 15;
-  if (assertEqual((rcPtr as i32*)[0], 15) != 0) return 5;
+  unsafe {
+    (rcPtr as i32*)[0] = 15;
+    if (assertEqual((rcPtr as i32*)[0], 15) != 0) return 5;
+  }
   rcRelease(rcPtr);
   if (assertEqual(rcStrongCount(rcPtr), 1) != 0) return 6;
   rcRelease(rcPtr);
@@ -180,20 +197,24 @@ export function test_box_and_rc(): i32 {
 @alloc(ManualScratch)
 export function test_arena_tail_zeroing_and_invalid_reset(): i32 {
   arenaInit(16);
-  let a1 = alloc(1) as u8*;
-  let a3 = alloc(3) as u8*;
-  let a5 = alloc(5) as u8*;
-  let a13 = alloc(13) as u8*;
-  if (assertEqual(a1[0], 0u8) != 0) return 1;
-  if (assertEqual(a3[2], 0u8) != 0) return 2;
-  if (assertEqual(a5[4], 0u8) != 0) return 3;
-  if (assertEqual(a13[12], 0u8) != 0) return 4;
+  unsafe {
+    let a1 = alloc(1) as u8*;
+    let a3 = alloc(3) as u8*;
+    let a5 = alloc(5) as u8*;
+    let a13 = alloc(13) as u8*;
+    if (assertEqual(a1[0], 0u8) != 0) return 1;
+    if (assertEqual(a3[2], 0u8) != 0) return 2;
+    if (assertEqual(a5[4], 0u8) != 0) return 3;
+    if (assertEqual(a13[12], 0u8) != 0) return 4;
+  }
 
   let sm = scratchMark();
-  let s3 = scratchAlloc(3) as u8*;
-  let s11 = scratchAlloc(11) as u8*;
-  if (assertEqual(s3[2], 0u8) != 0) return 5;
-  if (assertEqual(s11[10], 0u8) != 0) return 6;
+  unsafe {
+    let s3 = scratchAlloc(3) as u8*;
+    let s11 = scratchAlloc(11) as u8*;
+    if (assertEqual(s3[2], 0u8) != 0) return 5;
+    if (assertEqual(s11[10], 0u8) != 0) return 6;
+  }
   scratchReset(sm);
 
   // Invalid / wrong-pool marks must be ignored without corrupting the pool.
@@ -201,8 +222,10 @@ export function test_arena_tail_zeroing_and_invalid_reset(): i32 {
   arenaReset(0);
   arenaReset(scratchMark());
   if (assertTrue(arenaMark() == beforeArena) != 0) return 7;
-  let afterArena = alloc(16) as u8*;
-  if (assertTrue((afterArena as usize) != 0) != 0) return 8;
+  unsafe {
+    let afterArena = alloc(16) as u8*;
+    if (assertTrue((afterArena as usize) != 0) != 0) return 8;
+  }
 
   let beforeScratch = scratchMark();
   scratchReset(0);

@@ -85,7 +85,7 @@ function approxEq(a: f64, b: f64, tol: f64): bool {
 }
 
 function decayRhs(_t: f64, y: f64*, dy: f64*): void {
-  dy[0] = -y[0];
+  unsafe { dy[0] = -y[0]; }
 }
 
 function rootFn(x: f64): f64 {
@@ -103,18 +103,20 @@ function checkEncodeParity(cp: i32, expectedLen: i32): bool {
   let n2 = encodeUtf8Into(cp, b2.data);
   if (n1 != expectedLen || n2 != expectedLen) return false;
   for (let i: isize = 0; i < (expectedLen as isize); i += 1) {
-    if (b1.data[i] != b2.data[i]) return false;
+    unsafe { if (b1.data[i] != b2.data[i]) return false; }
   }
   if (expectedLen > 0) {
     let dec1 = utf8DecodeAt(b1.data, expectedLen as isize, 0);
     let step1 = utf8SeqLen(b1.data, expectedLen as isize, 0);
     let nextBuf = new ByteBuffer(8);
-    let nextPtr = nextBuf.data as isize*;
-    let dec2 = decodeUtf8WithNext(b1.data, expectedLen as isize, 0, nextPtr);
-    if (dec1 != cp || dec2 != cp) return false;
-    if (step1 != (expectedLen as isize) || nextPtr[0] != (expectedLen as isize)) return false;
+    unsafe {
+      let nextPtr = nextBuf.data as isize*;
+      let dec2 = decodeUtf8WithNext(b1.data, expectedLen as isize, 0, nextPtr);
+      if (dec1 != cp || dec2 != cp) return false;
+      if (step1 != (expectedLen as isize) || nextPtr[0] != (expectedLen as isize)) return false;
+    }
     if (decodeCodePoint(String.fromBytes(b1.data, expectedLen as isize), 0) != cp) return false;
-    if (utf8SequenceLength(b1.data[0]) != expectedLen) return false;
+    unsafe { if (utf8SequenceLength(b1.data[0]) != expectedLen) return false; }
   }
   return true;
 }
@@ -124,12 +126,14 @@ function checkInvalidSequence(bytes: ByteBuffer, expectedSeqLenFirst: i32): bool
   let dec1 = utf8DecodeAt(bytes.data, len, 0);
   let step1 = utf8SeqLen(bytes.data, len, 0);
   let nextBuf = new ByteBuffer(8);
-  let nextPtr = nextBuf.data as isize*;
-  let dec2 = decodeUtf8WithNext(bytes.data, len, 0, nextPtr);
-  if (dec1 != -1 || dec2 != -1) return false;
-  if (step1 != 1 || nextPtr[0] != 1) return false;
+  unsafe {
+    let nextPtr = nextBuf.data as isize*;
+    let dec2 = decodeUtf8WithNext(bytes.data, len, 0, nextPtr);
+    if (dec1 != -1 || dec2 != -1) return false;
+    if (step1 != 1 || nextPtr[0] != 1) return false;
+  }
   if (isValidUtf8(String.fromBytes(bytes.data, len))) return false;
-  if (utf8SequenceLength(bytes.data[0]) != expectedSeqLenFirst) return false;
+  unsafe { if (utf8SequenceLength(bytes.data[0]) != expectedSeqLenFirst) return false; }
   return true;
 }
 
@@ -152,10 +156,12 @@ export function test_wave19_utf8_unicode_codec_parity(): i32 {
 
   // Null / empty / OOB decode parity
   let nextBuf = new ByteBuffer(8);
-  let nextPtr = nextBuf.data as isize*;
-  nextPtr[0] = 99;
-  if (assertEqual(decodeUtf8WithNext(0 as u8*, 0, 0, nextPtr), -1) != 0) return 11;
-  if (assertEqual(nextPtr[0], 0 as isize) != 0) return 12;
+  unsafe {
+    let nextPtr = nextBuf.data as isize*;
+    nextPtr[0] = 99;
+    if (assertEqual(decodeUtf8WithNext(0 as u8*, 0, 0, nextPtr), -1) != 0) return 11;
+    if (assertEqual(nextPtr[0], 0 as isize) != 0) return 12;
+  }
   if (assertEqual(utf8DecodeAt(0 as u8*, 0, 0), -1) != 0) return 13;
 
   // Surrogate bytes: U+D800 (ED A0 80) and U+DFFF (ED BF BF)
@@ -256,10 +262,12 @@ export function test_wave19_unicode_case_norm_graphemes(): i32 {
 
   // Canonical compose / decompose
   let pairBuf = new ByteBuffer(8);
-  let pair = pairBuf.data as i32*;
-  if (assertTrue(decomposeCanonical(0x00E9, &pair[0], &pair[1])) != 0) return 20;
-  if (assertEqual(pair[0], 0x0065) != 0) return 21;
-  if (assertEqual(pair[1], 0x0301) != 0) return 22;
+  unsafe {
+    let pair = pairBuf.data as i32*;
+    if (assertTrue(decomposeCanonical(0x00E9, &pair[0], &pair[1])) != 0) return 20;
+    if (assertEqual(pair[0], 0x0065) != 0) return 21;
+    if (assertEqual(pair[1], 0x0301) != 0) return 22;
+  }
   if (assertEqual(composeCanonical(0x0065, 0x0301), 0x00E9) != 0) return 23;
   if (assertEqual(composeCanonical(0x0065, 0x0327), -1) != 0) return 24;
 
@@ -279,7 +287,7 @@ export function test_wave19_unicode_case_norm_graphemes(): i32 {
   badNorm.writeByte(0xFF);
   badNorm.writeByte(0xC3); badNorm.writeByte(0xA9); // é
   let badNfd = normalizeNfdUtf8(badNorm.toView());
-  if (assertEqual(badNfd.data[0], 0xFFu8) != 0) return 28;
+  unsafe { if (assertEqual(badNfd.data[0], 0xFFu8) != 0) return 28; }
   if (assertTrue(normalizeNfcUtf8(badNfd).equals(badNorm.toView())) != 0) return 29;
 
   // Grapheme clusters: CRLF, combining mark, ZWJ, Regional Indicator pairs, invalid byte
@@ -318,85 +326,93 @@ export function test_wave19_math_subgroup_exports(): i32 {
   if (assertTrue(approxEq(x2.x, 3.0, 1e-12) && approxEq(x2.y, 2.0, 1e-12)) != 0) return 11;
 
   let vecBuf = new ByteBuffer(16);
-  let vd = vecBuf.data as f64*;
-  vd[0] = 2.0; vd[1] = 3.0;
-  let view = NdView1<f64>.fromPtr(vd, 2);
-  if (assertTrue(approxEq(nd1Dot(view, view), 13.0, 1e-12)) != 0) return 12;
+  unsafe {
+    let vd = vecBuf.data as f64*;
+    vd[0] = 2.0; vd[1] = 3.0;
+    let view = NdView1<f64>.fromPtr(vd, 2);
+    if (assertTrue(approxEq(nd1Dot(view, view), 13.0, 1e-12)) != 0) return 12;
 
-  let matBuf = new ByteBuffer(32);
-  let md = matBuf.data as f64*;
-  md[0] = 4.0; md[1] = 0.0; md[2] = 0.0; md[3] = 9.0;
-  let lBuf = new ByteBuffer(32);
-  let ld = lBuf.data as f64*;
-  if (assertTrue(choleskyDecompose(md, ld, 2)) != 0) return 13;
-  if (assertTrue(approxEq(ld[0], 2.0, 1e-12) && approxEq(ld[3], 3.0, 1e-12)) != 0) return 14;
-  let m = Matrix.zeros(2, 2);
-  m.set(0, 0, 5.0);
-  if (assertTrue(approxEq(m.get(0, 0), 5.0, 1e-12)) != 0) return 15;
+    let matBuf = new ByteBuffer(32);
+    let md = matBuf.data as f64*;
+    md[0] = 4.0; md[1] = 0.0; md[2] = 0.0; md[3] = 9.0;
+    let lBuf = new ByteBuffer(32);
+    let ld = lBuf.data as f64*;
+    if (assertTrue(choleskyDecompose(md, ld, 2)) != 0) return 13;
+    if (assertTrue(approxEq(ld[0], 2.0, 1e-12) && approxEq(ld[3], 3.0, 1e-12)) != 0) return 14;
+    let m = Matrix.zeros(2, 2);
+    m.set(0, 0, 5.0);
+    if (assertTrue(approxEq(m.get(0, 0), 5.0, 1e-12)) != 0) return 15;
 
-  let coo = new CooBuilder(2, 2);
-  coo.add(0, 0, 2.0);
-  coo.add(1, 1, 3.0);
-  let csr = coo.toCsr();
-  let spOut = new ByteBuffer(16);
-  let spY = spOut.data as f64*;
-  spmv(csr, vd, spY);
-  csr.free();
-  if (assertTrue(approxEq(spY[0], 4.0, 1e-12) && approxEq(spY[1], 9.0, 1e-12)) != 0) return 16;
+    let coo = new CooBuilder(2, 2);
+    coo.add(0, 0, 2.0);
+    coo.add(1, 1, 3.0);
+    let csr = coo.toCsr();
+    let spOut = new ByteBuffer(16);
+    let spY = spOut.data as f64*;
+    spmv(csr, vd, spY);
+    csr.free();
+    if (assertTrue(approxEq(spY[0], 4.0, 1e-12) && approxEq(spY[1], 9.0, 1e-12)) != 0) return 16;
 
-  // 3. Numerical / ODE / Optimization
-  let rr = bisect(rootFn, 0.0, 5.0, 1e-9, 100);
-  if (assertTrue(rr.converged && approxEq(rr.root, 2.0, 1e-7)) != 0) return 20;
+    // 3. Numerical / ODE / Optimization
+    let rr = bisect(rootFn, 0.0, 5.0, 1e-9, 100);
+    if (assertTrue(rr.converged && approxEq(rr.root, 2.0, 1e-7)) != 0) return 20;
 
-  let yBuf = new ByteBuffer(8);
-  let y = yBuf.data as f64*;
-  let yOutBuf = new ByteBuffer(8);
-  let yOut = yOutBuf.data as f64*;
-  let odeScratch = new ByteBuffer(80);
-  y[0] = 1.0;
-  rk4Step(decayRhs, 0.0, 0.1, y, yOut, odeScratch.data as f64*, 1);
-  if (assertTrue(yOut[0] < 1.0 && yOut[0] > 0.8) != 0) return 21;
-  let tsRes = tsit5Step(decayRhs, 0.0, 0.1, y, yOut, odeScratch.data as f64*, 1, 1e-6, 1e-9);
-  if (assertTrue(tsRes.accepted && yOut[0] < 1.0) != 0) return 22;
+    let yBuf = new ByteBuffer(8);
+    let y = yBuf.data as f64*;
+    let yOutBuf = new ByteBuffer(8);
+    let yOut = yOutBuf.data as f64*;
+    let odeScratch = new ByteBuffer(80);
+    y[0] = 1.0;
+    rk4Step(decayRhs, 0.0, 0.1, y, yOut, odeScratch.data as f64*, 1);
+    if (assertTrue(yOut[0] < 1.0 && yOut[0] > 0.8) != 0) return 21;
+    let tsRes = tsit5Step(decayRhs, 0.0, 0.1, y, yOut, odeScratch.data as f64*, 1, 1e-6, 1e-9);
+    if (assertTrue(tsRes.accepted && yOut[0] < 1.0) != 0) return 22;
 
-  let mr = goldenSectionMin(quadFn, 0 as usize, 0.0, 6.0, 1e-7, 100);
-  if (assertTrue(mr.converged && approxEq(mr.x, 3.0, 1e-4)) != 0) return 23;
+    let mr = goldenSectionMin(quadFn, 0 as usize, 0.0, 6.0, 1e-7, 100);
+    if (assertTrue(mr.converged && approxEq(mr.x, 3.0, 1e-4)) != 0) return 23;
 
-  // Maximize x subject to x <= 4 (x >= 0) => x* = 4, obj* = 4
-  let lpC = new ByteBuffer(8); (lpC.data as f64*)[0] = 1.0;
-  let lpA = new ByteBuffer(8); (lpA.data as f64*)[0] = 1.0;
-  let lpB = new ByteBuffer(8); (lpB.data as f64*)[0] = 4.0;
-  let lpX = new ByteBuffer(8);
-  let lpRes = simplexSolveLP(lpC.data as f64*, lpA.data as f64*, lpB.data as f64*, 1, 1, lpX.data as f64*, 100);
-  if (assertEqual(lpRes.status as i32, SimplexStatus.Optimal as i32) != 0) return 24;
-  if (assertTrue(approxEq((lpX.data as f64*)[0], 4.0, 1e-9)) != 0) return 25;
+    // Maximize x subject to x <= 4 (x >= 0) => x* = 4, obj* = 4
+    let lpC = new ByteBuffer(8); (lpC.data as f64*)[0] = 1.0;
+    let lpA = new ByteBuffer(8); (lpA.data as f64*)[0] = 1.0;
+    let lpB = new ByteBuffer(8); (lpB.data as f64*)[0] = 4.0;
+    let lpX = new ByteBuffer(8);
+    let lpRes = simplexSolveLP(lpC.data as f64*, lpA.data as f64*, lpB.data as f64*, 1, 1, lpX.data as f64*, 100);
+    if (assertEqual(lpRes.status as i32, SimplexStatus.Optimal as i32) != 0) return 24;
+    if (assertTrue(approxEq((lpX.data as f64*)[0], 4.0, 1e-9)) != 0) return 25;
 
-  // 4. Statistics / Distributions / UQ
-  if (assertTrue(approxEq(meanF64(vd, 2), 2.5, 1e-12)) != 0) return 30;
+    // 4. Statistics / Distributions / UQ
+    if (assertTrue(approxEq(meanF64(vd, 2), 2.5, 1e-12)) != 0) return 30;
+  }
   if (assertTrue(approxEq(normalCdf(0.0, 0.0, 1.0), 0.5, 1e-9)) != 0) return 31;
   if (assertTrue(approxEq(erf(0.0), 0.0, 1e-12)) != 0) return 32;
   let pu = philoxUniformF64(12345u32);
   if (assertTrue(pu >= 0.0 && pu < 1.0) != 0) return 33;
   if (assertTrue(approxEq(sobolSample1D(1u32), 0.5, 1e-12)) != 0) return 34;
   let wBuf = new ByteBuffer(16);
-  let w = wBuf.data as f64*;
-  w[0] = 0.5; w[1] = 0.5;
-  if (assertTrue(approxEq(particleFilterEss(w, 2), 2.0, 1e-12)) != 0) return 35;
+  unsafe {
+    let w = wBuf.data as f64*;
+    w[0] = 0.5; w[1] = 0.5;
+    if (assertTrue(approxEq(particleFilterEss(w, 2), 2.0, 1e-12)) != 0) return 35;
+  }
 
   // 5. Signal Processing / FFT / Reachability
   if (assertTrue(isPowerOfTwo(8)) != 0) return 40;
   let reBuf = new ByteBuffer(32);
   let imBuf = new ByteBuffer(32);
-  let re = reBuf.data as f64*;
-  let im = imBuf.data as f64*;
-  re[0] = 1.0; re[1] = 0.0; re[2] = 0.0; re[3] = 0.0;
-  im[0] = 0.0; im[1] = 0.0; im[2] = 0.0; im[3] = 0.0;
-  if (assertTrue(fftInPlace(re, im, 4)) != 0) return 41;
-  if (assertTrue(approxEq(re[0], 1.0, 1e-12) && approxEq(re[3], 1.0, 1e-12)) != 0) return 42;
+  unsafe {
+    let re = reBuf.data as f64*;
+    let im = imBuf.data as f64*;
+    re[0] = 1.0; re[1] = 0.0; re[2] = 0.0; re[3] = 0.0;
+    im[0] = 0.0; im[1] = 0.0; im[2] = 0.0; im[3] = 0.0;
+    if (assertTrue(fftInPlace(re, im, 4)) != 0) return 41;
+    if (assertTrue(approxEq(re[0], 1.0, 1e-12) && approxEq(re[3], 1.0, 1e-12)) != 0) return 42;
+  }
 
   let winBuf = new ByteBuffer(32);
-  hannWindow(winBuf.data as f64*, 4);
-  if (assertTrue(approxEq((winBuf.data as f64*)[0], 0.0, 1e-12)) != 0) return 43;
+  unsafe {
+    hannWindow(winBuf.data as f64*, 4);
+    if (assertTrue(approxEq((winBuf.data as f64*)[0], 0.0, 1e-12)) != 0) return 43;
+  }
   let pid = new PidController(1.0, 0.0, 0.0, -10.0, 10.0, 0.0);
   if (assertTrue(approxEq(pid.step(2.0, 1.0, 0.1), 1.0, 1e-12)) != 0) return 44;
 
@@ -405,9 +421,11 @@ export function test_wave19_math_subgroup_exports(): i32 {
   let eft = twoSum(1.0, 1e-16);
   if (assertTrue(approxEq(eft.hi + eft.lo, 1.0 + 1e-16, 1e-30)) != 0) return 46;
   let stlBuf = new ByteBuffer(16);
-  let stlVals = stlBuf.data as f64*;
-  stlVals[0] = 2.0; stlVals[1] = 0.5;
-  if (assertTrue(approxEq(stlRobustnessAlways(stlVals, 2, 0, 1), 0.5, 1e-12)) != 0) return 47;
+  unsafe {
+    let stlVals = stlBuf.data as f64*;
+    stlVals[0] = 2.0; stlVals[1] = 0.5;
+    if (assertTrue(approxEq(stlRobustnessAlways(stlVals, 2, 0, 1), 0.5, 1e-12)) != 0) return 47;
+  }
 
   return 0;
 }

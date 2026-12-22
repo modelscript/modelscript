@@ -63,13 +63,15 @@ function dfZeroDeriv(x: f64): f64 {
 
 // ODE 1: Exponential decay y' = -y
 function odeDecay(t: f64, y: f64*, dydt: f64*): void {
-  dydt[0] = -y[0];
+  unsafe { dydt[0] = -y[0]; }
 }
 
 // ODE 2: Harmonic oscillator y0' = y1, y1' = -y0
 function odeHarmonic(t: f64, y: f64*, dydt: f64*): void {
-  dydt[0] = y[1];
-  dydt[1] = -y[0];
+  unsafe {
+    dydt[0] = y[1];
+    dydt[1] = -y[0];
+  }
 }
 
 // ODE 3: Lotka-Volterra predator-prey (alpha=1.5, beta=1.0, gamma=3.0, delta=1.0)
@@ -79,10 +81,12 @@ const LV_GAMMA: f64 = 3.0;
 const LV_DELTA: f64 = 1.0;
 
 function odeLotkaVolterra(t: f64, y: f64*, dydt: f64*): void {
-  let prey = y[0];
-  let pred = y[1];
-  dydt[0] = LV_ALPHA * prey - LV_BETA * prey * pred;
-  dydt[1] = LV_DELTA * prey * pred - LV_GAMMA * pred;
+  unsafe {
+    let prey = y[0];
+    let pred = y[1];
+    dydt[0] = LV_ALPHA * prey - LV_BETA * prey * pred;
+    dydt[1] = LV_DELTA * prey * pred - LV_GAMMA * pred;
+  }
 }
 
 function lvInvariant(prey: f64, pred: f64): f64 {
@@ -226,10 +230,12 @@ function runInterpAndLuKernel(
   // 4x4 linear system requiring partial pivoting (a[0,0] = 0).
   // Exact solution: x = [1, 2, -1, 3]
   if (!luSolveInPlace(a, b, x, 4)) return 15;
-  if (abs(x[0] - 1.0) > 1e-12) return 16;
-  if (abs(x[1] - 2.0) > 1e-12) return 17;
-  if (abs(x[2] - (-1.0)) > 1e-12) return 18;
-  if (abs(x[3] - 3.0) > 1e-12) return 19;
+  unsafe {
+    if (abs(x[0] - 1.0) > 1e-12) return 16;
+    if (abs(x[1] - 2.0) > 1e-12) return 17;
+    if (abs(x[2] - (-1.0)) > 1e-12) return 18;
+    if (abs(x[3] - 3.0) > 1e-12) return 19;
+  }
 
   // Singular 4x4 matrix (row 3 = row 0 + row 1) must return false.
   if (luSolveInPlace(singA, singB, x, 4)) return 20;
@@ -241,37 +247,39 @@ function runInterpAndLuKernel(
 
 export function test_interp_and_lu_no_alloc(): i32 {
   arenaInit(4);
-  let xs = alloc(5 * 8) as f64*;
-  let ys = alloc(5 * 8) as f64*;
-  xs[0] = 0.0; xs[1] = 1.0; xs[2] = 3.0; xs[3] = 6.0; xs[4] = 10.0;
-  ys[0] = 0.0; ys[1] = 2.0; ys[2] = 10.0; ys[3] = 4.0; ys[4] = 12.0;
+  unsafe {
+    let xs = alloc(5 * 8) as f64*;
+    let ys = alloc(5 * 8) as f64*;
+    xs[0] = 0.0; xs[1] = 1.0; xs[2] = 3.0; xs[3] = 6.0; xs[4] = 10.0;
+    ys[0] = 0.0; ys[1] = 2.0; ys[2] = 10.0; ys[3] = 4.0; ys[4] = 12.0;
 
-  // A * [1, 2, -1, 3]^T = b, with A[0,0] = 0 to force pivoting.
-  let a = alloc(16 * 8) as f64*;
-  let b = alloc(4 * 8) as f64*;
-  let x = alloc(4 * 8) as f64*;
-  // Row 0: [0, 2, 1, -1] -> 0 + 4 - 1 - 3 = 0
-  a[0] = 0.0; a[1] = 2.0; a[2] = 1.0; a[3] = -1.0; b[0] = 0.0;
-  // Row 1: [1, -1, 2, 3] -> 1 - 2 - 2 + 9 = 6
-  a[4] = 1.0; a[5] = -1.0; a[6] = 2.0; a[7] = 3.0; b[1] = 6.0;
-  // Row 2: [2, 1, -1, 1] -> 2 + 2 + 1 + 3 = 8
-  a[8] = 2.0; a[9] = 1.0; a[10] = -1.0; a[11] = 1.0; b[2] = 8.0;
-  // Row 3: [3, 2, 4, -2] -> 3 + 4 - 4 - 6 = -3
-  a[12] = 3.0; a[13] = 2.0; a[14] = 4.0; a[15] = -2.0; b[3] = -3.0;
+    // A * [1, 2, -1, 3]^T = b, with A[0,0] = 0 to force pivoting.
+    let a = alloc(16 * 8) as f64*;
+    let b = alloc(4 * 8) as f64*;
+    let x = alloc(4 * 8) as f64*;
+    // Row 0: [0, 2, 1, -1] -> 0 + 4 - 1 - 3 = 0
+    a[0] = 0.0; a[1] = 2.0; a[2] = 1.0; a[3] = -1.0; b[0] = 0.0;
+    // Row 1: [1, -1, 2, 3] -> 1 - 2 - 2 + 9 = 6
+    a[4] = 1.0; a[5] = -1.0; a[6] = 2.0; a[7] = 3.0; b[1] = 6.0;
+    // Row 2: [2, 1, -1, 1] -> 2 + 2 + 1 + 3 = 8
+    a[8] = 2.0; a[9] = 1.0; a[10] = -1.0; a[11] = 1.0; b[2] = 8.0;
+    // Row 3: [3, 2, 4, -2] -> 3 + 4 - 4 - 6 = -3
+    a[12] = 3.0; a[13] = 2.0; a[14] = 4.0; a[15] = -2.0; b[3] = -3.0;
 
-  // Singular matrix: row 2 = row 0 + row 1
-  let singA = alloc(16 * 8) as f64*;
-  let singB = alloc(4 * 8) as f64*;
-  singA[0] = 1.0; singA[1] = 2.0; singA[2] = 3.0; singA[3] = 4.0; singB[0] = 1.0;
-  singA[4] = 2.0; singA[5] = -1.0; singA[6] = 0.0; singA[7] = 3.0; singB[1] = 2.0;
-  singA[8] = 3.0; singA[9] = 1.0; singA[10] = 3.0; singA[11] = 7.0; singB[2] = 3.0;
-  singA[12] = 0.0; singA[13] = 1.0; singA[14] = -2.0; singA[15] = 1.0; singB[3] = 4.0;
+    // Singular matrix: row 2 = row 0 + row 1
+    let singA = alloc(16 * 8) as f64*;
+    let singB = alloc(4 * 8) as f64*;
+    singA[0] = 1.0; singA[1] = 2.0; singA[2] = 3.0; singA[3] = 4.0; singB[0] = 1.0;
+    singA[4] = 2.0; singA[5] = -1.0; singA[6] = 0.0; singA[7] = 3.0; singB[1] = 2.0;
+    singA[8] = 3.0; singA[9] = 1.0; singA[10] = 3.0; singA[11] = 7.0; singB[2] = 3.0;
+    singA[12] = 0.0; singA[13] = 1.0; singA[14] = -2.0; singA[15] = 1.0; singB[3] = 4.0;
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runInterpAndLuKernel(xs, ys, a, b, x, singA, singB);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runInterpAndLuKernel(xs, ys, a, b, x, singA, singB);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }
 
@@ -285,59 +293,67 @@ function runOdeKernels(
   scratch: f64*
 ): i32 {
   // 1) Fixed-step RK4 on exponential decay y' = -y, y(0) = 1 -> y(2) = exp(-2)
-  y[0] = 1.0;
+  unsafe { y[0] = 1.0; }
   let dt = 0.02;
   let t = 0.0;
   for (let i: i32 = 0; i < 100; i += 1) {
     rk4Step(fnDecay, t, dt, y, yOut, scratch, 1);
-    y[0] = yOut[0];
+    unsafe { y[0] = yOut[0]; }
     t += dt;
   }
   let exactDecay = exp(-2.0);
-  if (abs(y[0] - exactDecay) >= 1e-8) return 1;
+  unsafe { if (abs(y[0] - exactDecay) >= 1e-8) return 1; }
 
   // 2a) Single rk45Step with too-large dt at tight tolerance is rejected and leaves y untouched.
-  y[0] = 1.0;
+  unsafe { y[0] = 1.0; }
   let rejRes: OdeStepResult = rk45Step(fnDecay, 0.0, 0.1, y, y, scratch, 1, 1e-10, 1e-12);
-  if (rejRes.accepted || rejRes.dtNext >= 0.1 || y[0] != 1.0) return 2;
+  unsafe { if (rejRes.accepted || rejRes.dtNext >= 0.1 || y[0] != 1.0) return 2; }
 
   // 2b) Single rk45Step with appropriate dt is accepted and aliasing yOut == y is safe.
-  y[0] = 1.0;
+  unsafe { y[0] = 1.0; }
   let stepRes: OdeStepResult = rk45Step(fnDecay, 0.0, 0.02, y, y, scratch, 1, 1e-10, 1e-12);
-  if (!stepRes.accepted || abs(y[0] - exp(-0.02)) >= 1e-10) return 11;
+  unsafe { if (!stepRes.accepted || abs(y[0] - exp(-0.02)) >= 1e-10) return 11; }
 
   // 3) Adaptive RK45 integrate on exponential decay [0, 2]
-  y[0] = 1.0;
+  unsafe { y[0] = 1.0; }
   let resDecay: OdeIntegrateResult = rk45Integrate(
     fnDecay, 0.0, 2.0, 0.25, y, scratch, 1, 1e-10, 1e-12, 1000
   );
   if (!resDecay.converged || resDecay.tEnd != 2.0) return 3;
-  if (abs(y[0] - exactDecay) >= 1e-9) return 4;
+  unsafe { if (abs(y[0] - exactDecay) >= 1e-9) return 4; }
 
   // 4) Harmonic oscillator [0, 2*pi]: y(0) = [1, 0] -> y(2*pi) = [1, 0], energy = 1
-  y[0] = 1.0;
-  y[1] = 0.0;
+  unsafe {
+    y[0] = 1.0;
+    y[1] = 0.0;
+  }
   let resOsc: OdeIntegrateResult = rk45Integrate(
     fnHarmonic, 0.0, TAU, 0.2, y, scratch, 2, 1e-10, 1e-12, 2000
   );
   if (!resOsc.converged || resOsc.tEnd != TAU) return 5;
-  if (abs(y[0] - 1.0) >= 1e-7 || abs(y[1]) >= 1e-7) return 6;
-  let energy = y[0] * y[0] + y[1] * y[1];
-  if (abs(energy - 1.0) >= 1e-7) return 7;
+  unsafe {
+    if (abs(y[0] - 1.0) >= 1e-7 || abs(y[1]) >= 1e-7) return 6;
+    let energy = y[0] * y[0] + y[1] * y[1];
+    if (abs(energy - 1.0) >= 1e-7) return 7;
+  }
 
   // 5) Lotka-Volterra nonlinear 2D ODE [0, 10]: positivity & conserved invariant
   let prey0 = 10.0;
   let pred0 = 5.0;
   let v0 = lvInvariant(prey0, pred0);
-  y[0] = prey0;
-  y[1] = pred0;
+  unsafe {
+    y[0] = prey0;
+    y[1] = pred0;
+  }
   let resLv: OdeIntegrateResult = rk45Integrate(
     fnLv, 0.0, 10.0, 0.1, y, scratch, 2, 1e-10, 1e-12, 5000
   );
   if (!resLv.converged || resLv.tEnd != 10.0) return 8;
-  if (y[0] <= 0.0 || y[1] <= 0.0) return 9;
-  let v1 = lvInvariant(y[0], y[1]);
-  if (abs(v1 - v0) >= 1e-6) return 10;
+  unsafe {
+    if (y[0] <= 0.0 || y[1] <= 0.0) return 9;
+    let v1 = lvInvariant(y[0], y[1]);
+    if (abs(v1 - v0) >= 1e-6) return 10;
+  }
 
   return 0;
 }
@@ -347,14 +363,16 @@ export function test_ode_rk4_and_rk45_no_alloc(): i32 {
   let fnDecay: (f64, f64*, f64*) => void = odeDecay;
   let fnHarmonic: (f64, f64*, f64*) => void = odeHarmonic;
   let fnLv: (f64, f64*, f64*) => void = odeLotkaVolterra;
-  let y = alloc(2 * 8) as f64*;
-  let yOut = alloc(2 * 8) as f64*;
-  let scratch = alloc(16 * 8) as f64*; // 8 * n for n = 2
+  unsafe {
+    let y = alloc(2 * 8) as f64*;
+    let yOut = alloc(2 * 8) as f64*;
+    let scratch = alloc(16 * 8) as f64*; // 8 * n for n = 2
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runOdeKernels(fnDecay, fnHarmonic, fnLv, y, yOut, scratch);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runOdeKernels(fnDecay, fnHarmonic, fnLv, y, yOut, scratch);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }

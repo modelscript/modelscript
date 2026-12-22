@@ -12,7 +12,7 @@ function sv(cstr: u8*): String {
 function bytesEq(got: Slice<u8>, expected: u8*, expLen: isize): bool {
   if (got.len != expLen) return false;
   for (let i: isize = 0; i < expLen; i += 1) {
-    if (got.data[i] != expected[i]) return false;
+    unsafe { if (got.data[i] != expected[i]) return false; }
   }
   return true;
 }
@@ -396,7 +396,7 @@ export function test_cbor_errors(): i32 {
   let wEmpty = new CborWriter();
   wEmpty.writeBytes(0 as u8*, 0);
   let ew = wEmpty.toBytes();
-  if (ew.len != 1 || ew.data[0] != 0x40u8) return 17;
+  unsafe { if (ew.len != 1 || ew.data[0] != 0x40u8) return 17; }
   let r14 = new CborReader(ew.data, ew.len);
   let eb = r14.readBytes() catch (e) { let _e = e; return 18; };
   if (eb.len != 0 || r14.pos != 1) return 19;

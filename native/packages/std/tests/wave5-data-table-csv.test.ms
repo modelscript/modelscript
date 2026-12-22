@@ -437,10 +437,12 @@ export function test_table_column_kinds_slice_and_heap_cleanup(): i32 {
   let _c3 = schemaTable.addBoolColumn(sv("active" as u8*));
   let kinds: ColumnKind[] = schemaTable.columnKinds();
   if (assertEqual(kinds.len, 4 as isize) != 0) return 1;
-  if (kinds.data[0] != ColumnKind.Int64) return 2;
-  if (kinds.data[1] != ColumnKind.Float64) return 3;
-  if (kinds.data[2] != ColumnKind.Str) return 4;
-  if (kinds.data[3] != ColumnKind.Bool) return 5;
+  unsafe {
+    if (kinds.data[0] != ColumnKind.Int64) return 2;
+    if (kinds.data[1] != ColumnKind.Float64) return 3;
+    if (kinds.data[2] != ColumnKind.Str) return 4;
+    if (kinds.data[3] != ColumnKind.Bool) return 5;
+  }
 
   // Warm up TLSF heap before checking zero arena & zero page growth.
   {
@@ -478,8 +480,10 @@ export function test_table_column_kinds_slice_and_heap_cleanup(): i32 {
     let hs = ht.addStrColumn(sv("tag" as u8*));
     let hb = ht.addBoolColumn(sv("ok" as u8*));
     let hk: ColumnKind[] = ht.columnKinds();
-    if (hk.len != 4 || hk.data[0] != ColumnKind.Int64 || hk.data[1] != ColumnKind.Float64) return 6;
-    if (hk.data[2] != ColumnKind.Str || hk.data[3] != ColumnKind.Bool) return 7;
+    unsafe {
+      if (hk.len != 4 || hk.data[0] != ColumnKind.Int64 || hk.data[1] != ColumnKind.Float64) return 6;
+      if (hk.data[2] != ColumnKind.Str || hk.data[3] != ColumnKind.Bool) return 7;
+    }
     for (let r: i32 = 0; r < 24; r += 1) {
       ht.pushI64(hi, (r + iter) as i64);
       ht.pushF64(hf, (r as f64) * 1.5);
@@ -1124,68 +1128,70 @@ export function test_table_to_ndjson(): i32 {
   let start: isize = 0;
   let i: isize = 0;
   while (i <= nd.len) {
-    if (i == nd.len || nd.data[i] == 10u8) {
-      let line = nd.slice(start, i);
-      if (line.len == 0) return 2;
-      let parsed = parseJson(line) catch (e) {
-        let _e = e;
-        return 3;
-      };
-      switch (parsed) {
-        JsonValue.Object(obj) => {
-          if (lineCount == 0) {
-            if (!obj.contains(sv("id" as u8*))) return 4;
-            switch (obj.getOr(sv("name" as u8*), JsonValue.Null)) {
-              JsonValue.Str(s) => {
-                if (!s.equals(escBuf.view())) return 5;
+    unsafe {
+      if (i == nd.len || nd.data[i] == 10u8) {
+        let line = nd.slice(start, i);
+        if (line.len == 0) return 2;
+        let parsed = parseJson(line) catch (e) {
+          let _e = e;
+          return 3;
+        };
+        switch (parsed) {
+          JsonValue.Object(obj) => {
+            if (lineCount == 0) {
+              if (!obj.contains(sv("id" as u8*))) return 4;
+              switch (obj.getOr(sv("name" as u8*), JsonValue.Null)) {
+                JsonValue.Str(s) => {
+                  if (!s.equals(escBuf.view())) return 5;
+                }
+                _ => return 6;
               }
-              _ => return 6;
-            }
-            switch (obj.getOr(sv("val" as u8*), JsonValue.Null)) {
-              JsonValue.Number(v) => {
-                if (assertNearF64(v, 2.5, 1e-12) != 0) return 7;
+              switch (obj.getOr(sv("val" as u8*), JsonValue.Null)) {
+                JsonValue.Number(v) => {
+                  if (assertNearF64(v, 2.5, 1e-12) != 0) return 7;
+                }
+                _ => return 8;
               }
-              _ => return 8;
-            }
-            switch (obj.getOr(sv("ok" as u8*), JsonValue.Null)) {
-              JsonValue.Bool(b) => {
-                if (!b) return 9;
+              switch (obj.getOr(sv("ok" as u8*), JsonValue.Null)) {
+                JsonValue.Bool(b) => {
+                  if (!b) return 9;
+                }
+                _ => return 10;
               }
-              _ => return 10;
-            }
-          } else if (lineCount == 1) {
-            switch (obj.getOr(sv("id" as u8*), JsonValue.Bool(true))) {
-              JsonValue.Null => {}
-              _ => return 11;
-            }
-            switch (obj.getOr(sv("name" as u8*), JsonValue.Bool(true))) {
-              JsonValue.Null => {}
-              _ => return 12;
-            }
-            switch (obj.getOr(sv("val" as u8*), JsonValue.Bool(true))) {
-              JsonValue.Null => {}
-              _ => return 13;
-            }
-          } else if (lineCount == 2) {
-            switch (obj.getOr(sv("val" as u8*), JsonValue.Bool(true))) {
-              JsonValue.Null => {}
-              _ => return 14;
-            }
-            switch (obj.getOr(sv("ok" as u8*), JsonValue.Bool(true))) {
-              JsonValue.Null => {}
-              _ => return 15;
-            }
-          } else if (lineCount == 3) {
-            switch (obj.getOr(sv("val" as u8*), JsonValue.Bool(true))) {
-              JsonValue.Null => {}
-              _ => return 16;
+            } else if (lineCount == 1) {
+              switch (obj.getOr(sv("id" as u8*), JsonValue.Bool(true))) {
+                JsonValue.Null => {}
+                _ => return 11;
+              }
+              switch (obj.getOr(sv("name" as u8*), JsonValue.Bool(true))) {
+                JsonValue.Null => {}
+                _ => return 12;
+              }
+              switch (obj.getOr(sv("val" as u8*), JsonValue.Bool(true))) {
+                JsonValue.Null => {}
+                _ => return 13;
+              }
+            } else if (lineCount == 2) {
+              switch (obj.getOr(sv("val" as u8*), JsonValue.Bool(true))) {
+                JsonValue.Null => {}
+                _ => return 14;
+              }
+              switch (obj.getOr(sv("ok" as u8*), JsonValue.Bool(true))) {
+                JsonValue.Null => {}
+                _ => return 15;
+              }
+            } else if (lineCount == 3) {
+              switch (obj.getOr(sv("val" as u8*), JsonValue.Bool(true))) {
+                JsonValue.Null => {}
+                _ => return 16;
+              }
             }
           }
+          _ => return 17;
         }
-        _ => return 17;
+        lineCount += 1;
+        start = i + 1;
       }
-      lineCount += 1;
-      start = i + 1;
     }
     i += 1;
   }
@@ -1194,7 +1200,7 @@ export function test_table_to_ndjson(): i32 {
   // Verify exact escape sequence encoding for row 0 contains `\u0007`.
   let expectedLine0 = sv("{\"id\":1,\"name\":\"a\\\"b\\\\c\\b\\f\\n\\r\\t\\u0007\",\"val\":2.5,\"ok\":true}" as u8*);
   let nlPos: isize = 0;
-  while (nlPos < nd.len && nd.data[nlPos] != 10u8) nlPos += 1;
+  unsafe { while (nlPos < nd.len && nd.data[nlPos] != 10u8) nlPos += 1; }
   if (!nd.slice(0, nlPos).equals(expectedLine0)) return 19;
 
   // Empty table emits empty string view.

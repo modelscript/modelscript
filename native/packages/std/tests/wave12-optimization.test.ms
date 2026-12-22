@@ -19,9 +19,11 @@ struct QuadCtx1D {
 }
 
 function fQuad1D(x: f64, ctx: usize): f64 {
-  let c = ctx as QuadCtx1D*;
-  let d = x - c.shift;
-  return d * d + c.offset;
+  unsafe {
+    let c = ctx as QuadCtx1D*;
+    let d = x - c.shift;
+    return d * d + c.offset;
+  }
 }
 
 // Smooth non-quadratic 1D objective: f(x) = x^2 - 4 * sin(x) on [0, 3].
@@ -37,31 +39,37 @@ function fSinQuad1D(x: f64, ctx: usize): f64 {
 function fRosenbrock2D(x: f64*, n: isize, ctx: usize): f64 {
   let _n = n;
   let _c = ctx;
-  let dx = 1.0 - x[0];
-  let dy = x[1] - x[0] * x[0];
-  return dx * dx + 100.0 * dy * dy;
+  unsafe {
+    let dx = 1.0 - x[0];
+    let dy = x[1] - x[0] * x[0];
+    return dx * dx + 100.0 * dy * dy;
+  }
 }
 
 function fgRosenbrock2D(x: f64*, g: f64*, n: isize, ctx: usize): f64 {
   let _n = n;
   let _c = ctx;
-  let x0 = x[0];
-  let x1 = x[1];
-  let t1 = 1.0 - x0;
-  let t2 = x1 - x0 * x0;
-  g[0] = -2.0 * t1 - 400.0 * x0 * t2;
-  g[1] = 200.0 * t2;
-  return t1 * t1 + 100.0 * t2 * t2;
+  unsafe {
+    let x0 = x[0];
+    let x1 = x[1];
+    let t1 = 1.0 - x0;
+    let t2 = x1 - x0 * x0;
+    g[0] = -2.0 * t1 - 400.0 * x0 * t2;
+    g[1] = 200.0 * t2;
+    return t1 * t1 + 100.0 * t2 * t2;
+  }
 }
 
 // 3D shifted quadratic: (x0 - 1.5)^2 + 2*(x1 + 2.0)^2 + 3*(x2 - 0.5)^2.
 function fShiftedQuad3D(x: f64*, n: isize, ctx: usize): f64 {
   let _n = n;
   let _c = ctx;
-  let d0 = x[0] - 1.5;
-  let d1 = x[1] + 2.0;
-  let d2 = x[2] - 0.5;
-  return d0 * d0 + 2.0 * d1 * d1 + 3.0 * d2 * d2;
+  unsafe {
+    let d0 = x[0] - 1.5;
+    let d1 = x[1] + 2.0;
+    let d2 = x[2] - 0.5;
+    return d0 * d0 + 2.0 * d1 * d1 + 3.0 * d2 * d2;
+  }
 }
 
 // 4D ill-conditioned quadratic (condition number kappa = 1000):
@@ -69,15 +77,17 @@ function fShiftedQuad3D(x: f64*, n: isize, ctx: usize): f64 {
 function fgIllCondQuad4D(x: f64*, g: f64*, n: isize, ctx: usize): f64 {
   let _n = n;
   let _c = ctx;
-  let d0 = x[0] - 1.0;
-  let d1 = x[1] + 2.0;
-  let d2 = x[2] - 3.0;
-  let d3 = x[3] + 4.0;
-  g[0] = 1.0 * d0;
-  g[1] = 10.0 * d1;
-  g[2] = 100.0 * d2;
-  g[3] = 1000.0 * d3;
-  return 0.5 * (1.0 * d0 * d0 + 10.0 * d1 * d1 + 100.0 * d2 * d2 + 1000.0 * d3 * d3);
+  unsafe {
+    let d0 = x[0] - 1.0;
+    let d1 = x[1] + 2.0;
+    let d2 = x[2] - 3.0;
+    let d3 = x[3] + 4.0;
+    g[0] = 1.0 * d0;
+    g[1] = 10.0 * d1;
+    g[2] = 100.0 * d2;
+    g[3] = 1000.0 * d3;
+    return 0.5 * (1.0 * d0 * d0 + 10.0 * d1 * d1 + 100.0 * d2 * d2 + 1000.0 * d3 * d3);
+  }
 }
 
 // Extended 10D Rosenbrock (coupled pairs):
@@ -88,13 +98,15 @@ function fgExtRosenbrock(x: f64*, g: f64*, n: isize, ctx: usize): f64 {
   let fx = 0.0;
   let i: isize = 0;
   while (i + 1 < n) {
-    let x0 = x[i];
-    let x1 = x[i + 1];
-    let t1 = 1.0 - x0;
-    let t2 = x1 - x0 * x0;
-    g[i] = -2.0 * t1 - 400.0 * x0 * t2;
-    g[i + 1] = 200.0 * t2;
-    fx += t1 * t1 + 100.0 * t2 * t2;
+    unsafe {
+      let x0 = x[i];
+      let x1 = x[i + 1];
+      let t1 = 1.0 - x0;
+      let t2 = x1 - x0 * x0;
+      g[i] = -2.0 * t1 - 400.0 * x0 * t2;
+      g[i + 1] = 200.0 * t2;
+      fx += t1 * t1 + 100.0 * t2 * t2;
+    }
     i += 2;
   }
   return fx;
@@ -152,15 +164,17 @@ function run1DKernel(ctxPtr: usize): i32 {
 
 export function test_1d_golden_and_brent_no_alloc(): i32 {
   arenaInit(4);
-  let ctx = alloc(16) as QuadCtx1D*;
-  ctx.shift = 2.0;
-  ctx.offset = 1.0;
+  unsafe {
+    let ctx = alloc(16) as QuadCtx1D*;
+    ctx.shift = 2.0;
+    ctx.offset = 1.0;
 
-  let m0 = arenaAllocatedBytes();
-  let rc = run1DKernel(ctx as usize);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = run1DKernel(ctx as usize);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }
 
@@ -176,25 +190,31 @@ function runNelderMeadKernel(
   w3: f64*
 ): i32 {
   // 1) 2D Rosenbrock from (-1.2, 1.0)
-  x2[0] = -1.2;
-  x2[1] = 1.0;
+  unsafe {
+    x2[0] = -1.2;
+    x2[1] = 1.0;
+  }
   let r1: MultiOptResult = nelderMead(fRosenbrock2D, 0, x2, s2, f2, w2, 2, 0.25, 1e-10, 2000);
   if (!r1.converged) return 1;
   if (r1.fx >= 1e-12) return 2;
-  if (abs(x2[0] - 1.0) >= 1e-6 || abs(x2[1] - 1.0) >= 1e-6) return 3;
+  unsafe { if (abs(x2[0] - 1.0) >= 1e-6 || abs(x2[1] - 1.0) >= 1e-6) return 3; }
 
   // 2) 3D shifted quadratic with default step (0.0 -> 0.05)
-  x3[0] = 0.0;
-  x3[1] = 0.0;
-  x3[2] = 0.0;
+  unsafe {
+    x3[0] = 0.0;
+    x3[1] = 0.0;
+    x3[2] = 0.0;
+  }
   let r2: MultiOptResult = nelderMead(fShiftedQuad3D, 0, x3, s3, f3, w3, 3, 0.0, 1e-10, 2000);
   if (!r2.converged) return 4;
   if (r2.fx >= 1e-12) return 5;
-  if (abs(x3[0] - 1.5) >= 1e-6 || abs(x3[1] + 2.0) >= 1e-6 || abs(x3[2] - 0.5) >= 1e-6) return 6;
+  unsafe { if (abs(x3[0] - 1.5) >= 1e-6 || abs(x3[1] + 2.0) >= 1e-6 || abs(x3[2] - 0.5) >= 1e-6) return 6; }
 
   // 3) Starting already at minimum converges cleanly.
-  x2[0] = 1.0;
-  x2[1] = 1.0;
+  unsafe {
+    x2[0] = 1.0;
+    x2[1] = 1.0;
+  }
   let rMin: MultiOptResult = nelderMead(fRosenbrock2D, 0, x2, s2, f2, w2, 2, 0.05, 1e-10, 500);
   if (!rMin.converged || rMin.fx >= 1e-16) return 7;
 
@@ -209,21 +229,23 @@ function runNelderMeadKernel(
 
 export function test_nelder_mead_no_alloc(): i32 {
   arenaInit(4);
-  let x2 = alloc(2 * 8) as f64*;
-  let s2 = alloc(3 * 2 * 8) as f64*;
-  let f2 = alloc(3 * 8) as f64*;
-  let w2 = alloc(4 * 2 * 8) as f64*;
+  unsafe {
+    let x2 = alloc(2 * 8) as f64*;
+    let s2 = alloc(3 * 2 * 8) as f64*;
+    let f2 = alloc(3 * 8) as f64*;
+    let w2 = alloc(4 * 2 * 8) as f64*;
 
-  let x3 = alloc(3 * 8) as f64*;
-  let s3 = alloc(4 * 3 * 8) as f64*;
-  let f3 = alloc(4 * 8) as f64*;
-  let w3 = alloc(4 * 3 * 8) as f64*;
+    let x3 = alloc(3 * 8) as f64*;
+    let s3 = alloc(4 * 3 * 8) as f64*;
+    let f3 = alloc(4 * 8) as f64*;
+    let w3 = alloc(4 * 3 * 8) as f64*;
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runNelderMeadKernel(x2, s2, f2, w2, x3, s3, f3, w3);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runNelderMeadKernel(x2, s2, f2, w2, x3, s3, f3, w3);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }
 
@@ -237,31 +259,39 @@ function runBfgsKernel(
   w4: f64*
 ): i32 {
   // 1) 2D Rosenbrock from (-1.2, 1.0)
-  x2[0] = -1.2;
-  x2[1] = 1.0;
+  unsafe {
+    x2[0] = -1.2;
+    x2[1] = 1.0;
+  }
   let r1: MultiOptResult = bfgsMinimize(fgRosenbrock2D, 0, x2, h2, w2, 2, 1e-10, 500);
   if (!r1.converged) return 1;
   if (r1.fx >= 1e-12) return 2;
   if (r1.gradNorm > 1e-10) return 3;
-  if (abs(x2[0] - 1.0) >= 1e-7 || abs(x2[1] - 1.0) >= 1e-7) return 4;
+  unsafe { if (abs(x2[0] - 1.0) >= 1e-7 || abs(x2[1] - 1.0) >= 1e-7) return 4; }
 
   // 2) 4D ill-conditioned quadratic (kappa = 1000)
-  x4[0] = -5.0;
-  x4[1] = 4.0;
-  x4[2] = -3.0;
-  x4[3] = 2.0;
+  unsafe {
+    x4[0] = -5.0;
+    x4[1] = 4.0;
+    x4[2] = -3.0;
+    x4[3] = 2.0;
+  }
   let r2: MultiOptResult = bfgsMinimize(fgIllCondQuad4D, 0, x4, h4, w4, 4, 1e-10, 500);
   if (!r2.converged) return 5;
   if (r2.fx >= 1e-16) return 6;
   if (r2.gradNorm > 1e-10) return 7;
-  if (abs(x4[0] - 1.0) >= 1e-8) return 8;
-  if (abs(x4[1] + 2.0) >= 1e-8) return 9;
-  if (abs(x4[2] - 3.0) >= 1e-8) return 10;
-  if (abs(x4[3] + 4.0) >= 1e-8) return 11;
+  unsafe {
+    if (abs(x4[0] - 1.0) >= 1e-8) return 8;
+    if (abs(x4[1] + 2.0) >= 1e-8) return 9;
+    if (abs(x4[2] - 3.0) >= 1e-8) return 10;
+    if (abs(x4[3] + 4.0) >= 1e-8) return 11;
+  }
 
   // 3) Already at minimum returns immediately with iters == 0.
-  x2[0] = 1.0;
-  x2[1] = 1.0;
+  unsafe {
+    x2[0] = 1.0;
+    x2[1] = 1.0;
+  }
   let rMin: MultiOptResult = bfgsMinimize(fgRosenbrock2D, 0, x2, h2, w2, 2, 1e-10, 100);
   if (!rMin.converged || rMin.iters != 0 || rMin.evals != 1) return 12;
 
@@ -276,19 +306,21 @@ function runBfgsKernel(
 
 export function test_bfgs_no_alloc(): i32 {
   arenaInit(4);
-  let x2 = alloc(2 * 8) as f64*;
-  let h2 = alloc(2 * 2 * 8) as f64*;
-  let w2 = alloc(6 * 2 * 8) as f64*;
+  unsafe {
+    let x2 = alloc(2 * 8) as f64*;
+    let h2 = alloc(2 * 2 * 8) as f64*;
+    let w2 = alloc(6 * 2 * 8) as f64*;
 
-  let x4 = alloc(4 * 8) as f64*;
-  let h4 = alloc(4 * 4 * 8) as f64*;
-  let w4 = alloc(6 * 4 * 8) as f64*;
+    let x4 = alloc(4 * 8) as f64*;
+    let h4 = alloc(4 * 4 * 8) as f64*;
+    let w4 = alloc(6 * 4 * 8) as f64*;
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runBfgsKernel(x2, h2, w2, x4, h4, w4);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runBfgsKernel(x2, h2, w2, x4, h4, w4);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }
 
@@ -300,8 +332,10 @@ function runLbfgsKernel(x: f64*, work: f64*): i32 {
   // 1) 10D extended Rosenbrock from standard (-1.2, 1.0, -1.2, 1.0, ...)
   let i: isize = 0;
   while (i < n) {
-    x[i] = -1.2;
-    x[i + 1] = 1.0;
+    unsafe {
+      x[i] = -1.2;
+      x[i + 1] = 1.0;
+    }
     i += 2;
   }
   let r1: MultiOptResult = lbfgsMinimize(fgExtRosenbrock, 0, x, work, n, m, 1e-9, 1000);
@@ -309,12 +343,12 @@ function runLbfgsKernel(x: f64*, work: f64*): i32 {
   if (r1.fx >= 1e-10) return 2;
   if (r1.gradNorm > 1e-9) return 3;
   for (let k: isize = 0; k < n; k += 1) {
-    if (abs(x[k] - 1.0) >= 1e-6) return 4;
+    unsafe { if (abs(x[k] - 1.0) >= 1e-6) return 4; }
   }
 
   // 2) Already at minimum returns immediately with iters == 0.
   for (let k: isize = 0; k < n; k += 1) {
-    x[k] = 1.0;
+    unsafe { x[k] = 1.0; }
   }
   let rMin: MultiOptResult = lbfgsMinimize(fgExtRosenbrock, 0, x, work, n, m, 1e-9, 100);
   if (!rMin.converged || rMin.iters != 0 || rMin.evals != 1) return 5;
@@ -333,14 +367,16 @@ export function test_lbfgs_no_alloc(): i32 {
   arenaInit(4);
   let n: isize = 10;
   let m: isize = 6;
-  let x = alloc(n * 8) as f64*;
-  let workLen = 2 * m * n + 2 * m + 5 * n;
-  let work = alloc(workLen * 8) as f64*;
+  unsafe {
+    let x = alloc(n * 8) as f64*;
+    let workLen = 2 * m * n + 2 * m + 5 * n;
+    let work = alloc(workLen * 8) as f64*;
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runLbfgsKernel(x, work);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runLbfgsKernel(x, work);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }

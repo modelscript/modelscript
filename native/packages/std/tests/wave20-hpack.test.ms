@@ -35,7 +35,8 @@ function fromHex(hexCstr: u8*): ByteBuffer {
   let out = new ByteBuffer(s.len / 2);
   let hi = -1;
   for (let i: isize = 0; i < s.len; i += 1) {
-    let v = hexVal(s.data[i]);
+    let v: i32 = 0;
+    unsafe { v = hexVal(s.data[i]); }
     if (v < 0) continue;
     if (hi < 0) {
       hi = v;
@@ -51,7 +52,7 @@ function bufEqualsHex(buf: ByteBuffer, hexCstr: u8*): bool {
   let exp = fromHex(hexCstr);
   if (buf.len != exp.len) return false;
   for (let i: isize = 0; i < buf.len; i += 1) {
-    if (buf.data[i] != exp.data[i]) return false;
+    unsafe { if (buf.data[i] != exp.data[i]) return false; }
   }
   return true;
 }
@@ -79,10 +80,10 @@ export function test_hpack_huffman_roundtrip_and_vectors(): i32 {
   let single = new ByteBuffer(1);
   single.writeByte(0);
   for (let v: i32 = 0; v < 256; v += 1) {
-    single.data[0] = v as u8;
+    unsafe { single.data[0] = v as u8; }
     let enc = hpackHuffmanEncode(single.data, 1);
     let dec = hpackHuffmanDecode(enc.data, enc.len) catch (_e) { return 4; };
-    if (dec.len != 1 || (dec.data[0] as i32) != v) return 5;
+    unsafe { if (dec.len != 1 || (dec.data[0] as i32) != v) return 5; }
   }
 
   // All 256 byte values in sequence
@@ -440,7 +441,7 @@ export function test_hpack_table_size_updates_and_errors(): i32 {
   h2.push(makeHeader("x-beta" as u8*, "two" as u8*));
   let w2 = enc.encode(h2);
   // First bytes must be dynamic table size update 60 (0x20 | 31 = 0x3f, 60 - 31 = 29 = 0x1d)
-  if (w2.data[0] != 0x3fu8 || w2.data[1] != 0x1du8) return 5;
+  unsafe { if (w2.data[0] != 0x3fu8 || w2.data[1] != 0x1du8) return 5; }
   let r2 = dec.decode(w2.data, w2.len) catch (_e) { return 6; };
   if (!headersEqual(h2, r2)) return 7;
   if (dec.dynamicTableSize() != 41 || dec.dynamicTableCount() != 1) return 8;
@@ -450,7 +451,7 @@ export function test_hpack_table_size_updates_and_errors(): i32 {
   enc.setMaxTableSize(128);
   if (enc.dynamicTableSize() != 0 || enc.dynamicTableCount() != 0) return 9;
   let w3 = enc.encode(h2);
-  if (w3.data[0] != 0x20u8 || w3.data[1] != 0x3fu8 || w3.data[2] != 0x61u8) return 10;
+  unsafe { if (w3.data[0] != 0x20u8 || w3.data[1] != 0x3fu8 || w3.data[2] != 0x61u8) return 10; }
   let r3 = dec.decode(w3.data, w3.len) catch (_e) { return 11; };
   if (!headersEqual(h2, r3)) return 12;
   if (dec.dynamicTableSize() != 41 || dec.dynamicTableCount() != 1) return 13;

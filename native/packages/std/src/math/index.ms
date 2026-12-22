@@ -79,6 +79,39 @@ export {
   Matrix,
 } from "./dense";
 export { IterativeSolveResult, CsrMatrix, CooBuilder, spmv, solveCg, solveBiCgStab } from "./sparse";
+export {
+  PRECOND_NONE,
+  PRECOND_JACOBI,
+  PRECOND_ILU0,
+  csrMatVec,
+  csrMatVecTranspose,
+  JacobiPrecond,
+  buildJacobiPrecond,
+  applyJacobiPrecond,
+  Ilu0Precond,
+  buildIlu0Precond,
+  applyIlu0Precond,
+  solvePcg,
+  solvePBiCgStab,
+  solveGmres,
+  gmresSolveCsr,
+} from "./krylov";
+export {
+  CscMatrix,
+  csrToCsc,
+  cscToCsr,
+  SparseLuSymbolic,
+  sparseLuSymbolicIdentity,
+  sparseLuSymbolic,
+  SparseLuFactor,
+  sparseLuFactorCsr,
+  sparseLuFactorCsc,
+  sparseLuRefactorCsr,
+  sparseLuSolve,
+  sparseLuSolveCsr,
+  sparseLuSolveCsc,
+  sparseLuSolveLdltCsr,
+} from "./sparse-lu";
 
 // --- Numerical / ODE / Optimization ---
 export {

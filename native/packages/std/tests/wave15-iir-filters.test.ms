@@ -78,14 +78,16 @@ function runSosFreqResponseKernel(sos: f64*, state: f64*): i32 {
 
 export function test_sos_freq_response_mag_no_alloc(): i32 {
   arenaInit(8);
-  let sos = alloc(4 * 5 * 8) as f64*;
-  let state = alloc(4 * 2 * 8) as f64*;
+  unsafe {
+    let sos = alloc(4 * 5 * 8) as f64*;
+    let state = alloc(4 * 2 * 8) as f64*;
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runSosFreqResponseKernel(sos, state);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runSosFreqResponseKernel(sos, state);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }
 
@@ -182,14 +184,16 @@ function runButterworthBandKernel(sos: f64*, state: f64*): i32 {
 
 export function test_butterworth_band_filters_no_alloc(): i32 {
   arenaInit(8);
-  let sos = alloc(4 * 5 * 8) as f64*;
-  let state = alloc(4 * 2 * 8) as f64*;
+  unsafe {
+    let sos = alloc(4 * 5 * 8) as f64*;
+    let state = alloc(4 * 2 * 8) as f64*;
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runButterworthBandKernel(sos, state);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runButterworthBandKernel(sos, state);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }
 
@@ -302,14 +306,16 @@ function runChebyshev1Kernel(sosCheb: f64*, sosBut: f64*, state: f64*): i32 {
 
 export function test_chebyshev1_filters_no_alloc(): i32 {
   arenaInit(8);
-  let sosCheb = alloc(4 * 5 * 8) as f64*;
-  let sosBut = alloc(4 * 5 * 8) as f64*;
-  let state = alloc(4 * 2 * 8) as f64*;
+  unsafe {
+    let sosCheb = alloc(4 * 5 * 8) as f64*;
+    let sosBut = alloc(4 * 5 * 8) as f64*;
+    let state = alloc(4 * 2 * 8) as f64*;
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runChebyshev1Kernel(sosCheb, sosBut, state);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runChebyshev1Kernel(sosCheb, sosBut, state);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }

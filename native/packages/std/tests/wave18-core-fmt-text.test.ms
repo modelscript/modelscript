@@ -204,25 +204,29 @@ export function test_text_codecs(): i32 {
   let le = utf16LeEncode(sample);
   // Expected LE bytes: 'A' (41 00), 'é' (E9 00), '€' (AC 20), '😀' (3D D8 00 DE) => 10 bytes
   if (assertEqual(le.len, 10 as isize) != 0) return 1;
-  if (assertEqual(le.data[0], 0x41u8) != 0) return 2;
-  if (assertEqual(le.data[1], 0x00u8) != 0) return 3;
-  if (assertEqual(le.data[2], 0xE9u8) != 0) return 4;
-  if (assertEqual(le.data[3], 0x00u8) != 0) return 5;
-  if (assertEqual(le.data[4], 0xACu8) != 0) return 6;
-  if (assertEqual(le.data[5], 0x20u8) != 0) return 7;
-  if (assertEqual(le.data[6], 0x3Du8) != 0) return 8;
-  if (assertEqual(le.data[7], 0xD8u8) != 0) return 9;
-  if (assertEqual(le.data[8], 0x00u8) != 0) return 10;
-  if (assertEqual(le.data[9], 0xDEu8) != 0) return 11;
+  unsafe {
+    if (assertEqual(le.data[0], 0x41u8) != 0) return 2;
+    if (assertEqual(le.data[1], 0x00u8) != 0) return 3;
+    if (assertEqual(le.data[2], 0xE9u8) != 0) return 4;
+    if (assertEqual(le.data[3], 0x00u8) != 0) return 5;
+    if (assertEqual(le.data[4], 0xACu8) != 0) return 6;
+    if (assertEqual(le.data[5], 0x20u8) != 0) return 7;
+    if (assertEqual(le.data[6], 0x3Du8) != 0) return 8;
+    if (assertEqual(le.data[7], 0xD8u8) != 0) return 9;
+    if (assertEqual(le.data[8], 0x00u8) != 0) return 10;
+    if (assertEqual(le.data[9], 0xDEu8) != 0) return 11;
+  }
 
   let be = utf16BeEncode(sample);
   if (assertEqual(be.len, 10 as isize) != 0) return 12;
-  if (assertEqual(be.data[0], 0x00u8) != 0) return 13;
-  if (assertEqual(be.data[1], 0x41u8) != 0) return 14;
-  if (assertEqual(be.data[6], 0xD8u8) != 0) return 15;
-  if (assertEqual(be.data[7], 0x3Du8) != 0) return 16;
-  if (assertEqual(be.data[8], 0xDEu8) != 0) return 17;
-  if (assertEqual(be.data[9], 0x00u8) != 0) return 18;
+  unsafe {
+    if (assertEqual(be.data[0], 0x00u8) != 0) return 13;
+    if (assertEqual(be.data[1], 0x41u8) != 0) return 14;
+    if (assertEqual(be.data[6], 0xD8u8) != 0) return 15;
+    if (assertEqual(be.data[7], 0x3Du8) != 0) return 16;
+    if (assertEqual(be.data[8], 0xDEu8) != 0) return 17;
+    if (assertEqual(be.data[9], 0x00u8) != 0) return 18;
+  }
 
   try {
     let decLe = utf16LeDecode(le.data, le.len);
@@ -256,15 +260,17 @@ export function test_text_codecs(): i32 {
   let latStr = sv("caf\xC3\xA9\xC3\xBF" as u8*);
   let latBytes = latin1Encode(latStr);
   if (assertEqual(latBytes.len, 5 as isize) != 0) return 30;
-  if (assertEqual(latBytes.data[3], 0xE9u8) != 0) return 31;
-  if (assertEqual(latBytes.data[4], 0xFFu8) != 0) return 32;
+  unsafe {
+    if (assertEqual(latBytes.data[3], 0xE9u8) != 0) return 31;
+    if (assertEqual(latBytes.data[4], 0xFFu8) != 0) return 32;
+  }
   let latBack = latin1Decode(latBytes.data, latBytes.len);
   if (assertTrue(latBack.equals(latStr)) != 0) return 33;
 
   // Non-Latin-1 code point maps to '?'
   let replaced = latin1Encode(sv("a\xE2\x82\xACb" as u8*));
   if (assertEqual(replaced.len, 3 as isize) != 0) return 34;
-  if (assertEqual(replaced.data[1], 63u8) != 0) return 35;
+  unsafe { if (assertEqual(replaced.data[1], 63u8) != 0) return 35; }
 
   return 0;
 }

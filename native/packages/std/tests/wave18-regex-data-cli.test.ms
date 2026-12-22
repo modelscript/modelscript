@@ -290,7 +290,7 @@ export function test_yaml_parser(): i32 {
   if (n2 == null || !n2.isNull()) return 13;
 
   let dq = doc.getStr(sv("double_q" as u8*));
-  if (dq == null || dq.len != 12 || dq.data[5] != 10u8 || dq.data[6] != 35u8) return 14;
+  unsafe { if (dq == null || dq.len != 12 || dq.data[5] != 10u8 || dq.data[6] != 35u8) return 14; }
   let sq = doc.getStr(sv("single_q" as u8*));
   if (sq == null || !sq.equals(sv("it's #fine" as u8*))) return 15;
   let url = doc.getStr(sv("url" as u8*));

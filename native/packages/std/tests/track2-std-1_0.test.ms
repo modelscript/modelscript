@@ -173,7 +173,7 @@ function mockSpawn(pathPtr: usize, pathLen: i32, argvPtr: usize, argvCount: i32)
 
 function mockWait(pid: i32, outStatusPtr: usize): i32 {
   if (pid != 1234) return -10;
-  (outStatusPtr as i32*)[0] = 0;
+  unsafe { (outStatusPtr as i32*)[0] = 0; }
   return pid;
 }
 

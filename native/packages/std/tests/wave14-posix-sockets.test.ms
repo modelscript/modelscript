@@ -11,7 +11,7 @@ import { ErrorKind } from "@modelscript/std/core/error";
 
 function bytesEq(a: u8*, b: u8*, len: usize): bool {
   for (let i: usize = 0; i < len; i += 1) {
-    if (a[i] != b[i]) return false;
+    unsafe { if (a[i] != b[i]) return false; }
   }
   return true;
 }
@@ -29,8 +29,10 @@ class TcpClientState {
 }
 
 function tcpClientWorker(arg: usize): void {
-  let st = arg as TcpClientState;
-  let rx = alloc(16) as u8*;
+  let st: TcpClientState;
+  unsafe { st = arg as TcpClientState; }
+  let rx: u8*;
+  unsafe { rx = alloc(16) as u8*; }
   let stream = TcpStream.connect(SocketAddress.loopback(st.port)) catch (e) {
     st.err.store(100 + e.kind);
     st.done.store(1);
@@ -93,7 +95,8 @@ export function test_tcp_loopback_echo(): i32 {
   }
 
   let serverErr = 0;
-  let rx = alloc(16) as u8*;
+  let rx: u8*;
+  unsafe { rx = alloc(16) as u8*; }
   let conn = l.accept() catch (e) {
     serverErr = 6;
     l.close() catch (ce) {};
@@ -143,48 +146,50 @@ export function test_tcp_loopback_echo(): i32 {
 
 export function test_udp_loopback_datagram(): i32 {
   arenaInit(16);
-  let rx = alloc(32) as u8*;
-  let s1 = UdpSocket.bind(SocketAddress.loopback(0)) catch (e) {
-    if (e.kind == ErrorKind.Unsupported as i32) return 0;
-    return 1;
-  };
-  let s2 = UdpSocket.bind(SocketAddress.loopback(0)) catch (e) {
-    s1.close() catch (ce) {};
-    if (e.kind == ErrorKind.Unsupported as i32) return 0;
-    return 1;
-  };
-  let p2 = s2.localPort() catch (e) {
+  unsafe {
+    let rx = alloc(32) as u8*;
+    let s1 = UdpSocket.bind(SocketAddress.loopback(0)) catch (e) {
+      if (e.kind == ErrorKind.Unsupported as i32) return 0;
+      return 1;
+    };
+    let s2 = UdpSocket.bind(SocketAddress.loopback(0)) catch (e) {
+      s1.close() catch (ce) {};
+      if (e.kind == ErrorKind.Unsupported as i32) return 0;
+      return 1;
+    };
+    let p2 = s2.localPort() catch (e) {
+      s1.close() catch (ce) {};
+      s2.close() catch (ce) {};
+      return 2;
+    };
+    if (p2 <= 0) {
+      s1.close() catch (ce) {};
+      s2.close() catch (ce) {};
+      return 2;
+    }
+    let payload = "hello-udp" as u8*;
+    let sent = s1.sendTo(payload, 9, SocketAddress.loopback(p2)) catch (e) {
+      s1.close() catch (ce) {};
+      s2.close() catch (ce) {};
+      return 3;
+    };
+    if (sent != 9) {
+      s1.close() catch (ce) {};
+      s2.close() catch (ce) {};
+      return 3;
+    }
+    let got = s2.receiveFrom(rx, 32) catch (e) {
+      s1.close() catch (ce) {};
+      s2.close() catch (ce) {};
+      return 4;
+    };
+    if (got != 9 || !bytesEq(rx, payload, 9)) {
+      s1.close() catch (ce) {};
+      s2.close() catch (ce) {};
+      return 4;
+    }
     s1.close() catch (ce) {};
     s2.close() catch (ce) {};
-    return 2;
-  };
-  if (p2 <= 0) {
-    s1.close() catch (ce) {};
-    s2.close() catch (ce) {};
-    return 2;
   }
-  let payload = "hello-udp" as u8*;
-  let sent = s1.sendTo(payload, 9, SocketAddress.loopback(p2)) catch (e) {
-    s1.close() catch (ce) {};
-    s2.close() catch (ce) {};
-    return 3;
-  };
-  if (sent != 9) {
-    s1.close() catch (ce) {};
-    s2.close() catch (ce) {};
-    return 3;
-  }
-  let got = s2.receiveFrom(rx, 32) catch (e) {
-    s1.close() catch (ce) {};
-    s2.close() catch (ce) {};
-    return 4;
-  };
-  if (got != 9 || !bytesEq(rx, payload, 9)) {
-    s1.close() catch (ce) {};
-    s2.close() catch (ce) {};
-    return 4;
-  }
-  s1.close() catch (ce) {};
-  s2.close() catch (ce) {};
   return 0;
 }

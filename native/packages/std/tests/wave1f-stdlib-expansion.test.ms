@@ -326,10 +326,10 @@ export function test_btree_map_insert_split_remove_order(): i32 {
   sm.set(bKey, 2);
   let mk = sm.minKey();
   if (mk == null) return 19;
-  if (mk.data[0] != 97u8 || !mk.equals(aKey)) return 20;
+  unsafe { if (mk.data[0] != 97u8 || !mk.equals(aKey)) return 20; }
   let xk = sm.maxKey();
   if (xk == null) return 21;
-  if (xk.data[0] != 100u8 || !xk.equals(dKey)) return 22;
+  unsafe { if (xk.data[0] != 100u8 || !xk.equals(dKey)) return 22; }
   if (sm.get(cKey) != 3) return 23;
   sm.clear();
   if (!sm.isEmpty()) return 24;

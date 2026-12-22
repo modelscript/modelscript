@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Native SoA DAE Engine barrel exports (`@modelscript/std/dae/index`).
+
+export {
+  DAE_KIND_STATIC,
+  DAE_KIND_DYNAMIC,
+  DAE_KIND_COMPOSED,
+  DAE_TYPE_REAL,
+  DAE_TYPE_INT,
+  DAE_TYPE_BOOL,
+  DAE_TYPE_STRING,
+  DAE_TYPE_ENUM,
+  DAE_VAR_CONTINUOUS,
+  DAE_VAR_DISCRETE,
+  DAE_VAR_PARAM,
+  DAE_VAR_CONST,
+  DAE_CAUS_LOCAL,
+  DAE_CAUS_INPUT,
+  DAE_CAUS_OUTPUT,
+  DAE_VFLAG_NONE,
+  DAE_VFLAG_FLOW,
+  DAE_VFLAG_STREAM,
+  DAE_VFLAG_STATE,
+  DAE_VFLAG_DUMMY_DER,
+  DAE_VFLAG_REMOVED,
+  DAE_VFLAG_FIXED,
+  DAE_VFLAG_PROTECTED,
+  DAE_EQ_SIMPLE,
+  DAE_EQ_INITIAL,
+  DAE_EQ_WHEN,
+  DAE_EQ_CONNECT,
+  DAE_EQ_FOR,
+  DAE_EQ_REMOVED,
+  DAE_EFLAG_NONE,
+  DAE_EFLAG_DIFFERENTIATED,
+  DAE_EFLAG_REINIT,
+  DAE_EFLAG_TERMINATE,
+  DAE_EFLAG_ASSERT,
+  DAE_EX_INT,
+  DAE_EX_REAL,
+  DAE_EX_BOOL,
+  DAE_EX_VAR,
+  DAE_EX_DER,
+  DAE_EX_PRE,
+  DAE_EX_NEG,
+  DAE_EX_BIN,
+  DAE_EX_IF,
+  DAE_EX_CALL,
+  DAE_EX_TIME,
+  DAE_EX_SUBSCRIPT,
+  DAE_OP_ADD,
+  DAE_OP_SUB,
+  DAE_OP_MUL,
+  DAE_OP_DIV,
+  DAE_OP_POW,
+  DAE_OP_LT,
+  DAE_OP_LE,
+  DAE_OP_GT,
+  DAE_OP_GE,
+  DAE_OP_EQ,
+  DAE_OP_NE,
+  DAE_OP_AND,
+  DAE_OP_OR,
+  DAE_FN_SIN,
+  DAE_FN_COS,
+  DAE_FN_TAN,
+  DAE_FN_EXP,
+  DAE_FN_LOG,
+  DAE_FN_SQRT,
+  DAE_FN_ABS,
+  DAE_FN_TANH,
+  DAE_FN_MIN,
+  DAE_FN_MAX,
+  DAE_FN_TIME,
+  DAE_FN_NOEVENT,
+  DAE_FN_HOMOTOPY,
+  DAE_FN_POW,
+  DAE_FN_ATAN2,
+  DaeModel,
+  daeNew,
+  daeGrowStrPool,
+  daeInternStr,
+  daeInternBytes,
+  daeStrAt,
+  daeModelName,
+  daeVarName,
+  daeGrowVars,
+  daeGrowEqs,
+  daeGrowExprs,
+  daeGrowShapes,
+  daeGrowShapeDims,
+  daeGrowZeroCrossings,
+  daeActiveVarCount,
+  daeActiveEqCount,
+  daeStateVarCount,
+  daeEvalExprWithLambda,
+  daeEvalExpr,
+  daeEvalResiduals,
+  daeEvalEqRhs,
+  daeLoadStartVector,
+  daeVecAllFinite,
+  daeVecNormL2,
+} from "./dae-model";
+
+export {
+  daeShapeNew1D,
+  daeShapeNew2D,
+  daeShapeNewND,
+  daeShapeRank,
+  daeShapeDim,
+  daeShapeNumel,
+  daeShapeSame,
+  daeShapeFlatIndex2D,
+  daeShapeToString,
+} from "./shape";
+
+export {
+  daeAddVar,
+  daeAddRealVar,
+  daeAddStateVar,
+  daeAddParam,
+  daeAddConst,
+  daeAddInput,
+  daeAddOutput,
+  daeAddFlowVar,
+  daeAddStreamVar,
+  daeAddDiscreteVar,
+  daeSetStart,
+  daeSetNominal,
+  daeSetBounds,
+  daeSetBinding,
+  daeSetShape,
+  daeSetVarFlag,
+  daeRemoveVar,
+  daeFindVar,
+  daeExprInt,
+  daeExprReal,
+  daeExprBool,
+  daeExprTime,
+  daeExprVar,
+  daeExprPre,
+  daeExprDer,
+  daeExprDerVar,
+  daeExprNeg,
+  daeExprBin,
+  daeExprIf,
+  daeExprCall1,
+  daeExprCall2,
+  daeExprSubscript,
+  daeAdd,
+  daeSub,
+  daeMul,
+  daeDiv,
+  daePow,
+  daeAddEq,
+  daeAddSimpleEq,
+  daeAddInitialEq,
+  daeAddWhenEq,
+  daeAddForEq,
+  daeRemoveEq,
+  daeAddZeroCrossing,
+} from "./dae-builder";
+
+export { daePrintExpr, daeExprToString, daePrintModel, daeModelToString } from "./dae-printer";
+
+export { daeIsConstExpr, daeEvalConstExpr, daePropagateParams } from "./const-eval";
+
+export {
+  daeExprDependsOnVar,
+  daeExprHasDerOf,
+  daeFoldExpr,
+  daeSubstVarExpr,
+  daeSimplifyModel,
+  daeEliminateAliases,
+} from "./simplify";
+
+export { daeScalarize } from "./scalarize";
+
+export {
+  ConnectGraph,
+  connectGraphNew,
+  connectNewPort,
+  connectAddPortVar,
+  connectAddPin,
+  connectPorts,
+  connectAreConnected,
+  connectMarkRoot,
+  connectBranch,
+  connectEmitKcl,
+  connectEmitEquations,
+} from "./connect";
+
+export {
+  PantelidesResult,
+  daeDiffExpr,
+  daeDiffExprDer,
+  daeDiffTime,
+  daePantelides,
+} from "./diff";
+
+export {
+  BltPlan,
+  TearPlan,
+  daeTarjanBlt,
+  daeBuildBlt,
+  daeTearSccCellier,
+  daeBuildTearPlan,
+} from "./tearing";
+
+export {
+  DaeCsrJac,
+  daeColorCpr,
+  daeScatterJacColor,
+  daeBuildSymbolicJac,
+  daeBuildRhsSymbolicJac,
+  daeEvalSymbolicJac,
+  daeCsrToDense,
+  daeCsrMatVec,
+} from "./sparse-jac";
+
+export { DaeInitResult, daeInitLinearSolve, daeConsistentInit } from "./init";
+
+export {
+  HomotopyResult,
+  daeHomotopyBlend,
+  daeHomotopyLinearInterp,
+  daeHomotopyEvalResiduals,
+  daeHomotopySolve,
+} from "./homotopy";
+
+export {
+  EventState,
+  daeSmoothStep,
+  daeSmoothIf,
+  daeSmoothMax,
+  daeSmoothMin,
+  daeEventStateNew,
+  daeEvalZeroCrossings,
+  daeDetectZeroCrossings,
+  daeLocalizeEventTime,
+  daeEventBisect,
+} from "./event-relax";
+
+export {
+  SM_TIMING_WEAK,
+  SM_TIMING_IMMEDIATE,
+  SM_RESET_NONE,
+  SM_RESET_ON_TRANSITION,
+  StateMachine,
+  smNew,
+  smAddTransition,
+  smStep,
+  smStepEval,
+  smEmitWhenEqs,
+} from "./state-machine";
+
+export {
+  AdjointEngine,
+  daeAdjointNew,
+  daeAdjointReset,
+  daeAdjointStepExplicit,
+  daeAdjointStepImplicit,
+  daeAdjointSolveDae,
+} from "./adjoint";
+
+export {
+  PodModel,
+  daePodComputeBasis,
+  daePodProject,
+  daePodReconstruct,
+  daeGalerkinReduce,
+  daeKrylovArnoldi,
+  daePodBuildReduced,
+} from "./mor";
+
+export {
+  daeMolHeat1D,
+  daeMolHeat1DNeumann,
+  daeMolWave1D,
+  daeMolHeat2D,
+} from "./pde-mol";
+
+export {
+  FMI_VERSION_2_0,
+  FMI_VERSION_3_0,
+  daeEmitFmu2Xml,
+  daeEmitFmu3Xml,
+  daeEmitFmuCWrapper,
+} from "./fmu";
+
+export { daeEmitHilC23, daeEmitHilMir } from "./hil-codegen";

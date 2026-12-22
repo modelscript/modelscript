@@ -232,7 +232,7 @@ export function test_checksums_known_vectors(): i32 {
   // Compute bitwise reference on same input to verify table path matches
   let refCrc: u32 = 0xFFFFFFFF as u32;
   for (let i: isize = 0; i < rep.len; i += 1) {
-    refCrc = refCrc ^ (rep.data[i] as u32);
+    unsafe { refCrc = refCrc ^ (rep.data[i] as u32); }
     for (let b = 0; b < 8; b += 1) {
       if ((refCrc & (1 as u32)) != (0 as u32)) refCrc = (refCrc >> (1 as u32)) ^ (0xEDB88320 as u32);
       else refCrc = refCrc >> (1 as u32);
@@ -274,21 +274,23 @@ export function test_gzip_and_deflate_roundtrip(): i32 {
 
   // 4. Incompressible pseudo-random input (triggers stored-block fallback)
   let randLen: isize = 512;
-  let randData = alloc(randLen) as u8*;
-  let seed: u32 = 0x12345678 as u32;
-  for (let i: isize = 0; i < randLen; i += 1) {
-    seed = seed * (1664525 as u32) + (1013904223 as u32);
-    randData[i] = ((seed >> (24 as u32)) & (255 as u32)) as u8;
-  }
-  let randDef = deflateRaw(randData, randLen);
-  let randInf = inflateRaw(randDef.data, randDef.len) catch (e) { let _e = e; return 10; };
-  if (randInf.len != randLen) return 11;
-  if (!bytesEqual(randInf.data as usize, randData as usize, randLen as usize)) return 12;
+  unsafe {
+    let randData = alloc(randLen) as u8*;
+    let seed: u32 = 0x12345678 as u32;
+    for (let i: isize = 0; i < randLen; i += 1) {
+      seed = seed * (1664525 as u32) + (1013904223 as u32);
+      randData[i] = ((seed >> (24 as u32)) & (255 as u32)) as u8;
+    }
+    let randDef = deflateRaw(randData, randLen);
+    let randInf = inflateRaw(randDef.data, randDef.len) catch (e) { let _e = e; return 10; };
+    if (randInf.len != randLen) return 11;
+    if (!bytesEqual(randInf.data as usize, randData as usize, randLen as usize)) return 12;
 
-  let randGz = gzipCompress(randData, randLen);
-  let randGzOut = gzipDecompress(randGz.data, randGz.len) catch (e) { let _e = e; return 13; };
-  if (randGzOut.len != randLen) return 14;
-  if (!bytesEqual(randGzOut.data as usize, randData as usize, randLen as usize)) return 15;
+    let randGz = gzipCompress(randData, randLen);
+    let randGzOut = gzipDecompress(randGz.data, randGz.len) catch (e) { let _e = e; return 13; };
+    if (randGzOut.len != randLen) return 14;
+    if (!bytesEqual(randGzOut.data as usize, randData as usize, randLen as usize)) return 15;
+  }
 
   return 0;
 }
@@ -296,21 +298,24 @@ export function test_gzip_and_deflate_roundtrip(): i32 {
 export function test_inflate_dynamic_huffman_and_gzip_flags(): i32 {
   // Real zlib-produced RFC 1951 dynamic Huffman (BTYPE=2) stream.
   let dynBuf = new ByteBuffer(106);
-  let dyn: u8* = alloc(106) as u8*;
-  dyn[0] = 237u8; dyn[1] = 202u8; dyn[2] = 73u8; dyn[3] = 22u8; dyn[4] = 130u8; dyn[5] = 48u8; dyn[6] = 16u8; dyn[7] = 69u8;
-  dyn[8] = 209u8; dyn[9] = 185u8; dyn[10] = 171u8; dyn[11] = 248u8; dyn[12] = 238u8; dyn[13] = 192u8; dyn[14] = 22u8; dyn[15] = 97u8;
-  dyn[16] = 57u8; dyn[17] = 105u8; dyn[18] = 10u8; dyn[19] = 141u8; dyn[20] = 36u8; dyn[21] = 84u8; dyn[22] = 76u8; dyn[23] = 21u8;
-  dyn[24] = 216u8; dyn[25] = 172u8; dyn[26] = 94u8; dyn[27] = 14u8; dyn[28] = 139u8; dyn[29] = 96u8; dyn[30] = 32u8; dyn[31] = 14u8;
-  dyn[32] = 223u8; dyn[33] = 121u8; dyn[34] = 87u8; dyn[35] = 111u8; dyn[36] = 132u8; dyn[37] = 199u8; dyn[38] = 16u8; dyn[39] = 92u8;
-  dyn[40] = 7u8; dyn[41] = 91u8; dyn[42] = 248u8; dyn[43] = 217u8; dyn[44] = 163u8; dyn[45] = 229u8; dyn[46] = 23u8; dyn[47] = 238u8;
-  dyn[48] = 67u8; dyn[49] = 202u8; dyn[50] = 2u8; dyn[51] = 30u8; dyn[52] = 169u8; dyn[53] = 64u8; dyn[54] = 167u8; dyn[55] = 29u8;
-  dyn[56] = 205u8; dyn[57] = 231u8; dyn[58] = 13u8; dyn[59] = 207u8; dyn[60] = 215u8; dyn[61] = 237u8; dyn[62] = 92u8; dyn[63] = 127u8;
-  dyn[64] = 188u8; dyn[65] = 26u8; dyn[66] = 188u8; dyn[67] = 219u8; dyn[68] = 31u8; dyn[69] = 142u8; dyn[70] = 167u8; dyn[71] = 115u8;
-  dyn[72] = 117u8; dyn[73] = 169u8; dyn[74] = 27u8; dyn[75] = 99u8; dyn[76] = 157u8; dyn[77] = 167u8; dyn[78] = 118u8; dyn[79] = 233u8;
-  dyn[80] = 78u8; dyn[81] = 236u8; dyn[82] = 41u8; dyn[83] = 138u8; dyn[84] = 43u8; dyn[85] = 33u8; dyn[86] = 43u8; dyn[87] = 122u8;
-  dyn[88] = 163u8; dyn[89] = 97u8; dyn[90] = 36u8; dyn[91] = 136u8; dyn[92] = 250u8; dyn[93] = 24u8; dyn[94] = 44u8; dyn[95] = 28u8;
-  dyn[96] = 167u8; dyn[97] = 92u8; dyn[98] = 72u8; dyn[99] = 4u8; dyn[100] = 74u8; dyn[101] = 162u8; dyn[102] = 155u8; dyn[103] = 95u8;
-  dyn[104] = 113u8; dyn[105] = 95u8;
+  let dyn: u8*;
+  unsafe { dyn = alloc(106) as u8*; }
+  unsafe {
+    dyn[0] = 237u8; dyn[1] = 202u8; dyn[2] = 73u8; dyn[3] = 22u8; dyn[4] = 130u8; dyn[5] = 48u8; dyn[6] = 16u8; dyn[7] = 69u8;
+    dyn[8] = 209u8; dyn[9] = 185u8; dyn[10] = 171u8; dyn[11] = 248u8; dyn[12] = 238u8; dyn[13] = 192u8; dyn[14] = 22u8; dyn[15] = 97u8;
+    dyn[16] = 57u8; dyn[17] = 105u8; dyn[18] = 10u8; dyn[19] = 141u8; dyn[20] = 36u8; dyn[21] = 84u8; dyn[22] = 76u8; dyn[23] = 21u8;
+    dyn[24] = 216u8; dyn[25] = 172u8; dyn[26] = 94u8; dyn[27] = 14u8; dyn[28] = 139u8; dyn[29] = 96u8; dyn[30] = 32u8; dyn[31] = 14u8;
+    dyn[32] = 223u8; dyn[33] = 121u8; dyn[34] = 87u8; dyn[35] = 111u8; dyn[36] = 132u8; dyn[37] = 199u8; dyn[38] = 16u8; dyn[39] = 92u8;
+    dyn[40] = 7u8; dyn[41] = 91u8; dyn[42] = 248u8; dyn[43] = 217u8; dyn[44] = 163u8; dyn[45] = 229u8; dyn[46] = 23u8; dyn[47] = 238u8;
+    dyn[48] = 67u8; dyn[49] = 202u8; dyn[50] = 2u8; dyn[51] = 30u8; dyn[52] = 169u8; dyn[53] = 64u8; dyn[54] = 167u8; dyn[55] = 29u8;
+    dyn[56] = 205u8; dyn[57] = 231u8; dyn[58] = 13u8; dyn[59] = 207u8; dyn[60] = 215u8; dyn[61] = 237u8; dyn[62] = 92u8; dyn[63] = 127u8;
+    dyn[64] = 188u8; dyn[65] = 26u8; dyn[66] = 188u8; dyn[67] = 219u8; dyn[68] = 31u8; dyn[69] = 142u8; dyn[70] = 167u8; dyn[71] = 115u8;
+    dyn[72] = 117u8; dyn[73] = 169u8; dyn[74] = 27u8; dyn[75] = 99u8; dyn[76] = 157u8; dyn[77] = 167u8; dyn[78] = 118u8; dyn[79] = 233u8;
+    dyn[80] = 78u8; dyn[81] = 236u8; dyn[82] = 41u8; dyn[83] = 138u8; dyn[84] = 43u8; dyn[85] = 33u8; dyn[86] = 43u8; dyn[87] = 122u8;
+    dyn[88] = 163u8; dyn[89] = 97u8; dyn[90] = 36u8; dyn[91] = 136u8; dyn[92] = 250u8; dyn[93] = 24u8; dyn[94] = 44u8; dyn[95] = 28u8;
+    dyn[96] = 167u8; dyn[97] = 92u8; dyn[98] = 72u8; dyn[99] = 4u8; dyn[100] = 74u8; dyn[101] = 162u8; dyn[102] = 155u8; dyn[103] = 95u8;
+    dyn[104] = 113u8; dyn[105] = 95u8;
+  }
   dynBuf.writeBytes(dyn, 106);
 
   let expected = new ByteBuffer(1024);
@@ -323,15 +328,18 @@ export function test_inflate_dynamic_huffman_and_gzip_flags(): i32 {
   if (!bytesEqual(dynOut.data as usize, expected.data as usize, expected.len as usize)) return 3;
 
   // Real RFC 1952 gzip with FEXTRA + FNAME + FCOMMENT + FHCRC set.
-  let gz: u8* = alloc(61) as u8*;
-  gz[0] = 31u8; gz[1] = 139u8; gz[2] = 8u8; gz[3] = 30u8; gz[4] = 0u8; gz[5] = 0u8; gz[6] = 0u8; gz[7] = 0u8;
-  gz[8] = 0u8; gz[9] = 255u8; gz[10] = 4u8; gz[11] = 0u8; gz[12] = 65u8; gz[13] = 66u8; gz[14] = 67u8; gz[15] = 68u8;
-  gz[16] = 116u8; gz[17] = 101u8; gz[18] = 115u8; gz[19] = 116u8; gz[20] = 46u8; gz[21] = 116u8; gz[22] = 120u8; gz[23] = 116u8;
-  gz[24] = 0u8; gz[25] = 97u8; gz[26] = 32u8; gz[27] = 110u8; gz[28] = 111u8; gz[29] = 116u8; gz[30] = 101u8; gz[31] = 0u8;
-  gz[32] = 81u8; gz[33] = 43u8; gz[34] = 203u8; gz[35] = 72u8; gz[36] = 205u8; gz[37] = 201u8; gz[38] = 201u8; gz[39] = 87u8;
-  gz[40] = 72u8; gz[41] = 175u8; gz[42] = 202u8; gz[43] = 44u8; gz[44] = 80u8; gz[45] = 72u8; gz[46] = 203u8; gz[47] = 73u8;
-  gz[48] = 76u8; gz[49] = 47u8; gz[50] = 86u8; gz[51] = 4u8; gz[52] = 0u8; gz[53] = 150u8; gz[54] = 151u8; gz[55] = 236u8;
-  gz[56] = 128u8; gz[57] = 17u8; gz[58] = 0u8; gz[59] = 0u8; gz[60] = 0u8;
+  let gz: u8*;
+  unsafe { gz = alloc(61) as u8*; }
+  unsafe {
+    gz[0] = 31u8; gz[1] = 139u8; gz[2] = 8u8; gz[3] = 30u8; gz[4] = 0u8; gz[5] = 0u8; gz[6] = 0u8; gz[7] = 0u8;
+    gz[8] = 0u8; gz[9] = 255u8; gz[10] = 4u8; gz[11] = 0u8; gz[12] = 65u8; gz[13] = 66u8; gz[14] = 67u8; gz[15] = 68u8;
+    gz[16] = 116u8; gz[17] = 101u8; gz[18] = 115u8; gz[19] = 116u8; gz[20] = 46u8; gz[21] = 116u8; gz[22] = 120u8; gz[23] = 116u8;
+    gz[24] = 0u8; gz[25] = 97u8; gz[26] = 32u8; gz[27] = 110u8; gz[28] = 111u8; gz[29] = 116u8; gz[30] = 101u8; gz[31] = 0u8;
+    gz[32] = 81u8; gz[33] = 43u8; gz[34] = 203u8; gz[35] = 72u8; gz[36] = 205u8; gz[37] = 201u8; gz[38] = 201u8; gz[39] = 87u8;
+    gz[40] = 72u8; gz[41] = 175u8; gz[42] = 202u8; gz[43] = 44u8; gz[44] = 80u8; gz[45] = 72u8; gz[46] = 203u8; gz[47] = 73u8;
+    gz[48] = 76u8; gz[49] = 47u8; gz[50] = 86u8; gz[51] = 4u8; gz[52] = 0u8; gz[53] = 150u8; gz[54] = 151u8; gz[55] = 236u8;
+    gz[56] = 128u8; gz[57] = 17u8; gz[58] = 0u8; gz[59] = 0u8; gz[60] = 0u8;
+  }
 
   let flagOut = gzipDecompress(gz, 61) catch (e) { let _e = e; return 4; };
   if (!flagOut.toView().equals(sv("hello gzip flags!" as u8*))) return 5;
@@ -339,14 +347,14 @@ export function test_inflate_dynamic_huffman_and_gzip_flags(): i32 {
   // Error cases: bad magic, bad CRC, truncated stream
   let badMagic = new ByteBuffer(61);
   badMagic.writeBytes(gz, 61);
-  badMagic.data[0] = 0x1Eu8;
+  unsafe { badMagic.data[0] = 0x1Eu8; }
   let caughtMagic = false;
   gzipDecompress(badMagic.data, badMagic.len) catch (e) { caughtMagic = e.kind == ErrorKind.InvalidInput; };
   if (!caughtMagic) return 6;
 
   let badCrc = new ByteBuffer(61);
   badCrc.writeBytes(gz, 61);
-  badCrc.data[53] = badCrc.data[53] ^ 1u8;
+  unsafe { badCrc.data[53] = badCrc.data[53] ^ 1u8; }
   let caughtCrc = false;
   gzipDecompress(badCrc.data, badCrc.len) catch (e) { caughtCrc = e.kind == ErrorKind.InvalidInput; };
   if (!caughtCrc) return 7;

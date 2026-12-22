@@ -87,62 +87,64 @@ export function test_binary_heap_i64_min_and_max(): i32 {
   if (minH.peek() != null || minH.pop() != null) return 2;
 
   // Push unsorted values (forces reserve/growth beyond initial min cap 8).
-  let values = alloc(12 * 8) as i64*;
-  values[0] = 42; values[1] = -7; values[2] = 19; values[3] = 0;
-  values[4] = 100; values[5] = 3; values[6] = -25; values[7] = 19;
-  values[8] = 8; values[9] = 1; values[10] = 77; values[11] = 12;
-  for (let i: isize = 0; i < 12; i += 1) {
-    minH.push(values[i]);
+  unsafe {
+    let values = alloc(12 * 8) as i64*;
+    values[0] = 42; values[1] = -7; values[2] = 19; values[3] = 0;
+    values[4] = 100; values[5] = 3; values[6] = -25; values[7] = 19;
+    values[8] = 8; values[9] = 1; values[10] = 77; values[11] = 12;
+    for (let i: isize = 0; i < 12; i += 1) {
+      minH.push(values[i]);
+    }
+    if (minH.isEmpty() || minH.size() != 12) return 3;
+    if (minH.peek() != -25) return 4;
+
+    // pushPop with smaller value returns the new value without modifying the heap.
+    let pp1 = minH.pushPop(-100);
+    if (pp1 != -100 || minH.size() != 12 || minH.peek() != -25) return 5;
+    // pushPop with equal value returns the value and keeps heap size.
+    let ppEq = minH.pushPop(-25);
+    if (ppEq != -25 || minH.size() != 12 || minH.peek() != -25) return 6;
+    // pushPop with larger value pops -25 and inserts 5.
+    let pp2 = minH.pushPop(5);
+    if (pp2 != -25 || minH.size() != 12 || minH.peek() != -7) return 7;
+
+    // Pop all 12 items and verify strictly non-decreasing order.
+    let expectedMin = alloc(12 * 8) as i64*;
+    expectedMin[0] = -7; expectedMin[1] = 0; expectedMin[2] = 1; expectedMin[3] = 3;
+    expectedMin[4] = 5; expectedMin[5] = 8; expectedMin[6] = 12; expectedMin[7] = 19;
+    expectedMin[8] = 19; expectedMin[9] = 42; expectedMin[10] = 77; expectedMin[11] = 100;
+    for (let i: isize = 0; i < 12; i += 1) {
+      let p = minH.pop();
+      if (p == null || p != expectedMin[i]) return 10 + (i as i32);
+    }
+    if (!minH.isEmpty() || minH.pop() != null) return 25;
+
+    // pushPop on empty heap simply returns val and stays empty.
+    if (minH.pushPop(999) != 999 || !minH.isEmpty()) return 26;
+
+    // Max-heap via inverted comparator + heapifyFrom (Floyd bottom-up).
+    let maxH = new BinaryHeap<i64>(2, cmpMaxI64);
+    maxH.heapifyFrom(values, 12);
+    if (maxH.size() != 12 || maxH.peek() != 100) return 27;
+    let prev = maxH.pop();
+    if (prev == null || prev != 100) return 28;
+    let count: isize = 1;
+    while (!maxH.isEmpty()) {
+      let cur = maxH.pop();
+      if (cur == null || cur > prev) return 29;
+      prev = cur;
+      count += 1;
+    }
+    if (count != 12 || prev != -25) return 30;
+
+    // Clear and heapifyFrom empty count.
+    maxH.push(11);
+    maxH.clear();
+    if (!maxH.isEmpty() || maxH.size() != 0) return 31;
+    maxH.push(22);
+    maxH.heapifyFrom(values, 0);
+    if (!maxH.isEmpty() || maxH.size() != 0) return 32;
   }
-  if (minH.isEmpty() || minH.size() != 12) return 3;
-  if (minH.peek() != -25) return 4;
-
-  // pushPop with smaller value returns the new value without modifying the heap.
-  let pp1 = minH.pushPop(-100);
-  if (pp1 != -100 || minH.size() != 12 || minH.peek() != -25) return 5;
-  // pushPop with equal value returns the value and keeps heap size.
-  let ppEq = minH.pushPop(-25);
-  if (ppEq != -25 || minH.size() != 12 || minH.peek() != -25) return 6;
-  // pushPop with larger value pops -25 and inserts 5.
-  let pp2 = minH.pushPop(5);
-  if (pp2 != -25 || minH.size() != 12 || minH.peek() != -7) return 7;
-
-  // Pop all 12 items and verify strictly non-decreasing order.
-  let expectedMin = alloc(12 * 8) as i64*;
-  expectedMin[0] = -7; expectedMin[1] = 0; expectedMin[2] = 1; expectedMin[3] = 3;
-  expectedMin[4] = 5; expectedMin[5] = 8; expectedMin[6] = 12; expectedMin[7] = 19;
-  expectedMin[8] = 19; expectedMin[9] = 42; expectedMin[10] = 77; expectedMin[11] = 100;
-  for (let i: isize = 0; i < 12; i += 1) {
-    let p = minH.pop();
-    if (p == null || p != expectedMin[i]) return 10 + (i as i32);
-  }
-  if (!minH.isEmpty() || minH.pop() != null) return 25;
-
-  // pushPop on empty heap simply returns val and stays empty.
-  if (minH.pushPop(999) != 999 || !minH.isEmpty()) return 26;
-
-  // Max-heap via inverted comparator + heapifyFrom (Floyd bottom-up).
-  let maxH = new BinaryHeap<i64>(2, cmpMaxI64);
-  maxH.heapifyFrom(values, 12);
-  if (maxH.size() != 12 || maxH.peek() != 100) return 27;
-  let prev = maxH.pop();
-  if (prev == null || prev != 100) return 28;
-  let count: isize = 1;
-  while (!maxH.isEmpty()) {
-    let cur = maxH.pop();
-    if (cur == null || cur > prev) return 29;
-    prev = cur;
-    count += 1;
-  }
-  if (count != 12 || prev != -25) return 30;
-
-  // Clear and heapifyFrom empty count.
-  maxH.push(11);
-  maxH.clear();
-  if (!maxH.isEmpty() || maxH.size() != 0) return 31;
-  maxH.push(22);
-  maxH.heapifyFrom(values, 0);
-  if (!maxH.isEmpty() || maxH.size() != 0) return 32;
   return 0;
 }
 

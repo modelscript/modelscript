@@ -58,7 +58,7 @@ export function test_json_barrel_and_wrappers(): i32 {
   let t2 = reader.nextToken() catch (e) { let _e = e; return 11; };
   if (t2.kind != JsonTokenKind.String) return 12;
   let decoded = unescapeJsonString(t2.text) catch (e) { let _e = e; return 13; };
-  if (decoded.len != 3 || decoded.data[1] != 10u8) return 14;
+  unsafe { if (decoded.len != 3 || decoded.data[1] != 10u8) return 14; }
 
   // JsonPath static wrapper methods + free function re-export
   let qv = JsonPath.queryFirst(doc, sv("$.active" as u8*)) catch (e) { let _e = e; return 15; };
@@ -219,7 +219,7 @@ export function test_ini_document(): i32 {
   if (dk1.len != 1) return 300 + (dk1.len as i32);
   let kstr = dk1.get(0);
   if (kstr.len != 1) return 310 + (kstr.len as i32);
-  if ((kstr.data[0] as i32) != 107) return 320 + (kstr.data[0] as i32);
+  unsafe { if ((kstr.data[0] as i32) != 107) return 320 + (kstr.data[0] as i32); }
   if (!d1.has(sv("" as u8*), kstr)) return 399;
   if (!d1.has(sv("" as u8*), sv("k" as u8*))) return 194;
   let d2 = parseIni(sv("[server]\nhost = 127.0.0.1\n" as u8*)) catch (e) { let _e = e; return 195; };
@@ -251,7 +251,9 @@ export function test_ini_document(): i32 {
   if (port == null || !port.equals(sv("8080" as u8*))) return 4;
 
   let greeting = doc.get(sv("server" as u8*), sv("greeting" as u8*));
-  if (greeting == null || greeting.len != 12 || greeting.data[5] != 10u8 || greeting.data[6] != 35u8) return 5;
+  unsafe {
+    if (greeting == null || greeting.len != 12 || greeting.data[5] != 10u8 || greeting.data[6] != 35u8) return 5;
+  }
 
   let lit = doc.get(sv("server" as u8*), sv("literal" as u8*));
   if (lit == null || !lit.equals(sv("a;b#c" as u8*))) return 6;
@@ -330,7 +332,7 @@ export function test_toml_document(): i32 {
   if (tbls4.len != 2) return 500 + (tbls4.len as i32);
   let t1name = tbls4.get(1);
   if (!t1name.equals(sv("server.tls" as u8*))) {
-    return 600 + (t1name.data[8] as i32);
+    unsafe { return 600 + (t1name.data[8] as i32); }
   }
   if (!td4.has(sv("server.tls" as u8*), sv("strict" as u8*))) return 550;
   if (td4.getBool(sv("server.tls" as u8*), sv("strict" as u8*)) == null) return 101;

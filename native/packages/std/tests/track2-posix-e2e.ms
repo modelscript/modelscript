@@ -54,20 +54,28 @@ function readArg(index: i32): String {
 function spawnShellExit(script: String): i32 {
   let sh: String = "/bin/sh";
   let dashC: String = "-c";
-  let slots = alloc(24) as u32*;
-  slots[0] = (sh.data as usize) as u32;
-  slots[1] = sh.len as u32;
-  slots[2] = (dashC.data as usize) as u32;
-  slots[3] = dashC.len as u32;
-  slots[4] = (script.data as usize) as u32;
-  slots[5] = script.len as u32;
+  let slots: u32* = null;
+  unsafe {
+    slots = alloc(24) as u32*;
+    slots[0] = (sh.data as usize) as u32;
+    slots[1] = sh.len as u32;
+    slots[2] = (dashC.data as usize) as u32;
+    slots[3] = dashC.len as u32;
+    slots[4] = (script.data as usize) as u32;
+    slots[5] = script.len as u32;
+  }
   let pid = spawnProcess(sh.data as usize, sh.len as usize, slots as usize, 3);
   if (pid <= 0) return -1000 + pid;
-  let statusPtr = alloc(4) as i32*;
-  statusPtr[0] = -1;
+  let statusPtr: i32* = null;
+  unsafe {
+    statusPtr = alloc(4) as i32*;
+    statusPtr[0] = -1;
+  }
   let waited = waitProcess(pid, statusPtr as usize);
   if (waited != pid) return -2000 + waited;
-  return statusPtr[0];
+  let status: i32 = 0;
+  unsafe { status = statusPtr[0]; }
+  return status;
 }
 
 function hasEnvEntry(expected: String): bool {
@@ -101,7 +109,8 @@ class HttpServerState {
 
 function readFullHttpRequest(conn: TcpStream): String {
   let reqBuf = new ByteBuffer(1024);
-  let chunk = alloc(1024) as u8*;
+  let chunk: u8* = null;
+  unsafe { chunk = alloc(1024) as u8*; }
   let headerSep: String = "\r\n\r\n";
   let clKey: String = "Content-Length:";
   let headerEnd: isize = -1;
@@ -140,7 +149,9 @@ function readFullHttpRequest(conn: TcpStream): String {
 function writeAll(conn: TcpStream, data: String): bool {
   let sent: isize = 0;
   while (sent < data.len) {
-    let n = conn.write(((data.data as usize) + (sent as usize)) as u8*, (data.len - sent) as usize) catch (e) {
+    let ptr: u8* = null;
+    unsafe { ptr = ((data.data as usize) + (sent as usize)) as u8*; }
+    let n = conn.write(ptr, (data.len - sent) as usize) catch (e) {
       let _ek = e.kind;
       return false;
     };
@@ -161,7 +172,8 @@ function signalDone(st: HttpServerState): void {
 }
 
 function httpServerWorker(arg: usize): void {
-  let st = arg as HttpServerState;
+  let st: HttpServerState;
+  unsafe { st = arg as HttpServerState; }
   let listener = TcpListener.bind(SocketAddress.loopback(st.port)) catch (e) {
     st.err.store(50 + e.kind);
     signalReady(st);
@@ -283,8 +295,12 @@ export function main(): i32 {
     let off = 0;
     while (off + 24 <= nread) {
       let base = dirBuf + (off as usize);
-      let nextCookie = (base as i64*)[0];
-      let nameLen = ((base + 16) as u32*)[0] as i32;
+      let nextCookie: i64 = 0 as i64;
+      let nameLen: i32 = 0;
+      unsafe {
+        nextCookie = (base as i64*)[0];
+        nameLen = ((base + 16) as u32*)[0] as i32;
+      }
       if (off + 24 + nameLen > nread) break;
       let name = String.new(base + 24, nameLen as isize);
       if (name.equals("alpha.txt")) sawAlpha = true;

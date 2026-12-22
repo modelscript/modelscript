@@ -59,16 +59,18 @@ function mockSpawnIo(
   gLastCwdLen = cwdLen;
   gLastOutLen = outLen;
   gLastErrLen = errLen;
-  gLastCwdFirstByte = (cwdPtr as u8*)[0] if (cwdPtr != 0 && cwdLen > 0) else 0u8;
-  gLastOutFirstByte = (outPtr as u8*)[0] if (outPtr != 0 && outLen > 0) else 0u8;
-  gLastErrFirstByte = (errPtr as u8*)[0] if (errPtr != 0 && errLen > 0) else 0u8;
+  unsafe {
+    gLastCwdFirstByte = (cwdPtr as u8*)[0] if (cwdPtr != 0 && cwdLen > 0) else 0u8;
+    gLastOutFirstByte = (outPtr as u8*)[0] if (outPtr != 0 && outLen > 0) else 0u8;
+    gLastErrFirstByte = (errPtr as u8*)[0] if (errPtr != 0 && errLen > 0) else 0u8;
+  }
   return gMockNextPid;
 }
 
 function mockWaitIo(pid: i32, outStatusPtr: usize): i32 {
   gMockWaitPidSeen = pid;
   if (gMockWaitReturn < 0) return gMockWaitReturn;
-  (outStatusPtr as i32*)[0] = gMockExitCode;
+  unsafe { (outStatusPtr as i32*)[0] = gMockExitCode; }
   return pid;
 }
 
@@ -201,7 +203,8 @@ class ThreadWorkState {
 }
 
 function sampleThreadWorker(arg: usize): void {
-  let st = arg as ThreadWorkState;
+  let st: ThreadWorkState;
+  unsafe { st = arg as ThreadWorkState; }
   st.seenTid.store(Thread.currentId());
   st.done.store(42);
 }
@@ -248,7 +251,8 @@ class PoolAtomicState {
 }
 
 function addTenAtomic(ctx: usize): void {
-  let st = ctx as PoolAtomicState;
+  let st: PoolAtomicState;
+  unsafe { st = ctx as PoolAtomicState; }
   st.sum.fetchAdd(10);
   st.count.fetchAdd(1);
 }

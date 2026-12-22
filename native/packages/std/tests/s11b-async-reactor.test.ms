@@ -35,7 +35,8 @@ class LogTask {
 }
 
 function pollLogTask(ctx: usize): bool {
-  let t = ctx as LogTask;
+  let t: LogTask;
+  unsafe { t = ctx as LogTask; }
   t.polls += 1;
   t.log.push(t.tag);
   return t.doneFlag;
@@ -52,7 +53,8 @@ class CountdownTask {
 }
 
 function pollCountdownTask(ctx: usize): bool {
-  let t = ctx as CountdownTask;
+  let t: CountdownTask;
+  unsafe { t = ctx as CountdownTask; }
   t.polls += 1;
   t.remaining -= 1;
   return t.remaining <= 0;

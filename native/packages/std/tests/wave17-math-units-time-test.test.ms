@@ -106,15 +106,17 @@ export function test_wave17_sos_filter_class(): i32 {
   if (assertNearF64(lp.freqResponseMag(fc, sr), 1.0 / sqrt(2.0), 1e-10) != 0) return 3;
   if (assertTrue(lp.freqResponseMag(0.5 * sr, sr) < 1e-10) != 0) return 4;
 
-  let inBuf = alloc(8 * 8) as f64*;
-  let outBuf = alloc(8 * 8) as f64*;
-  for (let i: isize = 0; i < 8; i += 1) {
-    inBuf[i] = 1.0 if i == 0 else 0.0;
+  unsafe {
+    let inBuf = alloc(8 * 8) as f64*;
+    let outBuf = alloc(8 * 8) as f64*;
+    for (let i: isize = 0; i < 8; i += 1) {
+      inBuf[i] = 1.0 if i == 0 else 0.0;
+    }
+    let y0 = lp.processSample(1.0);
+    lp.reset();
+    lp.processBlock(inBuf, outBuf, 8);
+    if (assertNearF64(outBuf[0], y0, 1e-12) != 0) return 5;
   }
-  let y0 = lp.processSample(1.0);
-  lp.reset();
-  lp.processBlock(inBuf, outBuf, 8);
-  if (assertNearF64(outBuf[0], y0, 1e-12) != 0) return 5;
 
   let hp = SosFilter.butterworthHighPass(4, sr, fc);
   if (assertTrue(hp.freqResponseMag(0.0, sr) < 1e-10) != 0) return 6;
@@ -151,56 +153,60 @@ export function test_wave17_matrix_class(): i32 {
   if (assertNearF64(z.get(1, 2), 7.5, 1e-12) != 0) return 4;
   if (assertTrue(isNaN(z.det())) != 0) return 5;
 
-  let aRaw = alloc(4 * 8) as f64*;
-  aRaw[0] = 4.0;
-  aRaw[1] = 2.0;
-  aRaw[2] = 2.0;
-  aRaw[3] = 5.0;
-  let a = Matrix.fromArray(2, 2, aRaw);
-  if (assertNearF64(a.det(), 16.0, 1e-12) != 0) return 6;
+  unsafe {
+    let aRaw = alloc(4 * 8) as f64*;
+    aRaw[0] = 4.0;
+    aRaw[1] = 2.0;
+    aRaw[2] = 2.0;
+    aRaw[3] = 5.0;
+    let a = Matrix.fromArray(2, 2, aRaw);
+    if (assertNearF64(a.det(), 16.0, 1e-12) != 0) return 6;
 
-  let aInv = a.inv();
-  if (aInv == null) return 7;
-  let prod = a.mul(aInv);
-  if (prod == null) return 8;
-  if (assertNearF64(prod.get(0, 0), 1.0, 1e-12) != 0) return 9;
-  if (assertNearF64(prod.get(0, 1), 0.0, 1e-12) != 0) return 10;
-  if (assertNearF64(prod.get(1, 1), 1.0, 1e-12) != 0) return 11;
+    let aInv = a.inv();
+    if (aInv == null) return 7;
+    let prod = a.mul(aInv);
+    if (prod == null) return 8;
+    if (assertNearF64(prod.get(0, 0), 1.0, 1e-12) != 0) return 9;
+    if (assertNearF64(prod.get(0, 1), 0.0, 1e-12) != 0) return 10;
+    if (assertNearF64(prod.get(1, 1), 1.0, 1e-12) != 0) return 11;
 
-  let l = a.cholesky();
-  if (l == null) return 12;
-  if (assertNearF64(l.get(0, 0), 2.0, 1e-12) != 0) return 13;
-  if (assertNearF64(l.get(1, 0), 1.0, 1e-12) != 0) return 14;
-  if (assertNearF64(l.get(1, 1), 2.0, 1e-12) != 0) return 15;
-  if (assertNearF64(l.get(0, 1), 0.0, 1e-12) != 0) return 16;
+    let l = a.cholesky();
+    if (l == null) return 12;
+    if (assertNearF64(l.get(0, 0), 2.0, 1e-12) != 0) return 13;
+    if (assertNearF64(l.get(1, 0), 1.0, 1e-12) != 0) return 14;
+    if (assertNearF64(l.get(1, 1), 2.0, 1e-12) != 0) return 15;
+    if (assertNearF64(l.get(0, 1), 0.0, 1e-12) != 0) return 16;
 
-  // Solve [[4, 2], [2, 5]] * x = [8, 13] => x = [0.875, 2.25]
-  let bRaw = alloc(2 * 8) as f64*;
-  bRaw[0] = 8.0;
-  bRaw[1] = 13.0;
-  let b = Matrix.fromArray(2, 1, bRaw);
-  let x = a.solve(b);
-  if (x == null) return 17;
-  if (assertNearF64(x.get(0, 0), 0.875, 1e-12) != 0) return 18;
-  if (assertNearF64(x.get(1, 0), 2.25, 1e-12) != 0) return 19;
+    // Solve [[4, 2], [2, 5]] * x = [8, 13] => x = [0.875, 2.25]
+    let bRaw = alloc(2 * 8) as f64*;
+    bRaw[0] = 8.0;
+    bRaw[1] = 13.0;
+    let b = Matrix.fromArray(2, 1, bRaw);
+    let x = a.solve(b);
+    if (x == null) return 17;
+    if (assertNearF64(x.get(0, 0), 0.875, 1e-12) != 0) return 18;
+    if (assertNearF64(x.get(1, 0), 2.25, 1e-12) != 0) return 19;
 
-  // Pseudoinverse of 2x2 invertible equals inverse.
-  let ap = a.pinv();
-  if (ap == null) return 20;
-  if (assertNearF64(ap.get(0, 0), aInv.get(0, 0), 1e-11) != 0) return 21;
-  if (assertNearF64(ap.get(1, 1), aInv.get(1, 1), 1e-11) != 0) return 22;
+    // Pseudoinverse of 2x2 invertible equals inverse.
+    let ap = a.pinv();
+    if (ap == null) return 20;
+    if (assertNearF64(ap.get(0, 0), aInv.get(0, 0), 1e-11) != 0) return 21;
+    if (assertNearF64(ap.get(1, 1), aInv.get(1, 1), 1e-11) != 0) return 22;
+  }
 
   // Wide matrix pinv: (1x2) [3, 4] -> pinv is [3/25, 4/25]^T
-  let wRaw = alloc(2 * 8) as f64*;
-  wRaw[0] = 3.0;
-  wRaw[1] = 4.0;
-  let w = Matrix.fromArray(1, 2, wRaw);
-  let wp = w.pinv();
-  if (wp == null) return 23;
-  if (assertEqual(wp.rows, 2 as isize) != 0) return 24;
-  if (assertEqual(wp.cols, 1 as isize) != 0) return 25;
-  if (assertNearF64(wp.get(0, 0), 0.12, 1e-11) != 0) return 26;
-  if (assertNearF64(wp.get(1, 0), 0.16, 1e-11) != 0) return 27;
+  unsafe {
+    let wRaw = alloc(2 * 8) as f64*;
+    wRaw[0] = 3.0;
+    wRaw[1] = 4.0;
+    let w = Matrix.fromArray(1, 2, wRaw);
+    let wp = w.pinv();
+    if (wp == null) return 23;
+    if (assertEqual(wp.rows, 2 as isize) != 0) return 24;
+    if (assertEqual(wp.cols, 1 as isize) != 0) return 25;
+    if (assertNearF64(wp.get(0, 0), 0.12, 1e-11) != 0) return 26;
+    if (assertNearF64(wp.get(1, 0), 0.16, 1e-11) != 0) return 27;
+  }
 
   return 0;
 }

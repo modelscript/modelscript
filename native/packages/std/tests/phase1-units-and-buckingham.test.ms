@@ -61,16 +61,18 @@ export function test_std_units_buckingham_pi(): i32 {
   let uMs = unitLookup(sMs.data as usize, sMs.len as i32);
 
   // 3 quantities (m, s, m/s) spanning 2 dimensions (L, T) => 1 dimensionless Pi group: (m/s) * s / m.
-  let ptrs = alloc(3 * 8) as usize*;
-  ptrs[0] = uM;
-  ptrs[1] = uS;
-  ptrs[2] = uMs;
-  let out = alloc(9 * 8) as f64*;
-  let nPi = buckinghamPiGroups(ptrs, 3, out);
-  if (nPi != 1) return 1;
-  // Row 0: [-1, 1, 1]
-  if (!approx(out[0], -1.0, 1.0e-9)) return 2;
-  if (!approx(out[1], 1.0, 1.0e-9)) return 3;
-  if (!approx(out[2], 1.0, 1.0e-9)) return 4;
+  unsafe {
+    let ptrs = alloc(3 * 8) as usize*;
+    ptrs[0] = uM;
+    ptrs[1] = uS;
+    ptrs[2] = uMs;
+    let out = alloc(9 * 8) as f64*;
+    let nPi = buckinghamPiGroups(ptrs, 3, out);
+    if (nPi != 1) return 1;
+    // Row 0: [-1, 1, 1]
+    if (!approx(out[0], -1.0, 1.0e-9)) return 2;
+    if (!approx(out[1], 1.0, 1.0e-9)) return 3;
+    if (!approx(out[2], 1.0, 1.0e-9)) return 4;
+  }
   return 0;
 }

@@ -20,16 +20,20 @@ export function test_generic_num(): i32 {
 export function test_core_mem_and_arena(): i32 {
   arenaInit(16);
   let mark: usize = arenaMark();
-  let a: u8* = alloc(16) as u8*;
-  let b: u8* = alloc(16) as u8*;
+  let a: u8*;
+  unsafe { a = alloc(16) as u8*; }
+  let b: u8*;
+  unsafe { b = alloc(16) as u8*; }
   zeroBytes(a as usize, 16);
-  a[0] = 0x5au8;
-  a[15] = 0xa5u8;
+  unsafe {
+    a[0] = 0x5au8;
+    a[15] = 0xa5u8;
+  }
   copyBytes(b as usize, a as usize, 16);
   if (assertTrue(bytesEqual(a as usize, b as usize, 16)) != 0) return 1;
   // Overlap-safe move (shift right by 2)
   moveBytes((a as usize) + 2, a as usize, 4);
-  if (assertEqual(a[2] as i32, 0x5a) != 0) return 2;
+  unsafe { if (assertEqual(a[2] as i32, 0x5a) != 0) return 2; }
   arenaReset(mark);
   return 0;
 }

@@ -39,7 +39,7 @@ export function test_buf_methods_and_option(): i32 {
   writeToBuffer(bin, 0x12345678);
   writeToBuffer(bin, 2.5);
   if (assertEqual(bin.len, 12) != 0) return 9;
-  if (assertEqual((bin.data as i32*)[0], 0x12345678) != 0) return 10;
+  unsafe { if (assertEqual((bin.data as i32*)[0], 0x12345678) != 0) return 10; }
 
   let s: i32? = 99;
   let n: i32? = null;
@@ -95,10 +95,12 @@ export function test_byte_buffer_scratch_and_formatting(): i32 {
   let poison = scratchAlloc(64);
   fillBytes(poison, 0xAAu8, 64);
   if (assertEqual(sb.len, 20 as isize) != 0) return 1;
-  if (assertEqual((sb.data as f64*)[0], 2.5) != 0) return 2;
-  if (assertEqual((((sb.data as usize) + 8) as f32*)[0] as f64, 1.5) != 0) return 3;
-  if (assertEqual((((sb.data as usize) + 12) as i32*)[0], 0x12345678) != 0) return 4;
-  if (assertEqual((((sb.data as usize) + 16) as i32*)[0], 0x55667788) != 0) return 14;
+  unsafe {
+    if (assertEqual((sb.data as f64*)[0], 2.5) != 0) return 2;
+    if (assertEqual((((sb.data as usize) + 8) as f32*)[0] as f64, 1.5) != 0) return 3;
+    if (assertEqual((((sb.data as usize) + 12) as i32*)[0], 0x12345678) != 0) return 4;
+    if (assertEqual((((sb.data as usize) + 16) as i32*)[0], 0x55667788) != 0) return 14;
+  }
   scratchReset(mark);
 
   let hex0 = new ByteBuffer(8);

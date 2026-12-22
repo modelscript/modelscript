@@ -146,30 +146,32 @@ function runStatsOddKernel(x: f64*, y: f64*, negY: f64*): i32 {
 
 export function test_stats_simd_no_alloc(): i32 {
   arenaInit(4);
-  let xEven = alloc(6 * 8) as f64*;
-  let yEven = alloc(6 * 8) as f64*;
-  for (let i: isize = 0; i < 6; i += 1) {
-    let v = (i + 1) as f64;
-    xEven[i] = v;
-    yEven[i] = 2.0 * v + 1.0;
-  }
+  unsafe {
+    let xEven = alloc(6 * 8) as f64*;
+    let yEven = alloc(6 * 8) as f64*;
+    for (let i: isize = 0; i < 6; i += 1) {
+      let v = (i + 1) as f64;
+      xEven[i] = v;
+      yEven[i] = 2.0 * v + 1.0;
+    }
 
-  let xOdd = alloc(5 * 8) as f64*;
-  let yOdd = alloc(5 * 8) as f64*;
-  let negY = alloc(5 * 8) as f64*;
-  xOdd[0] = -1.0; xOdd[1] = 3.0; xOdd[2] = -5.0; xOdd[3] = 7.0; xOdd[4] = 2.0;
-  yOdd[0] = 1.0; yOdd[1] = 2.0; yOdd[2] = 1.0; yOdd[3] = 2.0; yOdd[4] = 1.0;
-  for (let i: isize = 0; i < 5; i += 1) {
-    negY[i] = -3.0 * xOdd[i] + 4.0;
-  }
+    let xOdd = alloc(5 * 8) as f64*;
+    let yOdd = alloc(5 * 8) as f64*;
+    let negY = alloc(5 * 8) as f64*;
+    xOdd[0] = -1.0; xOdd[1] = 3.0; xOdd[2] = -5.0; xOdd[3] = 7.0; xOdd[4] = 2.0;
+    yOdd[0] = 1.0; yOdd[1] = 2.0; yOdd[2] = 1.0; yOdd[3] = 2.0; yOdd[4] = 1.0;
+    for (let i: isize = 0; i < 5; i += 1) {
+      negY[i] = -3.0 * xOdd[i] + 4.0;
+    }
 
-  let m0 = arenaAllocatedBytes();
-  let rc1 = runStatsEvenKernel(xEven, yEven);
-  let rc2 = runStatsOddKernel(xOdd, yOdd, negY);
-  let m1 = arenaAllocatedBytes();
-  if (rc1 != 0) return rc1;
-  if (rc2 != 0) return rc2;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc1 = runStatsEvenKernel(xEven, yEven);
+    let rc2 = runStatsOddKernel(xOdd, yOdd, negY);
+    let m1 = arenaAllocatedBytes();
+    if (rc1 != 0) return rc1;
+    if (rc2 != 0) return rc2;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }
 
@@ -192,53 +194,61 @@ function runFftKernels(
 
   // 1) Impulse [1, 0, 0, ...] -> flat spectrum mag = 1.0 everywhere.
   for (let i: isize = 0; i < n; i += 1) {
-    re[i] = 1.0 if i == 0 else 0.0;
-    im[i] = 0.0;
+    unsafe {
+      re[i] = 1.0 if i == 0 else 0.0;
+      im[i] = 0.0;
+    }
   }
   if (!fftInPlace(re, im, n)) return 6;
   magnitudeSpectrum(re, im, mag, n);
   for (let i: isize = 0; i < n; i += 1) {
-    if (absF64(mag[i] - 1.0) > 1e-10) return 7;
+    unsafe { if (absF64(mag[i] - 1.0) > 1e-10) return 7; }
   }
 
   // 2) DC constant signal [3.5, 3.5, ...] -> bin 0 = 3.5 * n, others = 0.
   for (let i: isize = 0; i < n; i += 1) {
-    re[i] = 3.5;
-    im[i] = 0.0;
+    unsafe {
+      re[i] = 3.5;
+      im[i] = 0.0;
+    }
   }
   if (!fftInPlace(re, im, n)) return 8;
   magnitudeSpectrum(re, im, mag, n);
-  if (absF64(mag[0] - 3.5 * (n as f64)) > 1e-10) return 9;
+  unsafe { if (absF64(mag[0] - 3.5 * (n as f64)) > 1e-10) return 9; }
   for (let i: isize = 1; i < n; i += 1) {
-    if (mag[i] > 1e-10) return 10;
+    unsafe { if (mag[i] > 1e-10) return 10; }
   }
 
   // 3) Pure cosine tone at bin k = 3: exact peak at bins 3 and n - 3 with magnitude n / 2.
   let toneBin: isize = 3;
   let nf = n as f64;
   for (let i: isize = 0; i < n; i += 1) {
-    re[i] = cos(TAU * (toneBin as f64) * (i as f64) / nf);
-    im[i] = 0.0;
+    unsafe {
+      re[i] = cos(TAU * (toneBin as f64) * (i as f64) / nf);
+      im[i] = 0.0;
+    }
   }
   if (!fftInPlace(re, im, n)) return 11;
   magnitudeSpectrum(re, im, mag, n);
   let halfN = 0.5 * nf;
   for (let i: isize = 0; i < n; i += 1) {
     let expected = halfN if (i == toneBin || i == (n - toneBin)) else 0.0;
-    if (absF64(mag[i] - expected) > 1e-9) return 12;
+    unsafe { if (absF64(mag[i] - expected) > 1e-9) return 12; }
   }
 
   // 4) Pure sine tone at bin k = 2: exact peak at bins 2 and n - 2 with magnitude n / 2.
   let sinBin: isize = 2;
   for (let i: isize = 0; i < n; i += 1) {
-    re[i] = sin(TAU * (sinBin as f64) * (i as f64) / nf);
-    im[i] = 0.0;
+    unsafe {
+      re[i] = sin(TAU * (sinBin as f64) * (i as f64) / nf);
+      im[i] = 0.0;
+    }
   }
   if (!fftInPlace(re, im, n)) return 13;
   magnitudeSpectrum(re, im, mag, n);
   for (let i: isize = 0; i < n; i += 1) {
     let expected = halfN if (i == sinBin || i == (n - sinBin)) else 0.0;
-    if (absF64(mag[i] - expected) > 1e-9) return 14;
+    unsafe { if (absF64(mag[i] - expected) > 1e-9) return 14; }
   }
 
   // 5) Complex round-trip: fftInPlace -> ifftInPlace recovers input within 1e-10.
@@ -246,35 +256,41 @@ function runFftKernels(
     let t = (i as f64) / nf;
     let rv = cos(TAU * t) + 0.5 * sin(TAU * 4.0 * t) - 0.25;
     let iv = 0.75 * sin(TAU * 2.0 * t) - 0.3 * cos(TAU * 5.0 * t);
-    origRe[i] = rv;
-    origIm[i] = iv;
-    re[i] = rv;
-    im[i] = iv;
+    unsafe {
+      origRe[i] = rv;
+      origIm[i] = iv;
+      re[i] = rv;
+      im[i] = iv;
+    }
   }
   if (!fftInPlace(re, im, n)) return 15;
   if (!ifftInPlace(re, im, n)) return 16;
   for (let i: isize = 0; i < n; i += 1) {
-    if (absF64(re[i] - origRe[i]) > 1e-10) return 17;
-    if (absF64(im[i] - origIm[i]) > 1e-10) return 18;
+    unsafe {
+      if (absF64(re[i] - origRe[i]) > 1e-10) return 17;
+      if (absF64(im[i] - origIm[i]) > 1e-10) return 18;
+    }
   }
   return 0;
 }
 
 export function test_fft_no_alloc(): i32 {
   arenaInit(4);
-  let re64 = alloc(64 * 8) as f64*;
-  let im64 = alloc(64 * 8) as f64*;
-  let mag64 = alloc(64 * 8) as f64*;
-  let origRe64 = alloc(64 * 8) as f64*;
-  let origIm64 = alloc(64 * 8) as f64*;
+  unsafe {
+    let re64 = alloc(64 * 8) as f64*;
+    let im64 = alloc(64 * 8) as f64*;
+    let mag64 = alloc(64 * 8) as f64*;
+    let origRe64 = alloc(64 * 8) as f64*;
+    let origIm64 = alloc(64 * 8) as f64*;
 
-  let m0 = arenaAllocatedBytes();
-  let rc16 = runFftKernels(re64, im64, mag64, origRe64, origIm64, 16);
-  let rc64 = runFftKernels(re64, im64, mag64, origRe64, origIm64, 64);
-  let m1 = arenaAllocatedBytes();
-  if (rc16 != 0) return rc16;
-  if (rc64 != 0) return 100 + rc64;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc16 = runFftKernels(re64, im64, mag64, origRe64, origIm64, 16);
+    let rc64 = runFftKernels(re64, im64, mag64, origRe64, origIm64, 64);
+    let m1 = arenaAllocatedBytes();
+    if (rc16 != 0) return rc16;
+    if (rc64 != 0) return 100 + rc64;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }
 

@@ -32,7 +32,8 @@ export function test_file_roundtrip(): i32 {
   let reader = File.open(path) catch (e) { return 14; };
   let pos = reader.seek(6 as i64, SeekWhence.Start) catch (-1 as i64);
   if (assertEqual(pos, 6 as i64) != 0) return 15;
-  let probe: u8* = alloc(16) as u8*;
+  let probe: u8*;
+  unsafe { probe = alloc(16) as u8*; }
   let rest = reader.read(probe, 15) catch -1;
   if (assertEqual(rest, 9) != 0) return 16;
   reader.close() catch (e) { return 17; };

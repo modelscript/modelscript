@@ -42,7 +42,7 @@ function hexNibble(c: u8): i32 {
 
 function cstrLen(s: u8*): isize {
   let n: isize = 0;
-  while (s[n] != 0u8) n += 1;
+  unsafe { while (s[n] != 0u8) n += 1; }
   return n;
 }
 
@@ -51,7 +51,7 @@ function decodeHexBuf(hex: u8*): ByteBuffer {
   let byteLen = n / 2;
   let out = new ByteBuffer(byteLen if byteLen > 0 else 1);
   for (let i: isize = 0; i < byteLen; i += 1) {
-    out.writeByte((hexNibble(hex[i * 2]) << 4) | hexNibble(hex[i * 2 + 1]));
+    unsafe { out.writeByte((hexNibble(hex[i * 2]) << 4) | hexNibble(hex[i * 2 + 1])); }
   }
   return out;
 }
@@ -197,13 +197,15 @@ class MockHttpsTransport implements InputStream, OutputStream {
 
   private pump(): void throws Error {
     if (this.phase == 0 && this.c2s.buf.len > this.c2s.pos) {
-      let ch = new ByteBuffer(this.c2s.buf.len - this.c2s.pos);
-      ch.writeBytes(
-        ((this.c2s.buf.data as usize) + (this.c2s.pos as usize)) as u8*,
-        this.c2s.buf.len - this.c2s.pos
-      );
-      this.c2s.pos = this.c2s.buf.len;
-      this.serverHs.processClientHello(ch);
+      unsafe {
+        let ch = new ByteBuffer(this.c2s.buf.len - this.c2s.pos);
+        ch.writeBytes(
+          ((this.c2s.buf.data as usize) + (this.c2s.pos as usize)) as u8*,
+          this.c2s.buf.len - this.c2s.pos
+        );
+        this.c2s.pos = this.c2s.buf.len;
+        this.serverHs.processClientHello(ch);
+      }
       let sh = this.serverHs.buildServerHello();
       let ee = this.serverHs.buildEncryptedExtensions();
       let sf = this.serverHs.buildServerFinished();
@@ -215,13 +217,15 @@ class MockHttpsTransport implements InputStream, OutputStream {
     }
 
     if (this.phase == 1 && this.c2s.buf.len > this.c2s.pos) {
-      let cf = new ByteBuffer(this.c2s.buf.len - this.c2s.pos);
-      cf.writeBytes(
-        ((this.c2s.buf.data as usize) + (this.c2s.pos as usize)) as u8*,
-        this.c2s.buf.len - this.c2s.pos
-      );
-      this.c2s.pos = this.c2s.buf.len;
-      this.serverHs.processClientFinished(cf);
+      unsafe {
+        let cf = new ByteBuffer(this.c2s.buf.len - this.c2s.pos);
+        cf.writeBytes(
+          ((this.c2s.buf.data as usize) + (this.c2s.pos as usize)) as u8*,
+          this.c2s.buf.len - this.c2s.pos
+        );
+        this.c2s.pos = this.c2s.buf.len;
+        this.serverHs.processClientFinished(cf);
+      }
       this.serverTls = new TlsStream(
         this.serverHs.clientAppCipher(),
         this.serverHs.serverAppCipher(),
@@ -235,15 +239,19 @@ class MockHttpsTransport implements InputStream, OutputStream {
     if (this.phase == 2 && !this.responseSent && this.c2s.buf.len > this.c2s.pos) {
       let st = this.serverTls;
       if (st == null) return;
-      // Save encrypted wire bytes to prove plaintext is not sent in the clear.
-      this.capturedCiphertext.writeBytes(
-        ((this.c2s.buf.data as usize) + (this.c2s.pos as usize)) as u8*,
-        this.c2s.buf.len - this.c2s.pos
-      );
-      let chunk = alloc(4096) as u8*;
-      let n = st.read(chunk, 4096);
-      if (n > 0) {
-        this.capturedRawReq.writeBytes(chunk, n as isize);
+      unsafe {
+        // Save encrypted wire bytes to prove plaintext is not sent in the clear.
+        this.capturedCiphertext.writeBytes(
+          ((this.c2s.buf.data as usize) + (this.c2s.pos as usize)) as u8*,
+          this.c2s.buf.len - this.c2s.pos
+        );
+      }
+      unsafe {
+        let chunk = alloc(4096) as u8*;
+        let n = st.read(chunk, 4096);
+        if (n > 0) {
+          this.capturedRawReq.writeBytes(chunk, n as isize);
+      }
       }
       let hdrs = new Vector<HttpHeader>(2);
       hdrs.push(HttpHeader {
@@ -326,7 +334,7 @@ export function test_x509_ed25519_verify_and_tamper_rejection(): i32 {
   // Tampered TBS bytes must be rejected.
   let badTbs = new ByteBuffer(leaf.tbsBytes.len);
   badTbs.writeBytes(leaf.tbsBytes.data, leaf.tbsBytes.len);
-  badTbs.data[badTbs.len - 1] = badTbs.data[badTbs.len - 1] ^ 0x01u8;
+  unsafe { badTbs.data[badTbs.len - 1] = badTbs.data[badTbs.len - 1] ^ 0x01u8; }
   let leafTamperedTbs = X509Cert {
     version: leaf.version,
     serial: leaf.serial,
@@ -345,7 +353,7 @@ export function test_x509_ed25519_verify_and_tamper_rejection(): i32 {
   // Tampered signature bytes must be rejected.
   let badSig = new ByteBuffer(leaf.signatureBytes.len);
   badSig.writeBytes(leaf.signatureBytes.data, leaf.signatureBytes.len);
-  badSig.data[0] = badSig.data[0] ^ 0x80u8;
+  unsafe { badSig.data[0] = badSig.data[0] ^ 0x80u8; }
   let leafTamperedSig = X509Cert {
     version: leaf.version,
     serial: leaf.serial,
@@ -631,10 +639,12 @@ export function test_tls_stream_and_https_get_post(): i32 {
   );
   let pingMsg = sv("encrypted-echo" as u8*);
   clientStream.write(pingMsg.data, pingMsg.len as usize) catch (_e) { return 44; };
-  let rx = alloc(64) as u8*;
-  let rxLen = accepted.read(rx, 64) catch (_e) { return 45; };
-  if (rxLen != (pingMsg.len as i32)) return 46;
-  if (!String.new(rx as usize, rxLen as isize).equals(pingMsg)) return 47;
+  unsafe {
+    let rx = alloc(64) as u8*;
+    let rxLen = accepted.read(rx, 64) catch (_e) { return 45; };
+    if (rxLen != (pingMsg.len as i32)) return 46;
+    if (!String.new(rx as usize, rxLen as isize).equals(pingMsg)) return 47;
+  }
 
   return 0;
 }
