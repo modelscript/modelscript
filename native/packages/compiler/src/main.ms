@@ -70,6 +70,7 @@ import {
   compilerDbSaveSnapshot,
   computeExportedSignatureHash,
   formatHash64Hex,
+  getCompilerCacheFingerprint,
   hashMixBytes,
   hashMixI32,
   hashMixU64,
@@ -161,9 +162,8 @@ import {
   getLoweredFnBodyHashes,
   lowerHirToMir,
   setEmitMirLocs,
-  setIncrementalMirBase,
+  setIncrementalMirIndex,
   setIncrementalMirPreOptimized,
-  setIncrementalMirPrevHashes,
 } from "./passes/hir-to-mir";
 import { MirModule } from "./ir/mir";
 import { verifyMir } from "./ir/mir-verify";
@@ -238,8 +238,8 @@ function computeCompileFlagHash(
   emitMirLocs: bool
 ): u64 {
   let h: u64 = 0xcbf29ce484222325 as u64;
-  // Cache format version tag (bump if compiler lowering/codegen changes).
-  h = hashMixI32(h, 1);
+  // Cache format version + embedded grammar/ABI fingerprint (auto-invalidates across compiler rebuilds).
+  h = hashMixU64(h, getCompilerCacheFingerprint());
   h = hashMixI32(h, optMirLevel);
   h = hashMixI32(h, 1 if emitC23Mode else 0);
   h = hashMixI32(h, 1 if emitWgslMode else 0);
@@ -1219,15 +1219,8 @@ export function main(): i32 {
       if (prevKey.len == 16) {
         let prevIdx = tryLoadCachedMirIndex(cacheDir, prevKey);
         if (prevIdx != null) {
-          let maxMods = cdb.modCount if cdb.modCount > 0 else 1;
-          unsafe {
-            let stBuf = alloc((maxMods as usize) * 4) as i32*;
-            let invBuf = alloc(maxMods as usize) as u8*;
-            compilerDbClassifyDirtyModules(cdb, prevCdb, stBuf, invBuf, maxMods);
-            setIncrementalMirBase(prevIdx.mod, invBuf, maxMods, 0 as u64*, 0);
-            setIncrementalMirPrevHashes(prevIdx.fnBodyHashes, prevIdx.fnCount);
-            setIncrementalMirPreOptimized(true);
-          }
+          setIncrementalMirIndex(prevIdx, 0 as u8*, 0, 0 as u64*, 0);
+          setIncrementalMirPreOptimized(true);
         }
       }
     }

@@ -5,14 +5,9 @@
 import { alloc } from "../mem/arena";
 import { bytesEqual, copyBytes, fillBytes } from "../mem/bytes";
 
-// Module-level retain prevents escape-to-scratch promotion of persistent arena allocations returned via knAlloc.
-let gKnRetain: usize = 0;
-
 export function knAlloc(bytes: i32): usize {
   let sz: i32 = bytes if bytes > 0 else 1;
-  let p: usize = alloc(sz as usize);
-  gKnRetain = p;
-  return p;
+  return alloc(sz as usize);
 }
 
 export function knAllocU8(count: i32): u8* {

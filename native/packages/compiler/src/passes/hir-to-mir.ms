@@ -129,6 +129,7 @@ import {
 import { MirFunc, MirModule } from "../ir/mir";
 import { computeFuncCanonicalHash, f64ToBits, MirBuilder } from "../ir/mir-builder";
 import { mirAnalyzeFunc } from "../ir/mir-cfg";
+import { decodeMirFuncByIndex, MirModuleIndex } from "../ir/mir-codec";
 import { computeFnBodyHash } from "../module/query-driver";
 import { clearMirOptSplicedMask, setMirOptSplicedMask } from "./mir-opt/mir-opt";
 import {
@@ -241,6 +242,7 @@ import {
   SG_BALLOT,
   SG_REDUCE_ADD_F32,
   SG_SHUFFLE_F32,
+  TERM_RET,
   TY_MIR_BOOL,
   TY_MIR_F32,
   TY_MIR_F32X4,
@@ -1061,8 +1063,10 @@ class HirToMirLowerer {
       mod.addFunc(mfn);
     }
 
-    // 5. Lower function bodies (with optional incremental MIR splice from prevMod)
+    // 5. Lower function bodies (with optional incremental MIR splice from prevMod / lazy prevIdx)
     let canSplice = false;
+    let prevFnCount = 0;
+    let hasSymBlocks = ctx.symBlockCount > 0;
     gIncrSplicedCount = 0;
     gIncrLoweredCount = 0;
     gIncrFallbackReason = INCR_FALLBACK_NONE;
@@ -1083,7 +1087,13 @@ class HirToMirLowerer {
 
     if (gIncrPrevMod != 0) {
       let prevMod = gIncrPrevMod as MirModule;
-      let compat = checkIncrementalModuleCompat(mod, prevMod, totalFns);
+      prevFnCount = prevMod.fnCount;
+      if (gIncrPrevIdx != 0) {
+        let pIdx = gIncrPrevIdx as MirModuleIndex;
+        if (pIdx.fnCount > prevFnCount) prevFnCount = pIdx.fnCount;
+      }
+      let checkLazySigs = (gIncrPrevIdx != 0 && prevMod.fnCount == 0);
+      let compat = checkIncrementalModuleCompat(mod, prevMod, prevFnCount, totalFns, hasSymBlocks, !checkLazySigs);
       if (compat == INCR_FALLBACK_NONE) {
         // Adopt prevMod's extended type table so spliced function value/inst types remain valid.
         if (prevMod.tyCount > mod.tyCount) {
@@ -1117,8 +1127,26 @@ class HirToMirLowerer {
       gIncrFallbackReason = INCR_FALLBACK_NO_PREV;
     }
 
+    // Always compute per-function AST body hashes so cold compiles persist non-zero
+    // hashes into MIRB2 for the very next incremental edit.
+    let overlapFns = prevFnCount if prevFnCount < totalFns else totalFns;
+    let dirtyOverlapMask: u8* = 0 as u8*;
+    let anyDirtyOverlap = false;
+    if (canSplice && overlapFns > 0) {
+      dirtyOverlapMask = scratchAlloc(overlapFns as usize) as u8*;
+      for (let i = 0; i < overlapFns; i += 1) {
+        dirtyOverlapMask[i] = 0u8;
+      }
+    }
+    let hasPrevHashes = (gIncrPrevFnHashes as usize) != 0;
     for (let i = 0; i < totalFns; i += 1) {
-      if (fnArr[i] == 0) continue;
+      if (fnArr[i] == 0) {
+        if (canSplice && i < overlapFns) {
+          dirtyOverlapMask[i] = 1u8;
+          anyDirtyOverlap = true;
+        }
+        continue;
+      }
       let fi = fnArr[i] as FunctionInfo;
       if (fi.isDeclare != 0) continue;
       let decl = fi.nodePtr;
@@ -1127,31 +1155,81 @@ class HirToMirLowerer {
       let curHash: u64 = 0 as u64;
       if ((gIncrFnBodyHashes as usize) != 0 && i < gIncrFnHashCount) {
         curHash = gIncrFnBodyHashes[i];
-      } else if (canSplice || (gIncrPrevMod != 0)) {
+      } else {
         curHash = computeFnBodyHash(decl);
       }
       if ((gLoweredFnBodyHashes as usize) != 0 && i < gLoweredFnBodyHashCount) {
         gLoweredFnBodyHashes[i] = curHash;
       }
 
-      if (canSplice) {
-        let prevMod = gIncrPrevMod as MirModule;
-        let prevFn = prevMod.getFunc(i);
+      if (canSplice && i < overlapFns) {
         let fid = decl.fileId;
         let fileClean =
           ((gIncrDirtyMask as usize) == 0) ||
           (fid >= 0 && fid < gIncrDirtyCount && gIncrDirtyMask[fid] == 0u8);
-        let hashMatch = true;
-        if ((gIncrPrevFnHashes as usize) != 0) {
-          hashMatch = i < gIncrPrevFnHashCount && curHash != (0 as u64) && gIncrPrevFnHashes[i] == curHash;
+        let hashOk = true;
+        if (hasPrevHashes) {
+          hashOk = i < gIncrPrevFnHashCount && curHash != (0 as u64) && gIncrPrevFnHashes[i] == curHash;
         }
-        let locOk = prevFn.hasInstLocs == 0 || !gEmitMirLocs || prevMod.locCount <= mod.locCount;
-        if (prevFn.blkCount > 0 && fileClean && hashMatch && locOk) {
-          prevFn.id = i;
-          mod.fnPtrs[i] = prevFn as usize;
-          gSplicedMask[i] = 1u8;
-          gIncrSplicedCount += 1;
-          continue;
+        let isUnchanged = hashOk if hasPrevHashes else fileClean;
+        if (!isUnchanged) {
+          dirtyOverlapMask[i] = 1u8;
+          anyDirtyOverlap = true;
+        }
+      }
+    }
+
+    // If any pre-existing function is dirty and its previous version had an inlineable
+    // single-block shape, unchanged callers could carry stale inlined copies from prevMod.
+    // Disable pre-optimized splicing in that case for bit-for-bit equality with --no-cache.
+    if (canSplice && anyDirtyOverlap && gIncrPreOptimized) {
+      let prevMod = gIncrPrevMod as MirModule;
+      for (let i = 0; i < overlapFns; i += 1) {
+        if (dirtyOverlapMask[i] == 0u8) continue;
+        if (fnArr[i] == 0) continue;
+        let fi = fnArr[i] as FunctionInfo;
+        if (fi.isDeclare != 0) continue;
+        let prevDirtyOpt = getPrevFuncForSplice(prevMod, gIncrPrevIdx, i);
+        if (prevDirtyOpt == null) {
+          canSplice = false;
+          gIncrFallbackReason = INCR_FALLBACK_FN_SIG;
+          break;
+        }
+        let prevDirtyFn = prevDirtyOpt;
+        if (!mirFuncSigMatchesPrev(mod.getFunc(i), prevDirtyFn)) {
+          canSplice = false;
+          gIncrFallbackReason = INCR_FALLBACK_FN_SIG;
+          break;
+        }
+        if (isPrevInlineableShape(prevDirtyFn)) {
+          canSplice = false;
+          break;
+        }
+      }
+    }
+
+    for (let i = 0; i < totalFns; i += 1) {
+      if (fnArr[i] == 0) continue;
+      let fi = fnArr[i] as FunctionInfo;
+      if (fi.isDeclare != 0) continue;
+      let decl = fi.nodePtr;
+      if (decl == null || decl.right == null) continue;
+
+      if (canSplice && i < overlapFns && dirtyOverlapMask[i] == 0u8) {
+        let prevMod = gIncrPrevMod as MirModule;
+        let prevFnOpt = getPrevFuncForSplice(prevMod, gIncrPrevIdx, i);
+        if (prevFnOpt != null) {
+          let prevFn = prevFnOpt;
+          let sigOk = mirFuncSigMatchesPrev(mod.getFunc(i), prevFn);
+          let locOk = prevFn.hasInstLocs == 0 || !gEmitMirLocs || prevMod.locCount <= mod.locCount;
+          let calleesClean = !anyDirtyOverlap || !hasCallToAnyMask(prevFn, dirtyOverlapMask, overlapFns);
+          if (prevFn.blkCount > 0 && sigOk && locOk && calleesClean) {
+            prevFn.id = i;
+            mod.fnPtrs[i] = prevFn as usize;
+            gSplicedMask[i] = 1u8;
+            gIncrSplicedCount += 1;
+            continue;
+          }
         }
       }
 
@@ -2530,6 +2608,7 @@ export class IncrementalMirStats {
 
 let gEmitMirLocs: bool = true;
 let gIncrPrevMod: usize = 0;
+let gIncrPrevIdx: usize = 0;
 let gIncrDirtyMask: u8* = 0 as u8*;
 let gIncrDirtyCount: i32 = 0;
 let gIncrFnBodyHashes: u64* = 0 as u64*;
@@ -2547,6 +2626,57 @@ let gIncrFallbackReason: i32 = INCR_FALLBACK_NO_PREV;
 let gLoweredFnBodyHashes: u64* = 0 as u64*;
 let gLoweredFnBodyHashCount: i32 = 0;
 
+function isPrevInlineableShape(fn: MirFunc): bool {
+  if (fn.blkCount != 1 || fn.regCount != 1) return false;
+  unsafe {
+    if (fn.blkParamCount[0] != 0) return false;
+    if (fn.blkTermOp[0] != TERM_RET) return false;
+    if (fn.blkInstCount[0] > 16) return false;
+  }
+  return true;
+}
+
+function hasCallToAnyMask(fn: MirFunc, mask: u8*, maskCount: i32): bool {
+  if ((mask as usize) == 0 || maskCount <= 0) return false;
+  for (let ii: i32 = 0; ii < fn.instCount; ii += 1) {
+    unsafe {
+      if ((fn.instOp[ii] as i32) == MIR_OP_CALL) {
+        let calleeIdx = fn.instExtra[ii];
+        if (calleeIdx >= 0 && calleeIdx < maskCount && mask[calleeIdx] != 0u8) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function mirFuncSigMatchesPrev(curFn: MirFunc, oldFn: MirFunc): bool {
+  return (
+    curFn.sigTy == oldFn.sigTy &&
+    curFn.retTy == oldFn.retTy &&
+    curFn.linkage == oldFn.linkage &&
+    curFn.cc == oldFn.cc &&
+    curFn.paramCount == oldFn.paramCount &&
+    curFn.nameLen == oldFn.nameLen &&
+    (curFn.nameLen == 0 || bytesSliceEqual(curFn.namePtr, curFn.nameLen, oldFn.namePtr, oldFn.nameLen))
+  );
+}
+
+function getPrevFuncForSplice(prevMod: MirModule, prevIdxPtr: usize, fnId: i32): MirFunc? {
+  if (fnId < 0) return null;
+  if (fnId < prevMod.fnCount) return prevMod.getFunc(fnId);
+  if (prevIdxPtr != 0) {
+    unsafe {
+      let prevIdx = prevIdxPtr as MirModuleIndex;
+      if (fnId < prevIdx.fnCount) {
+        return decodeMirFuncByIndex(prevIdx, fnId, null);
+      }
+    }
+  }
+  return null;
+}
+
 function checkLocPrefixCompat(mod: MirModule, prevMod: MirModule): bool {
   if (prevMod.locCount < mod.locCount) return false;
   for (let i: i32 = 0; i < mod.locCount; i += 1) {
@@ -2562,8 +2692,20 @@ function checkLocPrefixCompat(mod: MirModule, prevMod: MirModule): bool {
   return true;
 }
 
-function checkIncrementalModuleCompat(mod: MirModule, prevMod: MirModule, totalFns: i32): i32 {
-  if (prevMod.fnCount < totalFns) return INCR_FALLBACK_FN_COUNT;
+function checkIncrementalModuleCompat(
+  mod: MirModule,
+  prevMod: MirModule,
+  prevFnCount: i32,
+  totalFns: i32,
+  hasSymBlocks: bool,
+  checkFnSigs: bool
+): i32 {
+  if (prevFnCount <= 0) return INCR_FALLBACK_FN_COUNT;
+  if (hasSymBlocks) {
+    if (prevFnCount < totalFns + 6) return INCR_FALLBACK_FN_COUNT;
+  } else {
+    if (totalFns < prevFnCount) return INCR_FALLBACK_FN_COUNT;
+  }
   if (prevMod.tyCount < mod.tyCount || prevMod.tyExtraUsed < mod.tyExtraUsed) return INCR_FALLBACK_LAYOUT;
   for (let i: i32 = 0; i < mod.tyCount; i += 1) {
     unsafe { if (
@@ -2621,10 +2763,16 @@ function checkIncrementalModuleCompat(mod: MirModule, prevMod: MirModule, totalF
       return INCR_FALLBACK_GLOBALS;
     } }
   }
-  if (mod.strCount != prevMod.strCount || mod.dataLen != prevMod.dataLen) {
-    return INCR_FALLBACK_FN_COUNT;
+  if (hasSymBlocks) {
+    if (mod.strCount != prevMod.strCount || mod.dataLen != prevMod.dataLen) {
+      return INCR_FALLBACK_FN_COUNT;
+    }
+  } else {
+    if (mod.strCount < prevMod.strCount || mod.dataLen < prevMod.dataLen) {
+      return INCR_FALLBACK_FN_COUNT;
+    }
   }
-  for (let i: i32 = 0; i < mod.strCount; i += 1) {
+  for (let i: i32 = 0; i < prevMod.strCount; i += 1) {
     unsafe { if (
       mod.strOffset[i] != prevMod.strOffset[i] ||
       mod.strLen[i] != prevMod.strLen[i] ||
@@ -2633,19 +2781,12 @@ function checkIncrementalModuleCompat(mod: MirModule, prevMod: MirModule, totalF
       return INCR_FALLBACK_FN_COUNT;
     } }
   }
-  for (let i: i32 = 0; i < totalFns; i += 1) {
-    let curFn = mod.getFunc(i);
-    let oldFn = prevMod.getFunc(i);
-    if (
-      curFn.sigTy != oldFn.sigTy ||
-      curFn.retTy != oldFn.retTy ||
-      curFn.linkage != oldFn.linkage ||
-      curFn.cc != oldFn.cc ||
-      curFn.paramCount != oldFn.paramCount ||
-      curFn.nameLen != oldFn.nameLen ||
-      (curFn.nameLen > 0 && !bytesSliceEqual(curFn.namePtr, curFn.nameLen, oldFn.namePtr, oldFn.nameLen))
-    ) {
-      return INCR_FALLBACK_FN_SIG;
+  if (checkFnSigs) {
+    let sigCheckCount = prevFnCount if prevFnCount < totalFns else totalFns;
+    for (let i: i32 = 0; i < sigCheckCount; i += 1) {
+      if (!mirFuncSigMatchesPrev(mod.getFunc(i), prevMod.getFunc(i))) {
+        return INCR_FALLBACK_FN_SIG;
+      }
     }
   }
   return INCR_FALLBACK_NONE;
@@ -2663,6 +2804,33 @@ export function setIncrementalMirBase(
   fnHashCount: i32
 ): void {
   gIncrPrevMod = (prevMod as usize) if prevMod != null else 0;
+  gIncrPrevIdx = 0;
+  gIncrDirtyMask = dirtyFileMask;
+  gIncrDirtyCount = dirtyFileCount;
+  gIncrFnBodyHashes = fnBodyHashes;
+  gIncrFnHashCount = fnHashCount;
+  gIncrPreOptimized = true;
+}
+
+export function setIncrementalMirIndex(
+  prevIdx: MirModuleIndex?,
+  dirtyFileMask: u8*,
+  dirtyFileCount: i32,
+  fnBodyHashes: u64*,
+  fnHashCount: i32
+): void {
+  if (prevIdx != null) {
+    let pIdx = prevIdx;
+    gIncrPrevIdx = pIdx as usize;
+    gIncrPrevMod = pIdx.mod as usize;
+    gIncrPrevFnHashes = pIdx.fnBodyHashes;
+    gIncrPrevFnHashCount = pIdx.fnCount;
+  } else {
+    gIncrPrevIdx = 0;
+    gIncrPrevMod = 0;
+    gIncrPrevFnHashes = 0 as u64*;
+    gIncrPrevFnHashCount = 0;
+  }
   gIncrDirtyMask = dirtyFileMask;
   gIncrDirtyCount = dirtyFileCount;
   gIncrFnBodyHashes = fnBodyHashes;
@@ -2688,6 +2856,7 @@ export function isIncrementalMirPreOptimized(): bool {
 
 export function clearIncrementalMirBase(): void {
   gIncrPrevMod = 0;
+  gIncrPrevIdx = 0;
   gIncrDirtyMask = 0 as u8*;
   gIncrDirtyCount = 0;
   gIncrFnBodyHashes = 0 as u64*;

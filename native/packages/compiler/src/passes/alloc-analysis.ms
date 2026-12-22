@@ -1373,6 +1373,9 @@ class AllocAnalysisPass {
       svEqLit(name, "print" as u8*, 5) ||
       svEqLit(name, "writeStderr" as u8*, 11) ||
       svEqLit(name, "writeStdout" as u8*, 11) ||
+      svEqLit(name, "readDescriptor" as u8*, 14) ||
+      svEqLit(name, "writeDescriptor" as u8*, 15) ||
+      svEqLit(name, "closeDescriptor" as u8*, 15) ||
       svEqLit(name, "rcRetain" as u8*, 8) ||
       svEqLit(name, "rcRelease" as u8*, 9) ||
       svEqLit(name, "rcStrongCount" as u8*, 13) ||
@@ -2083,19 +2086,30 @@ class AllocAnalysisPass {
       let ty = node.typeNode;
       if (ty != null && ty.kind == NodeKind.TypeNamed && ty.nameLen > 0) {
         if (this.isPureScalarTypeNode(ty)) {
-          // Preserve provenance across `_lmb_*` trampoline `(fwdCall as i64)` casts
-          // so storing into `framePtr[0]` marks the returned allocation as escaping.
+          // Preserve provenance across integer casts wide enough to hold an address/handle
+          // (`i64`, `u64`, `i32`, `u32`, `isize`) so pointer-laundering stores such as
+          // `val as i64` or `(dst as usize) as i64` (and `_lmb_*` trampoline casts) keep
+          // allocations and parameters from being falsely promoted to scratch.
+          let mayHoldPtr =
+            nodeNameEq(ty, "i64" as u8*, 3) ||
+            nodeNameEq(ty, "u64" as u8*, 3) ||
+            nodeNameEq(ty, "i32" as u8*, 3) ||
+            nodeNameEq(ty, "u32" as u8*, 3) ||
+            nodeNameEq(ty, "isize" as u8*, 5);
           if (
-            fnS.nameLen > 5 &&
-            bytesSliceEqual(fnS.namePtr, 5, "_lmb_" as usize, 5) &&
-            nodeNameEq(ty, "i64" as u8*, 3)
+            mayHoldPtr &&
+            (
+              inner.paramMask != (0 as u32) ||
+              inner.siteMask != (0 as u64) ||
+              inner.hasOverflowSite != 0 ||
+              inner.siteIdx >= 0 ||
+              inner.isPtrDerivedUsize != 0
+            )
           ) {
-            if (inner.paramMask != (0 as u32) || inner.siteMask != (0 as u64) || inner.hasOverflowSite != 0 || inner.siteIdx >= 0) {
-              inner.isPtrDerivedUsize = 1;
-            }
+            inner.isPtrDerivedUsize = 1;
             return inner;
           }
-          // Casting to a pure scalar (e.g. `u8 as i32`, `buf[0] as i32`) drops pointer provenance
+          // Casting to a narrow/floating/bool scalar (e.g. `u8`, `bool`, `f64`) or a pure scalar value drops provenance
           return makeEmptyProv();
         }
         if (nodeNameEq(ty, "usize" as u8*, 5)) {
@@ -2355,7 +2369,44 @@ class AllocAnalysisPass {
         } else if (lhs.kind == NodeKind.Index) {
           let arrProv = this.analyzeExpr(lhs.left, null, depth + 1);
           this.analyzeExpr(lhs.right, null, depth + 1);
+          let lhsArr = lhs.left;
+          let lhsIdx = lhs.right;
+          // Compiler-generated closure call frame (`_cfr_N[0] = env as i64`) stores the callee's own
+          // environment pointer in slot 0 solely for synchronous `callIndirect1` dispatch; it does not
+          // escape `env`. Arguments in slots >= 1 remain conservatively tracked.
+          if (
+            lhsArr != null &&
+            lhsArr.kind == NodeKind.Ident &&
+            lhsArr.nameLen > 5 &&
+            bytesSliceEqual(lhsArr.namePtr, 5, "_cfr_" as usize, 5) &&
+            lhsIdx != null &&
+            lhsIdx.kind == NodeKind.Int &&
+            lhsIdx.intVal == 0
+          ) {
+            return rp;
+          }
+          let arrSiteEscapes = false;
+          if (arrProv.siteIdx >= 0 && arrProv.siteIdx < fnS.siteCount) {
+            let asite = this.getSite(arrProv.siteIdx);
+            if (asite.escapesPersistent != 0 || asite.escapesReturn != 0) arrSiteEscapes = true;
+          }
+          if (!arrSiteEscapes && (arrProv.siteMask != (0 as u64) || arrProv.hasOverflowSite != 0)) {
+            let nSites = fnS.siteCount if fnS.siteCount < 64 else 64;
+            for (let si = 0; si < nSites; si += 1) {
+              if ((arrProv.siteMask & ((1 as u64) << (si as u64))) != (0 as u64)) {
+                let asite = this.getSite(si);
+                if (asite.escapesPersistent != 0 || asite.escapesReturn != 0) {
+                  arrSiteEscapes = true;
+                  break;
+                }
+              }
+            }
+            if (!arrSiteEscapes && arrProv.hasOverflowSite != 0) {
+              arrSiteEscapes = true;
+            }
+          }
           let arrEscapes =
+            arrSiteEscapes ||
             arrProv.isGlobalOrStatic != 0 ||
             arrProv.paramMask != (0 as u32) ||
             (arrProv.localIdx >= 0 && (this.getLocal(arrProv.localIdx).escapesPersistent != 0 || this.getLocal(arrProv.localIdx).escapesReturn != 0));
@@ -2949,7 +3000,13 @@ class AllocAnalysisPass {
           }
         }
         // Check if return value directly returns a fresh local allocation
-        if (rp.siteIdx >= 0 && rp.siteIdx < fnS.siteCount && rp.paramMask == (0 as u32) && rp.isGlobalOrStatic == 0) {
+        if (
+          !this.isPureScalarOrVoidTypeName(fnS.retTypeNamePtr, fnS.retTypeNameLen) &&
+          rp.siteIdx >= 0 &&
+          rp.siteIdx < fnS.siteCount &&
+          rp.paramMask == (0 as u32) &&
+          rp.isGlobalOrStatic == 0
+        ) {
           let s = this.getSite(rp.siteIdx);
           if ((s.kind == SITE_ALLOC_CALL || s.kind == SITE_NEW_EXPR) && s.escapesPersistent == 0) {
             if (fnS.retAllocatesFresh == 0 && fnS.retEscapesGlobal == 0) {

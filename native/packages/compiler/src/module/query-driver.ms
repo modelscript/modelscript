@@ -61,13 +61,22 @@ import {
 import { MirFunc, MirModule } from "../ir/mir";
 import { MIR_OP_CALL } from "../ir/mir-types";
 import { MirModuleIndex, decodeMirFuncByIndex, decodeMirModule, decodeMirModuleIndex, encodeMirModule, encodeMirModuleWithHashes } from "../ir/mir-codec";
+import { MODELSCRIPT_TBLB_EMBEDDED_LEN, loadEmbeddedModelscriptTblb } from "../../gen/modelscript-tblb";
+import { MIR_TBLB_EMBEDDED_LEN, loadEmbeddedMirTblb } from "../../gen/mir-tblb";
+
+export const COMPILER_CACHE_VERSION: i32 = 2;
 
 export const QUERY_KIND_EXPORTED_SIG: i32 = 1;
 export const QUERY_KIND_MIR_KEY: i32 = 2;
 
 export const QDB2_MAGIC: i32 = 0x32424451; // "QDB2" little-endian
-export const QDB2_VERSION: i32 = 2;
-export const QDB2_HEADER_BYTES: i32 = 24;
+export const QDB2_VERSION: i32 = 3;
+export const QDB2_HEADER_BYTES: i32 = 32;
+
+// Compiler-versioned outer envelope wrapping on-disk MIRB2 cache files (`.mirb`).
+export const MCV_MAGIC: i32 = 0x3156434d; // "MCV1" little-endian
+export const MCV_VERSION: i32 = 1;
+export const MCV_HEADER_BYTES: i32 = 16;
 
 export const DIRTY_CLEAN: i32 = 0;
 export const DIRTY_BODY_ONLY: i32 = 1;
@@ -80,7 +89,7 @@ const COMPILER_DB_WS_STR_CAP: i32 = 65536;
 const COMPILER_DB_SNAP_INIT_BYTES: i32 = 262144;
 const COMPILER_DB_SNAP_MAX_BYTES: i32 = 16777216;
 const CACHE_READ_INIT_BYTES: usize = 65536;
-const CACHE_READ_MAX_BYTES: usize = 67108864;
+const CACHE_READ_MAX_BYTES: usize = 268435456;
 
 const FNV_OFFSET_64: u64 = 0xcbf29ce484222325 as u64;
 const FNV_PRIME_64: u64 = 0x100000001b3 as u64;
@@ -267,6 +276,55 @@ export function hashMixBytes(h: u64, ptr: usize, len: i32): u64 {
   let x = hashMixI32(h, len);
   if (ptr == 0 || len <= 0) return x;
   return hashMixU64(x, computeContentHash64(ptr, len));
+}
+
+// Optional override hook for deterministic cache-version mismatch testing.
+let gCompilerCacheFpOverrideSet: bool = false;
+let gCompilerCacheFpOverride: u64 = 0 as u64;
+let gCompilerCacheFpComputed: bool = false;
+let gCompilerCacheFpCached: u64 = 0 as u64;
+
+export function setCompilerCacheFingerprintOverride(fp: u64): void {
+  gCompilerCacheFpOverrideSet = true;
+  gCompilerCacheFpOverride = fp;
+}
+
+export function clearCompilerCacheFingerprintOverride(): void {
+  gCompilerCacheFpOverrideSet = false;
+  gCompilerCacheFpOverride = 0 as u64;
+}
+
+// Computes a deterministic 64-bit compiler build/ABI fingerprint mixing
+// `COMPILER_CACHE_VERSION` with FNV-1a checksums over the embedded ModelScript
+// and MIR GLR grammar tables (`modelscript.tblb` and `mir.tblb`).
+// Computed lazily once per process unless overridden for testing.
+export function getCompilerCacheFingerprint(): u64 {
+  if (gCompilerCacheFpOverrideSet) return gCompilerCacheFpOverride;
+  if (gCompilerCacheFpComputed) return gCompilerCacheFpCached;
+  let h: u64 = FNV_OFFSET_64;
+  h = hashMixI32(h, COMPILER_CACHE_VERSION);
+  h = hashMixI32(h, MODELSCRIPT_TBLB_EMBEDDED_LEN);
+  h = hashMixI32(h, MIR_TBLB_EMBEDDED_LEN);
+  unsafe {
+    let msLenBox = alloc(4) as i32*;
+    let msPtr = loadEmbeddedModelscriptTblb(msLenBox);
+    if (msPtr != 0 && msLenBox[0] > 0) {
+      h = hashMixBytes(h, msPtr, msLenBox[0]);
+    }
+    let mirLenBox = alloc(4) as i32*;
+    let mirPtr = loadEmbeddedMirTblb(mirLenBox);
+    if (mirPtr != 0 && mirLenBox[0] > 0) {
+      h = hashMixBytes(h, mirPtr, mirLenBox[0]);
+    }
+  }
+  gCompilerCacheFpCached = h;
+  gCompilerCacheFpComputed = true;
+  return h;
+}
+
+export function getCompilerCacheFingerprint32(): u32 {
+  let fp = getCompilerCacheFingerprint();
+  return ((fp ^ (fp >> (32 as u64))) & (0xffffffff as u64)) as u32;
 }
 
 export function formatHash64Hex(h: u64): String {
@@ -895,6 +953,7 @@ function readWholeFileBytes(path: String, outLen: i32*): usize {
   scratchReset(savedSc);
   if (fKind != FileKind.Regular) return 0;
   if (fSize == (0 as i64)) return 0;
+  if (fSize > (CACHE_READ_MAX_BYTES as i64)) return 0;
   if (fSize > (0 as i64) && fSize <= (CACHE_READ_MAX_BYTES as i64)) {
     let want = fSize as usize;
     let buf = alloc(want + (1 as usize));
@@ -993,13 +1052,14 @@ export function compilerDbSaveQdb2(db: CompilerDb, outPtr: usize, maxCap: i32): 
   if (qLen < 0) return -1;
   pos += qLen;
 
-  // Write QDB2 header
+  // Write QDB2 header (32B: magic, version, flags, modCount, fnCount, qLen, compilerFp:u64)
   writeLeU32(outPtr, QDB2_MAGIC as u32);
   writeLeU32(outPtr + (4 as usize), QDB2_VERSION as u32);
   writeLeU32(outPtr + (8 as usize), 0 as u32);
   writeLeU32(outPtr + (12 as usize), db.modCount as u32);
   writeLeU32(outPtr + (16 as usize), db.fnCount as u32);
   writeLeU32(outPtr + (20 as usize), qLen as u32);
+  writeLeU64(outPtr + (24 as usize), getCompilerCacheFingerprint());
 
   // Trailer checksum (FNV-1a 32-bit over header + tables + QDB1 payload)
   let sum = fnv1a32Bytes(outPtr, pos);
@@ -1007,7 +1067,7 @@ export function compilerDbSaveQdb2(db: CompilerDb, outPtr: usize, maxCap: i32): 
   return pos + 4;
 }
 
-// Loads a QDB2 snapshot into `db`, validating magic, version, bounds, and checksum.
+// Loads a QDB2 snapshot into `db`, validating magic, version, compiler fingerprint, bounds, and checksum.
 // Returns 0 on success, or negative error code on failure.
 export function compilerDbLoadQdb2(db: CompilerDb, inPtr: usize, inLen: i32): i32 {
   if ((db as usize) == 0 || inPtr == 0 || inLen < QDB2_HEADER_BYTES + 4) return -1;
@@ -1017,6 +1077,7 @@ export function compilerDbLoadQdb2(db: CompilerDb, inPtr: usize, inLen: i32): i3
   let modCount = readLeU32(inPtr + (12 as usize)) as i32;
   let fnCount = readLeU32(inPtr + (16 as usize)) as i32;
   let qLen = readLeU32(inPtr + (20 as usize)) as i32;
+  let compilerFp = readLeU64(inPtr + (24 as usize));
   if (magic != QDB2_MAGIC || version != QDB2_VERSION) return -2;
   if (modCount < 0 || fnCount < 0 || qLen < 0) return -3;
 
@@ -1024,6 +1085,7 @@ export function compilerDbLoadQdb2(db: CompilerDb, inPtr: usize, inLen: i32): i3
   let expectedSum = readLeU32(inPtr + (bodyEnd as usize));
   let actualSum = fnv1a32Bytes(inPtr, bodyEnd);
   if (actualSum != expectedSum) return -4;
+  if (compilerFp != getCompilerCacheFingerprint()) return -9;
 
   let pos: i32 = QDB2_HEADER_BYTES;
   // Pre-validate module table
@@ -1103,6 +1165,28 @@ export function compilerDbSaveSnapshot(db: CompilerDb, cacheDir: String): bool {
   return false;
 }
 
+function writeMirCacheFile(mirPath: String, encoded: ByteBuffer): bool {
+  let payloadLen = encoded.len as usize;
+  let totalLen = (MCV_HEADER_BYTES as usize) + payloadLen;
+  let buf = alloc(totalLen);
+  writeLeU32(buf, MCV_MAGIC as u32);
+  writeLeU32(buf + (4 as usize), MCV_VERSION as u32);
+  writeLeU64(buf + (8 as usize), getCompilerCacheFingerprint());
+  copyBytes(buf + (MCV_HEADER_BYTES as usize), encoded.data as usize, payloadLen);
+  return writeFile(mirPath.data as usize, mirPath.len as usize, buf, totalLen) == 0;
+}
+
+function unwrapMirCachePayload(ptr: usize, totalLen: i32, outPayloadLen: i32*): usize {
+  if (ptr == 0 || totalLen <= MCV_HEADER_BYTES) return 0;
+  let magic = readLeU32(ptr) as i32;
+  let version = readLeU32(ptr + (4 as usize)) as i32;
+  if (magic != MCV_MAGIC || version != MCV_VERSION) return 0;
+  let hdrFp = readLeU64(ptr + (8 as usize));
+  if (hdrFp != getCompilerCacheFingerprint()) return 0;
+  unsafe { outPayloadLen[0] = totalLen - MCV_HEADER_BYTES; }
+  return ptr + (MCV_HEADER_BYTES as usize);
+}
+
 export function tryLoadCachedMir(cacheDir: String, keyHex: String): MirModule? {
   if (!cacheDir.isValid() || cacheDir.len <= 0 || keyHex.len <= 0) return null;
   let mirDir = joinCachePath(cacheDir, "mir");
@@ -1113,7 +1197,10 @@ export function tryLoadCachedMir(cacheDir: String, keyHex: String): MirModule? {
   unsafe { let lenBox = alloc(4) as i32*;
   let ptr = readWholeFileBytes(mirPath, lenBox);
   if (ptr == 0 || lenBox[0] <= 0) return null;
-  return decodeMirModule(ptr, lenBox[0], null); }
+  let payloadLenBox = alloc(4) as i32*;
+  let payloadPtr = unwrapMirCachePayload(ptr, lenBox[0], payloadLenBox);
+  if (payloadPtr == 0 || payloadLenBox[0] <= 0) return null;
+  return decodeMirModule(payloadPtr, payloadLenBox[0], null); }
 }
 
 export function tryLoadCachedMirIndex(cacheDir: String, keyHex: String): MirModuleIndex? {
@@ -1126,7 +1213,10 @@ export function tryLoadCachedMirIndex(cacheDir: String, keyHex: String): MirModu
   unsafe { let lenBox = alloc(4) as i32*;
   let ptr = readWholeFileBytes(mirPath, lenBox);
   if (ptr == 0 || lenBox[0] <= 0) return null;
-  return decodeMirModuleIndex(ptr, lenBox[0], null); }
+  let payloadLenBox = alloc(4) as i32*;
+  let payloadPtr = unwrapMirCachePayload(ptr, lenBox[0], payloadLenBox);
+  if (payloadPtr == 0 || payloadLenBox[0] <= 0) return null;
+  return decodeMirModuleIndex(payloadPtr, payloadLenBox[0], null); }
 }
 
 export function saveCachedMir(cacheDir: String, keyHex: String, mod: MirModule): bool {
@@ -1139,7 +1229,7 @@ export function saveCachedMir(cacheDir: String, keyHex: String, mod: MirModule):
   nameBuf.writeView(keyHex);
   nameBuf.writeString(".mirb" as u8*);
   let mirPath = joinCachePath(mirDir, nameBuf.toView());
-  return writeFile(mirPath.data as usize, mirPath.len as usize, encoded.data as usize, encoded.len as usize) == 0;
+  return writeMirCacheFile(mirPath, encoded);
 }
 
 export function saveCachedMirWithHashes(
@@ -1158,7 +1248,7 @@ export function saveCachedMirWithHashes(
   nameBuf.writeView(keyHex);
   nameBuf.writeString(".mirb" as u8*);
   let mirPath = joinCachePath(mirDir, nameBuf.toView());
-  return writeFile(mirPath.data as usize, mirPath.len as usize, encoded.data as usize, encoded.len as usize) == 0;
+  return writeMirCacheFile(mirPath, encoded);
 }
 
 // Reads only the previously recorded `mirKeyHex` from `entryKeyHex.deps` without verifying source hashes.
@@ -1645,22 +1735,23 @@ export function queryDriverHasMemoHit(db: CompilerDb, keyId: i32): bool {
 // Stores unmangled AstNode trees keyed by source content hash so unchanged
 // imported modules skip GLR parsing, CST validation, and CST->AST lowering.
 // Format:
-//   Header (40B):
+//   Header (48B):
 //     0: magic u32 = 0x43545341 ("ASTC")
-//     4: version u32 = 1
+//     4: version u32 = 2
 //     8: nodeCount u32
 //    12: strBytesLen u32
 //    16: srcHash u64
 //    24: sigHash u64
 //    32: srcLen u32
 //    36: flags u32
+//    40: compilerFp u64
 //   Nodes (nodeCount * 84B)
 //   Extra string table (strBytesLen B; only non-source-slice strings)
 //   Trailer (4B): FNV-1a 32-bit checksum over Header + Nodes + Extra strings
 
 export const ASTC_MAGIC: i32 = 0x43545341; // "ASTC" little-endian
-export const ASTC_VERSION: i32 = 1;
-export const ASTC_HEADER_BYTES: i32 = 40;
+export const ASTC_VERSION: i32 = 2;
+export const ASTC_HEADER_BYTES: i32 = 48;
 export const ASTC_NODE_BYTES: i32 = 84;
 
 function astHashPtrSlot(ptr: usize, capMask: i32): i32 {
@@ -1946,6 +2037,7 @@ export function encodeAstModule(
   writeLeU64(out + (24 as usize), sigHash);
   writeLeU32(out + (32 as usize), srcLen as u32);
   writeLeU32(out + (36 as usize), 0 as u32);
+  writeLeU64(out + (40 as usize), getCompilerCacheFingerprint());
 
   if (nodesBytes > 0) {
     copyBytes(out + (ASTC_HEADER_BYTES as usize), nodesBuf, nodesBytes as usize);
@@ -1981,7 +2073,9 @@ export function decodeAstModule(
   let hdrSrcHash = readLeU64(inPtr + (16 as usize));
   let hdrSigHash = readLeU64(inPtr + (24 as usize));
   let hdrSrcLen = readLeU32(inPtr + (32 as usize)) as i32;
+  let hdrCompilerFp = readLeU64(inPtr + (40 as usize));
   if (hdrSrcHash != expectedSrcHash || hdrSrcLen != srcLen) return null;
+  if (hdrCompilerFp != getCompilerCacheFingerprint()) return null;
   if (nodeCount <= 0 || strBytesLen < 0) return null;
 
   let bodyEnd = inLen - 4;

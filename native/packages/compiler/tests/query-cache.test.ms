@@ -77,6 +77,7 @@ import {
   DIRTY_SIG_CHANGED,
   classifyPathDurability,
   cleanCacheDir,
+  clearCompilerCacheFingerprintOverride,
   clearMirFnBodyHashes,
   compilerDbClassifyDirtyModules,
   compilerDbLoadQdb2,
@@ -96,15 +97,23 @@ import {
   computeFileExportedSignatureHash,
   computeFnBodyHash,
   computeNormalizedContentHash64,
+  decodeAstModule,
+  encodeAstModule,
   ensureDirRecursive,
   formatHash64Hex,
+  getCompilerCacheFingerprint,
+  getCompilerCacheFingerprint32,
+  saveCachedAst,
   saveCachedMir,
   saveCachedMirWithHashes,
   saveDepsManifest,
   saveDepsManifestWithNorm,
+  setCompilerCacheFingerprintOverride,
   setDepsUseNormalized,
   spliceUnchangedMirFuncs,
+  tryLoadCachedAst,
   tryLoadCachedMir,
+  tryLoadCachedMirIndex,
   tryLoadPreviousMirForSplice,
   verifyDepsManifest,
   verifyDepsManifestNormalized,
@@ -723,6 +732,176 @@ export function test_mir_splice_unchanged_funcs(): i32 {
   return 0;
 }
 
+export function test_compiler_versioned_cache_invalidation(): i32 {
+  arenaInit(16);
+  clearCompilerCacheFingerprintOverride();
+
+  // 1. Default fingerprint is deterministic and non-zero.
+  let fp1 = getCompilerCacheFingerprint();
+  let fp2 = getCompilerCacheFingerprint();
+  if (fp1 == (0 as u64) || fp1 != fp2) return 1;
+  let fp32 = getCompilerCacheFingerprint32();
+  if (fp32 != (((fp1 ^ (fp1 >> (32 as u64))) & (0xffffffff as u64)) as u32)) return 2;
+
+  let fpA: u64 = 0x1122334455667788 as u64;
+  let fpB: u64 = 0x8877665544332211 as u64;
+  let fpZero: u64 = 0 as u64;
+
+  // Override hook handles zero explicitly.
+  setCompilerCacheFingerprintOverride(fpZero);
+  if (getCompilerCacheFingerprint() != fpZero) { clearCompilerCacheFingerprintOverride(); return 3; }
+
+  // 2. QDB2 in-memory fingerprint validation + legacy version rejection.
+  setCompilerCacheFingerprintOverride(fpA);
+  let db = compilerDbNew(".msc-cache-unused");
+  let src: String = "export function ver_test(): i32 { return 1; }";
+  let sigHash: u64 = 0xfedcba9876543210 as u64;
+  compilerDbRecordInput(db, 1, "src/ver.ms", src.data as usize, src.len as i32);
+  if (compilerDbRecordSignature(db, 1, sigHash) < 0) { clearCompilerCacheFingerprintOverride(); return 4; }
+  let snapBuf = alloc(262144);
+  let snapLen = compilerDbSaveQdb2(db, snapBuf, 262144);
+  if (snapLen <= 36) { clearCompilerCacheFingerprintOverride(); return 5; }
+
+  // Matching fingerprint accepts.
+  let dbOk = compilerDbNew(".msc-cache-unused");
+  if (compilerDbLoadQdb2(dbOk, snapBuf, snapLen) != 0) { clearCompilerCacheFingerprintOverride(); return 6; }
+
+  // Mismatched fingerprint rejects with -9.
+  setCompilerCacheFingerprintOverride(fpB);
+  let dbMismatch = compilerDbNew(".msc-cache-unused");
+  if (compilerDbLoadQdb2(dbMismatch, snapBuf, snapLen) != -9) { clearCompilerCacheFingerprintOverride(); return 7; }
+
+  // Legacy QDB2 version byte (2) rejects with -2 even with matching fingerprint.
+  setCompilerCacheFingerprintOverride(fpA);
+  unsafe { (snapBuf as u8*)[4] = 2u8; }
+  let dbLegacy = compilerDbNew(".msc-cache-unused");
+  if (compilerDbLoadQdb2(dbLegacy, snapBuf, snapLen) != -2) { clearCompilerCacheFingerprintOverride(); return 8; }
+
+  // 3. ASTC in-memory fingerprint validation + legacy version rejection.
+  let prog = makeExportedProg("i32", 42, "x");
+  let srcHash = computeContentHash64(src.data as usize, src.len as i32);
+  unsafe {
+    let astLenBox = alloc(4) as i32*;
+    let astBuf = encodeAstModule(prog, srcHash, sigHash, src.data as usize, src.len as i32, astLenBox);
+    if (astBuf == 0 || astLenBox[0] <= 52) { clearCompilerCacheFingerprintOverride(); return 9; }
+    let outSigBox = alloc(8) as u64*;
+    if (decodeAstModule(astBuf, astLenBox[0], srcHash, src.data as usize, src.len as i32, 0, outSigBox) == null) {
+      clearCompilerCacheFingerprintOverride();
+      return 10;
+    }
+    if (outSigBox[0] != sigHash) { clearCompilerCacheFingerprintOverride(); return 11; }
+
+    // Mismatched fingerprint rejects ASTC.
+    setCompilerCacheFingerprintOverride(fpB);
+    if (decodeAstModule(astBuf, astLenBox[0], srcHash, src.data as usize, src.len as i32, 0, outSigBox) != null) {
+      clearCompilerCacheFingerprintOverride();
+      return 12;
+    }
+
+    // Legacy ASTC version (1) rejects even with matching fingerprint.
+    setCompilerCacheFingerprintOverride(fpA);
+    (astBuf as u8*)[4] = 1u8;
+    if (decodeAstModule(astBuf, astLenBox[0], srcHash, src.data as usize, src.len as i32, 0, outSigBox) != null) {
+      clearCompilerCacheFingerprintOverride();
+      return 13;
+    }
+  }
+
+  // 4. On-disk QDB2 / ASTC / MIRB2 (MCV1) roundtrip & stale-fingerprint rejection.
+  let tmpDir: String = "dist/.query-cache-ver-tmp";
+  cleanCacheDir(tmpDir);
+  if (ensureDirRecursive(tmpDir)) {
+    setCompilerCacheFingerprintOverride(fpA);
+    let keyHex: String = "0123456789abcdef";
+    let srcHashHex = formatHash64Hex(srcHash);
+
+    if (!compilerDbSaveSnapshot(db, tmpDir)) { clearCompilerCacheFingerprintOverride(); cleanCacheDir(tmpDir); return 14; }
+    if (!saveCachedAst(tmpDir, srcHashHex, srcHash, sigHash, prog, src.data as usize, src.len as i32)) {
+      clearCompilerCacheFingerprintOverride();
+      cleanCacheDir(tmpDir);
+      return 15;
+    }
+
+    let mod = new MirModule();
+    makeConstRetMirFunc(0, mod, "ver_fn", TY_MIR_I32, 77 as i64);
+    unsafe {
+      let hashes = alloc(8) as u64*;
+      hashes[0] = 0x555 as u64;
+      if (!saveCachedMirWithHashes(tmpDir, keyHex, mod, hashes, 1)) {
+        clearCompilerCacheFingerprintOverride();
+        cleanCacheDir(tmpDir);
+        return 16;
+      }
+
+      // Matching fingerprint accepts all three disk caches.
+      let dbHit = compilerDbNew(tmpDir);
+      if (!compilerDbLoadSnapshot(dbHit, tmpDir)) { clearCompilerCacheFingerprintOverride(); cleanCacheDir(tmpDir); return 17; }
+      let outSig2 = alloc(8) as u64*;
+      if (tryLoadCachedAst(tmpDir, srcHashHex, srcHash, src.data as usize, src.len as i32, 0, outSig2) == null) {
+        clearCompilerCacheFingerprintOverride();
+        cleanCacheDir(tmpDir);
+        return 18;
+      }
+      if (tryLoadCachedMir(tmpDir, keyHex) == null) { clearCompilerCacheFingerprintOverride(); cleanCacheDir(tmpDir); return 19; }
+      if (tryLoadCachedMirIndex(tmpDir, keyHex) == null) { clearCompilerCacheFingerprintOverride(); cleanCacheDir(tmpDir); return 20; }
+
+      // Mismatched fingerprint cleanly rejects all three disk caches.
+      setCompilerCacheFingerprintOverride(fpB);
+      let dbMiss = compilerDbNew(tmpDir);
+      if (compilerDbLoadSnapshot(dbMiss, tmpDir)) { clearCompilerCacheFingerprintOverride(); cleanCacheDir(tmpDir); return 21; }
+      if (tryLoadCachedAst(tmpDir, srcHashHex, srcHash, src.data as usize, src.len as i32, 0, outSig2) != null) {
+        clearCompilerCacheFingerprintOverride();
+        cleanCacheDir(tmpDir);
+        return 22;
+      }
+      if (tryLoadCachedMir(tmpDir, keyHex) != null) { clearCompilerCacheFingerprintOverride(); cleanCacheDir(tmpDir); return 23; }
+      if (tryLoadCachedMirIndex(tmpDir, keyHex) != null) { clearCompilerCacheFingerprintOverride(); cleanCacheDir(tmpDir); return 24; }
+
+      // Also verify tryLoadPreviousMirForSplice rejects stale .mirb under mismatched fingerprint.
+      let entryKey: String = "deadbeefcafebabe";
+      let srcPath: String = "dist/.query-cache-ver-tmp/ver.ms";
+      if (writeTestFile(srcPath, src)) {
+        let pPtrs = alloc(sizeof(usize)) as usize*;
+        let pLens = alloc(4) as i32*;
+        let rawArr = alloc(8) as u64*;
+        pPtrs[0] = srcPath.data as usize;
+        pLens[0] = srcPath.len as i32;
+        rawArr[0] = srcHash;
+        if (saveDepsManifest(tmpDir, entryKey, keyHex, keyHex, 1, pPtrs, pLens, rawArr)) {
+          if (tryLoadPreviousMirForSplice(tmpDir, entryKey) != null) {
+            clearCompilerCacheFingerprintOverride();
+            cleanCacheDir(tmpDir);
+            return 25;
+          }
+          setCompilerCacheFingerprintOverride(fpA);
+          if (tryLoadPreviousMirForSplice(tmpDir, entryKey) == null) {
+            clearCompilerCacheFingerprintOverride();
+            cleanCacheDir(tmpDir);
+            return 26;
+          }
+        }
+      }
+
+      // Raw unwrapped legacy MIRB2 file written directly to .mirb path MUST be rejected.
+      let legacyKey: String = "fedcba9876543210";
+      let legacyMirPath: String = "dist/.query-cache-ver-tmp/mir/fedcba9876543210.mirb";
+      let rawMir = encodeMirModule(mod);
+      if (writeFile(legacyMirPath.data as usize, legacyMirPath.len as usize, rawMir.data as usize, rawMir.len as usize) != 0) {
+        clearCompilerCacheFingerprintOverride();
+        cleanCacheDir(tmpDir);
+        return 27;
+      }
+      if (tryLoadCachedMir(tmpDir, legacyKey) != null) { clearCompilerCacheFingerprintOverride(); cleanCacheDir(tmpDir); return 28; }
+      if (tryLoadCachedMirIndex(tmpDir, legacyKey) != null) { clearCompilerCacheFingerprintOverride(); cleanCacheDir(tmpDir); return 29; }
+    }
+    cleanCacheDir(tmpDir);
+  }
+
+  clearCompilerCacheFingerprintOverride();
+  if (getCompilerCacheFingerprint() != fp1) return 30;
+  return 0;
+}
+
 export function main(): i32 {
   let r1 = test_durability_classification();
   if (r1 != 0) return 10 + r1;
@@ -744,5 +923,7 @@ export function main(): i32 {
   if (r9 != 0) return 160 + r9;
   let r10 = test_mir_splice_unchanged_funcs();
   if (r10 != 0) return 190 + r10;
+  let r11 = test_compiler_versioned_cache_invalidation();
+  if (r11 != 0) return 220 + r11;
   return 0;
 }

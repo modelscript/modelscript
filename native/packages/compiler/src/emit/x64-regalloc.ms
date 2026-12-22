@@ -1223,6 +1223,65 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     }
   }
 
+  // Identify pure-immediate 32-bit signed CONST_INTs so we never allocate GPRs
+  // (or callee-saved push/pop slots!) for constants always folded as immediates.
+  let pureImm = alloc((vc + 1) as usize) as u8*;
+  let piUseCnt = alloc(((vc + 1) as usize) * 4) as i32*;
+  let piImmCnt = alloc(((vc + 1) as usize) * 4) as i32*;
+  for (let v = 0; v <= vc; v += 1) {
+    pureImm[v] = 0u8;
+    piUseCnt[v] = 0;
+    piImmCnt[v] = 0;
+  }
+  for (let bi = 0; bi < bc; bi += 1) {
+    let ii = fn.blkFirstInst[bi];
+    while (ii >= 0) {
+      let op = fn.instOp[ii] as i32;
+      let ac = fn.instArgCount[ii] as i32;
+      let ast = fn.instArgStart[ii];
+      let canImm = ac == 2 && (op == MIR_OP_ADD || op == MIR_OP_SUB ||
+        op == MIR_OP_AND || op == MIR_OP_OR || op == MIR_OP_XOR ||
+        op == MIR_OP_ICMP || op == MIR_OP_SHL || op == MIR_OP_LSHR || op == MIR_OP_ASHR);
+      for (let k = 0; k < ac; k += 1) {
+        let av = fn.argPool[ast + k];
+        if (av >= 0 && av < vc) {
+          piUseCnt[av] = piUseCnt[av] + 1;
+          if (canImm && k == 1) piImmCnt[av] = piImmCnt[av] + 1;
+        }
+      }
+      ii = fn.instNext[ii];
+    }
+    let top = fn.blkTermOp[bi];
+    if (top == TERM_BR || top == TERM_SWITCH) {
+      let cv = fn.blkCondVal[bi];
+      if (cv >= 0 && cv < vc) piUseCnt[cv] = piUseCnt[cv] + 1;
+    } else if (top == TERM_RET) {
+      let rv = fn.blkRetVal[bi];
+      if (rv >= 0 && rv < vc) piUseCnt[rv] = piUseCnt[rv] + 1;
+    }
+    let a0s = fn.blkArg0Start[bi];
+    for (let k = 0; k < fn.blkArg0Count[bi]; k += 1) {
+      let av = fn.argPool[a0s + k];
+      if (av >= 0 && av < vc) piUseCnt[av] = piUseCnt[av] + 1;
+    }
+    let a1s = fn.blkArg1Start[bi];
+    for (let k = 0; k < fn.blkArg1Count[bi]; k += 1) {
+      let av = fn.argPool[a1s + k];
+      if (av >= 0 && av < vc) piUseCnt[av] = piUseCnt[av] + 1;
+    }
+  }
+  for (let v = 0; v < vc; v += 1) {
+    if (fn.valIsParam[v] != 0u8 || ra.valIsFloat[v] != 0u8) continue;
+    let di = fn.valDefInst[v];
+    if (di >= 0 && (fn.instOp[di] as i32) == MIR_OP_CONST_INT) {
+      let im = fn.instImm64[di];
+      if (im >= (-2147483648 as i64) && im <= (2147483647 as i64) &&
+          piUseCnt[v] > 0 && piUseCnt[v] == piImmCnt[v]) {
+        pureImm[v] = 1u8;
+      }
+    }
+  }
+
   // Count active GPR & XMM nodes to choose Chaitin-Briggs IRC vs fast linear scan
   let gprValToNode = alloc(((vc + 1) as usize) * 4) as i32*;
   let xmmValToNode = alloc(((vc + 1) as usize) * 4) as i32*;
@@ -1231,7 +1290,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
   for (let v = 0; v < vc; v += 1) {
     gprValToNode[v] = -1;
     xmmValToNode[v] = -1;
-    if (ra.slotPromoted[v] != 0u8 || ra.endPos[v] < 0 || isVoidType(mod, fn.valTy[v])) continue;
+    if (ra.slotPromoted[v] != 0u8 || pureImm[v] != 0u8 || ra.endPos[v] < 0 || isVoidType(mod, fn.valTy[v])) continue;
     if (ra.valIsFloat[v] != 0u8) {
       xmmValToNode[v] = xmmNodes;
       xmmNodes += 1;
@@ -1529,7 +1588,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     let order = alloc(((vc + 1) as usize) * 4) as i32*;
     let orderCnt = 0;
     for (let v = 0; v < vc; v += 1) {
-      if (ra.slotPromoted[v] != 0u8 || ra.endPos[v] < 0 || isVoidType(mod, fn.valTy[v])) continue;
+      if (ra.slotPromoted[v] != 0u8 || pureImm[v] != 0u8 || ra.endPos[v] < 0 || isVoidType(mod, fn.valTy[v])) continue;
       let isF = ra.valIsFloat[v] != 0u8;
       if ((isF && !useGraphXmm) || (!isF && !useGraphGpr)) {
         order[orderCnt] = v;

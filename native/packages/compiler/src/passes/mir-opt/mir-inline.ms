@@ -14,6 +14,8 @@ import {
   CC_KERNEL,
   instIsVolatile,
   instOvfMode,
+  MIR_CC_SLE,
+  MIR_CC_SLT,
   MIR_OP_ADD,
   MIR_OP_ATOMIC_CAS,
   MIR_OP_ATOMIC_LOAD,
@@ -30,6 +32,7 @@ import {
   MIR_OP_GC_SET,
   MIR_OP_GLOBAL_LOAD,
   MIR_OP_GLOBAL_STORE,
+  MIR_OP_ICMP,
   MIR_OP_LINEAR_CONSUME,
   MIR_OP_LINEAR_MAKE,
   MIR_OP_LOAD,
@@ -44,6 +47,7 @@ import {
   MIR_OP_STACK_SLOT,
   MIR_OP_STACK_STORE,
   MIR_OP_STORE,
+  MIR_OP_SUB,
   MIR_OP_SUBGROUP_OP,
   MIR_TY_INT,
   MIR_TY_LINEAR,
@@ -254,12 +258,128 @@ function isPureForSelfBinaryRec(op: i32, flags: i32): bool {
   return true;
 }
 
+// Clones a sequence of pure instruction IDs into the current block of `bld`,
+// mapping operands through `vMap` (and recording new destinations into `vMap`).
+// Safe against `argPool` reallocation (copies args to scratch before appending).
+@alloc(ManualScratch)
+function clonePureInstList(
+  bld: MirBuilder,
+  fn: MirFunc,
+  instIds: i32*,
+  instCnt: i32,
+  vMap: i32*,
+  vMapCap: i32
+): void {
+  unsafe {
+    let sc = scratchMark();
+    let tmpArgs = scratchAlloc(64 * 4) as i32*;
+    for (let k = 0; k < instCnt; k += 1) {
+      let si = instIds[k];
+      let op = fn.instOp[si] as i32;
+      let ty = fn.instTy[si];
+      let flags = fn.instFlags[si] as i32;
+      let extra = fn.instExtra[si];
+      let imm = fn.instImm64[si];
+      let loc = fn.instLocId[si];
+      let ac = fn.instArgCount[si] as i32;
+      let ast = fn.instArgStart[si];
+      let nArgs = ac if ac <= 64 else 64;
+      for (let ai = 0; ai < nArgs; ai += 1) {
+        let ov = fn.argPool[ast + ai];
+        let nv = ov;
+        if (ov >= 0 && ov < vMapCap && vMap[ov] >= 0) nv = vMap[ov];
+        tmpArgs[ai] = nv;
+      }
+      let nd = -1;
+      if (nArgs == 0) nd = bld.appendInst0(op, ty, flags, extra, imm, loc);
+      else if (nArgs == 1) nd = bld.appendInst1(op, ty, flags, extra, imm, loc, tmpArgs[0]);
+      else if (nArgs == 2) nd = bld.appendInst2(op, ty, flags, extra, imm, loc, tmpArgs[0], tmpArgs[1]);
+      else nd = bld.appendInstN(op, ty, flags, extra, imm, loc, tmpArgs, nArgs);
+      let od = fn.instDstVal[si];
+      if (od >= 0 && od < vMapCap && nd >= 0) {
+        vMap[od] = nd;
+      }
+    }
+    scratchReset(sc);
+  }
+}
+
+// Emits a base-case-guarded self-call into `accVal` starting from the current block:
+//   if (base(callArgs)) accNext = accVal + baseVal(callArgs);
+//   else                accNext = accVal + call fn(callArgs);
+// Returns the new accumulator value and leaves `bld` positioned at the join block.
+@alloc(ManualScratch)
+function emitGuardedSelfCall(
+  bld: MirBuilder,
+  fn: MirFunc,
+  r0: i32,
+  paramCount: i32,
+  hdrParams: i32*,
+  mapCap: i32,
+  hdrInsts: i32*,
+  hdrCnt: i32,
+  hdrCondVal: i32,
+  baseIsS0: bool,
+  baseInsts: i32*,
+  baseCnt: i32,
+  baseRetVal: i32,
+  callArgs: i32*,
+  accVal: i32
+): i32 {
+  let sc = scratchMark();
+  unsafe {
+    let scMap = scratchAlloc(((mapCap + 1) as usize) * 4) as i32*;
+    for (let v = 0; v <= mapCap; v += 1) scMap[v] = -1;
+    for (let p = 0; p < paramCount; p += 1) {
+      let ep = fn.paramValStart + p;
+      if (ep >= 0 && ep < mapCap) scMap[ep] = callArgs[p];
+      let hp = hdrParams[p];
+      if (hp >= 0 && hp < mapCap) scMap[hp] = callArgs[p];
+    }
+    clonePureInstList(bld, fn, hdrInsts, hdrCnt, scMap, mapCap);
+    let condV = scMap[hdrCondVal] if (hdrCondVal >= 0 && hdrCondVal < mapCap && scMap[hdrCondVal] >= 0) else hdrCondVal;
+    let curBlk = bld.curBlock;
+    let baseChkBlk = bld.addBlock(r0);
+    let slowChkBlk = bld.addBlock(r0);
+    let joinBlk = bld.addBlock(r0);
+    let accNext = bld.addBlockParam(joinBlk, fn.retTy);
+
+    if (baseIsS0) {
+      bld.setTermBr(curBlk, condV, baseChkBlk, 0, 0, slowChkBlk, 0, 0);
+    } else {
+      bld.setTermBr(curBlk, condV, slowChkBlk, 0, 0, baseChkBlk, 0, 0);
+    }
+
+    // baseChkBlk: accBase = accVal + baseVal(callArgs); jmp joinBlk(accBase)
+    bld.positionAtBlock(baseChkBlk);
+    clonePureInstList(bld, fn, baseInsts, baseCnt, scMap, mapCap);
+    let bv = scMap[baseRetVal] if (baseRetVal >= 0 && baseRetVal < mapCap && scMap[baseRetVal] >= 0) else baseRetVal;
+    let accBase = bld.appendInst2(MIR_OP_ADD, fn.retTy, 0, 0, 0 as i64, 0, accVal, bv);
+    let a0s = fn.argCount;
+    fn.pushArg(accBase);
+    bld.setTermJmp(baseChkBlk, joinBlk, a0s, 1);
+
+    // slowChkBlk: t = call fn(callArgs); accSlow = accVal + t; jmp joinBlk(accSlow)
+    bld.positionAtBlock(slowChkBlk);
+    let callRes = bld.appendInstN(MIR_OP_CALL, fn.retTy, 0, fn.id, 0 as i64, 0, callArgs, paramCount);
+    let accSlow = bld.appendInst2(MIR_OP_ADD, fn.retTy, 0, 0, 0 as i64, 0, accVal, callRes);
+    let a1s = fn.argCount;
+    fn.pushArg(accSlow);
+    bld.setTermJmp(slowChkBlk, joinBlk, a1s, 1);
+
+    bld.positionAtBlock(joinBlk);
+    scratchReset(sc);
+    return accNext;
+  }
+}
+
 // Converts pure self-additive binary recursion:
 //   if (base) return baseVal;
 //   return f(args1...) + f(args2...);
-// into an accumulator-passing loop:
+// into an accumulator-passing loop, and for small pure diamond functions also
+// performs a 1-step base-case-guarded self-inline of the kept recursive call:
 //   acc = 0; loop: if (base) return baseVal + acc; acc += f(args1...); args = args2...; goto loop;
-// Cuts half of all recursive calls cleanly while keeping the ABI unchanged.
+// Cuts more than half of all recursive calls cleanly while keeping the ABI unchanged.
 @alloc(ManualScratch)
 function mirRunAdditiveBinaryRecToLoop(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount < 2 || fn.paramCount <= 0) return 0;
@@ -367,6 +487,291 @@ function mirRunAdditiveBinaryRecToLoop(mod: MirModule, fn: MirFunc): i32 {
 
   let origBlkCount = fn.blkCount;
   let origValCount = fn.valCount;
+  let paramCount = fn.paramCount;
+
+  // Fast, minimal 4-block constant-step base-widening + 1-step inline:
+  // For pure 1-param recurrences:
+  //   if (n <= B) return (n or C);
+  //   return f(n - 1) + f(n - 2);
+  // widens base to B+2 and expands f(n-1) = f(n-2) + f(n-3) directly inside the loop:
+  //   if (n <= B) return base(n);
+  //   if (n <= B+2) return ext(n);
+  //   acc = 0; while (n > B+2) { acc += f(n-2); acc += f(n-3); n -= 2; } return acc + ext(n);
+  // Cuts ~62% of recursive calls with zero extra branches inside the hot loop.
+  if (origBlkCount == 3 && baseRetCnt == 1 && paramCount == 1) {
+    let s2Ok = false;
+    let s2B: i64 = 0 as i64;
+    let s2BaseIsParam = false;
+    let s2BaseConst: i64 = 0 as i64;
+    let s2ExtIsConst = false;
+    let s2ExtConst: i64 = 0 as i64;
+    let s2ExtOff: i64 = 0 as i64;
+    let s2BaseBlk = -1;
+    unsafe {
+      let p0 = fn.paramValStart;
+      if (fn.blkTermOp[0] == TERM_BR) {
+        let s0 = fn.blkSucc0[0];
+        let s1 = fn.blkSucc1[0];
+        if (s0 != s1 && (s0 == recBlk || s1 == recBlk)) {
+          let baseIsS0 = s1 == recBlk;
+          s2BaseBlk = s0 if baseIsS0 else s1;
+          let condV = fn.blkCondVal[0];
+          let ci = fn.valDefInst[condV] if (condV >= 0 && condV < origValCount) else -1;
+          if (ci >= 0 && fn.instBlockId[ci] == 0 && (fn.instOp[ci] as i32) == MIR_OP_ICMP &&
+              (fn.instArgCount[ci] as i32) == 2 && baseIsS0) {
+            let cc = fn.instExtra[ci];
+            let lv = fn.argPool[fn.instArgStart[ci]];
+            let rv = fn.argPool[fn.instArgStart[ci] + 1];
+            let rdi = fn.valDefInst[rv] if (rv >= 0 && rv < origValCount) else -1;
+            if (lv == p0 && (cc == MIR_CC_SLE || cc == MIR_CC_SLT) &&
+                rdi >= 0 && (fn.instOp[rdi] as i32) == MIR_OP_CONST_INT) {
+              let bRaw = fn.instImm64[rdi];
+              s2B = bRaw if cc == MIR_CC_SLE else (bRaw - (1 as i64));
+              if (s2B >= (-1000 as i64) && s2B <= (1000 as i64)) {
+                let rvBase = fn.blkRetVal[s2BaseBlk];
+                if (rvBase == p0) {
+                  s2BaseIsParam = true;
+                  s2Ok = true;
+                } else if (rvBase >= 0 && rvBase < origValCount) {
+                  let bdi = fn.valDefInst[rvBase];
+                  if (bdi >= 0 && (fn.instOp[bdi] as i32) == MIR_OP_CONST_INT) {
+                    let bc = fn.instImm64[bdi];
+                    if (bc >= (-1000 as i64) && bc <= (1000 as i64)) {
+                      s2BaseConst = bc;
+                      s2Ok = true;
+                    }
+                  }
+                }
+              }
+            }
+          }
+          // Verify call1/call2 args are (p0 - 1) and (p0 - 2) (in either order) with no OVF_TRAP.
+          if (s2Ok) {
+            let a1v = fn.argPool[fn.instArgStart[call1Inst]];
+            let a2v = fn.argPool[fn.instArgStart[call2Inst]];
+            let d1 = fn.valDefInst[a1v] if (a1v >= 0 && a1v < origValCount) else -1;
+            let d2 = fn.valDefInst[a2v] if (a2v >= 0 && a2v < origValCount) else -1;
+            let step1: i64 = 0 as i64;
+            let step2: i64 = 0 as i64;
+            if (d1 >= 0 && (fn.instOp[d1] as i32) == MIR_OP_SUB && instOvfMode(fn.instFlags[d1] as i32) != OVF_TRAP &&
+                fn.argPool[fn.instArgStart[d1]] == p0) {
+              let k1 = fn.argPool[fn.instArgStart[d1] + 1];
+              let kd1 = fn.valDefInst[k1] if (k1 >= 0 && k1 < origValCount) else -1;
+              if (kd1 >= 0 && (fn.instOp[kd1] as i32) == MIR_OP_CONST_INT) step1 = fn.instImm64[kd1];
+            }
+            if (d2 >= 0 && (fn.instOp[d2] as i32) == MIR_OP_SUB && instOvfMode(fn.instFlags[d2] as i32) != OVF_TRAP &&
+                fn.argPool[fn.instArgStart[d2]] == p0) {
+              let k2 = fn.argPool[fn.instArgStart[d2] + 1];
+              let kd2 = fn.valDefInst[k2] if (k2 >= 0 && k2 < origValCount) else -1;
+              if (kd2 >= 0 && (fn.instOp[kd2] as i32) == MIR_OP_CONST_INT) step2 = fn.instImm64[kd2];
+            }
+            if (!((step1 == (1 as i64) && step2 == (2 as i64)) || (step1 == (2 as i64) && step2 == (1 as i64)))) {
+              s2Ok = false;
+            }
+          }
+          // Evaluate f(B+1) and f(B+2) at compile time; require slope 1 (p0 + extOff) or constant.
+          if (s2Ok) {
+            let fB = s2B if s2BaseIsParam else s2BaseConst;
+            let fBm1 = (s2B - (1 as i64)) if s2BaseIsParam else s2BaseConst;
+            let v1 = fB + fBm1;
+            let v2 = v1 + fB;
+            if (v2 == v1) {
+              s2ExtIsConst = true;
+              s2ExtConst = v1;
+            } else if (v2 - v1 == (1 as i64)) {
+              s2ExtIsConst = false;
+              s2ExtOff = v1 - (s2B + (1 as i64));
+            } else {
+              s2Ok = false;
+            }
+          }
+        }
+      }
+      if (s2Ok) {
+        let bld2 = new MirBuilder(mod, fn);
+        let r0s = fn.rootRegion;
+        let retTy = fn.retTy;
+        let p0 = fn.paramValStart;
+        // Unlink all original instructions from blocks 0, 1, 2 cleanly.
+        for (let bi = 0; bi < 3; bi += 1) {
+          let cur = fn.blkFirstInst[bi];
+          while (cur >= 0) {
+            let nxt = fn.instNext[cur];
+            mirUnlinkInst(fn, cur);
+            cur = nxt;
+          }
+        }
+        let chkBlk = recBlk;
+        let baseBlk = s2BaseBlk;
+        let extBlk = bld2.addBlock(r0s);
+        let hdrBlk = bld2.addBlock(r0s);
+        let bodyBlk = bld2.addBlock(r0s);
+        let exitBlk = bld2.addBlock(r0s);
+        let nParam = bld2.addBlockParam(hdrBlk, retTy);
+        let accP = bld2.addBlockParam(hdrBlk, retTy);
+
+        // bb0: if (n <= B) goto baseBlk else goto chkBlk  (shrink-wrapped directly by x64-mir!)
+        bld2.positionAtBlock(0);
+        let cB = bld2.appendInst0(MIR_OP_CONST_INT, retTy, 0, 0, s2B, 0);
+        let cmpB = bld2.appendInst2(MIR_OP_ICMP, 1, 0, MIR_CC_SLE, 0 as i64, 0, p0, cB);
+        bld2.setTermBr(0, cmpB, baseBlk, 0, 0, chkBlk, 0, 0);
+
+        // baseBlk: return base(p0)
+        bld2.positionAtBlock(baseBlk);
+        let bRet = p0 if s2BaseIsParam else bld2.appendInst0(MIR_OP_CONST_INT, retTy, 0, 0, s2BaseConst, 0);
+        bld2.setTermRet(baseBlk, bRet);
+
+        // chkBlk: if (n <= B+2) goto extBlk else { acc = 0; goto hdrBlk(p0, 0); }
+        bld2.positionAtBlock(chkBlk);
+        let cB2 = bld2.appendInst0(MIR_OP_CONST_INT, retTy, 0, 0, s2B + (2 as i64), 0);
+        let cmp2 = bld2.appendInst2(MIR_OP_ICMP, 1, 0, MIR_CC_SLE, 0 as i64, 0, p0, cB2);
+        let acc0v = bld2.appendInst0(MIR_OP_CONST_INT, retTy, 0, 0, 0 as i64, 0);
+        let preAs = fn.argCount;
+        fn.pushArg(p0);
+        fn.pushArg(acc0v);
+        bld2.setTermBr(chkBlk, cmp2, extBlk, 0, 0, hdrBlk, preAs, 2);
+
+        // extBlk: return ext(p0)
+        bld2.positionAtBlock(extBlk);
+        let eRet = 0;
+        if (s2ExtIsConst) {
+          eRet = bld2.appendInst0(MIR_OP_CONST_INT, retTy, 0, 0, s2ExtConst, 0);
+        } else if (s2ExtOff == (0 as i64)) {
+          eRet = p0;
+        } else {
+          let cOff = bld2.appendInst0(MIR_OP_CONST_INT, retTy, 0, 0, s2ExtOff, 0);
+          eRet = bld2.appendInst2(MIR_OP_ADD, retTy, 0, 0, 0 as i64, 0, p0, cOff);
+        }
+        bld2.setTermRet(extBlk, eRet);
+
+        // hdrBlk(nParam, accP): if (nParam <= B+2) goto exitBlk else goto bodyBlk
+        bld2.positionAtBlock(hdrBlk);
+        let cB2h = bld2.appendInst0(MIR_OP_CONST_INT, retTy, 0, 0, s2B + (2 as i64), 0);
+        let cmpH = bld2.appendInst2(MIR_OP_ICMP, 1, 0, MIR_CC_SLE, 0 as i64, 0, nParam, cB2h);
+        bld2.setTermBr(hdrBlk, cmpH, exitBlk, 0, 0, bodyBlk, 0, 0);
+
+        // exitBlk: return accP + ext(nParam)
+        bld2.positionAtBlock(exitBlk);
+        let xTerm = 0;
+        if (s2ExtIsConst) {
+          xTerm = bld2.appendInst0(MIR_OP_CONST_INT, retTy, 0, 0, s2ExtConst, 0);
+        } else if (s2ExtOff == (0 as i64)) {
+          xTerm = nParam;
+        } else {
+          let cOff2 = bld2.appendInst0(MIR_OP_CONST_INT, retTy, 0, 0, s2ExtOff, 0);
+          xTerm = bld2.appendInst2(MIR_OP_ADD, retTy, 0, 0, 0 as i64, 0, nParam, cOff2);
+        }
+        let xRet = bld2.appendInst2(MIR_OP_ADD, retTy, 0, 0, 0 as i64, 0, accP, xTerm);
+        bld2.setTermRet(exitBlk, xRet);
+
+        // bodyBlk: r1 = call f(n - 2); acc1 = accP + r1; r2 = call f(n - 3); acc2 = acc1 + r2; goto hdrBlk(n - 2, acc2)
+        bld2.positionAtBlock(bodyBlk);
+        let c2 = bld2.appendInst0(MIR_OP_CONST_INT, retTy, 0, 0, 2 as i64, 0);
+        let c3 = bld2.appendInst0(MIR_OP_CONST_INT, retTy, 0, 0, 3 as i64, 0);
+        let nM2 = bld2.appendInst2(MIR_OP_SUB, retTy, 0, 0, 0 as i64, 0, nParam, c2);
+        let r1 = bld2.appendInst1(MIR_OP_CALL, retTy, 0, fn.id, 0 as i64, 0, nM2);
+        let acc1 = bld2.appendInst2(MIR_OP_ADD, retTy, 0, 0, 0 as i64, 0, accP, r1);
+        let nM3 = bld2.appendInst2(MIR_OP_SUB, retTy, 0, 0, 0 as i64, 0, nParam, c3);
+        let r2 = bld2.appendInst1(MIR_OP_CALL, retTy, 0, fn.id, 0 as i64, 0, nM3);
+        let acc2 = bld2.appendInst2(MIR_OP_ADD, retTy, 0, 0, 0 as i64, 0, acc1, r2);
+        let bJ = fn.argCount;
+        fn.pushArg(nM2);
+        fn.pushArg(acc2);
+        bld2.setTermJmp(bodyBlk, hdrBlk, bJ, 2);
+
+        fn.cfgDirty = 1;
+        mirAnalyzeFunc(fn);
+        return 1;
+      }
+    }
+  }
+
+  // Check if the original function is a small pure diamond (bb0 -> {baseBlk, recBlk})
+  // eligible for 1-step base-case-guarded self-inlining of call1 inside the loop.
+  let canPeel = false;
+  let origBaseBlk = -1;
+  let origBaseIsS0 = false;
+  let origBaseRetVal = -1;
+  let origHdrCondVal = -1;
+  let scPeel = scratchMark();
+  let origHdrInsts = 0 as i32*;
+  let origHdrCnt = 0;
+  let origBaseInsts = 0 as i32*;
+  let origBaseCnt = 0;
+  let origRecPreInsts = 0 as i32*;
+  let origRecPreCnt = 0;
+  let origCall1Args = 0 as i32*;
+  let origCall2Args = 0 as i32*;
+  unsafe {
+    if (origBlkCount == 3 && baseRetCnt == 1 && paramCount <= 4 && fn.blkTermOp[0] == TERM_BR) {
+      let s0 = fn.blkSucc0[0];
+      let s1 = fn.blkSucc1[0];
+      if (s0 != s1 && (s0 == recBlk || s1 == recBlk)) {
+        origBaseIsS0 = s1 == recBlk;
+        origBaseBlk = s0 if origBaseIsS0 else s1;
+        if (origBaseBlk > 0 && origBaseBlk < origBlkCount && origBaseBlk != recBlk &&
+            fn.blkTermOp[origBaseBlk] == TERM_RET) {
+          origHdrCondVal = fn.blkCondVal[0];
+          origBaseRetVal = fn.blkRetVal[origBaseBlk];
+          origHdrInsts = scratchAlloc(16 * 4) as i32*;
+          origBaseInsts = scratchAlloc(16 * 4) as i32*;
+          origRecPreInsts = scratchAlloc(16 * 4) as i32*;
+          origCall1Args = scratchAlloc(((paramCount + 1) as usize) * 4) as i32*;
+          origCall2Args = scratchAlloc(((paramCount + 1) as usize) * 4) as i32*;
+          let okP = true;
+          let i0 = fn.blkFirstInst[0];
+          while (i0 >= 0) {
+            if (instOvfMode(fn.instFlags[i0] as i32) == OVF_TRAP || origHdrCnt >= 8) { okP = false; break; }
+            origHdrInsts[origHdrCnt] = i0;
+            origHdrCnt += 1;
+            i0 = fn.instNext[i0];
+          }
+          let ib = fn.blkFirstInst[origBaseBlk];
+          while (okP && ib >= 0) {
+            if (instOvfMode(fn.instFlags[ib] as i32) == OVF_TRAP || origBaseCnt >= 4) { okP = false; break; }
+            origBaseInsts[origBaseCnt] = ib;
+            origBaseCnt += 1;
+            ib = fn.instNext[ib];
+          }
+          let c1DstP = fn.instDstVal[call1Inst];
+          let c2DstP = fn.instDstVal[call2Inst];
+          let addDstP = fn.instDstVal[addInst];
+          let ir = fn.blkFirstInst[recBlk];
+          while (okP && ir >= 0) {
+            if (ir != call1Inst && ir != call2Inst && ir != addInst) {
+              if (instOvfMode(fn.instFlags[ir] as i32) == OVF_TRAP || origRecPreCnt >= 8) { okP = false; break; }
+              let rac = fn.instArgCount[ir] as i32;
+              let rast = fn.instArgStart[ir];
+              for (let ai = 0; ai < rac; ai += 1) {
+                let av = fn.argPool[rast + ai];
+                if (av == c1DstP || av == c2DstP || av == addDstP) { okP = false; break; }
+              }
+              origRecPreInsts[origRecPreCnt] = ir;
+              origRecPreCnt += 1;
+            }
+            ir = fn.instNext[ir];
+          }
+          if (okP) {
+            let c1a = fn.instArgStart[call1Inst];
+            let c2a = fn.instArgStart[call2Inst];
+            for (let ai = 0; ai < paramCount; ai += 1) {
+              let v1 = fn.argPool[c1a + ai];
+              let v2 = fn.argPool[c2a + ai];
+              if (v1 == c1DstP || v1 == c2DstP || v1 == addDstP ||
+                  v2 == c1DstP || v2 == c2DstP || v2 == addDstP) {
+                okP = false;
+                break;
+              }
+              origCall1Args[ai] = v1;
+              origCall2Args[ai] = v2;
+            }
+          }
+          canPeel = okP;
+        }
+      }
+    }
+  }
+
   let bld = new MirBuilder(mod, fn);
   let r0 = fn.rootRegion;
   let loopHdr = bld.addBlock(r0);
@@ -405,15 +810,18 @@ function mirRunAdditiveBinaryRecToLoop(mod: MirModule, fn: MirFunc): i32 {
 
   let scMap = scratchMark();
   let valMap = mirInitValMap(origValCount + fn.paramCount + 2);
-  let paramCount = fn.paramCount;
+  let hdrParams = 0 as i32*;
+  unsafe { hdrParams = scratchAlloc(((paramCount + 1) as usize) * 4) as i32*; }
   for (let p = 0; p < paramCount; p += 1) {
     let ep = fn.paramValStart + p;
     unsafe {
       let bp = bld.addBlockParam(loopHdr, fn.valTy[ep]);
       valMap[ep] = bp;
+      hdrParams[p] = bp;
     }
   }
   let accParam = bld.addBlockParam(loopHdr, fn.retTy);
+  let peelMapCap = fn.valCount + 1;
 
   // Rewrite entry-param uses in all blocks >= 1 (including loopHdr, excluding preheader bb0).
   for (let bi = 1; bi < fn.blkCount; bi += 1) {
@@ -467,20 +875,110 @@ function mirRunAdditiveBinaryRecToLoop(mod: MirModule, fn: MirFunc): i32 {
       bld.setTermRet(bi, sumRet);
     }
 
-    // Rewrite recBlk: accNext = accParam + c1Dst; unlink addInst & call2Inst; jmp loopHdr(call2Args..., accNext).
-    bld.positionAtBlock(recBlk);
-    let accNext = bld.appendInst2(MIR_OP_ADD, fn.retTy, 0, 0, 0 as i64, 0, accParam, c1Dst);
-    jStart = fn.argCount;
-    for (let ai = 0; ai < paramCount; ai += 1) {
-      fn.pushArg(call2Args[ai]);
+    if (canPeel) {
+      // Rewrite recBlk to inline 1 step of call1 with base-case guards on call1 and both subcalls:
+      //   if (base(call1Args)) {
+      //     acc1 = accParam + baseVal(call1Args);
+      //   } else {
+      //     acc1a = guardedCall(accParam, a1(call1Args));
+      //     acc1  = guardedCall(acc1a, a2(call1Args));
+      //   }
+      //   jmp loopHdr(call2Args..., acc1);
+      let p1Args = scratchAlloc(((paramCount + 1) as usize) * 4) as i32*;
+      let c1As0 = fn.instArgStart[call1Inst];
+      for (let ai = 0; ai < paramCount; ai += 1) {
+        p1Args[ai] = fn.argPool[c1As0 + ai];
+      }
+      // Unlink call1, call2, and addInst; keep existing recPre insts in recBlk for call1Args/call2Args.
+      mirUnlinkInst(fn, addInst);
+      mirUnlinkInst(fn, call2Inst);
+      mirUnlinkInst(fn, call1Inst);
+
+      let chkMap = scratchAlloc(((peelMapCap + 1) as usize) * 4) as i32*;
+      for (let v = 0; v <= peelMapCap; v += 1) chkMap[v] = -1;
+      for (let p = 0; p < paramCount; p += 1) {
+        let ep = fn.paramValStart + p;
+        if (ep >= 0 && ep < peelMapCap) chkMap[ep] = p1Args[p];
+        let hp = hdrParams[p];
+        if (hp >= 0 && hp < peelMapCap) chkMap[hp] = p1Args[p];
+      }
+      bld.positionAtBlock(recBlk);
+      clonePureInstList(bld, fn, origHdrInsts, origHdrCnt, chkMap, peelMapCap);
+      let c1Cond = chkMap[origHdrCondVal] if (origHdrCondVal >= 0 && origHdrCondVal < peelMapCap && chkMap[origHdrCondVal] >= 0) else origHdrCondVal;
+
+      let c1BaseBlk = bld.addBlock(r0);
+      let c1ExpandBlk = bld.addBlock(r0);
+
+      if (origBaseIsS0) {
+        bld.setTermBr(recBlk, c1Cond, c1BaseBlk, 0, 0, c1ExpandBlk, 0, 0);
+      } else {
+        bld.setTermBr(recBlk, c1Cond, c1ExpandBlk, 0, 0, c1BaseBlk, 0, 0);
+      }
+
+      // c1BaseBlk: accBase = accParam + baseVal(p1Args); jmp loopHdr(call2Args..., accBase)
+      bld.positionAtBlock(c1BaseBlk);
+      clonePureInstList(bld, fn, origBaseInsts, origBaseCnt, chkMap, peelMapCap);
+      let c1Bv = chkMap[origBaseRetVal] if (origBaseRetVal >= 0 && origBaseRetVal < peelMapCap && chkMap[origBaseRetVal] >= 0) else origBaseRetVal;
+      let accBase = bld.appendInst2(MIR_OP_ADD, fn.retTy, 0, 0, 0 as i64, 0, accParam, c1Bv);
+      let bAs = fn.argCount;
+      for (let ai = 0; ai < paramCount; ai += 1) fn.pushArg(call2Args[ai]);
+      fn.pushArg(accBase);
+      bld.setTermJmp(c1BaseBlk, loopHdr, bAs, paramCount + 1);
+
+      // c1ExpandBlk: expand 1 step of f(p1Args) = f(sub1Args) + f(sub2Args) with base-case guards on both!
+      bld.positionAtBlock(c1ExpandBlk);
+      let expMap = scratchAlloc(((peelMapCap + 1) as usize) * 4) as i32*;
+      for (let v = 0; v <= peelMapCap; v += 1) expMap[v] = -1;
+      for (let p = 0; p < paramCount; p += 1) {
+        let ep = fn.paramValStart + p;
+        if (ep >= 0 && ep < peelMapCap) expMap[ep] = p1Args[p];
+        let hp = hdrParams[p];
+        if (hp >= 0 && hp < peelMapCap) expMap[hp] = p1Args[p];
+      }
+      clonePureInstList(bld, fn, origHdrInsts, origHdrCnt, expMap, peelMapCap);
+      clonePureInstList(bld, fn, origRecPreInsts, origRecPreCnt, expMap, peelMapCap);
+      let sub1Args = scratchAlloc(((paramCount + 1) as usize) * 4) as i32*;
+      let sub2Args = scratchAlloc(((paramCount + 1) as usize) * 4) as i32*;
+      for (let ai = 0; ai < paramCount; ai += 1) {
+        let ov1 = origCall1Args[ai];
+        let ov2 = origCall2Args[ai];
+        sub1Args[ai] = expMap[ov1] if (ov1 >= 0 && ov1 < peelMapCap && expMap[ov1] >= 0) else ov1;
+        sub2Args[ai] = expMap[ov2] if (ov2 >= 0 && ov2 < peelMapCap && expMap[ov2] >= 0) else ov2;
+      }
+      let accAfterS1 = emitGuardedSelfCall(
+        bld, fn, r0, paramCount, hdrParams, peelMapCap,
+        origHdrInsts, origHdrCnt, origHdrCondVal, origBaseIsS0,
+        origBaseInsts, origBaseCnt, origBaseRetVal,
+        sub1Args, accParam
+      );
+      let accAfterS2 = emitGuardedSelfCall(
+        bld, fn, r0, paramCount, hdrParams, peelMapCap,
+        origHdrInsts, origHdrCnt, origHdrCondVal, origBaseIsS0,
+        origBaseInsts, origBaseCnt, origBaseRetVal,
+        sub2Args, accAfterS1
+      );
+      let expEndBlk = bld.curBlock;
+      jStart = fn.argCount;
+      for (let ai = 0; ai < paramCount; ai += 1) fn.pushArg(call2Args[ai]);
+      fn.pushArg(accAfterS2);
+      bld.setTermJmp(expEndBlk, loopHdr, jStart, paramCount + 1);
+    } else {
+      // Rewrite recBlk: accNext = accParam + c1Dst; unlink addInst & call2Inst; jmp loopHdr(call2Args..., accNext).
+      bld.positionAtBlock(recBlk);
+      let accNext = bld.appendInst2(MIR_OP_ADD, fn.retTy, 0, 0, 0 as i64, 0, accParam, c1Dst);
+      jStart = fn.argCount;
+      for (let ai = 0; ai < paramCount; ai += 1) {
+        fn.pushArg(call2Args[ai]);
+      }
+      fn.pushArg(accNext);
+      mirUnlinkInst(fn, addInst);
+      mirUnlinkInst(fn, call2Inst);
+      bld.setTermJmp(recBlk, loopHdr, jStart, paramCount + 1);
     }
-    fn.pushArg(accNext);
-    mirUnlinkInst(fn, addInst);
-    mirUnlinkInst(fn, call2Inst);
-    bld.setTermJmp(recBlk, loopHdr, jStart, paramCount + 1);
   }
 
   scratchReset(scMap);
+  scratchReset(scPeel);
   fn.cfgDirty = 1;
   mirAnalyzeFunc(fn);
   return 1;
