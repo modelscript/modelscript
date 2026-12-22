@@ -3,7 +3,7 @@
 import { Deque } from "@modelscript/std/coll/deque";
 import { Vector } from "@modelscript/std/coll/vector";
 import { Atomic } from "./atomic";
-import { LockGuard, Locked } from "./mutex";
+import { Locked, MutexGuard } from "./mutex";
 
 class PoolTask {
   fn: (usize) => void;
@@ -39,8 +39,8 @@ class PoolShared {
   runNext(): bool {
     let maybeTask: PoolTask? = null;
     {
-      let guard = new LockGuard<Deque<PoolTask>>(this.queue);
-      maybeTask = guard.get().popFront();
+      let _guard = new MutexGuard(this.queue.mutex);
+      maybeTask = this.queue.value.popFront();
     }
     if (maybeTask == null) return false;
     let task = maybeTask;
@@ -169,9 +169,9 @@ export class TaskPool {
   }
 
   submit(fn: (usize) => void, ctx: usize): bool {
-    let guard = new LockGuard<Deque<PoolTask>>(this.shared.queue);
+    let _guard = new MutexGuard(this.shared.queue.mutex);
     if (this.shared.stopped.load() != 0) return false;
-    guard.get().pushBack(new PoolTask(fn, ctx));
+    this.shared.queue.value.pushBack(new PoolTask(fn, ctx));
     return true;
   }
 
@@ -184,8 +184,8 @@ export class TaskPool {
   }
 
   pending(): isize {
-    let guard = new LockGuard<Deque<PoolTask>>(this.shared.queue);
-    return guard.get().len;
+    let _guard = new MutexGuard(this.shared.queue.mutex);
+    return this.shared.queue.value.len;
   }
 
   completed(): i64 {

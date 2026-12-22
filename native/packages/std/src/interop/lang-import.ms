@@ -60,6 +60,21 @@ export interface PolyglotLangAdapter {
   ): usize;
 }
 
+// Keep `PolyglotLangAdapter` live for standalone imports of `@modelscript/std/interop`.
+class DefaultNoopLangAdapter implements PolyglotLangAdapter {
+  importSource(
+    srcPtr: usize,
+    srcLen: i32,
+    dyrPtr: usize,
+    dyrLen: i32,
+    targetPtr: usize,
+    targetLen: i32
+  ): usize {
+    let _ = srcPtr + (srcLen as usize) + dyrPtr + (dyrLen as usize) + targetPtr + (targetLen as usize);
+    return 0;
+  }
+}
+
 let gLangAdapters: usize* = 0 as usize*;
 let gLangAdapterReady: i32 = 0;
 
