@@ -134,32 +134,34 @@ function checkCodecCase(
   let bPtr = buf.data as usize;
   let bLen = buf.len as i32;
 
-  let magic = (buf.data[0] as i32) |
-    ((buf.data[1] as i32) << 8) |
-    ((buf.data[2] as i32) << 16) |
-    ((buf.data[3] as i32) << 24);
-  if (magic != LDFA_MAGIC) return baseErr + 2;
+  unsafe {
+    let magic = (buf.data[0] as i32) |
+      ((buf.data[1] as i32) << 8) |
+      ((buf.data[2] as i32) << 16) |
+      ((buf.data[3] as i32) << 24);
+    if (magic != LDFA_MAGIC) return baseErr + 2;
 
-  outConsumed[0] = 0;
-  let decPtr = decodeLextDfa(bPtr, bLen, outConsumed);
-  if (decPtr == 0) return baseErr + 3;
-  if (outConsumed[0] != written) return baseErr + 4;
-  let dec = decPtr as DfaTable;
-  if (dec.stateCount != orig.stateCount) return baseErr + 5;
+    outConsumed[0] = 0;
+    let decPtr = decodeLextDfa(bPtr, bLen, outConsumed);
+    if (decPtr == 0) return baseErr + 3;
+    if (outConsumed[0] != written) return baseErr + 4;
+    let dec = decPtr as DfaTable;
+    if (dec.stateCount != orig.stateCount) return baseErr + 5;
 
-  let e1 = dfaMatch(orig, hitInput, 0);
-  let e2 = dfaMatch(dec, hitInput, 0);
-  outKind[0] = 0;
-  let e3 = lextDfaMatch(bPtr, bLen, hitInput, 0, outKind);
-  if (e1 != e2 || e1 != e3) return baseErr + 6;
-  if (e3 >= 0 && outKind[0] != tokKind) return baseErr + 7;
+    let e1 = dfaMatch(orig, hitInput, 0);
+    let e2 = dfaMatch(dec, hitInput, 0);
+    outKind[0] = 0;
+    let e3 = lextDfaMatch(bPtr, bLen, hitInput, 0, outKind);
+    if (e1 != e2 || e1 != e3) return baseErr + 6;
+    if (e3 >= 0 && outKind[0] != tokKind) return baseErr + 7;
 
-  let m1 = dfaMatch(orig, missInput, 0);
-  let m2 = dfaMatch(dec, missInput, 0);
-  outKind[0] = -99;
-  let m3 = lextDfaMatch(bPtr, bLen, missInput, 0, outKind);
-  if (m1 != m2 || m1 != m3) return baseErr + 8;
-  if (m3 < 0 && outKind[0] != -99) return baseErr + 9;
+    let m1 = dfaMatch(orig, missInput, 0);
+    let m2 = dfaMatch(dec, missInput, 0);
+    outKind[0] = -99;
+    let m3 = lextDfaMatch(bPtr, bLen, missInput, 0, outKind);
+    if (m1 != m2 || m1 != m3) return baseErr + 8;
+    if (m3 < 0 && outKind[0] != -99) return baseErr + 9;
+  }
   return 0;
 }
 
@@ -167,33 +169,35 @@ export function test_lext_dfa_codec_roundtrip(): i32 {
   arenaInit(16);
   let outKindBuf = new ByteBuffer(8);
   let outConsumedBuf = new ByteBuffer(8);
-  let outKind = outKindBuf.data as i32*;
-  let outConsumed = outConsumedBuf.data as i32*;
+  unsafe {
+    let outKind = outKindBuf.data as i32*;
+    let outConsumed = outConsumedBuf.data as i32*;
 
-  let rc = 0;
-  rc = checkCodecCase("[a-zA-Z_][a-zA-Z0-9_]*", 101, "hello_42!", "9nope", outKind, outConsumed, 10);
-  if (rc != 0) return rc;
-  rc = checkCodecCase("\\d+(\\.\\d+)?", 102, "123.456x", "abc", outKind, outConsumed, 20);
-  if (rc != 0) return rc;
-  rc = checkCodecCase("\"[^\"\\n]*\"", 103, "\"quoted text\"\n", "\"unterminated\n", outKind, outConsumed, 30);
-  if (rc != 0) return rc;
-  rc = checkCodecCase("a*", 104, "bbb", "aaa", outKind, outConsumed, 40);
-  if (rc != 0) return rc;
-  rc = checkCodecCase("(a|b)*a(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)", 105, "bbabbbbbbx", "abbbbbbb", outKind, outConsumed, 50);
-  if (rc != 0) return rc;
+    let rc = 0;
+    rc = checkCodecCase("[a-zA-Z_][a-zA-Z0-9_]*", 101, "hello_42!", "9nope", outKind, outConsumed, 10);
+    if (rc != 0) return rc;
+    rc = checkCodecCase("\\d+(\\.\\d+)?", 102, "123.456x", "abc", outKind, outConsumed, 20);
+    if (rc != 0) return rc;
+    rc = checkCodecCase("\"[^\"\\n]*\"", 103, "\"quoted text\"\n", "\"unterminated\n", outKind, outConsumed, 30);
+    if (rc != 0) return rc;
+    rc = checkCodecCase("a*", 104, "bbb", "aaa", outKind, outConsumed, 40);
+    if (rc != 0) return rc;
+    rc = checkCodecCase("(a|b)*a(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)", 105, "bbabbbbbbx", "abbbbbbb", outKind, outConsumed, 50);
+    if (rc != 0) return rc;
 
-  // Reject truncated & corrupt blobs
-  let bad = new ByteBuffer(8);
-  bad.writeU32(0x12345678);
-  bad.writeU32(1);
-  if (decodeLextDfa(bad.data as usize, 8, outConsumed) != 0) return 96;
-  if (lextDfaMatch(bad.data as usize, 8, "abc", 0, outKind) != -1) return 97;
+    // Reject truncated & corrupt blobs
+    let bad = new ByteBuffer(8);
+    bad.writeU32(0x12345678);
+    bad.writeU32(1);
+    if (decodeLextDfa(bad.data as usize, 8, outConsumed) != 0) return 96;
+    if (lextDfaMatch(bad.data as usize, 8, "abc", 0, outKind) != -1) return 97;
+  }
 
   return 0;
 }
 
 function tokAt(lex: DslLexer, idx: i32): Token {
-  return lex.tokenAt(idx) as Token;
+  unsafe { return lex.tokenAt(idx) as Token; }
 }
 
 export function test_modal_templates(): i32 {
@@ -368,17 +372,19 @@ export function test_record_trivia(): i32 {
   let sawLine = false;
   let sawBlock = false;
   for (let ti = 0; ti < lOn.triviaCount; ti++) {
-    let tr = lOn.triviaAt(ti) as TriviaSpan;
-    if (tr.kind == TRIVIA_WHITESPACE) {
-      if (tr.start == 0 && tr.end == 2) sawWs = true; // coalesced leading "  "
-    } else if (tr.kind == TRIVIA_NEWLINE) {
-      sawNl = true;
-    } else if (tr.kind == TRIVIA_LINE_COMMENT) {
-      let txt = src.slice(tr.start as isize, tr.end as isize);
-      if (txt == "// line") sawLine = true;
-    } else if (tr.kind == TRIVIA_BLOCK_COMMENT) {
-      let txt = src.slice(tr.start as isize, tr.end as isize);
-      if (txt == "/* block\n   comment */") sawBlock = true;
+    unsafe {
+      let tr = lOn.triviaAt(ti) as TriviaSpan;
+      if (tr.kind == TRIVIA_WHITESPACE) {
+        if (tr.start == 0 && tr.end == 2) sawWs = true; // coalesced leading "  "
+      } else if (tr.kind == TRIVIA_NEWLINE) {
+        sawNl = true;
+      } else if (tr.kind == TRIVIA_LINE_COMMENT) {
+        let txt = src.slice(tr.start as isize, tr.end as isize);
+        if (txt == "// line") sawLine = true;
+      } else if (tr.kind == TRIVIA_BLOCK_COMMENT) {
+        let txt = src.slice(tr.start as isize, tr.end as isize);
+        if (txt == "/* block\n   comment */") sawBlock = true;
+      }
     }
   }
   if (!sawWs) return 10;

@@ -35,15 +35,15 @@ function argStartsWith(argPtr: usize, argLen: i32, pfx: usize, pfxLen: i32): boo
 function copyArgSuffix(argPtr: usize, argLen: i32, pfxLen: i32, outLen: i32*): usize {
   let rem = argLen - pfxLen;
   if (rem <= 0) {
-    outLen[0] = 0;
+    unsafe { outLen[0] = 0; }
     return 0;
   }
   let buf = alloc((rem as usize) + 1);
-  let src = argPtr as u8*;
+  unsafe { let src = argPtr as u8*;
   let dst = buf as u8*;
   for (let i = 0; i < rem; i++) dst[i] = src[pfxLen + i];
   dst[rem] = 0u8;
-  outLen[0] = rem;
+  outLen[0] = rem; }
   return buf;
 }
 
@@ -69,7 +69,7 @@ function emitMirEmbeddedTblbMs(
 ): i32 {
   if (blobLen <= 0) return -1;
   let b64Chars: u8* = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" as u8*;
-  let src: u8* = blobPtr as u8*;
+  unsafe { let src: u8* = blobPtr as u8*;
   let rawBytesPerChunk: i32 = 96;
   let chunksPerPart: i32 = 48;
 
@@ -94,6 +94,7 @@ function emitMirEmbeddedTblbMs(
   out.writeString("function mirDecodeB64Chunk(dst: u8*, pos: i32, src: u8*, len: i32): i32 {\n" as u8*);
   out.writeString("  let out = pos;\n" as u8*);
   out.writeString("  let i = 0;\n" as u8*);
+  out.writeString("  unsafe {\n" as u8*);
   out.writeString("  while (i + 3 < len) {\n" as u8*);
   out.writeString("    let a = mirB64Val(src[i] as i32);\n" as u8*);
   out.writeString("    let b = mirB64Val(src[i + 1] as i32);\n" as u8*);
@@ -111,6 +112,7 @@ function emitMirEmbeddedTblbMs(
   out.writeString("      }\n" as u8*);
   out.writeString("    }\n" as u8*);
   out.writeString("    i += 4;\n" as u8*);
+  out.writeString("  }\n" as u8*);
   out.writeString("  }\n" as u8*);
   out.writeString("  return out;\n" as u8*);
   out.writeString("}\n\n" as u8*);
@@ -154,6 +156,7 @@ function emitMirEmbeddedTblbMs(
 
   out.writeString("export function loadEmbeddedMirTblb(outLen: i32*): usize {\n" as u8*);
   out.writeString("  let buf = alloc(MIR_TBLB_EMBEDDED_LEN as usize);\n" as u8*);
+  out.writeString("  unsafe {\n" as u8*);
   out.writeString("  let dst = buf as u8*;\n" as u8*);
   out.writeString("  let p = 0;\n" as u8*);
   for (let pi = 0; pi < partIdx; pi++) {
@@ -162,6 +165,7 @@ function emitMirEmbeddedTblbMs(
     out.writeString("(dst, p);\n" as u8*);
   }
   out.writeString("  if ((outLen as usize) != 0) outLen[0] = p;\n" as u8*);
+  out.writeString("  }\n" as u8*);
   out.writeString("  return buf;\n" as u8*);
   out.writeString("}\n" as u8*);
 
@@ -171,7 +175,7 @@ function emitMirEmbeddedTblbMs(
   for (let j: i32 = 0; j < totalLen; j++) {
     outP[j] = out.data[j];
   }
-  return totalLen;
+  return totalLen; }
 }
 
 export function main(): i32 {
@@ -190,7 +194,7 @@ export function main(): i32 {
 
   let argc = argumentCount();
   let argBuf = alloc(512);
-  let tmpLen = alloc(4) as i32*;
+  unsafe { let tmpLen = alloc(4) as i32*;
   for (let i = 0; i < argc; i++) {
     let alen = getArgument(i, argBuf, 511);
     if (alen <= 0) continue;
@@ -208,7 +212,7 @@ export function main(): i32 {
       let p = copyArgSuffix(argBuf, alen, 16, tmpLen);
       if (tmpLen[0] > 0) { ckPathPtr = p; ckPathLen = tmpLen[0]; }
     }
-  }
+  } }
 
   // 1. packages/compiler/gen/mir.tblb (TBLB v2 TLV + comb compression)
   let tbCap = 524288;
@@ -220,7 +224,7 @@ export function main(): i32 {
     return 3;
   }
   if (writeFile(tblbPathPtr, tblbPathLen, tbBuf, tbLen) < 0) return 4;
-  let st = statsPtr as TblbEmitStats;
+  unsafe { let st = statsPtr as TblbEmitStats;
 
   // 2. packages/compiler/gen/mir-tblb.ms (embedded base64 chunks)
   let embCap = 1048576;
@@ -313,6 +317,6 @@ export function main(): i32 {
       printError("error: --strict-conflicts failed (undeclared conflicts or budget exceeded)\n" as usize, 76);
       return 7;
     }
-  }
+  } }
   return 0;
 }

@@ -116,10 +116,10 @@ function appendGraphQueryClause(qNode: AstNode, expr: AstNode?, hasOuterIn: bool
     let rn = expr.right;
     if (rn != null) {
       let scMark = scratchMark();
-      let rhsBox = scratchAlloc(sizeof(ExprBox)) as ExprBox;
+      unsafe { let rhsBox = scratchAlloc(sizeof(ExprBox)) as ExprBox;
       rhsBox.node = null;
       detachedId = splitTrailingSpacedQty(rn, rhsBox);
-      if (detachedId != null) expr.right = rhsBox.node;
+      if (detachedId != null) expr.right = rhsBox.node; }
       scratchReset(scMark);
     }
   }
@@ -155,7 +155,7 @@ export extend CstLoweringContext {
     let bodyExprId = this.childByField(compId, CST_F_EXPR);
     let exprNode: AstNode? = this.lowerExprCst(bodyExprId) if bodyExprId >= 0 else null;
     let scMark = scratchMark();
-    let varIds = scratchAlloc(64 * 4) as i32*;
+    unsafe { let varIds = scratchAlloc(64 * 4) as i32*;
     let iterIds = scratchAlloc(64 * 4) as i32*;
     let clauseCount = 0;
     let filterId = this.childByField(compId, CST_F_FILTER);
@@ -199,7 +199,7 @@ export extend CstLoweringContext {
       ci -= 1;
     }
     scratchReset(scMark);
-    if (curBody != null) return curBody;
+    if (curBody != null) return curBody; }
     return newNode(NodeKind.Comp, 1, 1);
   }
 
@@ -207,14 +207,14 @@ export extend CstLoweringContext {
     let cv = this.children(arrId);
     // Check for comprehension `[ expr for x in xs ]`
     for (let i = 0; i < cv.count; i++) {
-      if (this.node(cv.items[i]).kind == CST_R_COMP_CLAUSE) {
+      unsafe { if (this.node(cv.items[i]).kind == CST_R_COMP_CLAUSE) {
         return this.lowerCompClauseCst(cv.items[i]);
-      }
+      } }
     }
     let arrNode = newNode(NodeKind.ArrayLit, 1, 1);
     this.setNodeSpan(arrNode, arrId);
     for (let i = 0; i < cv.count; i++) {
-      let cid = cv.items[i];
+      unsafe { let cid = cv.items[i];
       if (this.node(cid).kind == CST_R_ARRAY_ELEM) {
         let ev = this.children(cid);
         let valId = this.childByField(cid, CST_F_VALUE);
@@ -226,7 +226,7 @@ export extend CstLoweringContext {
         } else if (valId >= 0) {
           appendChild(arrNode, this.lowerExprCst(valId));
         }
-      }
+      } }
     }
     return arrNode;
   }
@@ -236,7 +236,7 @@ export extend CstLoweringContext {
     let rec = newNode(NodeKind.RecordLit, 1, 1);
     this.setNodeSpan(rec, recId);
     let i = 0;
-    if (i < cv.count && (this.node(cv.items[i]).kind == CST_R_TYPE_REF || this.node(cv.items[i]).kind == CST_R_TYPE_PRIMARY)) {
+    unsafe { if (i < cv.count && (this.node(cv.items[i]).kind == CST_R_TYPE_REF || this.node(cv.items[i]).kind == CST_R_TYPE_PRIMARY)) {
       let trN = this.lowerTypeRefCst(cv.items[i]);
       if (trN != null) {
         let idNode = newNode(NodeKind.Ident, 1, 1);
@@ -286,9 +286,9 @@ export extend CstLoweringContext {
       }
       rec.extra = tHead;
       if (i < cv.count && this.litEq(cv.items[i], ">" as usize)) i += 1;
-    }
+    } }
     while (i < cv.count) {
-      let cid = cv.items[i];
+      unsafe { let cid = cv.items[i];
       if (this.node(cid).kind == CST_R_RECORD_ITEM) {
         let iv = this.children(cid);
         let kId = this.childByField(cid, CST_F_NAME);
@@ -323,7 +323,7 @@ export extend CstLoweringContext {
           pn.right = valId;
           appendChild(rec, pn);
         }
-      }
+      } }
       i += 1;
     }
     return rec;
@@ -332,7 +332,7 @@ export extend CstLoweringContext {
 
   lowerMsxElemCst(msxId: i32): AstNode {
     let cv = this.children(msxId);
-    let isFrag = cv.count > 0 && this.tokIs(cv.items[0], TOK_OP_LTGT);
+    unsafe { let isFrag = cv.count > 0 && this.tokIs(cv.items[0], TOK_OP_LTGT);
 
     let propTail: MsxPropRev? = null;
     let propCount = 0;
@@ -431,6 +431,6 @@ export extend CstLoweringContext {
     tagNode.nameLen = tagLen;
     let callNode = makeMsxCall3("msx" as usize, 3, tagNode, propsList, childrenList, 3);
     this.setNodeSpan(callNode, msxId);
-    return callNode;
+    return callNode; }
   }
 }

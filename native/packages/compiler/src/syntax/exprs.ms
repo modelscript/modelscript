@@ -54,9 +54,11 @@ import {
   CST_F_EXPR,
   CST_F_GUARD,
   CST_F_HEAD,
+  CST_F_LHS,
   CST_F_MID,
   CST_F_OP,
   CST_F_PATTERN,
+  CST_F_RHS,
   CST_F_SCRUTINEE,
   CST_F_TAIL,
   CST_F_TEXT,
@@ -135,15 +137,14 @@ function compoundBinOpCst(aOp: i32): i32 {
 export extend CstLoweringContext {
   @alloc(ManualScratch)
   decodeTemplateChunk(tokId: i32, stripHead: i32, stripTail: i32, outLen: i32*): usize {
-    let tn = this.node(tokId);
-    let rawLen = tn.end - tn.start;
-    let rawPtr = this.srcPtr + (tn.start as usize);
+    let rawLen = this.textLen(tokId);
+    let rawPtr = this.textPtr(tokId);
     let innerLen = rawLen - stripHead - stripTail;
     if (innerLen < 0) innerLen = 0;
     let innerPtr = rawPtr + (stripHead as usize);
 
     let scMark = scratchMark();
-    let chunkBuf = scratchAlloc((innerLen + 1) as usize) as u8*;
+    unsafe { let chunkBuf = scratchAlloc((innerLen + 1) as usize) as u8*;
     let chunkLen = 0;
     let i = 0;
     while (i < innerLen) {
@@ -178,13 +179,13 @@ export extend CstLoweringContext {
     (litCopy as u8*)[chunkLen] = 0u8;
     scratchReset(scMark);
     outLen[0] = chunkLen;
-    return litCopy;
+    return litCopy; }
   }
 
   lowerTemplateLitCst(tmplId: i32): AstNode {
     let tpl = newNode(NodeKind.Template, 1, 1);
     this.setNodeSpan(tpl, tmplId);
-    let lenOut = (this.lcBuf + 20) as i32*;
+    unsafe { let lenOut = (this.lcBuf + 20) as i32*;
 
     let textTok = this.childByField(tmplId, CST_F_TEXT);
     if (textTok >= 0) {
@@ -221,14 +222,14 @@ export extend CstLoweringContext {
       ch = this.node(ch).nextSibling;
     }
 
-    tpl.intVal = 1 if hasInterp else 0;
+    tpl.intVal = 1 if hasInterp else 0; }
     return tpl;
   }
 
   lowerArgListInto(argListId: i32, callNode: AstNode): void {
     let av = this.children(argListId);
     for (let j = 0; j < av.count; j++) {
-      let aid = av.items[j];
+      unsafe { let aid = av.items[j];
       let ak = this.node(aid).kind;
       if (ak == CST_R_EXPR) {
         appendChild(callNode, this.lowerExprCst(aid));
@@ -244,7 +245,7 @@ export extend CstLoweringContext {
           pn.right = this.lowerExprCst(gv.items[2]);
           appendChild(callNode, pn);
         }
-      }
+      } }
     }
   }
 
@@ -306,7 +307,7 @@ export extend CstLoweringContext {
     sp.nameLen = this.textLen(uTok);
     appendChild(callNode, sp);
     // Flag whitespace-separated `<num> <ident>` so `query { ... }` can split fused `var in lo..hi nextVar in ...` clauses.
-    if (this.node(nTok).end < this.node(uTok).start) {
+    if (this.nodeEnd(nTok) < this.nodeStart(uTok)) {
       callNode.intVal = 1;
     }
     return callNode;
@@ -315,7 +316,7 @@ export extend CstLoweringContext {
   lowerPrimaryCst(priId: i32): AstNode {
     let cv = this.children(priId);
     if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
-    let first = cv.items[0];
+    unsafe { let first = cv.items[0];
     let fk = this.node(first).kind;
 
     if (fk == CST_R_MSX_ELEM) return this.lowerMsxElemCst(first);
@@ -469,6 +470,12 @@ export extend CstLoweringContext {
       }
       return newNode(NodeKind.Int, 1, 1);
     }
+    if (cv.count >= 2 && this.litEq(first, "." as usize) && (this.node(cv.items[1]).kind == LEX_FLOAT || this.node(cv.items[1]).kind == LEX_INT)) {
+      let fp = newNode(NodeKind.Float, 1, 1);
+      this.setNodeSpan(fp, priId);
+      fp.setFloatVal(this.parseFloat(priId));
+      return fp;
+    }
     if (cv.count >= 2 && (fk == LEX_FLOAT || fk == LEX_INT) && this.node(cv.items[1]).kind == LEX_IDENT) {
       return this.lowerQtyLitCst(priId, first, cv.items[1]);
     }
@@ -565,9 +572,8 @@ export extend CstLoweringContext {
       }
       if (tagLen == 1 && tagByte == 'r') {
         // r"..." -> raw string literal (strip outer quotes without decoding escapes)
-        let sn = this.node(strTok);
-        let rawLen = sn.end - sn.start;
-        let rawPtr = this.srcPtr + (sn.start as usize);
+        let rawLen = this.textLen(strTok);
+        let rawPtr = this.textPtr(strTok);
         let sp = newNode(NodeKind.Str, 1, 1);
         this.setNodeSpan(sp, priId);
         if (rawLen >= 2 && ((rawPtr as u8*)[0] as i32) == '"') {
@@ -642,13 +648,13 @@ export extend CstLoweringContext {
     this.setNodeSpan(idNode, first);
     idNode.namePtr = this.textPtr(first);
     idNode.nameLen = this.textLen(first);
-    return idNode;
+    return idNode; }
   }
 
   lowerPostfixCst(postId: i32): AstNode {
     let cv = this.children(postId);
     if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
-    let expr = this.lowerPrimaryCst(cv.items[0]);
+    unsafe { let expr = this.lowerPrimaryCst(cv.items[0]);
     let i = 1;
     while (i < cv.count) {
       let cid = cv.items[i];
@@ -1040,13 +1046,13 @@ export extend CstLoweringContext {
       }
       i += 1;
     }
-    return expr;
+    return expr; }
   }
 
   lowerPowCst(powId: i32): AstNode {
     let cv = this.children(powId);
     if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
-    let lhs = this.lowerPostfixCst(cv.items[0]);
+    unsafe { let lhs = this.lowerPostfixCst(cv.items[0]);
     if (cv.count >= 3) {
       let callNode = newNode(NodeKind.Call, 1, 1);
       this.setNodeSpan(callNode, powId);
@@ -1059,7 +1065,7 @@ export extend CstLoweringContext {
       appendChild(callNode, this.lowerUnaryCst(cv.items[2]));
       return callNode;
     }
-    return lhs;
+    return lhs; }
   }
 
   lowerAwaitExprCst(awaitId: i32): AstNode {
@@ -1067,12 +1073,12 @@ export extend CstLoweringContext {
     let an = newNode(NodeKind.Await, 1, 1);
     this.setNodeSpan(an, awaitId);
     if (cv.count >= 2) {
-      let rk = this.node(cv.items[1]).kind;
+      unsafe { let rk = this.node(cv.items[1]).kind;
       if (rk == CST_R_POSTFIX_EXPR) {
         an.left = this.lowerPostfixCst(cv.items[1]);
       } else if (rk == CST_R_UNARY_EXPR) {
         an.left = this.lowerUnaryCst(cv.items[1]);
-      }
+      } }
     }
     return an;
   }
@@ -1080,7 +1086,7 @@ export extend CstLoweringContext {
   lowerCatchExprCst(catchId: i32): AstNode {
     let cv = this.children(catchId);
     if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
-    let lhs = this.lowerUnaryCst(cv.items[0]);
+    unsafe { let lhs = this.lowerUnaryCst(cv.items[0]);
     if (cv.count < 2) return lhs;
     let i = 1;
     if (i < cv.count && this.litEq(cv.items[i], "catch" as usize)) {
@@ -1105,20 +1111,20 @@ export extend CstLoweringContext {
       }
       return tn;
     }
-    return lhs;
+    return lhs; }
   }
 
   lowerUnaryCst(unId: i32): AstNode {
     let cv = this.children(unId);
     if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
-    if (cv.count == 1 && this.node(cv.items[0]).kind == CST_R_AWAIT_EXPR) {
+    unsafe { if (cv.count == 1 && this.node(cv.items[0]).kind == CST_R_AWAIT_EXPR) {
       return this.lowerAwaitExprCst(cv.items[0]);
     }
     if (cv.count == 1 && this.node(cv.items[0]).kind == CST_R_POW_EXPR) {
       return this.lowerPowCst(cv.items[0]);
-    }
+    } }
     if (cv.count >= 2) {
-      let opId = cv.items[0];
+      unsafe { let opId = cv.items[0];
       if (this.litEq(opId, "**" as usize)) {
         let inner = newNode(NodeKind.Unary, 1, 1);
         this.setNodeSpan(inner, unId);
@@ -1140,7 +1146,7 @@ export extend CstLoweringContext {
       this.setNodeSpan(un, unId);
       un.op = op;
       un.left = this.lowerUnaryCst(cv.items[1]);
-      return un;
+      return un; }
     }
     return newNode(NodeKind.Int, 1, 1);
   }
@@ -1187,17 +1193,19 @@ export extend CstLoweringContext {
   binExprRhsCst(id: i32): i32 {
     let cv = this.children(id);
     if (cv.count == 0) return -1;
-    return cv.items[cv.count - 1];
+    unsafe { return cv.items[cv.count - 1]; }
   }
 
   lowerBinExprCst(id: i32): AstNode {
     let cv = this.children(id);
     if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
-    if (cv.count == 1) return this.lowerBinLevelCst(cv.items[0]);
-    let lhsId = cv.items[0];
-    let rhsId = cv.items[cv.count - 1];
+    unsafe { if (cv.count == 1) return this.lowerBinLevelCst(cv.items[0]); }
+    let lhsId = this.childByField(id, CST_F_LHS);
+    unsafe { if (lhsId < 0) lhsId = cv.items[0]; }
+    let rhsId = this.childByField(id, CST_F_RHS);
+    unsafe { if (rhsId < 0) rhsId = cv.items[cv.count - 1]; }
     let opTok = this.childByField(id, CST_F_OP);
-    if (opTok < 0 && cv.count >= 2) opTok = cv.items[1];
+    unsafe { if (opTok < 0 && cv.count >= 2) opTok = cv.items[1]; }
     let isShr = opTok >= 0 && this.nextChildByField(id, opTok, CST_F_OP) >= 0;
     let isPipe = !isShr && this.litEq(opTok, "|>" as usize);
     let opCode = 0 if isPipe else this.cstBinOpCode(opTok, isShr);
@@ -1269,9 +1277,9 @@ export extend CstLoweringContext {
     bn.op = opCode;
     bn.left = this.lowerBinLevelCst(lhsId);
     bn.right = this.lowerBinLevelCst(rhsId);
-    if (!isShr && opCode != TK_SHR && this.textLen(opTok) == 2 && ((this.textPtr(opTok) as u8*)[0] as i32) == '.') {
+    unsafe { if (!isShr && opCode != TK_SHR && this.textLen(opTok) == 2 && ((this.textPtr(opTok) as u8*)[0] as i32) == '.') {
       bn.intVal = 1;
-    }
+    } }
     return bn;
   }
 
@@ -1284,14 +1292,14 @@ export extend CstLoweringContext {
     if (k == CST_R_BIN_EXPR || k == CST_R_ARITH_EXPR) return this.lowerBinExprCst(id);
     let cv = this.children(id);
     if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
-    return this.lowerBinLevelCst(cv.items[0]);
+    unsafe { return this.lowerBinLevelCst(cv.items[0]); }
   }
 
   lowerTernaryCst(id: i32): AstNode {
     if (this.node(id).kind == CST_R_COND_EXPR) {
       let cv = this.children(id);
       if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
-      let thenExpr = this.lowerBinLevelCst(cv.items[0]);
+      unsafe { let thenExpr = this.lowerBinLevelCst(cv.items[0]);
       if (cv.count >= 5) {
         let tn = newNode(NodeKind.Ternary, 1, 1);
         this.setNodeSpan(tn, id);
@@ -1300,7 +1308,7 @@ export extend CstLoweringContext {
         tn.extra = this.lowerTernaryCst(cv.items[4]);
         return tn;
       }
-      return thenExpr;
+      return thenExpr; }
     }
     return this.lowerBinLevelCst(id);
   }
@@ -1310,7 +1318,7 @@ export extend CstLoweringContext {
     let lamNode = newNode(NodeKind.Lambda, 1, 1);
     this.setNodeSpan(lamNode, lamId);
     let i = 0;
-    if (i < cv.count && this.litEq(cv.items[i], "async" as usize)) {
+    unsafe { if (i < cv.count && this.litEq(cv.items[i], "async" as usize)) {
       lamNode.op = lamNode.op | DECL_FLAG_ASYNC;
       i += 1;
     }
@@ -1344,14 +1352,14 @@ export extend CstLoweringContext {
         i += 1;
       }
     }
-    while (i < cv.count && !this.litEq(cv.items[i], "=>" as usize)) i += 1;
+    while (i < cv.count && !this.litEq(cv.items[i], "=>" as usize)) i += 1; }
     if (i + 1 < cv.count) {
-      let bodyId = cv.items[i + 1];
+      unsafe { let bodyId = cv.items[i + 1];
       if (this.node(bodyId).kind == CST_R_BLOCK) {
         lamNode.right = this.lowerBlockCst(bodyId);
       } else {
         lamNode.right = this.lowerExprCst(bodyId);
-      }
+      } }
     }
     return lamNode;
   }
@@ -1360,7 +1368,7 @@ export extend CstLoweringContext {
     if (this.node(opId).kind == CST_R_ASSIGN_OP) {
       let ov = this.children(opId);
       if (ov.count >= 2) return TK_SHREQ;
-      if (ov.count >= 1) opId = ov.items[0];
+      unsafe { if (ov.count >= 1) opId = ov.items[0]; }
     }
     if (this.litEq(opId, "=" as usize)) return TK_EQ;
     if (this.litEq(opId, "+=" as usize)) return TK_PLUSEQ;
@@ -1386,9 +1394,9 @@ export extend CstLoweringContext {
       let blkNode = newNode(NodeKind.Block, 1, 1);
       this.setNodeSpan(blkNode, armId);
       for (let i = 0; i < bv.count; i++) {
-        let ck = this.node(bv.items[i]).kind;
+        unsafe { let ck = this.node(bv.items[i]).kind;
         if (ck == CST_R_STMT) appendChild(blkNode, this.lowerStmtCst(bv.items[i]));
-        else if (ck == CST_R_EXPR) appendChild(blkNode, this.lowerExprCst(bv.items[i]));
+        else if (ck == CST_R_EXPR) appendChild(blkNode, this.lowerExprCst(bv.items[i])); }
       }
       return blkNode;
     }
@@ -1403,12 +1411,12 @@ export extend CstLoweringContext {
     if (n.kind == CST_R_EXPR) {
       let cv = this.children(id);
       if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
-      return this.lowerExprCst(cv.items[0]);
+      unsafe { return this.lowerExprCst(cv.items[0]); }
     }
     if (n.kind == CST_R_ASSIGN_EXPR || n.kind == CST_R_STMT_EXPR) {
       let cv = this.children(id);
       if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
-      let c0k = this.node(cv.items[0]).kind;
+      unsafe { let c0k = this.node(cv.items[0]).kind;
       if (cv.count == 1 && (c0k == CST_R_ASSIGN_EXPR || c0k == CST_R_EXPR)) {
         return this.lowerExprCst(cv.items[0]);
       }
@@ -1481,7 +1489,7 @@ export extend CstLoweringContext {
           return an;
         }
       }
-      return lhs;
+      return lhs; }
     }
     return this.lowerBinLevelCst(id);
   }
@@ -1504,7 +1512,7 @@ export extend CstLoweringContext {
     if (av.count == 0) return newNode(NodeKind.Int, 1, 1);
     let i = 0;
     let neg = false;
-    if (this.litEq(av.items[0], "-" as usize) && av.count >= 2) { neg = true; i = 1; }
+    unsafe { if (this.litEq(av.items[0], "-" as usize) && av.count >= 2) { neg = true; i = 1; }
     let tokId = av.items[i];
     let tk = this.node(tokId).kind;
     if (tk == LEX_INT) {
@@ -1562,7 +1570,7 @@ export extend CstLoweringContext {
       memNode.nameLen = this.textLen(av.items[i + 2]);
       return memNode;
     }
-    return idNode;
+    return idNode; }
   }
 
   extractPatternBindingIdent(patId: i32): AstNode {
@@ -1572,7 +1580,7 @@ export extend CstLoweringContext {
       if (k == CST_R_PATTERN || k == CST_R_PATTERN_ATOM) {
         let cv = this.children(cur);
         if (cv.count >= 1) {
-          cur = cv.items[0];
+          unsafe { cur = cv.items[0]; }
           continue;
         }
       }
@@ -1588,7 +1596,7 @@ export extend CstLoweringContext {
   lowerPatternAtomInto(atomId: i32, target: AstNode): void {
     let pav = this.children(atomId);
     if (pav.count == 0) return;
-    let a0 = pav.items[0];
+    unsafe { let a0 = pav.items[0];
     // `@` sub-pattern binding: `x @ <pattern_atom>`
     if (pav.count >= 3 && this.node(a0).kind == LEX_IDENT && this.litEq(pav.items[1], "@" as usize)) {
       target.extPtr = this.textPtr(a0);
@@ -1738,7 +1746,7 @@ export extend CstLoweringContext {
         if (this.litEq(bid, "," as usize)) continue;
         appendChild(target, this.extractPatternBindingIdent(bid));
       }
-    }
+    } }
   }
 
   lowerPatternIntoArm(p0: i32, arm: AstNode): void {
@@ -1747,22 +1755,22 @@ export extend CstLoweringContext {
       let atomCount = 0;
       let firstAtom = -1;
       for (let pi = 0; pi < pv.count; pi++) {
-        if (this.node(pv.items[pi]).kind == CST_R_PATTERN_ATOM) {
+        unsafe { if (this.node(pv.items[pi]).kind == CST_R_PATTERN_ATOM) {
           if (firstAtom < 0) firstAtom = pv.items[pi];
           atomCount += 1;
-        }
+        } }
       }
       if (atomCount == 1 && firstAtom >= 0) {
         this.lowerPatternAtomInto(firstAtom, arm);
       } else if (atomCount > 1) {
         arm.op = 3;
         for (let pi = 0; pi < pv.count; pi++) {
-          if (this.node(pv.items[pi]).kind == CST_R_PATTERN_ATOM) {
+          unsafe { if (this.node(pv.items[pi]).kind == CST_R_PATTERN_ATOM) {
             let alt = newNode(NodeKind.Prop, 1, 1);
             this.setNodeSpan(alt, pv.items[pi]);
             this.lowerPatternAtomInto(pv.items[pi], alt);
             appendChild(arm, alt);
-          }
+          } }
         }
       }
     } else if (this.node(p0).kind == LEX_INT) {
@@ -1771,7 +1779,7 @@ export extend CstLoweringContext {
     } else {
       arm.namePtr = this.textPtr(p0);
       arm.nameLen = this.textLen(p0);
-      if (arm.nameLen == 1 && ((arm.namePtr as u8*)[0] as i32) == '_') arm.op = 2;
+      unsafe { if (arm.nameLen == 1 && ((arm.namePtr as u8*)[0] as i32) == '_') arm.op = 2; }
     }
   }
 
@@ -1784,7 +1792,7 @@ export extend CstLoweringContext {
     }
     let cv = this.children(id);
     for (let i = 0; i < cv.count; i++) {
-      let cid = cv.items[i];
+      unsafe { let cid = cv.items[i];
       if (this.node(cid).kind == CST_R_MATCH_ARM) {
         let patId = this.childByField(cid, CST_F_PATTERN);
         if (patId < 0) continue;
@@ -1808,7 +1816,7 @@ export extend CstLoweringContext {
           }
         }
         appendChild(mNode, arm);
-      }
+      } }
     }
     return mNode;
   }
@@ -1816,7 +1824,7 @@ export extend CstLoweringContext {
   collectPatternIdentsInto(patNodeId: i32, targetNode: AstNode): void {
     let cv = this.children(patNodeId);
     for (let i = 0; i < cv.count; i++) {
-      let cid = cv.items[i];
+      unsafe { let cid = cv.items[i];
       let cn = this.node(cid);
       if (cn.firstChild < 0 && cn.kind == LEX_IDENT) {
         let idNode = newNode(NodeKind.Ident, 1, 1);
@@ -1826,7 +1834,7 @@ export extend CstLoweringContext {
         appendChild(targetNode, idNode);
       } else if (cn.firstChild >= 0) {
         this.collectPatternIdentsInto(cid, targetNode);
-      }
+      } }
     }
   }
 
@@ -1834,16 +1842,16 @@ export extend CstLoweringContext {
     let cv = this.children(patNodeId);
     let isStructPat = false;
     for (let i = 0; i < cv.count; i++) {
-      let cid = cv.items[i];
+      unsafe { let cid = cv.items[i];
       if (this.litEq(cid, "{" as usize) || this.node(cid).kind == CST_R_PATTERN_FIELD) {
         isStructPat = true;
         break;
-      }
+      } }
     }
     if (isStructPat) {
       targetNode.op = 2;
       for (let i = 0; i < cv.count; i++) {
-        let cid = cv.items[i];
+        unsafe { let cid = cv.items[i];
         if (this.node(cid).kind == CST_R_PATTERN_FIELD) {
           let fv = this.children(cid);
           if (fv.count >= 1) {
@@ -1862,7 +1870,7 @@ export extend CstLoweringContext {
             }
             appendChild(targetNode, bNode);
           }
-        }
+        } }
       }
       return;
     }

@@ -33,7 +33,7 @@ const MAX_ITEMS: i32 = 1024;
 const MAX_FIELDS: i32 = 256;
 const MAX_CONFLICT_ENTRIES: i32 = 65536;
 const MAX_HELPERS: i32 = 2048;
-const MAX_HELPER_DATA: i32 = 16384;
+const MAX_HELPER_DATA: i32 = 32768;
 const RK_ANON_BIT: i32 = 0x40000000;
 
 const HK_BLANK: i32 = 1;
@@ -42,7 +42,6 @@ const HK_CHOICE: i32 = 3;
 const HK_OPT: i32 = 4;
 const HK_REP: i32 = 5;
 const HK_REP1: i32 = 6;
-const HK_FIELD: i32 = 7;
 
 export struct GrammarSymbol {
   namePtr: usize;
@@ -58,6 +57,7 @@ export struct GrammarProduction {
   lhs: i32;
   rhsLen: i32;
   rhs: i32*;
+  rhsFieldIds: i32*;
   cstKind: i32;
   prec: i32;
   assoc: i32;
@@ -158,14 +158,14 @@ function pushConflictRule(
   aLen: i32
 ): void {
   if (spec.ruleCount >= spec.ruleCap) return;
-  let r = (spec.rulesPtr + (spec.ruleCount as usize) * (sizeof(ConflictRule) as usize)) as ConflictRule;
+  unsafe { let r = (spec.rulesPtr + (spec.ruleCount as usize) * (sizeof(ConflictRule) as usize)) as ConflictRule;
   r.kind = kind;
   r.stateId = stateId;
   r.conflictKind = cKind;
   r.namePtr = nPtr;
   r.nameLen = nLen;
   r.altPtr = aPtr;
-  r.altLen = aLen;
+  r.altLen = aLen; }
   spec.ruleCount += 1;
 }
 
@@ -257,7 +257,7 @@ function conflictMatchesSpec(
   if (spec.ruleCount <= 0) return false;
   let cKind = 1 if isShiftReduce else 2;
   for (let i = 0; i < spec.ruleCount; i++) {
-    let r = (spec.rulesPtr + (i as usize) * (sizeof(ConflictRule) as usize)) as ConflictRule;
+    unsafe { let r = (spec.rulesPtr + (i as usize) * (sizeof(ConflictRule) as usize)) as ConflictRule;
     if (r.stateId >= 0 && r.stateId != stateId) continue;
     if (r.conflictKind != 0 && r.conflictKind != cKind) continue;
     if (r.kind == 1 || r.kind == 2) {
@@ -275,7 +275,7 @@ function conflictMatchesSpec(
         if (hit1 && hit2) return true;
       }
       if (hit1 && hit2) return true;
-    }
+    } }
   }
   return false;
 }
@@ -283,18 +283,18 @@ function conflictMatchesSpec(
 export function bufJsonStr(b: ByteBuffer, p: u8*, len: i32): void {
   b.writeByte('"');
   for (let i = 0; i < len; i++) {
-    let c = p[i] as i32;
+    unsafe { let c = p[i] as i32;
     if (c == '"' || c == '\\') { b.writeByte('\\'); b.writeByte(c); }
     else if (c == '\n') { b.writeByte('\\'); b.writeByte('n'); }
-    else if (c >= ' ') { b.writeByte(c); }
+    else if (c >= ' ') { b.writeByte(c); } }
   }
   b.writeByte('"');
 }
 
 export function isKeywordStr(ptr: usize, len: i32): bool {
   if (len <= 0) return false;
-  let c = (ptr as u8*)[0] as i32;
-  return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+  unsafe { let c = (ptr as u8*)[0] as i32;
+  return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'; }
 }
 
 function lrOverflow(msgPtr: usize, msgLen: i32): void {
@@ -304,31 +304,31 @@ function lrOverflow(msgPtr: usize, msgLen: i32): void {
 
 function internSym(gc: GlrCompiler, ptr: usize, len: i32, isTerm: i32, tokKind: i32): i32 {
   for (let i = 0; i < gc.symCount; i++) {
-    let s = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
-    if (symStrEq(s.namePtr, s.nameLen, ptr, len) && s.isTerm == isTerm) return i;
+    unsafe { let s = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+    if (symStrEq(s.namePtr, s.nameLen, ptr, len) && s.isTerm == isTerm) return i; }
   }
   if (gc.symCount >= MAX_SYMS) {
     lrOverflow("lr-build error: MAX_SYMS capacity exceeded\n" as usize, 43);
   }
   let idx = gc.symCount;
   gc.symCount += 1;
-  let s = (gc.symsPtr + ((idx * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+  unsafe { let s = (gc.symsPtr + ((idx * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
   s.namePtr = ptr;
   s.nameLen = len;
   s.isTerm = isTerm;
   s.tokKind = tokKind;
-  s.isContextual = 0;
+  s.isContextual = 0; }
   return idx;
 }
 
 function internTermStr(gc: GlrCompiler, namePtr: usize, nameLen: i32): i32 {
   for (let i = 0; i < gc.symCount; i++) {
-    let s = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
-    if (s.isTerm != 0 && symStrEq(s.namePtr, s.nameLen, namePtr, nameLen)) return i;
+    unsafe { let s = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+    if (s.isTerm != 0 && symStrEq(s.namePtr, s.nameLen, namePtr, nameLen)) return i; }
   }
   if (nameLen == 1) {
-    let ch = (namePtr as u8*)[0] as i32;
-    return internSym(gc, namePtr, nameLen, 1, 1000 + ch);
+    unsafe { let ch = (namePtr as u8*)[0] as i32;
+    return internSym(gc, namePtr, nameLen, 1, 1000 + ch); }
   }
   if (isKeywordStr(namePtr, nameLen)) {
     let kwKind = gc.nextKwKind;
@@ -344,25 +344,25 @@ function internTermStr(gc: GlrCompiler, namePtr: usize, nameLen: i32): i32 {
 
 function internFieldName(gc: GlrCompiler, ptr: usize, len: i32): i32 {
   for (let i = 0; i < gc.fieldCount; i++) {
-    let ep = (gc.fieldPtrs as usize*)[i * 2];
-    if (symStrEq(ep, gc.fieldLens[i], ptr, len)) return i + 1;
+    unsafe { let ep = (gc.fieldPtrs as usize*)[i * 2];
+    if (symStrEq(ep, gc.fieldLens[i], ptr, len)) return i + 1; }
   }
   if (gc.fieldCount >= MAX_FIELDS - 1) {
     lrOverflow("lr-build error: MAX_FIELDS capacity exceeded\n" as usize, 45);
   }
   let idx = gc.fieldCount;
   gc.fieldCount += 1;
-  (gc.fieldPtrs as usize*)[idx * 2] = ptr;
-  gc.fieldLens[idx] = len;
+  unsafe { (gc.fieldPtrs as usize*)[idx * 2] = ptr;
+  gc.fieldLens[idx] = len; }
   return idx + 1;
 }
 
 export function isAnonHelperSym(gc: GlrCompiler, symId: i32): bool {
   if (symId < 0 || symId >= gc.symCount) return false;
-  let s = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+  unsafe { let s = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
   if (s.isTerm != 0 || s.nameLen < 3) return false;
   let nb = s.namePtr as u8*;
-  return (nb[0] as i32) == '_' && (nb[1] as i32) == '_' && (nb[2] as i32) == 'h';
+  return (nb[0] as i32) == '_' && (nb[1] as i32) == '_' && (nb[2] as i32) == 'h'; }
 }
 
 function newHelperNonTerm(gc: GlrCompiler): i32 {
@@ -373,35 +373,52 @@ function newHelperNonTerm(gc: GlrCompiler): i32 {
   return internSym(gc, hb.data as usize, hb.len, 0, 0);
 }
 
-function addProd(gc: GlrCompiler, lhs: i32, rhs: i32*, rhsLen: i32, cstKind: i32, prec: i32, assoc: i32): void {
+function addProdEx(
+  gc: GlrCompiler,
+  lhs: i32,
+  rhs: i32*,
+  rhsFids: i32*,
+  rhsLen: i32,
+  cstKind: i32,
+  prec: i32,
+  assoc: i32
+): void {
   if (gc.prodCount >= MAX_PRODS) {
     lrOverflow("lr-build error: MAX_PRODS capacity exceeded\n" as usize, 44);
   }
   if (rhsLen > MAX_RHS) {
     lrOverflow("lr-build error: MAX_RHS capacity exceeded\n" as usize, 42);
   }
-  let p = (gc.prodsPtr + ((gc.prodCount * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+  unsafe { let p = (gc.prodsPtr + ((gc.prodCount * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
   p.lhs = lhs;
   p.rhsLen = rhsLen;
   p.rhs = alloc(MAX_RHS * 4) as i32*;
-  for (let i = 0; i < rhsLen; i++) p.rhs[i] = rhs[i];
+  p.rhsFieldIds = alloc(MAX_RHS * 4) as i32*;
+  for (let i = 0; i < rhsLen; i++) {
+    p.rhs[i] = rhs[i];
+    p.rhsFieldIds[i] = rhsFids[i] if (rhsFids as usize) != 0 else 0;
+  }
   p.cstKind = (cstKind | RK_ANON_BIT) if (isAnonHelperSym(gc, lhs) && (cstKind & RK_ANON_BIT) == 0) else cstKind;
   p.prec = prec;
   p.assoc = assoc;
-  p.flags = gc.curRuleFlags;
+  p.flags = gc.curRuleFlags; }
   gc.prodCount += 1;
 }
 
+function addProd(gc: GlrCompiler, lhs: i32, rhs: i32*, rhsLen: i32, cstKind: i32, prec: i32, assoc: i32): void {
+  addProdEx(gc, lhs, rhs, 0 as i32*, rhsLen, cstKind, prec, assoc);
+}
+
 function addProd1(gc: GlrCompiler, lhs: i32, s0: i32): void {
-  let r = alloc(4) as i32*;
+  unsafe { let r = alloc(4) as i32*;
   r[0] = s0;
-  addProd(gc, lhs, r, 1, 100 + lhs, 0, 0);
+  addProd(gc, lhs, r, 1, 100 + lhs, 0, 0); }
 }
 
 function addProd2(gc: GlrCompiler, lhs: i32, s0: i32, s1: i32): void {
-  let r = alloc(8) as i32*;
+  unsafe { let r = alloc(8) as i32*;
   r[0] = s0; r[1] = s1;
-  addProd(gc, lhs, r, 2, 100 + lhs, 0, 0);
+  addProd(gc, lhs, r, 2, 100 + lhs, 0, 0); }
 }
 
 class HelperInternTable {
@@ -415,10 +432,11 @@ class HelperInternTable {
   offs: i32*;
   lens: i32*;
   data: i32*;
+  itemFids: i32*;
 }
 
 function newHelperInternTable(): HelperInternTable {
-  return HelperInternTable {
+  unsafe { return HelperInternTable {
     count: 0,
     dataTop: 0,
     kinds: alloc(MAX_HELPERS * 4) as i32*,
@@ -429,7 +447,8 @@ function newHelperInternTable(): HelperInternTable {
     offs: alloc(MAX_HELPERS * 4) as i32*,
     lens: alloc(MAX_HELPERS * 4) as i32*,
     data: alloc(MAX_HELPER_DATA * 4) as i32*,
-  };
+    itemFids: alloc(MAX_HELPER_DATA * 4) as i32*,
+  }; }
 }
 
 function findHelper(
@@ -439,10 +458,11 @@ function findHelper(
   assoc: i32,
   fid: i32,
   items: i32*,
+  itemFids: i32*,
   len: i32
 ): i32 {
   for (let i = 0; i < ht.count; i++) {
-    if (
+    unsafe { if (
       ht.kinds[i] == kind &&
       ht.precs[i] == prec &&
       ht.assocs[i] == assoc &&
@@ -452,10 +472,11 @@ function findHelper(
       let off = ht.offs[i];
       let match = 1;
       for (let j = 0; j < len; j++) {
-        if (ht.data[off + j] != items[j]) { match = 0; break; }
+        let wantFid = itemFids[j] if (itemFids as usize) != 0 else 0;
+        if (ht.data[off + j] != items[j] || ht.itemFids[off + j] != wantFid) { match = 0; break; }
       }
       if (match != 0) return ht.symIds[i];
-    }
+    } }
   }
   return -1;
 }
@@ -468,6 +489,7 @@ function recordHelper(
   assoc: i32,
   fid: i32,
   items: i32*,
+  itemFids: i32*,
   len: i32
 ): void {
   if (ht.count >= MAX_HELPERS) {
@@ -478,15 +500,16 @@ function recordHelper(
   }
   let idx = ht.count;
   let off = ht.dataTop;
-  ht.kinds[idx] = kind;
+  unsafe { ht.kinds[idx] = kind;
   ht.symIds[idx] = symId;
   ht.precs[idx] = prec;
   ht.assocs[idx] = assoc;
   ht.fids[idx] = fid;
   ht.offs[idx] = off;
-  ht.lens[idx] = len;
+  ht.lens[idx] = len; }
   for (let j = 0; j < len; j++) {
-    ht.data[off + j] = items[j];
+    unsafe { ht.data[off + j] = items[j];
+    ht.itemFids[off + j] = itemFids[j] if (itemFids as usize) != 0 else 0; }
   }
   ht.dataTop = off + len;
   ht.count = idx + 1;
@@ -536,16 +559,24 @@ function isTerminalOnlySym(rawNode: SymbolicNode?, delta: usize): bool {
   return false;
 }
 
-function lowerSymToBnf(gc: GlrCompiler, ht: HelperInternTable, rawNode: SymbolicNode?, precLevel: i32, assocLevel: i32): i32 {
+function lowerSymToBnfWithField(
+  gc: GlrCompiler,
+  ht: HelperInternTable,
+  rawNode: SymbolicNode?,
+  precLevel: i32,
+  assocLevel: i32,
+  outFid: i32*
+): i32 {
+  unsafe { if ((outFid as usize) != 0) outFid[0] = 0; }
   let n = relocNode(rawNode, gc.delta);
   if (n == null) {
-    let empty = alloc(4) as i32*;
-    let ex = findHelper(ht, HK_BLANK, precLevel, assocLevel, 0, empty, 0);
+    unsafe { let empty = alloc(4) as i32*;
+    let ex = findHelper(ht, HK_BLANK, precLevel, assocLevel, 0, empty, 0 as i32*, 0);
     if (ex >= 0) return ex;
     let h = newHelperNonTerm(gc);
     addProd(gc, h, empty, 0, 100 + h, precLevel, assocLevel);
-    recordHelper(ht, HK_BLANK, h, precLevel, assocLevel, 0, empty, 0);
-    return h;
+    recordHelper(ht, HK_BLANK, h, precLevel, assocLevel, 0, empty, 0 as i32*, 0);
+    return h; }
   }
   let k = n.kind;
   let namePtr = reloc(n.namePtr, gc.delta);
@@ -562,19 +593,21 @@ function lowerSymToBnf(gc: GlrCompiler, ht: HelperInternTable, rawNode: Symbolic
     if (symLitEq(namePtr, n.nameLen, "tmpl_tail")) return internSym(gc, namePtr, n.nameLen, 1, TOK_TMPL_TAIL);
     if (symLitEq(namePtr, n.nameLen, "eof")) return 1;
     if (symLitEq(namePtr, n.nameLen, "blank")) {
-      let rb = alloc(4) as i32*;
-      let exb = findHelper(ht, HK_BLANK, precLevel, assocLevel, 0, rb, 0);
+      unsafe { let rb = alloc(4) as i32*;
+      let exb = findHelper(ht, HK_BLANK, precLevel, assocLevel, 0, rb, 0 as i32*, 0);
       if (exb >= 0) return exb;
       let hb = newHelperNonTerm(gc);
       addProd(gc, hb, rb, 0, 100 + hb, precLevel, assocLevel);
-      recordHelper(ht, HK_BLANK, hb, precLevel, assocLevel, 0, rb, 0);
-      return hb;
+      recordHelper(ht, HK_BLANK, hb, precLevel, assocLevel, 0, rb, 0 as i32*, 0);
+      return hb; }
     }
     return internSym(gc, namePtr, n.nameLen, 0, 0);
   }
   if (k == NodeKind.Call) {
     if (symLitEq(namePtr, n.nameLen, "seq")) {
-      let rhs = alloc(MAX_RHS * 4) as i32*;
+      unsafe { let rhs = alloc(MAX_RHS * 4) as i32*;
+      let rhsFids = alloc(MAX_RHS * 4) as i32*;
+      let fidBox = alloc(4) as i32*;
       let len = 0;
       let a = relocNodePtr(n.leftPtr, 0);
       while (a != null) {
@@ -583,83 +616,108 @@ function lowerSymToBnf(gc: GlrCompiler, ht: HelperInternTable, rawNode: Symbolic
         }
         let cPrec = precLevel if (precLevel > 0 && isTerminalOnlySym(a, gc.delta)) else 0;
         let cAssoc = assocLevel if cPrec > 0 else 0;
-        rhs[len] = lowerSymToBnf(gc, ht, a, cPrec, cAssoc);
+        fidBox[0] = 0;
+        rhs[len] = lowerSymToBnfWithField(gc, ht, a, cPrec, cAssoc, fidBox);
+        rhsFids[len] = fidBox[0];
         len += 1;
         let an = relocNode(a, gc.delta);
         if (an == null) break;
         a = an.next;
       }
-      let exs = findHelper(ht, HK_SEQ, precLevel, assocLevel, 0, rhs, len);
+      let exs = findHelper(ht, HK_SEQ, precLevel, assocLevel, 0, rhs, rhsFids, len);
       if (exs >= 0) return exs;
       let hs = newHelperNonTerm(gc);
-      addProd(gc, hs, rhs, len, 100 + hs, precLevel, assocLevel);
-      recordHelper(ht, HK_SEQ, hs, precLevel, assocLevel, 0, rhs, len);
-      return hs;
+      addProdEx(gc, hs, rhs, rhsFids, len, 100 + hs, precLevel, assocLevel);
+      recordHelper(ht, HK_SEQ, hs, precLevel, assocLevel, 0, rhs, rhsFids, len);
+      return hs; }
     }
     if (symLitEq(namePtr, n.nameLen, "choice")) {
-      let alts = alloc(MAX_RHS * 4) as i32*;
+      unsafe { let alts = alloc(MAX_RHS * 4) as i32*;
+      let altFids = alloc(MAX_RHS * 4) as i32*;
+      let fidBox = alloc(4) as i32*;
       let len = 0;
       let a = relocNodePtr(n.leftPtr, 0);
       while (a != null) {
         if (len >= MAX_RHS) {
           lrOverflow("lr-build error: MAX_RHS capacity exceeded\n" as usize, 42);
         }
-        alts[len] = lowerSymToBnf(gc, ht, a, precLevel, assocLevel);
+        fidBox[0] = 0;
+        alts[len] = lowerSymToBnfWithField(gc, ht, a, precLevel, assocLevel, fidBox);
+        altFids[len] = fidBox[0];
         len += 1;
         let an = relocNode(a, gc.delta);
         if (an == null) break;
         a = an.next;
       }
-      let exc = findHelper(ht, HK_CHOICE, precLevel, assocLevel, 0, alts, len);
+      let exc = findHelper(ht, HK_CHOICE, precLevel, assocLevel, 0, alts, altFids, len);
       if (exc >= 0) return exc;
       let hc = newHelperNonTerm(gc);
       for (let i = 0; i < len; i++) {
         let rhs = alloc(4) as i32*;
+        let f1 = alloc(4) as i32*;
         rhs[0] = alts[i];
-        addProd(gc, hc, rhs, 1, 100 + hc, precLevel, assocLevel);
+        f1[0] = altFids[i];
+        addProdEx(gc, hc, rhs, f1, 1, 100 + hc, precLevel, assocLevel);
       }
-      recordHelper(ht, HK_CHOICE, hc, precLevel, assocLevel, 0, alts, len);
-      return hc;
+      recordHelper(ht, HK_CHOICE, hc, precLevel, assocLevel, 0, alts, altFids, len);
+      return hc; }
     }
     if (symLitEq(namePtr, n.nameLen, "optional")) {
-      let sym = lowerSymToBnf(gc, ht, relocNodePtr(n.leftPtr, 0), 0, 0);
+      unsafe { let fidBox = alloc(4) as i32*;
+      fidBox[0] = 0;
+      let sym = lowerSymToBnfWithField(gc, ht, relocNodePtr(n.leftPtr, 0), 0, 0, fidBox);
+      let symFid = fidBox[0];
       let r1 = alloc(4) as i32*;
+      let f1 = alloc(4) as i32*;
       r1[0] = sym;
-      let exo = findHelper(ht, HK_OPT, precLevel, assocLevel, 0, r1, 1);
+      f1[0] = symFid;
+      let exo = findHelper(ht, HK_OPT, precLevel, assocLevel, symFid, r1, 0 as i32*, 1);
       if (exo >= 0) return exo;
       let ho = newHelperNonTerm(gc);
-      addProd(gc, ho, r1, 1, 100 + ho, precLevel, assocLevel);
-      addProd(gc, ho, r1, 0, 100 + ho, precLevel, assocLevel);
-      recordHelper(ht, HK_OPT, ho, precLevel, assocLevel, 0, r1, 1);
-      return ho;
+      addProdEx(gc, ho, r1, f1, 1, 100 + ho, precLevel, assocLevel);
+      addProdEx(gc, ho, r1, 0 as i32*, 0, 100 + ho, precLevel, assocLevel);
+      recordHelper(ht, HK_OPT, ho, precLevel, assocLevel, symFid, r1, 0 as i32*, 1);
+      return ho; }
     }
     if (symLitEq(namePtr, n.nameLen, "repeat")) {
-      let sym = lowerSymToBnf(gc, ht, relocNodePtr(n.leftPtr, 0), 0, 0);
+      unsafe { let fidBox = alloc(4) as i32*;
+      fidBox[0] = 0;
+      let sym = lowerSymToBnfWithField(gc, ht, relocNodePtr(n.leftPtr, 0), 0, 0, fidBox);
+      let symFid = fidBox[0];
       let key = alloc(4) as i32*;
       key[0] = sym;
-      let exr = findHelper(ht, HK_REP, precLevel, assocLevel, 0, key, 1);
+      let exr = findHelper(ht, HK_REP, precLevel, assocLevel, symFid, key, 0 as i32*, 1);
       if (exr >= 0) return exr;
       let hr = newHelperNonTerm(gc);
       let r1 = alloc(8) as i32*;
+      let f1 = alloc(8) as i32*;
       r1[0] = hr; r1[1] = sym;
-      addProd(gc, hr, r1, 2, 100 + hr, precLevel, assocLevel);
-      addProd(gc, hr, r1, 0, 100 + hr, precLevel, assocLevel);
-      recordHelper(ht, HK_REP, hr, precLevel, assocLevel, 0, key, 1);
-      return hr;
+      f1[0] = 0; f1[1] = symFid;
+      addProdEx(gc, hr, r1, f1, 2, 100 + hr, precLevel, assocLevel);
+      addProdEx(gc, hr, r1, 0 as i32*, 0, 100 + hr, precLevel, assocLevel);
+      recordHelper(ht, HK_REP, hr, precLevel, assocLevel, symFid, key, 0 as i32*, 1);
+      return hr; }
     }
     if (symLitEq(namePtr, n.nameLen, "repeat1")) {
-      let sym = lowerSymToBnf(gc, ht, relocNodePtr(n.leftPtr, 0), 0, 0);
+      unsafe { let fidBox = alloc(4) as i32*;
+      fidBox[0] = 0;
+      let sym = lowerSymToBnfWithField(gc, ht, relocNodePtr(n.leftPtr, 0), 0, 0, fidBox);
+      let symFid = fidBox[0];
       let r0 = alloc(4) as i32*;
+      let f0 = alloc(4) as i32*;
       r0[0] = sym;
-      let exp = findHelper(ht, HK_REP1, precLevel, assocLevel, 0, r0, 1);
+      f0[0] = symFid;
+      let exp = findHelper(ht, HK_REP1, precLevel, assocLevel, symFid, r0, 0 as i32*, 1);
       if (exp >= 0) return exp;
       let hp = newHelperNonTerm(gc);
       let r1 = alloc(8) as i32*;
+      let f1 = alloc(8) as i32*;
       r1[0] = hp; r1[1] = sym;
-      addProd(gc, hp, r1, 2, 100 + hp, precLevel, assocLevel);
-      addProd(gc, hp, r0, 1, 100 + hp, precLevel, assocLevel);
-      recordHelper(ht, HK_REP1, hp, precLevel, assocLevel, 0, r0, 1);
-      return hp;
+      f1[0] = 0; f1[1] = symFid;
+      addProdEx(gc, hp, r1, f1, 2, 100 + hp, precLevel, assocLevel);
+      addProdEx(gc, hp, r0, f0, 1, 100 + hp, precLevel, assocLevel);
+      recordHelper(ht, HK_REP1, hp, precLevel, assocLevel, symFid, r0, 0 as i32*, 1);
+      return hp; }
     }
     if (
       symLitEq(namePtr, n.nameLen, "prec") ||
@@ -675,10 +733,10 @@ function lowerSymToBnf(gc: GlrCompiler, ht: HelperInternTable, rawNode: Symbolic
       if (symLitEq(namePtr, n.nameLen, "prec_right")) av = 1;
       else if (symLitEq(namePtr, n.nameLen, "prec_dynamic")) av = 2;
       else if (symLitEq(namePtr, n.nameLen, "prec_nonassoc")) av = 3;
-      return lowerSymToBnf(gc, ht, a2, pv if pv > 0 else 1, av);
+      return lowerSymToBnfWithField(gc, ht, a2, pv if pv > 0 else 1, av, outFid);
     }
     if (symLitEq(namePtr, n.nameLen, "passthrough")) {
-      return lowerSymToBnf(gc, ht, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel);
+      return lowerSymToBnfWithField(gc, ht, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel, outFid);
     }
     if (symLitEq(namePtr, n.nameLen, "field")) {
       let a1 = relocNodePtr(n.leftPtr, gc.delta);
@@ -689,38 +747,35 @@ function lowerSymToBnf(gc: GlrCompiler, ht: HelperInternTable, rawNode: Symbolic
       }
       let fPrec = precLevel if (precLevel > 0 && isTerminalOnlySym(a2, gc.delta)) else 0;
       let fAssoc = assocLevel if fPrec > 0 else 0;
-      let innerSym = lowerSymToBnf(gc, ht, a2, fPrec, fAssoc);
-      if (fid <= 0) return innerSym;
-      let rf = alloc(4) as i32*;
-      rf[0] = innerSym;
-      let exf = findHelper(ht, HK_FIELD, fPrec, fAssoc, fid, rf, 1);
-      if (exf >= 0) return exf;
-      let hf = newHelperNonTerm(gc);
-      addProd(gc, hf, rf, 1, (100 + hf) | RK_ANON_BIT | (fid << 16), fPrec, fAssoc);
-      recordHelper(ht, HK_FIELD, hf, fPrec, fAssoc, fid, rf, 1);
-      return hf;
+      unsafe { let innerFidBox = alloc(4) as i32*;
+      innerFidBox[0] = 0;
+      let innerSym = lowerSymToBnfWithField(gc, ht, a2, fPrec, fAssoc, innerFidBox);
+      if ((outFid as usize) != 0) {
+        outFid[0] = fid if fid > 0 else innerFidBox[0];
+      }
+      return innerSym; }
     }
     if (symLitEq(namePtr, n.nameLen, "semanticToken")) {
       let a1 = relocNodePtr(n.leftPtr, gc.delta);
       let a2: SymbolicNode? = a1.next if a1 != null else null;
-      return lowerSymToBnf(gc, ht, a2, precLevel, assocLevel);
+      return lowerSymToBnfWithField(gc, ht, a2, precLevel, assocLevel, outFid);
     }
     if (symLitEq(namePtr, n.nameLen, "contextual")) {
-      let symId = lowerSymToBnf(gc, ht, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel);
+      let symId = lowerSymToBnfWithField(gc, ht, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel, outFid);
       if (symId >= 0 && symId < gc.symCount) {
-        let cs = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
-        if (cs.isTerm != 0) cs.isContextual = 1;
+        unsafe { let cs = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+        if (cs.isTerm != 0) cs.isContextual = 1; }
       }
       return symId;
     }
-    if (symLitEq(namePtr, n.nameLen, "token")) return lowerSymToBnf(gc, ht, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel);
+    if (symLitEq(namePtr, n.nameLen, "token")) return lowerSymToBnfWithField(gc, ht, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel, outFid);
     if (symLitEq(namePtr, n.nameLen, "tok") && n.leftPtr != 0) {
-      let tkArg = reloc(n.leftPtr, gc.delta) as SymbolicNode;
+      unsafe { let tkArg = reloc(n.leftPtr, gc.delta) as SymbolicNode;
       let tid = tkArg.intVal;
       let hb = new ByteBuffer(16);
       hb.writeString("__tok" as u8*);
       hb.writeDecimalI32(tid);
-      return internSym(gc, hb.data as usize, hb.len, 1, tid);
+      return internSym(gc, hb.data as usize, hb.len, 1, tid); }
     }
   }
   return 1;
@@ -768,7 +823,9 @@ function lowerTopRuleRhs(gc: GlrCompiler, ht: HelperInternTable, lhsSym: i32, ra
     return;
   }
   if (n.kind == NodeKind.Call && symLitEq(namePtr, n.nameLen, "seq")) {
-    let rhs = alloc(MAX_RHS * 4) as i32*;
+    unsafe { let rhs = alloc(MAX_RHS * 4) as i32*;
+    let rhsFids = alloc(MAX_RHS * 4) as i32*;
+    let fidBox = alloc(4) as i32*;
     let len = 0;
     let a = relocNodePtr(n.leftPtr, 0);
     while (a != null) {
@@ -777,24 +834,30 @@ function lowerTopRuleRhs(gc: GlrCompiler, ht: HelperInternTable, lhsSym: i32, ra
       }
       let cPrec = precLevel if (precLevel > 0 && isTerminalOnlySym(a, gc.delta)) else 0;
       let cAssoc = assocLevel if cPrec > 0 else 0;
-      rhs[len] = lowerSymToBnf(gc, ht, a, cPrec, cAssoc);
+      fidBox[0] = 0;
+      rhs[len] = lowerSymToBnfWithField(gc, ht, a, cPrec, cAssoc, fidBox);
+      rhsFids[len] = fidBox[0];
       len += 1;
       let an = relocNode(a, gc.delta);
       if (an == null) break;
       a = an.next;
     }
-    addProd(gc, lhsSym, rhs, len, 100 + lhsSym, precLevel, assocLevel);
+    addProdEx(gc, lhsSym, rhs, rhsFids, len, 100 + lhsSym, precLevel, assocLevel); }
     return;
   }
-  let sym = lowerSymToBnf(gc, ht, rawNode, 0, 0);
+  unsafe { let fidBox = alloc(4) as i32*;
+  fidBox[0] = 0;
+  let sym = lowerSymToBnfWithField(gc, ht, rawNode, 0, 0, fidBox);
   let rhs = alloc(4) as i32*;
+  let rhsFids = alloc(4) as i32*;
   rhs[0] = sym;
-  addProd(gc, lhsSym, rhs, 1, 100 + lhsSym, precLevel, assocLevel);
+  rhsFids[0] = fidBox[0];
+  addProdEx(gc, lhsSym, rhs, rhsFids, 1, 100 + lhsSym, precLevel, assocLevel); }
 }
 
 function itemSetHas(set: GrammarItemSet, prod: i32, dot: i32): i32 {
   for (let i = 0; i < set.count; i++) {
-    if (set.prods[i] == prod && set.dots[i] == dot) return 1;
+    unsafe { if (set.prods[i] == prod && set.dots[i] == dot) return 1; }
   }
   return 0;
 }
@@ -804,17 +867,17 @@ function itemSetAdd(set: GrammarItemSet, prod: i32, dot: i32): void {
   if (set.count >= MAX_ITEMS) {
     lrOverflow("lr-build error: MAX_ITEMS capacity exceeded\n" as usize, 44);
   }
-  set.prods[set.count] = prod;
-  set.dots[set.count] = dot;
+  unsafe { set.prods[set.count] = prod;
+  set.dots[set.count] = dot; }
   set.count += 1;
 }
 
 function newItemSet(): GrammarItemSet {
-  return GrammarItemSet {
+  unsafe { return GrammarItemSet {
     count: 0,
     prods: alloc(MAX_ITEMS * 4) as i32*,
     dots: alloc(MAX_ITEMS * 4) as i32*,
-  };
+  }; }
 }
 
 function closeItemSet(set: GrammarItemSet, gc: GlrCompiler): void {
@@ -823,7 +886,7 @@ function closeItemSet(set: GrammarItemSet, gc: GlrCompiler): void {
     changed = 0;
     let curCount = set.count;
     for (let i = 0; i < curCount; i++) {
-      let pr = (gc.prodsPtr + ((set.prods[i] * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+      unsafe { let pr = (gc.prodsPtr + ((set.prods[i] * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
       let dot = set.dots[i];
       if (dot < pr.rhsLen) {
         let symId = pr.rhs[dot];
@@ -837,7 +900,7 @@ function closeItemSet(set: GrammarItemSet, gc: GlrCompiler): void {
             }
           }
         }
-      }
+      } }
     }
   }
 }
@@ -845,7 +908,7 @@ function closeItemSet(set: GrammarItemSet, gc: GlrCompiler): void {
 function itemSetsEqual(a: GrammarItemSet, b: GrammarItemSet): i32 {
   if (a.count != b.count) return 0;
   for (let i = 0; i < a.count; i++) {
-    if (itemSetHas(b, a.prods[i], a.dots[i]) == 0) return 0;
+    unsafe { if (itemSetHas(b, a.prods[i], a.dots[i]) == 0) return 0; }
   }
   return 1;
 }
@@ -853,12 +916,12 @@ function itemSetsEqual(a: GrammarItemSet, b: GrammarItemSet): i32 {
 function orBitsetWords(dst: i32*, dstOff: i32, src: i32*, srcOff: i32, words: i32): i32 {
   let changed = 0;
   for (let w = 0; w < words; w++) {
-    let before = dst[dstOff + w];
+    unsafe { let before = dst[dstOff + w];
     let after = before | src[srcOff + w];
     if (after != before) {
       dst[dstOff + w] = after;
       changed = 1;
-    }
+    } }
   }
   return changed;
 }
@@ -870,13 +933,13 @@ function enqueueLaItem(
   qTailPtr: i32*,
   qCap: i32
 ): void {
-  if (inQueue[itemId] != 0) return;
+  unsafe { if (inQueue[itemId] != 0) return;
   inQueue[itemId] = 1;
   let tail = qTailPtr[0];
   queue[tail] = itemId;
   tail += 1;
   if (tail == qCap) tail = 0;
-  qTailPtr[0] = tail;
+  qTailPtr[0] = tail; }
 }
 
 export function buildGlrFromRulesEx(
@@ -897,7 +960,7 @@ export function buildGlrFromRulesWithConflicts(
   srcLen: i32,
   baseDelta: usize
 ): usize {
-  let gc = GlrCompiler {
+  unsafe { let gc = GlrCompiler {
     symsPtr: alloc(MAX_SYMS * sizeof(GrammarSymbol)),
     symCount: 0,
     prodsPtr: alloc(MAX_PRODS * sizeof(GrammarProduction)),
@@ -965,6 +1028,8 @@ export function buildGlrFromRulesWithConflicts(
   p0.rhsLen = 1;
   p0.rhs = alloc(4) as i32*;
   p0.rhs[0] = effectiveStart;
+  p0.rhsFieldIds = alloc(4) as i32*;
+  p0.rhsFieldIds[0] = 0;
   p0.cstKind = 100;
   p0.prec = 0;
   p0.assoc = 0;
@@ -1465,5 +1530,5 @@ export function buildGlrFromRulesWithConflicts(
   res.hasConflictBudget = confSpec.hasBudget;
   res.conflictBudgetExceeded = budgetExceeded;
   res.conflictReportPtr = confReport as usize;
-  return resPtr;
+  return resPtr; }
 }

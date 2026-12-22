@@ -7,7 +7,7 @@ import { alloc, arenaInit } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
 import { assertEqual, assertTrue } from "@modelscript/std/test/assert";
-import { CstArena, CstNode, TextEdit } from "../../src/parse/cst";
+import { CstArena, CstNode, TextEdit, cstNodeFieldId } from "../../src/parse/cst";
 import { DslLexer, Token } from "../../src/parse/lexer";
 import {
   glrLastCombLookups,
@@ -72,9 +72,9 @@ function cstEqual(a1: CstArena, id1: i32, a2: CstArena, id2: i32): bool {
     let n1 = a1.nodePtr(id1) as CstNode;
     let n2 = a2.nodePtr(id2) as CstNode;
     if (n1.kind != n2.kind) return false;
-    if (n1.start != n2.start) return false;
-    if (n1.end != n2.end) return false;
-    if (n1.fieldId != n2.fieldId) return false;
+    if (n1.padLen != n2.padLen) return false;
+    if (n1.byteLen != n2.byteLen) return false;
+    if (cstNodeFieldId(n1) != cstNodeFieldId(n2)) return false;
 
     let c1 = n1.firstChild;
     let c2 = n2.firstChild;
@@ -134,9 +134,11 @@ function tokensEqual(l1: DslLexer, l2: DslLexer): bool {
   if (l1.tokCount != l2.tokCount) return false;
   let tokSz = sizeof(Token) as usize;
   for (let i = 0; i < l1.tokCount; i += 1) {
-    let t1 = (l1.toksPtr + ((i as usize) * tokSz)) as Token;
-    let t2 = (l2.toksPtr + ((i as usize) * tokSz)) as Token;
-    if (t1.kind != t2.kind || t1.start != t2.start || t1.end != t2.end) return false;
+    unsafe {
+      let t1 = (l1.toksPtr + ((i as usize) * tokSz)) as Token;
+      let t2 = (l2.toksPtr + ((i as usize) * tokSz)) as Token;
+      if (t1.kind != t2.kind || t1.start != t2.start || t1.end != t2.end) return false;
+    }
   }
   return true;
 }
@@ -318,8 +320,10 @@ export function test_ambiguous_generic_and_diamond_expr_edit(): i32 {
   if (assertTrue(glrLastGssUsed()) != 0) return 3;
   let pArena = aotGlrLastArena();
   for (let i = 0; i < pArena.nodeCount; i += 1) {
-    let nd = pArena.nodePtr(i) as CstNode;
-    if (nd.kind == -99) return 1000 + nd.start;
+    unsafe {
+      let nd = pArena.nodePtr(i) as CstNode;
+      if (nd.kind == -99) return 1000 + nd.padLen;
+    }
   }
 
   // Edit generic call argument and verify exact CST equivalence with fresh full parse.

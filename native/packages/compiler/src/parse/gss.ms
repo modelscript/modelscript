@@ -18,14 +18,14 @@ export const GSS_NODE_ACCEPTING: i32 = 4;
 
 @inline
 function gssLoadI32(base: usize, idx: i32): i32 {
-  let p = (base + ((idx as usize) * 4usize)) as i32*;
-  return p[0];
+  unsafe { let p = (base + ((idx as usize) * 4usize)) as i32*;
+  return p[0]; }
 }
 
 @inline
 function gssStoreI32(base: usize, idx: i32, val: i32): void {
-  let p = (base + ((idx as usize) * 4usize)) as i32*;
-  p[0] = val;
+  unsafe { let p = (base + ((idx as usize) * 4usize)) as i32*;
+  p[0] = val; }
 }
 
 @inline
@@ -167,11 +167,11 @@ export class Gss {
 
   @alloc(ManualScratch)
   static createScratch(initNodeCap: i32, initEdgeCap: i32): Gss {
-    let g = scratchAlloc(sizeof(Gss) as usize) as Gss;
+    unsafe { let g = scratchAlloc(sizeof(Gss) as usize) as Gss;
     g.useScratch = true;
     g.allocatedBytes = 0;
     g.initStorage(initNodeCap, initEdgeCap);
-    return g;
+    return g; }
   }
 
   @alloc(ManualScratch)

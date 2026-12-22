@@ -124,15 +124,21 @@ export class LintRunner {
 }
 
 function lrRuleAt(lr: LintRunner, idx: i32): LintRule {
-  return (lr.rulesPtr + ((idx as usize) * (sizeof(LintRule) as usize))) as LintRule;
+  let r: LintRule;
+  unsafe { r = (lr.rulesPtr + ((idx as usize) * (sizeof(LintRule) as usize))) as LintRule; }
+  return r;
 }
 
 function lrDiagAt(lr: LintRunner, idx: i32): LintDiag {
-  return (lr.diagsPtr + ((idx as usize) * (sizeof(LintDiag) as usize))) as LintDiag;
+  let d: LintDiag;
+  unsafe { d = (lr.diagsPtr + ((idx as usize) * (sizeof(LintDiag) as usize))) as LintDiag; }
+  return d;
 }
 
 function lrFailAt(lr: LintRunner, idx: i32): LintFailure {
-  return (lr.failuresPtr + ((idx as usize) * (sizeof(LintFailure) as usize))) as LintFailure;
+  let f: LintFailure;
+  unsafe { f = (lr.failuresPtr + ((idx as usize) * (sizeof(LintFailure) as usize))) as LintFailure; }
+  return f;
 }
 
 function lrInternMsg(lr: LintRunner, p: u8*, len: i32): i32 {
@@ -140,13 +146,14 @@ function lrInternMsg(lr: LintRunner, p: u8*, len: i32): i32 {
   if (lr.strSlabOff + len + 1 > lr.strSlabCap) return -1;
   let off: i32 = lr.strSlabOff;
   copyBytes((lr.strSlabPtr as usize) + (off as usize), p as usize, len as usize);
-  lr.strSlabPtr[off + len] = 0u8;
+  unsafe { lr.strSlabPtr[off + len] = 0u8; }
   lr.strSlabOff = off + len + 1;
   return off;
 }
 
 export function lintRunnerNew(ws: WorkspaceIndex, dbPtr: usize): LintRunner {
-  let lr: LintRunner = alloc(sizeof(LintRunner) as usize) as LintRunner;
+  let lr: LintRunner;
+  unsafe { lr = alloc(sizeof(LintRunner) as usize) as LintRunner; }
   lr.wsPtr = ws;
   lr.dbPtr = dbPtr;
   lr.ruleCap = MAX_LINT_RULES;
@@ -159,10 +166,10 @@ export function lintRunnerNew(ws: WorkspaceIndex, dbPtr: usize): LintRunner {
   lr.failuresPtr = alloc((MAX_LINT_FAILURES as usize) * (sizeof(LintFailure) as usize));
   lr.failureCount = 0;
   lr.strSlabCap = 32768;
-  lr.strSlabPtr = alloc(32768) as u8*;
+  unsafe { lr.strSlabPtr = alloc(32768) as u8*; }
   lr.strSlabOff = 0;
   lr.dirtyCap = MAX_DIRTY_SYMS;
-  lr.dirtyPtr = alloc((MAX_DIRTY_SYMS as usize) * 4) as i32*;
+  unsafe { lr.dirtyPtr = alloc((MAX_DIRTY_SYMS as usize) * 4) as i32*; }
   zeroBytes(lr.dirtyPtr as usize, (MAX_DIRTY_SYMS as usize) * 4);
   lr.dirtyCount = 0;
   lr.filterResourceId = -1;
@@ -203,7 +210,9 @@ export function lintRegisterRule(
   r.lintId = lintId;
   r.tierMask = tierMask if tierMask != 0 else 1;
   r.severity = severity;
-  r.nameOff = lrInternMsg(lr, namePtr as u8*, nameLen);
+  let namePtrU8: u8* = null;
+  unsafe { namePtrU8 = namePtr as u8*; }
+  r.nameOff = lrInternMsg(lr, namePtrU8, nameLen);
   r.nameLen = nameLen if nameLen > 0 else 0;
   lr.ruleCount += 1;
   return lr.ruleCount - 1;
@@ -213,16 +222,20 @@ function growDirtySet(lr: LintRunner): void {
   let oldCap: i32 = lr.dirtyCap;
   let oldTbl: i32* = lr.dirtyPtr;
   let newCap: i32 = oldCap * 2;
-  let newTbl: i32* = alloc((newCap as usize) * 4) as i32*;
+  let newTbl: i32* = null;
+  unsafe { newTbl = alloc((newCap as usize) * 4) as i32*; }
   zeroBytes(newTbl as usize, (newCap as usize) * 4);
   let mask: i32 = newCap - 1;
   let cnt: i32 = 0;
   for (let i: i32 = 0; i < oldCap; i += 1) {
-    let k: i32 = oldTbl[i];
+    let k: i32 = 0;
+    unsafe { k = oldTbl[i]; }
     if (k > 0) {
       let slot: i32 = (k * 2654435761) & mask;
-      while (newTbl[slot] != 0) slot = (slot + 1) & mask;
-      newTbl[slot] = k;
+      unsafe {
+        while (newTbl[slot] != 0) slot = (slot + 1) & mask;
+        newTbl[slot] = k;
+      }
       cnt += 1;
     }
   }
@@ -240,10 +253,11 @@ export function lintMarkSymbolDirty(lr: LintRunner, symId: i32): void {
   let slot: i32 = (symId * 2654435761) & mask;
   let firstTomb: i32 = -1;
   for (let p: i32 = 0; p < cap; p += 1) {
-    let cur: i32 = tbl[slot];
+    let cur: i32 = 0;
+    unsafe { cur = tbl[slot]; }
     if (cur == symId) return;
     if (cur == 0) {
-      tbl[(firstTomb if firstTomb >= 0 else slot)] = symId;
+      unsafe { tbl[(firstTomb if firstTomb >= 0 else slot)] = symId; }
       lr.dirtyCount += 1;
       return;
     }
@@ -251,7 +265,7 @@ export function lintMarkSymbolDirty(lr: LintRunner, symId: i32): void {
     slot = (slot + 1) & mask;
   }
   if (firstTomb >= 0) {
-    tbl[firstTomb] = symId;
+    unsafe { tbl[firstTomb] = symId; }
     lr.dirtyCount += 1;
   }
 }
@@ -263,7 +277,8 @@ function isSymMarkedDirty(lr: LintRunner, symId: i32): bool {
   let tbl: i32* = lr.dirtyPtr;
   let slot: i32 = (symId * 2654435761) & mask;
   for (let p: i32 = 0; p < cap; p += 1) {
-    let cur: i32 = tbl[slot];
+    let cur: i32 = 0;
+    unsafe { cur = tbl[slot]; }
     if (cur == 0) return false;
     if (cur == symId) return true;
     slot = (slot + 1) & mask;
@@ -278,10 +293,11 @@ function clearSymDirty(lr: LintRunner, symId: i32): void {
   let tbl: i32* = lr.dirtyPtr;
   let slot: i32 = (symId * 2654435761) & mask;
   for (let p: i32 = 0; p < cap; p += 1) {
-    let cur: i32 = tbl[slot];
+    let cur: i32 = 0;
+    unsafe { cur = tbl[slot]; }
     if (cur == 0) return;
     if (cur == symId) {
-      tbl[slot] = -1;
+      unsafe { tbl[slot] = -1; }
       if (lr.dirtyCount > 0) lr.dirtyCount -= 1;
       return;
     }
@@ -292,7 +308,8 @@ function clearSymDirty(lr: LintRunner, symId: i32): void {
 function markDirtyMemoList(lr: LintRunner, db: QueryDb, dirtyMemos: i32*, cnt: i32): i32 {
   let marked: i32 = 0;
   for (let i: i32 = 0; i < cnt; i += 1) {
-    let mIdx: i32 = dirtyMemos[i];
+    let mIdx: i32 = 0;
+    unsafe { mIdx = dirtyMemos[i]; }
     let qk: i32 = queryMemoKind(db, mIdx);
     let depSym: i32 = queryMemoKeyId(db, mIdx);
     if (qk >= LINT_Q_BASE && depSym > 0) {
@@ -308,10 +325,12 @@ export function lintMarkDirtyTransitive(lr: LintRunner, seedSymId: i32): i32 {
   lintMarkSymbolDirty(lr, seedSymId);
   let marked: i32 = 1;
   if (lr.dbPtr != 0) {
-    let db: QueryDb = lr.dbPtr as QueryDb;
+    let db: QueryDb;
+    unsafe { db = lr.dbPtr as QueryDb; }
     let maxOut: i32 = queryDbLiveMemos(db) + 64;
     let savedMark: usize = arenaMark();
-    let dirtyMemos: i32* = alloc((maxOut as usize) * 4) as i32*;
+    let dirtyMemos: i32* = null;
+    unsafe { dirtyMemos = alloc((maxOut as usize) * 4) as i32*; }
     let cnt: i32 = queryCollectDirty(db, seedSymId, dirtyMemos as usize, maxOut);
     marked += markDirtyMemoList(lr, db, dirtyMemos, cnt);
     arenaReset(savedMark);
@@ -321,10 +340,12 @@ export function lintMarkDirtyTransitive(lr: LintRunner, seedSymId: i32): i32 {
 
 export function lintMarkDomainDirtyTransitive(lr: LintRunner, domainId: i32): i32 {
   if ((lr as usize) == 0 || lr.dbPtr == 0) return 0;
-  let db: QueryDb = lr.dbPtr as QueryDb;
+  let db: QueryDb;
+  unsafe { db = lr.dbPtr as QueryDb; }
   let maxOut: i32 = queryDbLiveMemos(db) + 64;
   let savedMark: usize = arenaMark();
-  let dirtyMemos: i32* = alloc((maxOut as usize) * 4) as i32*;
+  let dirtyMemos: i32* = null;
+  unsafe { dirtyMemos = alloc((maxOut as usize) * 4) as i32*; }
   let cnt: i32 = queryCollectDirtyDomain(db, domainId, dirtyMemos as usize, maxOut);
   let marked: i32 = markDirtyMemoList(lr, db, dirtyMemos, cnt);
   arenaReset(savedMark);
@@ -333,10 +354,12 @@ export function lintMarkDomainDirtyTransitive(lr: LintRunner, domainId: i32): i3
 
 export function lintMarkNameDirtyTransitive(lr: LintRunner, namePtr: usize, nameLen: i32): i32 {
   if ((lr as usize) == 0 || namePtr == 0 || nameLen <= 0 || lr.dbPtr == 0) return 0;
-  let db: QueryDb = lr.dbPtr as QueryDb;
+  let db: QueryDb;
+  unsafe { db = lr.dbPtr as QueryDb; }
   let maxOut: i32 = queryDbLiveMemos(db) + 64;
   let savedMark: usize = arenaMark();
-  let dirtyMemos: i32* = alloc((maxOut as usize) * 4) as i32*;
+  let dirtyMemos: i32* = null;
+  unsafe { dirtyMemos = alloc((maxOut as usize) * 4) as i32*; }
   let cnt: i32 = queryCollectDirtyByName(db, namePtr, nameLen, dirtyMemos as usize, maxOut);
   let marked: i32 = markDirtyMemoList(lr, db, dirtyMemos, cnt);
   arenaReset(savedMark);
@@ -406,7 +429,9 @@ export function lintEmitDiag(
   d.relStartOffset = relStartOff;
   d.relEndOffset = relEndOff;
   d.code = code;
-  d.msgOff = lrInternMsg(lr, msgPtr as u8*, msgLen);
+  let msgPtrU8: u8* = null;
+  unsafe { msgPtrU8 = msgPtr as u8*; }
+  d.msgOff = lrInternMsg(lr, msgPtrU8, msgLen);
   d.msgLen = msgLen if msgLen > 0 else 0;
   lr.diagCount += 1;
   return idx;
@@ -425,7 +450,8 @@ export function lintCheckSymbolCache(
   if ((lr as usize) == 0 || symId <= 0 || lr.dbPtr == 0) return 0;
   if (isSymMarkedDirty(lr, symId)) return 0;
 
-  let db: QueryDb = lr.dbPtr as QueryDb;
+  let db: QueryDb;
+  unsafe { db = lr.dbPtr as QueryDb; }
   let qk: i32 = lintQueryKind(lintId, tierMask);
   let hit: i32 = queryCheckMemo(db, qk, symId);
   if (hit < 0) return 0;
@@ -433,18 +459,29 @@ export function lintCheckSymbolCache(
   let p: usize = queryMemoValPtr(db, hit);
   let len: i32 = queryMemoValLen(db, hit);
   if (len >= 4) {
-    let cnt: i32 = (p as i32*)[0];
+    let cnt: i32 = 0;
+    unsafe { cnt = (p as i32*)[0]; }
     let pos: i32 = 4;
     for (let i: i32 = 0; i < cnt && pos + 32 <= len; i += 1) {
-      let rec: i32* = (p + (pos as usize)) as i32*;
-      let sev: i32 = rec[0];
-      let sOff: i32 = rec[1];
-      let eOff: i32 = rec[2];
-      let rSym: i32 = rec[3];
-      let rStart: i32 = rec[4];
-      let rEnd: i32 = rec[5];
-      let code: i32 = rec[6];
-      let mLen: i32 = rec[7];
+      let sev: i32 = 0;
+      let sOff: i32 = 0;
+      let eOff: i32 = 0;
+      let rSym: i32 = 0;
+      let rStart: i32 = 0;
+      let rEnd: i32 = 0;
+      let code: i32 = 0;
+      let mLen: i32 = 0;
+      unsafe {
+        let rec: i32* = (p + (pos as usize)) as i32*;
+        sev = rec[0];
+        sOff = rec[1];
+        eOff = rec[2];
+        rSym = rec[3];
+        rStart = rec[4];
+        rEnd = rec[5];
+        code = rec[6];
+        mLen = rec[7];
+      }
       pos += 32;
       let mPtr: usize = (p + (pos as usize)) if (mLen > 0 && pos + mLen <= len) else 0;
       lintEmitDiag(lr, symId, lintId, sev, sOff, eOff, rSym, rStart, rEnd, code, mPtr, mLen);
@@ -469,7 +506,8 @@ export function lintStoreSymbolCache(
   let eIdx: i32 = lr.diagCount if diagEndIdx > lr.diagCount else diagEndIdx;
   let cnt: i32 = (eIdx - sIdx) if eIdx > sIdx else 0;
 
-  let db: QueryDb = lr.dbPtr as QueryDb;
+  let db: QueryDb;
+  unsafe { db = lr.dbPtr as QueryDb; }
   let qk: i32 = lintQueryKind(lintId, tierMask);
   let mIdx: i32 = queryBeginCompute(db, qk, symId);
   if (mIdx < 0) return mIdx;
@@ -478,21 +516,23 @@ export function lintStoreSymbolCache(
   let capBytes: i32 = 4 + cnt * 96;
   let savedMark: usize = arenaMark();
   let buf: usize = alloc(capBytes as usize);
-  (buf as i32*)[0] = cnt;
+  unsafe { (buf as i32*)[0] = cnt; }
   let pos: i32 = 4;
   for (let i: i32 = sIdx; i < eIdx && pos + 32 <= capBytes; i += 1) {
     let d: LintDiag = lrDiagAt(lr, i);
-    let rec: i32* = (buf + (pos as usize)) as i32*;
-    rec[0] = d.severity;
-    rec[1] = d.startOffset;
-    rec[2] = d.endOffset;
-    rec[3] = d.relSymbolId;
-    rec[4] = d.relStartOffset;
-    rec[5] = d.relEndOffset;
-    rec[6] = d.code;
     let mLen: i32 = d.msgLen;
     if (pos + 32 + ((mLen + 3) & ~3) > capBytes) mLen = 0;
-    rec[7] = mLen;
+    unsafe {
+      let rec: i32* = (buf + (pos as usize)) as i32*;
+      rec[0] = d.severity;
+      rec[1] = d.startOffset;
+      rec[2] = d.endOffset;
+      rec[3] = d.relSymbolId;
+      rec[4] = d.relStartOffset;
+      rec[5] = d.relEndOffset;
+      rec[6] = d.code;
+      rec[7] = mLen;
+    }
     pos += 32;
     if (mLen > 0 && d.msgOff >= 0) {
       copyBytes(
@@ -591,8 +631,10 @@ export function lintNextPendingTask(
       lr.sliceSteps += 1;
 
       if (lintCheckSymbolCache(lr, sym.id, r.lintId, tierMask) == 0) {
-        outSymIdPtr[0] = sym.id;
-        outLintIdPtr[0] = r.lintId;
+        unsafe {
+          outSymIdPtr[0] = sym.id;
+          outLintIdPtr[0] = r.lintId;
+        }
         return LINT_STEP_TASK;
       }
     }
@@ -644,20 +686,26 @@ export function lintResolveDiagRange(
   if (diagIdx < 0 || diagIdx >= lr.diagCount) return 0;
   let d: LintDiag = lrDiagAt(lr, diagIdx);
   if (d.endOffset > d.startOffset) {
-    outStartPtr[0] = d.startOffset;
-    outEndPtr[0] = d.endOffset;
+    unsafe {
+      outStartPtr[0] = d.startOffset;
+      outEndPtr[0] = d.endOffset;
+    }
     return 1;
   }
   if ((lr.wsPtr as usize) != 0 && d.symbolId > 0) {
     let sym: WsSymbol = wsGetSymbolById(lr.wsPtr, d.symbolId);
     if ((sym as usize) != 0) {
-      outStartPtr[0] = sym.startOffset;
-      outEndPtr[0] = sym.endOffset;
+      unsafe {
+        outStartPtr[0] = sym.startOffset;
+        outEndPtr[0] = sym.endOffset;
+      }
       return 1;
     }
   }
-  outStartPtr[0] = d.startOffset;
-  outEndPtr[0] = d.endOffset;
+  unsafe {
+    outStartPtr[0] = d.startOffset;
+    outEndPtr[0] = d.endOffset;
+  }
   return 0;
 }
 

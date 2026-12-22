@@ -53,15 +53,15 @@ function argStartsWith(argPtr: usize, argLen: i32, pfx: usize, pfxLen: i32): boo
 function copyArgSuffix(argPtr: usize, argLen: i32, pfxLen: i32, outLen: i32*): usize {
   let rem = argLen - pfxLen;
   if (rem <= 0) {
-    outLen[0] = 0;
+    unsafe { outLen[0] = 0; }
     return 0;
   }
   let buf = alloc((rem as usize) + 1);
-  let src = argPtr as u8*;
+  unsafe { let src = argPtr as u8*;
   let dst = buf as u8*;
   for (let i = 0; i < rem; i++) dst[i] = src[pfxLen + i];
   dst[rem] = 0u8;
-  outLen[0] = rem;
+  outLen[0] = rem; }
   return buf;
 }
 
@@ -91,7 +91,7 @@ function writeRatioX10(out: ByteBuffer, num: i32, den: i32): void {
 }
 
 function writeJsonRegexEscaped(out: ByteBuffer, ptr: usize, len: i32): void {
-  let b = ptr as u8*;
+  unsafe { let b = ptr as u8*;
   for (let i = 0; i < len; i++) {
     let c = b[i] as i32;
     if (
@@ -109,14 +109,14 @@ function writeJsonRegexEscaped(out: ByteBuffer, ptr: usize, len: i32): void {
     } else {
       out.writeByte(c);
     }
-  }
+  } }
 }
 
 function isKeywordInLit(ptr: usize, len: i32, csv: String): bool {
   let s: isize = 0;
   while (s < csv.len) {
     let e = s;
-    while (e < csv.len && (csv.data[e] as i32) != ',') e += 1;
+    unsafe { while (e < csv.len && (csv.data[e] as i32) != ',') e += 1; }
     if ((e - s) as i32 == len && bytesSliceEqual(ptr, len, (csv.data as usize) + (s as usize), len)) {
       return true;
     }
@@ -127,17 +127,17 @@ function isKeywordInLit(ptr: usize, len: i32, csv: String): bool {
 
 function isOperatorPunctSym(ptr: usize, len: i32): bool {
   if (len != 1) return false;
-  let c = (ptr as u8*)[0] as i32;
+  unsafe { let c = (ptr as u8*)[0] as i32;
   return c == '+' || c == '-' || c == '*' || c == '/' || c == '%' ||
     c == '=' || c == '!' || c == '<' || c == '>' || c == '&' ||
-    c == '|' || c == '^' || c == '~' || c == '?';
+    c == '|' || c == '^' || c == '~' || c == '?'; }
 }
 
 // Auto-generates TextMate grammar JSON from the emitted TBLB v2 blob (LSPT + SYMN).
 export function emitTextMate(blobPtr: usize, blobLen: i32, outBufPtr: usize, outCap: i32): i32 {
   let blob = String.new(blobPtr, blobLen as isize);
   let lsptPtr = glrLoadTablesBlobLspt(blob);
-  let symCntOut = alloc(4) as i32*;
+  unsafe { let symCntOut = alloc(4) as i32*;
   symCntOut[0] = 0;
   let symNamesPtr = glrLoadTablesBlobSymNames(blob, symCntOut);
   let symCount = symCntOut[0];
@@ -355,7 +355,7 @@ export function emitTextMate(blobPtr: usize, blobLen: i32, outBufPtr: usize, out
   if (totalLen > outCap) return -totalLen;
   let dst = outBufPtr as u8*;
   for (let j = 0; j < totalLen; j++) dst[j] = out.data[j];
-  return totalLen;
+  return totalLen; }
 }
 
 export function main(): i32 {
@@ -383,7 +383,7 @@ export function main(): i32 {
 
   let argc = argumentCount();
   let argBuf = alloc(512);
-  let tmpLen = alloc(4) as i32*;
+  unsafe { let tmpLen = alloc(4) as i32*;
   for (let i = 0; i < argc; i++) {
     let alen = getArgument(i, argBuf, 511);
     if (alen <= 0) continue;
@@ -415,7 +415,7 @@ export function main(): i32 {
       let p = copyArgSuffix(argBuf, alen, 15, tmpLen);
       if (tmpLen[0] > 0) { tmPathPtr = p; tmPathLen = tmpLen[0]; }
     }
-  }
+  } }
 
   // 1. packages/compiler/gen/stage0-grammar.ms
   let s0Len = 0;
@@ -440,7 +440,7 @@ export function main(): i32 {
     return 3;
   }
   if (writeFile(tblbPathPtr, tblbPathLen, tbBuf, tbLen) < 0) return 4;
-  let st = statsPtr as TblbEmitStats;
+  unsafe { let st = statsPtr as TblbEmitStats;
 
   // 3. packages/compiler/gen/modelscript-tblb.ms (embedded base64 chunks)
   let embLen = 0;
@@ -535,6 +535,6 @@ export function main(): i32 {
       printError("error: --strict-conflicts failed (undeclared conflicts or budget exceeded)\n" as usize, 76);
       return 7;
     }
-  }
+  } }
   return 0;
 }

@@ -48,14 +48,28 @@ export class WsTaxEntry {
   parentTaxId: i32;
 }
 
+// Packed 20 B CST node view matching `CstNode` in `@modelscript/compiler/parse/cst`.
+// (Cannot import `@modelscript/compiler` here due to acyclic package dependency.)
+export const WS_CST_NODE_SIZE: i32 = 20;
+export const WS_CST_FIELD_NONE: i32 = 1023;
+export const WS_CST_FIELD_MASK: i32 = 0x3ff;
+
 class WsCstNodeView {
-  kind: i32;
-  start: i32;
-  end: i32;
+  kind: i16;
+  fieldFlags: u16;
+  padLen: i32;
+  byteLen: i32;
   firstChild: i32;
-  lastChild: i32;
   nextSibling: i32;
-  fieldId: i32;
+}
+
+export function wsCstNodeKind(n: WsCstNodeView): i32 {
+  return n.kind as i32;
+}
+
+export function wsCstNodeFieldId(n: WsCstNodeView): i32 {
+  let f: i32 = (n.fieldFlags as i32) & WS_CST_FIELD_MASK;
+  return -1 if f == WS_CST_FIELD_NONE else f;
 }
 
 class WsCstArenaView {
@@ -152,41 +166,45 @@ export class WorkspaceIndex {
 }
 
 function wsSymAt(ws: WorkspaceIndex, idx: i32): WsSymbol {
-  return (ws.symbolsPtr + ((idx * sizeof(WsSymbol)) as usize)) as WsSymbol;
+  unsafe { return (ws.symbolsPtr + ((idx * sizeof(WsSymbol)) as usize)) as WsSymbol; }
 }
 
 function wsCorrAt(ws: WorkspaceIndex, idx: i32): WsCorrLink {
-  return (ws.corrLinksPtr + ((idx * sizeof(WsCorrLink)) as usize)) as WsCorrLink;
+  unsafe { return (ws.corrLinksPtr + ((idx * sizeof(WsCorrLink)) as usize)) as WsCorrLink; }
 }
 
 function wsLazyAt(ws: WorkspaceIndex, idx: i32): WsLazyLoader {
-  return (ws.lazyPtr + ((idx * sizeof(WsLazyLoader)) as usize)) as WsLazyLoader;
+  unsafe { return (ws.lazyPtr + ((idx * sizeof(WsLazyLoader)) as usize)) as WsLazyLoader; }
 }
 
 function wsVirtualAt(ws: WorkspaceIndex, idx: i32): WsVirtualSym {
-  return (ws.virtualsPtr + ((idx * sizeof(WsVirtualSym)) as usize)) as WsVirtualSym;
+  unsafe { return (ws.virtualsPtr + ((idx * sizeof(WsVirtualSym)) as usize)) as WsVirtualSym; }
 }
 
 function wsDocAt(ws: WorkspaceIndex, idx: i32): WsDocSlot {
-  return (ws.docsPtr + ((idx * sizeof(WsDocSlot)) as usize)) as WsDocSlot;
+  unsafe { return (ws.docsPtr + ((idx * sizeof(WsDocSlot)) as usize)) as WsDocSlot; }
 }
 
 function wsTaxAt(ws: WorkspaceIndex, idx: i32): WsTaxEntry {
-  return (ws.taxPtr + ((idx * sizeof(WsTaxEntry)) as usize)) as WsTaxEntry;
+  unsafe { return (ws.taxPtr + ((idx * sizeof(WsTaxEntry)) as usize)) as WsTaxEntry; }
 }
 
 function wsZeroI32(p: usize, count: i32, val: i32): void {
-  let arr: i32* = p as i32*;
-  for (let i: i32 = 0; i < count; i++) arr[i] = val;
+  unsafe {
+    let arr: i32* = p as i32*;
+    for (let i: i32 = 0; i < count; i++) arr[i] = val;
+  }
 }
 
 function wsFindSlotById(ws: WorkspaceIndex, symId: i32): i32 {
   let cap: i32 = ws.symHashCap;
   let mask: i32 = cap - 1;
-  let tbl: i32* = ws.symHashPtr as i32*;
+  let tbl: i32* = 0 as i32*;
+  unsafe { tbl = ws.symHashPtr as i32*; }
   let slot: i32 = (symId * 2654435761) & mask;
   for (let p: i32 = 0; p < cap; p++) {
-    let e: i32 = tbl[slot];
+    let e: i32 = 0;
+    unsafe { e = tbl[slot]; }
     if (e == 0) return -1;
     if (e > 0) {
       let idx: i32 = e - 1;
@@ -201,13 +219,16 @@ function wsFindSlotById(ws: WorkspaceIndex, symId: i32): i32 {
 function wsHashInsertSym(ws: WorkspaceIndex, symId: i32, idx: i32): void {
   let cap: i32 = ws.symHashCap;
   let mask: i32 = cap - 1;
-  let tbl: i32* = ws.symHashPtr as i32*;
+  let tbl: i32* = 0 as i32*;
+  unsafe { tbl = ws.symHashPtr as i32*; }
   let slot: i32 = (symId * 2654435761) & mask;
   let firstTomb: i32 = -1;
   for (let p: i32 = 0; p < cap; p++) {
-    let e: i32 = tbl[slot];
+    let e: i32 = 0;
+    unsafe { e = tbl[slot]; }
     if (e == 0) {
-      tbl[(firstTomb if firstTomb >= 0 else slot)] = idx + 1;
+      let dst: i32 = firstTomb if firstTomb >= 0 else slot;
+      unsafe { tbl[dst] = idx + 1; }
       return;
     }
     if (e < 0) {
@@ -217,27 +238,31 @@ function wsHashInsertSym(ws: WorkspaceIndex, symId: i32, idx: i32): void {
     } else {
       let cur: WsSymbol = wsSymAt(ws, e - 1);
       if (cur.used != 0 && cur.id == symId) {
-        tbl[slot] = idx + 1;
+        unsafe { tbl[slot] = idx + 1; }
         return;
       }
     }
     slot = (slot + 1) & mask;
   }
-  if (firstTomb >= 0) tbl[firstTomb] = idx + 1;
+  if (firstTomb >= 0) {
+    unsafe { tbl[firstTomb] = idx + 1; }
+  }
 }
 
 function wsHashDeleteSym(ws: WorkspaceIndex, symId: i32): void {
   let cap: i32 = ws.symHashCap;
   let mask: i32 = cap - 1;
-  let tbl: i32* = ws.symHashPtr as i32*;
+  let tbl: i32* = 0 as i32*;
+  unsafe { tbl = ws.symHashPtr as i32*; }
   let slot: i32 = (symId * 2654435761) & mask;
   for (let p: i32 = 0; p < cap; p++) {
-    let e: i32 = tbl[slot];
+    let e: i32 = 0;
+    unsafe { e = tbl[slot]; }
     if (e == 0) return;
     if (e > 0) {
       let cur: WsSymbol = wsSymAt(ws, e - 1);
       if (cur.id == symId) {
-        tbl[slot] = -1;
+        unsafe { tbl[slot] = -1; }
         return;
       }
     }
@@ -250,10 +275,12 @@ function wsHashInsertName(ws: WorkspaceIndex, idx: i32): void {
   if (s.used == 0 || s.nameOff < 0 || s.nameLen <= 0) return;
   let h: i32 = queryHashLo(ws.strSlabPtr + (s.nameOff as usize), s.nameLen);
   let bucket: i32 = h & (ws.nameHashCap - 1);
-  let heads: i32* = ws.nameHashPtr as i32*;
-  let nexts: i32* = ws.nextByNamePtr as i32*;
-  nexts[idx] = heads[bucket];
-  heads[bucket] = idx;
+  unsafe {
+    let heads: i32* = ws.nameHashPtr as i32*;
+    let nexts: i32* = ws.nextByNamePtr as i32*;
+    nexts[idx] = heads[bucket];
+    heads[bucket] = idx;
+  }
 }
 
 function wsRebuildHashes(ws: WorkspaceIndex): void {
@@ -276,8 +303,10 @@ function wsGrowSymbols(ws: WorkspaceIndex): void {
   let newCap: i32 = ws.symbolCap * 2;
   let newSyms: usize = alloc(newCap * sizeof(WsSymbol));
   let oldBytes: i32 = ws.symbolCount * sizeof(WsSymbol);
-  for (let i: i32 = 0; i < oldBytes; i++) {
-    store<u8>(newSyms + (i as usize), load<u8>(ws.symbolsPtr + (i as usize)));
+  unsafe {
+    for (let i: i32 = 0; i < oldBytes; i++) {
+      store<u8>(newSyms + (i as usize), load<u8>(ws.symbolsPtr + (i as usize)));
+    }
   }
   ws.symbolsPtr = newSyms;
   ws.symbolCap = newCap;
@@ -299,18 +328,22 @@ export function wsCompactStrings(ws: WorkspaceIndex): i32 {
     let s: WsSymbol = wsSymAt(ws, i);
     if (s.used == 0) continue;
     if (s.nameOff >= 0 && s.nameLen > 0 && newOff + s.nameLen + 1 <= ws.strSlabCap) {
-      for (let k: i32 = 0; k < s.nameLen; k++) {
-        store<u8>(tmpPtr + ((newOff + k) as usize), load<u8>(ws.strSlabPtr + ((s.nameOff + k) as usize)));
+      unsafe {
+        for (let k: i32 = 0; k < s.nameLen; k++) {
+          store<u8>(tmpPtr + ((newOff + k) as usize), load<u8>(ws.strSlabPtr + ((s.nameOff + k) as usize)));
+        }
+        store<u8>(tmpPtr + ((newOff + s.nameLen) as usize), 0);
       }
-      store<u8>(tmpPtr + ((newOff + s.nameLen) as usize), 0);
       s.nameOff = newOff;
       newOff += s.nameLen + 1;
     }
     if (s.fqnOff >= 0 && s.fqnLen > 0 && newOff + s.fqnLen + 1 <= ws.strSlabCap) {
-      for (let k: i32 = 0; k < s.fqnLen; k++) {
-        store<u8>(tmpPtr + ((newOff + k) as usize), load<u8>(ws.strSlabPtr + ((s.fqnOff + k) as usize)));
+      unsafe {
+        for (let k: i32 = 0; k < s.fqnLen; k++) {
+          store<u8>(tmpPtr + ((newOff + k) as usize), load<u8>(ws.strSlabPtr + ((s.fqnOff + k) as usize)));
+        }
+        store<u8>(tmpPtr + ((newOff + s.fqnLen) as usize), 0);
       }
-      store<u8>(tmpPtr + ((newOff + s.fqnLen) as usize), 0);
       s.fqnOff = newOff;
       newOff += s.fqnLen + 1;
     }
@@ -318,17 +351,21 @@ export function wsCompactStrings(ws: WorkspaceIndex): i32 {
   for (let i: i32 = 0; i < ws.lazyCount; i++) {
     let lz: WsLazyLoader = wsLazyAt(ws, i);
     if (lz.used != 0 && lz.prefixOff >= 0 && lz.prefixLen > 0 && newOff + lz.prefixLen + 1 <= ws.strSlabCap) {
-      for (let k: i32 = 0; k < lz.prefixLen; k++) {
-        store<u8>(tmpPtr + ((newOff + k) as usize), load<u8>(ws.strSlabPtr + ((lz.prefixOff + k) as usize)));
+      unsafe {
+        for (let k: i32 = 0; k < lz.prefixLen; k++) {
+          store<u8>(tmpPtr + ((newOff + k) as usize), load<u8>(ws.strSlabPtr + ((lz.prefixOff + k) as usize)));
+        }
+        store<u8>(tmpPtr + ((newOff + lz.prefixLen) as usize), 0);
       }
-      store<u8>(tmpPtr + ((newOff + lz.prefixLen) as usize), 0);
       lz.prefixOff = newOff;
       newOff += lz.prefixLen + 1;
     }
   }
 
-  for (let i: i32 = 0; i < newOff; i++) {
-    store<u8>(ws.strSlabPtr + (i as usize), load<u8>(tmpPtr + (i as usize)));
+  unsafe {
+    for (let i: i32 = 0; i < newOff; i++) {
+      store<u8>(ws.strSlabPtr + (i as usize), load<u8>(tmpPtr + (i as usize)));
+    }
   }
   ws.strSlabOff = newOff;
   arenaReset(mark);
@@ -344,24 +381,29 @@ function wsInternStr(ws: WorkspaceIndex, ptr: usize, len: i32): i32 {
     let newCap: i32 = ws.strSlabCap * 2;
     while (newCap < ws.strSlabOff + len + 1) newCap *= 2;
     let newSlab: usize = alloc(newCap);
-    for (let i: i32 = 0; i < ws.strSlabOff; i++) {
-      store<u8>(newSlab + (i as usize), load<u8>(ws.strSlabPtr + (i as usize)));
+    unsafe {
+      for (let i: i32 = 0; i < ws.strSlabOff; i++) {
+        store<u8>(newSlab + (i as usize), load<u8>(ws.strSlabPtr + (i as usize)));
+      }
     }
     ws.strSlabPtr = newSlab;
     ws.strSlabCap = newCap;
   }
   let off: i32 = ws.strSlabOff;
-  for (let i: i32 = 0; i < len; i++) {
-    store<u8>(ws.strSlabPtr + ((off + i) as usize), load<u8>(ptr + (i as usize)));
+  unsafe {
+    for (let i: i32 = 0; i < len; i++) {
+      store<u8>(ws.strSlabPtr + ((off + i) as usize), load<u8>(ptr + (i as usize)));
+    }
+    store<u8>(ws.strSlabPtr + ((off + len) as usize), 0);
   }
-  store<u8>(ws.strSlabPtr + ((off + len) as usize), 0);
   ws.strSlabOff = off + len + 1;
   return off;
 }
 
 export function wsNew(dbPtr: usize, strSlabCap: i32): WorkspaceIndex {
   let cap: i32 = strSlabCap if strSlabCap > 4096 else 4096;
-  let ws: WorkspaceIndex = alloc(sizeof(WorkspaceIndex)) as WorkspaceIndex;
+  let ws: WorkspaceIndex = 0 as WorkspaceIndex;
+  unsafe { ws = alloc(sizeof(WorkspaceIndex)) as WorkspaceIndex; }
   ws.dbPtr = dbPtr;
   ws.symbolCap = WS_MAX_SYMBOLS;
   ws.symbolsPtr = alloc(WS_MAX_SYMBOLS * sizeof(WsSymbol));
@@ -479,19 +521,21 @@ function wsHashRemoveName(ws: WorkspaceIndex, idx: i32): void {
   if (s.nameOff < 0 || s.nameLen <= 0) return;
   let h: i32 = queryHashLo(ws.strSlabPtr + (s.nameOff as usize), s.nameLen);
   let bucket: i32 = h & (ws.nameHashCap - 1);
-  let heads: i32* = ws.nameHashPtr as i32*;
-  let nexts: i32* = ws.nextByNamePtr as i32*;
-  let cur: i32 = heads[bucket];
-  let prev: i32 = -1;
-  while (cur >= 0) {
-    if (cur == idx) {
-      if (prev < 0) heads[bucket] = nexts[cur];
-      else nexts[prev] = nexts[cur];
-      nexts[cur] = -1;
-      return;
+  unsafe {
+    let heads: i32* = ws.nameHashPtr as i32*;
+    let nexts: i32* = ws.nextByNamePtr as i32*;
+    let cur: i32 = heads[bucket];
+    let prev: i32 = -1;
+    while (cur >= 0) {
+      if (cur == idx) {
+        if (prev < 0) heads[bucket] = nexts[cur];
+        else nexts[prev] = nexts[cur];
+        nexts[cur] = -1;
+        return;
+      }
+      prev = cur;
+      cur = nexts[cur];
     }
-    prev = cur;
-    cur = nexts[cur];
   }
 }
 
@@ -501,14 +545,16 @@ function wsInvalidateVirtualsForBase(ws: WorkspaceIndex, baseSymId: i32, remove:
     let v: WsVirtualSym = wsVirtualAt(ws, i);
     if (v.used != 0 && v.baseSymId == baseSymId) {
       if (remove) {
-        queryRemoveInput((ws.dbPtr as QueryDb), v.virtId);
+        unsafe { queryRemoveInput((ws.dbPtr as QueryDb), v.virtId); }
         v.used = 0;
       } else {
-        store<i32>(ws.packScratchPtr, baseSymId);
-        store<i32>(ws.packScratchPtr + 4, v.argsHash);
-        store<i32>(ws.packScratchPtr + 8, ws.lastChanged + ws.lastStructuralChanged + 1);
-        store<i32>(ws.packScratchPtr + 12, 0);
-        querySetInput((ws.dbPtr as QueryDb), v.virtId, ws.packScratchPtr, 16, QUERY_DUR_LOW);
+        unsafe {
+          store<i32>(ws.packScratchPtr, baseSymId);
+          store<i32>(ws.packScratchPtr + 4, v.argsHash);
+          store<i32>(ws.packScratchPtr + 8, ws.lastChanged + ws.lastStructuralChanged + 1);
+          store<i32>(ws.packScratchPtr + 12, 0);
+          querySetInput((ws.dbPtr as QueryDb), v.virtId, ws.packScratchPtr, 16, QUERY_DUR_LOW);
+        }
       }
     }
   }
@@ -569,7 +615,7 @@ export function wsUpsertSymbol(
     wsHashRemoveName(ws, existing);
     // Name might have changed -> invalidate old & new name dependencies in QueryDb
     if (ws.dbPtr != 0 && es.nameOff >= 0 && es.nameLen > 0) {
-      queryInvalidateByName((ws.dbPtr as QueryDb), ws.strSlabPtr + (es.nameOff as usize), es.nameLen);
+      unsafe { queryInvalidateByName((ws.dbPtr as QueryDb), ws.strSlabPtr + (es.nameOff as usize), es.nameLen); }
     }
   } else {
     let freeSlot: i32 = -1;
@@ -613,23 +659,25 @@ export function wsUpsertSymbol(
   if (ws.dbPtr != 0) {
     let effDur: i32 = durability;
     if (effDur < 0 && resourceId >= 0 && resourceId < WS_MAX_RESOURCES) {
-      effDur = (ws.resDurPtr as i32*)[resourceId];
+      unsafe { effDur = (ws.resDurPtr as i32*)[resourceId]; }
     }
     if (effDur < 0) {
-      effDur = queryGetDomainDurability((ws.dbPtr as QueryDb), domainId);
+      unsafe { effDur = queryGetDomainDurability((ws.dbPtr as QueryDb), domainId); }
     }
     if (effDur < 0) effDur = QUERY_DUR_LOW;
     let pack: usize = ws.packScratchPtr;
-    store<i32>(pack, fp);
-    store<i32>(pack + 4, startOffset);
-    store<i32>(pack + 8, endOffset);
-    store<i32>(pack + 12, metaHash);
-    querySetInput((ws.dbPtr as QueryDb), symId, pack, 16, effDur);
-    if (namePtr != 0 && nameLen > 0) {
-      queryInvalidateByName((ws.dbPtr as QueryDb), namePtr, nameLen);
-    }
-    if (isStructural) {
-      queryBumpStructureRevision((ws.dbPtr as QueryDb));
+    unsafe {
+      store<i32>(pack, fp);
+      store<i32>(pack + 4, startOffset);
+      store<i32>(pack + 8, endOffset);
+      store<i32>(pack + 12, metaHash);
+      querySetInput((ws.dbPtr as QueryDb), symId, pack, 16, effDur);
+      if (namePtr != 0 && nameLen > 0) {
+        queryInvalidateByName((ws.dbPtr as QueryDb), namePtr, nameLen);
+      }
+      if (isStructural) {
+        queryBumpStructureRevision((ws.dbPtr as QueryDb));
+      }
     }
     wsInvalidateVirtualsForBase(ws, symId, false);
   }
@@ -647,9 +695,11 @@ export function wsFinishResourceUpdate(ws: WorkspaceIndex, resourceId: i32): i32
       wsHashRemoveName(ws, i);
       wsHashDeleteSym(ws, s.id);
       if (ws.dbPtr != 0) {
-        queryRemoveInput((ws.dbPtr as QueryDb), s.id);
-        if (s.nameOff >= 0 && s.nameLen > 0) {
-          queryInvalidateByName((ws.dbPtr as QueryDb), ws.strSlabPtr + (s.nameOff as usize), s.nameLen);
+        unsafe {
+          queryRemoveInput((ws.dbPtr as QueryDb), s.id);
+          if (s.nameOff >= 0 && s.nameLen > 0) {
+            queryInvalidateByName((ws.dbPtr as QueryDb), ws.strSlabPtr + (s.nameOff as usize), s.nameLen);
+          }
         }
         wsInvalidateVirtualsForBase(ws, s.id, true);
       }
@@ -659,7 +709,7 @@ export function wsFinishResourceUpdate(ws: WorkspaceIndex, resourceId: i32): i32
     }
   }
   if (removed > 0 && ws.dbPtr != 0) {
-    queryBumpStructureRevision((ws.dbPtr as QueryDb));
+    unsafe { queryBumpStructureRevision((ws.dbPtr as QueryDb)); }
     ws.lastStructuralChanged += removed;
   }
   ws.lastRemoved = removed;
@@ -703,8 +753,10 @@ export function wsSpecializeSymbol(ws: WorkspaceIndex, baseSymId: i32, argsHash:
     let newCap: i32 = ws.virtualCap * 2;
     let newBuf: usize = alloc(newCap * sizeof(WsVirtualSym));
     let oldBytes: i32 = ws.virtualCount * sizeof(WsVirtualSym);
-    for (i in 0..oldBytes) {
-      store<u8>(newBuf + (i as usize), load<u8>(ws.virtualsPtr + (i as usize)));
+    unsafe {
+      for (i in 0..oldBytes) {
+        store<u8>(newBuf + (i as usize), load<u8>(ws.virtualsPtr + (i as usize)));
+      }
     }
     ws.virtualsPtr = newBuf;
     ws.virtualCap = newCap;
@@ -718,11 +770,13 @@ export function wsSpecializeSymbol(ws: WorkspaceIndex, baseSymId: i32, argsHash:
   v.argsHash = argsHash;
   ws.virtualCount += 1;
   if (ws.dbPtr != 0) {
-    store<i32>(ws.packScratchPtr, baseSymId);
-    store<i32>(ws.packScratchPtr + 4, argsHash);
-    store<i32>(ws.packScratchPtr + 8, 1);
-    store<i32>(ws.packScratchPtr + 12, 0);
-    querySetInput((ws.dbPtr as QueryDb), virtId, ws.packScratchPtr, 16, QUERY_DUR_LOW);
+    unsafe {
+      store<i32>(ws.packScratchPtr, baseSymId);
+      store<i32>(ws.packScratchPtr + 4, argsHash);
+      store<i32>(ws.packScratchPtr + 8, 1);
+      store<i32>(ws.packScratchPtr + 12, 0);
+      querySetInput((ws.dbPtr as QueryDb), virtId, ws.packScratchPtr, 16, QUERY_DUR_LOW);
+    }
   }
   return virtId;
 }
@@ -809,7 +863,7 @@ export function wsCrossDomainBinding(
       }
     }
     if (matched) {
-      outSymIds[cnt] = s.id;
+      unsafe { outSymIds[cnt] = s.id; }
       cnt += 1;
     }
   }
@@ -869,8 +923,15 @@ export function wsEnsureFqnIndexed(ws: WorkspaceIndex, fqnPtr: usize, fqnLen: i3
       while (pos < fqnLen) {
         let segStart: i32 = pos;
         while (pos < fqnLen) {
-          let ch: i32 = load<u8>(fqnPtr + (pos as usize)) as i32;
-          if (ch == 46 || (ch == 58 && pos + 1 < fqnLen && (load<u8>(fqnPtr + ((pos + 1) as usize)) as i32) == 58)) {
+          let ch: i32 = 0;
+          let nextCh: i32 = 0;
+          unsafe {
+            ch = load<u8>(fqnPtr + (pos as usize)) as i32;
+            if (ch == 58 && pos + 1 < fqnLen) {
+              nextCh = load<u8>(fqnPtr + ((pos + 1) as usize)) as i32;
+            }
+          }
+          if (ch == 46 || (ch == 58 && pos + 1 < fqnLen && nextCh == 58)) {
             break;
           }
           pos += 1;
@@ -904,7 +965,8 @@ export function wsEnsureFqnIndexed(ws: WorkspaceIndex, fqnPtr: usize, fqnLen: i3
           }
         }
         if (pos < fqnLen) {
-          let ch: i32 = load<u8>(fqnPtr + (pos as usize)) as i32;
+          let ch: i32 = 0;
+          unsafe { ch = load<u8>(fqnPtr + (pos as usize)) as i32; }
           pos += (2 if ch == 58 else 1);
         }
       }
@@ -936,8 +998,12 @@ export function wsResolvePolyglotSymbol(
 
   // Strip optional `domain::path` or `domain//path`
   for (let i: i32 = 0; i + 2 <= fqnLen; i++) {
-    let c0: i32 = load<u8>(fqnPtr + (i as usize)) as i32;
-    let c1: i32 = load<u8>(fqnPtr + ((i + 1) as usize)) as i32;
+    let c0: i32 = 0;
+    let c1: i32 = 0;
+    unsafe {
+      c0 = load<u8>(fqnPtr + (i as usize)) as i32;
+      c1 = load<u8>(fqnPtr + ((i + 1) as usize)) as i32;
+    }
     if ((c0 == 58 && c1 == 58) || (c0 == 47 && c1 == 47)) {
       let parsedDom: i32 = parseDomainPrefix(fqnPtr, i);
       if (parsedDom >= 0) {
@@ -953,10 +1019,15 @@ export function wsResolvePolyglotSymbol(
   wsEnsureFqnIndexed(ws, pathPtr, pathLen);
 
   // 1a. O(1) Exact name match via nameHashPtr
-  let nameHeads: i32* = ws.nameHashPtr as i32*;
-  let nameNexts: i32* = ws.nextByNamePtr as i32*;
+  let nameHeads: i32* = 0 as i32*;
+  let nameNexts: i32* = 0 as i32*;
+  unsafe {
+    nameHeads = ws.nameHashPtr as i32*;
+    nameNexts = ws.nextByNamePtr as i32*;
+  }
   let pathBucket: i32 = queryHashLo(pathPtr, pathLen) & (ws.nameHashCap - 1);
-  let nc: i32 = nameHeads[pathBucket];
+  let nc: i32 = 0;
+  unsafe { nc = nameHeads[pathBucket]; }
   while (nc >= 0) {
     let s: WsSymbol = wsSymAt(ws, nc);
     if (
@@ -967,7 +1038,7 @@ export function wsResolvePolyglotSymbol(
     ) {
       return s.id;
     }
-    nc = nameNexts[nc];
+    unsafe { nc = nameNexts[nc]; }
   }
 
   // 1b. Exact FQN match
@@ -982,26 +1053,40 @@ export function wsResolvePolyglotSymbol(
 
   // 2. Hierarchical segment walk (`A.B.C` or `A::B::C`)
   let mark: usize = arenaMark();
-  let segStarts: i32* = alloc(32 * 4) as i32*;
-  let segLens: i32* = alloc(32 * 4) as i32*;
+  let segStarts: i32* = 0 as i32*;
+  let segLens: i32* = 0 as i32*;
+  unsafe {
+    segStarts = alloc(32 * 4) as i32*;
+    segLens = alloc(32 * 4) as i32*;
+  }
   let segCnt: i32 = 0;
   let pos: i32 = 0;
   while (pos < pathLen && segCnt < 32) {
     let st: i32 = pos;
     while (pos < pathLen) {
-      let c: i32 = load<u8>(pathPtr + (pos as usize)) as i32;
-      if (c == 46 || (c == 58 && pos + 1 < pathLen && (load<u8>(pathPtr + ((pos + 1) as usize)) as i32) == 58)) {
+      let c: i32 = 0;
+      let nextC: i32 = 0;
+      unsafe {
+        c = load<u8>(pathPtr + (pos as usize)) as i32;
+        if (c == 58 && pos + 1 < pathLen) {
+          nextC = load<u8>(pathPtr + ((pos + 1) as usize)) as i32;
+        }
+      }
+      if (c == 46 || (c == 58 && pos + 1 < pathLen && nextC == 58)) {
         break;
       }
       pos += 1;
     }
     if (pos > st) {
-      segStarts[segCnt] = st;
-      segLens[segCnt] = pos - st;
+      unsafe {
+        segStarts[segCnt] = st;
+        segLens[segCnt] = pos - st;
+      }
       segCnt += 1;
     }
     if (pos < pathLen) {
-      let c: i32 = load<u8>(pathPtr + (pos as usize)) as i32;
+      let c: i32 = 0;
+      unsafe { c = load<u8>(pathPtr + (pos as usize)) as i32; }
       pos += (2 if c == 58 else 1);
     }
   }
@@ -1010,20 +1095,33 @@ export function wsResolvePolyglotSymbol(
     return -1;
   }
 
-  let rootBucket: i32 = queryHashLo(pathPtr + (segStarts[0] as usize), segLens[0]) & (ws.nameHashCap - 1);
-  let rc: i32 = nameHeads[rootBucket];
+  let seg0Start: i32 = 0;
+  let seg0Len: i32 = 0;
+  let rc: i32 = 0;
+  unsafe {
+    seg0Start = segStarts[0];
+    seg0Len = segLens[0];
+  }
+  let rootBucket: i32 = queryHashLo(pathPtr + (seg0Start as usize), seg0Len) & (ws.nameHashCap - 1);
+  unsafe { rc = nameHeads[rootBucket]; }
   while (rc >= 0) {
     let cand: WsSymbol = wsSymAt(ws, rc);
     if (
       cand.used != 0 &&
       (domain < 0 || cand.domainId == domain) &&
       cand.nameOff >= 0 &&
-      bytesSliceEqual(ws.strSlabPtr + (cand.nameOff as usize), cand.nameLen, pathPtr + (segStarts[0] as usize), segLens[0])
+      bytesSliceEqual(ws.strSlabPtr + (cand.nameOff as usize), cand.nameLen, pathPtr + (seg0Start as usize), seg0Len)
     ) {
       let curId: i32 = cand.id;
       let ok: bool = true;
       for (let si: i32 = 1; si < segCnt; si++) {
-        let nxt: i32 = findChildByName(ws, curId, pathPtr + (segStarts[si] as usize), segLens[si], domain);
+        let sStart: i32 = 0;
+        let sLen: i32 = 0;
+        unsafe {
+          sStart = segStarts[si];
+          sLen = segLens[si];
+        }
+        let nxt: i32 = findChildByName(ws, curId, pathPtr + (sStart as usize), sLen, domain);
         if (nxt < 0) {
           ok = false;
           break;
@@ -1035,7 +1133,7 @@ export function wsResolvePolyglotSymbol(
         return curId;
       }
     }
-    rc = nameNexts[rc];
+    unsafe { rc = nameNexts[rc]; }
   }
   arenaReset(mark);
   return -1;
@@ -1047,24 +1145,27 @@ export function wsResolvePolyglotSymbol(
 
 export function wsSetResourceDurability(ws: WorkspaceIndex, resourceId: i32, durability: i32): void {
   if ((ws as usize) == 0 || resourceId < 0 || resourceId >= WS_MAX_RESOURCES) return;
-  (ws.resDurPtr as i32*)[resourceId] = durability;
+  unsafe { (ws.resDurPtr as i32*)[resourceId] = durability; }
 }
 
 export function wsGetResourceDurability(ws: WorkspaceIndex, resourceId: i32): i32 {
   if ((ws as usize) == 0 || resourceId < 0 || resourceId >= WS_MAX_RESOURCES) return QUERY_DUR_LOW;
-  let d: i32 = (ws.resDurPtr as i32*)[resourceId];
+  let d: i32 = 0;
+  unsafe { d = (ws.resDurPtr as i32*)[resourceId]; }
   return d if d >= 0 else QUERY_DUR_LOW;
 }
 
 function wsDocHashInsert(ws: WorkspaceIndex, resourceId: i32, idx: i32): void {
   let cap: i32 = ws.docHashCap;
   let mask: i32 = cap - 1;
-  let tbl: i32* = ws.docHashPtr as i32*;
+  let tbl: i32* = 0 as i32*;
+  unsafe { tbl = ws.docHashPtr as i32*; }
   let slot: i32 = (resourceId * 2654435761) & mask;
   for (let p: i32 = 0; p < cap; p++) {
-    let e: i32 = tbl[slot];
+    let e: i32 = 0;
+    unsafe { e = tbl[slot]; }
     if (e == 0 || e - 1 == idx) {
-      tbl[slot] = idx + 1;
+      unsafe { tbl[slot] = idx + 1; }
       return;
     }
     slot = (slot + 1) & mask;
@@ -1074,10 +1175,12 @@ function wsDocHashInsert(ws: WorkspaceIndex, resourceId: i32, idx: i32): void {
 function wsFindDoc(ws: WorkspaceIndex, resourceId: i32): i32 {
   let cap: i32 = ws.docHashCap;
   let mask: i32 = cap - 1;
-  let tbl: i32* = ws.docHashPtr as i32*;
+  let tbl: i32* = 0 as i32*;
+  unsafe { tbl = ws.docHashPtr as i32*; }
   let slot: i32 = (resourceId * 2654435761) & mask;
   for (let p: i32 = 0; p < cap; p++) {
-    let e: i32 = tbl[slot];
+    let e: i32 = 0;
+    unsafe { e = tbl[slot]; }
     if (e == 0) return -1;
     let d: WsDocSlot = wsDocAt(ws, e - 1);
     if (d.used != 0 && d.resourceId == resourceId) return e - 1;
@@ -1101,8 +1204,10 @@ export function wsRegisterDocument(
       let newCap: i32 = ws.docCap * 2;
       let newBuf: usize = alloc(newCap * sizeof(WsDocSlot));
       let oldBytes: i32 = ws.docCount * sizeof(WsDocSlot);
-      for (let i: i32 = 0; i < oldBytes; i++) {
-        store<u8>(newBuf + (i as usize), load<u8>(ws.docsPtr + (i as usize)));
+      unsafe {
+        for (let i: i32 = 0; i < oldBytes; i++) {
+          store<u8>(newBuf + (i as usize), load<u8>(ws.docsPtr + (i as usize)));
+        }
       }
       ws.docsPtr = newBuf;
       ws.docCap = newCap;
@@ -1148,28 +1253,45 @@ export function wsGetCstText(
   if (st < 0) st = 0;
   if (en > doc.srcLen) en = doc.srcLen;
   if (en < st) en = st;
-  outPtrPtr[0] = doc.srcPtr + (st as usize);
-  outLenPtr[0] = en - st;
+  unsafe {
+    outPtrPtr[0] = doc.srcPtr + (st as usize);
+    outLenPtr[0] = en - st;
+  }
   return 1;
 }
 
 function wsFindEnclosingCstNodeRec(
   arena: WsCstArenaView,
   nodeId: i32,
+  prevEnd: i32,
   startOff: i32,
   endOff: i32,
   depth: i32
 ): i32 {
   if (nodeId < 0 || nodeId >= arena.nodeCount || depth > 256) return -1;
-  let n: WsCstNodeView = (arena.nodesPtr + ((nodeId * 28) as usize)) as WsCstNodeView;
-  if (n.start > startOff || n.end < endOff) return -1;
-  let ch: i32 = n.firstChild;
-  while (ch >= 0) {
-    let found: i32 = wsFindEnclosingCstNodeRec(arena, ch, startOff, endOff, depth + 1);
-    if (found >= 0) return found;
-    ch = ((arena.nodesPtr + ((ch * 28) as usize)) as WsCstNodeView).nextSibling;
+  unsafe {
+    let n: WsCstNodeView = (arena.nodesPtr + ((nodeId * WS_CST_NODE_SIZE) as usize)) as WsCstNodeView;
+    if (n.byteLen < 0) return -1;
+    let ns: i32 = prevEnd + n.padLen;
+    let ne: i32 = ns + n.byteLen;
+    if (ns > startOff || ne < endOff) return -1;
+    let ch: i32 = n.firstChild;
+    let cur: i32 = ns;
+    while (ch >= 0 && ch < arena.nodeCount) {
+      let cn: WsCstNodeView = (arena.nodesPtr + ((ch * WS_CST_NODE_SIZE) as usize)) as WsCstNodeView;
+      if (cn.byteLen >= 0) {
+        let cs: i32 = cur + cn.padLen;
+        let ce: i32 = cs + cn.byteLen;
+        if (cs <= startOff && ce >= endOff) {
+          let found: i32 = wsFindEnclosingCstNodeRec(arena, ch, cur, startOff, endOff, depth + 1);
+          if (found >= 0) return found;
+        }
+        cur = ce;
+      }
+      ch = cn.nextSibling;
+    }
+    return nodeId;
   }
-  return nodeId;
 }
 
 export function wsGetCstNodeRange(ws: WorkspaceIndex, symId: i32, startOff: i32, endOff: i32): i32 {
@@ -1182,19 +1304,22 @@ export function wsGetCstNodeRange(ws: WorkspaceIndex, symId: i32, startOff: i32,
   if (doc.arenaPtr == 0 || doc.rootId < 0) return -1;
   let st: i32 = startOff if startOff >= 0 else sym.startOffset;
   let en: i32 = endOff if endOff >= 0 else sym.endOffset;
-  let arena: WsCstArenaView = doc.arenaPtr as WsCstArenaView;
-  return wsFindEnclosingCstNodeRec(arena, doc.rootId, st, en, 0);
+  let arena: WsCstArenaView = 0 as WsCstArenaView;
+  unsafe { arena = doc.arenaPtr as WsCstArenaView; }
+  return wsFindEnclosingCstNodeRec(arena, doc.rootId, 0, st, en, 0);
 }
 
 function wsTaxHashInsert(ws: WorkspaceIndex, symId: i32, idx: i32): void {
   let cap: i32 = ws.taxHashCap;
   let mask: i32 = cap - 1;
-  let tbl: i32* = ws.taxHashPtr as i32*;
+  let tbl: i32* = 0 as i32*;
+  unsafe { tbl = ws.taxHashPtr as i32*; }
   let slot: i32 = (symId * 2654435761) & mask;
   for (let p: i32 = 0; p < cap; p++) {
-    let e: i32 = tbl[slot];
+    let e: i32 = 0;
+    unsafe { e = tbl[slot]; }
     if (e == 0 || e - 1 == idx) {
-      tbl[slot] = idx + 1;
+      unsafe { tbl[slot] = idx + 1; }
       return;
     }
     slot = (slot + 1) & mask;
@@ -1204,10 +1329,12 @@ function wsTaxHashInsert(ws: WorkspaceIndex, symId: i32, idx: i32): void {
 function wsFindTaxIdx(ws: WorkspaceIndex, symId: i32): i32 {
   let cap: i32 = ws.taxHashCap;
   let mask: i32 = cap - 1;
-  let tbl: i32* = ws.taxHashPtr as i32*;
+  let tbl: i32* = 0 as i32*;
+  unsafe { tbl = ws.taxHashPtr as i32*; }
   let slot: i32 = (symId * 2654435761) & mask;
   for (let p: i32 = 0; p < cap; p++) {
-    let e: i32 = tbl[slot];
+    let e: i32 = 0;
+    unsafe { e = tbl[slot]; }
     if (e == 0) return -1;
     let t: WsTaxEntry = wsTaxAt(ws, e - 1);
     if (t.used != 0 && t.symId == symId) return e - 1;
@@ -1227,8 +1354,10 @@ export function wsRegisterTaxonomy(ws: WorkspaceIndex, symId: i32, parentTaxId: 
     let newCap: i32 = ws.taxCap * 2;
     let newBuf: usize = alloc(newCap * sizeof(WsTaxEntry));
     let oldBytes: i32 = ws.taxCount * sizeof(WsTaxEntry);
-    for (i in 0..oldBytes) {
-      store<u8>(newBuf + (i as usize), load<u8>(ws.taxPtr + (i as usize)));
+    unsafe {
+      for (i in 0..oldBytes) {
+        store<u8>(newBuf + (i as usize), load<u8>(ws.taxPtr + (i as usize)));
+      }
     }
     ws.taxPtr = newBuf;
     ws.taxCap = newCap;

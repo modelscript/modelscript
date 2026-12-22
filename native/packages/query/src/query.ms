@@ -206,7 +206,7 @@ export class QueryDb {
 export function queryHashLo(dataPtr: usize, len: i32): i32 {
   let h: i32 = -2128831035; // 0x811c9dc5
   for (let i: i32 = 0; i < len; i++) {
-    h = h ^ (load<u8>(dataPtr + (i as usize)) as i32);
+    unsafe { h = h ^ (load<u8>(dataPtr + (i as usize)) as i32); }
     h = h * 16777619;
   }
   return h;
@@ -216,7 +216,8 @@ export function queryHashLo(dataPtr: usize, len: i32): i32 {
 export function queryHashHi(dataPtr: usize, len: i32): i32 {
   let h: i32 = 971321453;
   for (let i: i32 = 0; i < len; i++) {
-    let b: i32 = load<u8>(dataPtr + (i as usize)) as i32;
+    let b: i32;
+    unsafe { b = load<u8>(dataPtr + (i as usize)) as i32; }
     h = (h ^ (b + i)) * 2246822519;
   }
   return h ^ (len * 2654435761);
@@ -233,55 +234,58 @@ function bytesEqual(a: usize, b: usize, len: i32): bool {
   if (a == 0 || b == 0) return false;
   if (a == b) return true;
   for (let i: i32 = 0; i < len; i++) {
-    if (load<u8>(a + (i as usize)) != load<u8>(b + (i as usize))) return false;
+    unsafe { if (load<u8>(a + (i as usize)) != load<u8>(b + (i as usize))) return false; }
   }
   return true;
 }
 
 function zeroI32Array(p: usize, count: i32, val: i32): void {
-  let arr: i32* = p as i32*;
-  for (let i: i32 = 0; i < count; i++) arr[i] = val;
+  let arr: i32*;
+  unsafe { arr = p as i32*; }
+  unsafe { for (let i: i32 = 0; i < count; i++) arr[i] = val; }
 }
 
 function inputAt(db: QueryDb, idx: i32): QueryInput {
-  return (db.inputsPtr + ((idx * sizeof(QueryInput)) as usize)) as QueryInput;
+  unsafe { return (db.inputsPtr + ((idx * sizeof(QueryInput)) as usize)) as QueryInput; }
 }
 
 function memoAt(db: QueryDb, idx: i32): QueryMemo {
-  return (db.memosPtr + ((idx * sizeof(QueryMemo)) as usize)) as QueryMemo;
+  unsafe { return (db.memosPtr + ((idx * sizeof(QueryMemo)) as usize)) as QueryMemo; }
 }
 
 function depAt(db: QueryDb, idx: i32): QueryDep {
-  return (db.depsPtr + ((idx * sizeof(QueryDep)) as usize)) as QueryDep;
+  unsafe { return (db.depsPtr + ((idx * sizeof(QueryDep)) as usize)) as QueryDep; }
 }
 
 function revEdgeAt(db: QueryDb, idx: i32): QueryRevEdge {
-  return (db.revEdgesPtr + ((idx * sizeof(QueryRevEdge)) as usize)) as QueryRevEdge;
+  unsafe { return (db.revEdgesPtr + ((idx * sizeof(QueryRevEdge)) as usize)) as QueryRevEdge; }
 }
 
 function accumAt(db: QueryDb, idx: i32): QueryAccum {
-  return (db.accumPtr + ((idx * sizeof(QueryAccum)) as usize)) as QueryAccum;
+  unsafe { return (db.accumPtr + ((idx * sizeof(QueryAccum)) as usize)) as QueryAccum; }
 }
 
 function internAt(db: QueryDb, idx: i32): QueryIntern {
-  return (db.internsPtr + ((idx * sizeof(QueryIntern)) as usize)) as QueryIntern;
+  unsafe { return (db.internsPtr + ((idx * sizeof(QueryIntern)) as usize)) as QueryIntern; }
 }
 
 function entityAt(db: QueryDb, idx: i32): QueryEntity {
-  return (db.entitiesPtr + ((idx * sizeof(QueryEntity)) as usize)) as QueryEntity;
+  unsafe { return (db.entitiesPtr + ((idx * sizeof(QueryEntity)) as usize)) as QueryEntity; }
 }
 
 function frameAt(db: QueryDb, idx: i32): QueryFrame {
-  return (db.stackPtr + ((idx * sizeof(QueryFrame)) as usize)) as QueryFrame;
+  unsafe { return (db.stackPtr + ((idx * sizeof(QueryFrame)) as usize)) as QueryFrame; }
 }
 
 function findInputIdx(db: QueryDb, keyId: i32): i32 {
   let cap: i32 = db.inputHashCap;
   let mask: i32 = cap - 1;
-  let tbl: i32* = db.inputHashPtr as i32*;
+  let tbl: i32*;
+  unsafe { tbl = db.inputHashPtr as i32*; }
   let slot: i32 = (keyId * 2654435761) & mask;
   for (let p: i32 = 0; p < cap; p++) {
-    let e: i32 = tbl[slot];
+    let e: i32;
+    unsafe { e = tbl[slot]; }
     if (e == 0) return -1;
     if (e > 0) {
       let idx: i32 = e - 1;
@@ -296,14 +300,16 @@ function findInputIdx(db: QueryDb, keyId: i32): i32 {
 function hashInsertInput(db: QueryDb, keyId: i32, idx: i32): void {
   let cap: i32 = db.inputHashCap;
   let mask: i32 = cap - 1;
-  let tbl: i32* = db.inputHashPtr as i32*;
+  let tbl: i32*;
+  unsafe { tbl = db.inputHashPtr as i32*; }
   let slot: i32 = (keyId * 2654435761) & mask;
   let firstTomb: i32 = -1;
   for (let p: i32 = 0; p < cap; p++) {
-    let e: i32 = tbl[slot];
+    let e: i32;
+    unsafe { e = tbl[slot]; }
     if (e == 0) {
       let dst: i32 = firstTomb if firstTomb >= 0 else slot;
-      tbl[dst] = idx + 1;
+      unsafe { tbl[dst] = idx + 1; }
       return;
     }
     if (e < 0) {
@@ -313,27 +319,29 @@ function hashInsertInput(db: QueryDb, keyId: i32, idx: i32): void {
     } else {
       let curInp: QueryInput = inputAt(db, e - 1);
       if (curInp.used != 0 && curInp.keyId == keyId) {
-        tbl[slot] = idx + 1;
+        unsafe { tbl[slot] = idx + 1; }
         return;
       }
     }
     slot = (slot + 1) & mask;
   }
-  if (firstTomb >= 0) tbl[firstTomb] = idx + 1;
+  unsafe { if (firstTomb >= 0) tbl[firstTomb] = idx + 1; }
 }
 
 function hashDeleteInput(db: QueryDb, keyId: i32): void {
   let cap: i32 = db.inputHashCap;
   let mask: i32 = cap - 1;
-  let tbl: i32* = db.inputHashPtr as i32*;
+  let tbl: i32*;
+  unsafe { tbl = db.inputHashPtr as i32*; }
   let slot: i32 = (keyId * 2654435761) & mask;
   for (let p: i32 = 0; p < cap; p++) {
-    let e: i32 = tbl[slot];
+    let e: i32;
+    unsafe { e = tbl[slot]; }
     if (e == 0) return;
     if (e > 0) {
       let inp: QueryInput = inputAt(db, e - 1);
       if (inp.keyId == keyId) {
-        tbl[slot] = -1;
+        unsafe { tbl[slot] = -1; }
         return;
       }
     }
@@ -348,10 +356,12 @@ function memoHashSlot(queryKind: i32, keyId: i32, argsHash: i32, mask: i32): i32
 function findMemoIdxWith(db: QueryDb, queryKind: i32, keyId: i32, argsHash: i32): i32 {
   let cap: i32 = db.memoHashCap;
   let mask: i32 = cap - 1;
-  let tbl: i32* = db.memoHashPtr as i32*;
+  let tbl: i32*;
+  unsafe { tbl = db.memoHashPtr as i32*; }
   let slot: i32 = memoHashSlot(queryKind, keyId, argsHash, mask);
   for (let p: i32 = 0; p < cap; p++) {
-    let e: i32 = tbl[slot];
+    let e: i32;
+    unsafe { e = tbl[slot]; }
     if (e == 0) return -1;
     if (e > 0) {
       let idx: i32 = e - 1;
@@ -370,14 +380,16 @@ function findMemoIdx(db: QueryDb, queryKind: i32, keyId: i32): i32 {
 function hashInsertMemoWith(db: QueryDb, queryKind: i32, keyId: i32, argsHash: i32, idx: i32): void {
   let cap: i32 = db.memoHashCap;
   let mask: i32 = cap - 1;
-  let tbl: i32* = db.memoHashPtr as i32*;
+  let tbl: i32*;
+  unsafe { tbl = db.memoHashPtr as i32*; }
   let slot: i32 = memoHashSlot(queryKind, keyId, argsHash, mask);
   let firstTomb: i32 = -1;
   for (let p: i32 = 0; p < cap; p++) {
-    let e: i32 = tbl[slot];
+    let e: i32;
+    unsafe { e = tbl[slot]; }
     if (e == 0) {
       let dst: i32 = firstTomb if firstTomb >= 0 else slot;
-      tbl[dst] = idx + 1;
+      unsafe { tbl[dst] = idx + 1; }
       return;
     }
     if (e < 0) {
@@ -387,13 +399,13 @@ function hashInsertMemoWith(db: QueryDb, queryKind: i32, keyId: i32, argsHash: i
     } else {
       let curM: QueryMemo = memoAt(db, e - 1);
       if (curM.used != 0 && curM.queryKind == queryKind && curM.keyId == keyId && curM.argsHash == argsHash) {
-        tbl[slot] = idx + 1;
+        unsafe { tbl[slot] = idx + 1; }
         return;
       }
     }
     slot = (slot + 1) & mask;
   }
-  if (firstTomb >= 0) tbl[firstTomb] = idx + 1;
+  unsafe { if (firstTomb >= 0) tbl[firstTomb] = idx + 1; }
 }
 
 function hashInsertMemo(db: QueryDb, queryKind: i32, keyId: i32, idx: i32): void {
@@ -403,15 +415,17 @@ function hashInsertMemo(db: QueryDb, queryKind: i32, keyId: i32, idx: i32): void
 function hashDeleteMemoWith(db: QueryDb, queryKind: i32, keyId: i32, argsHash: i32): void {
   let cap: i32 = db.memoHashCap;
   let mask: i32 = cap - 1;
-  let tbl: i32* = db.memoHashPtr as i32*;
+  let tbl: i32*;
+  unsafe { tbl = db.memoHashPtr as i32*; }
   let slot: i32 = memoHashSlot(queryKind, keyId, argsHash, mask);
   for (let p: i32 = 0; p < cap; p++) {
-    let e: i32 = tbl[slot];
+    let e: i32;
+    unsafe { e = tbl[slot]; }
     if (e == 0) return;
     if (e > 0) {
       let m: QueryMemo = memoAt(db, e - 1);
       if (m.queryKind == queryKind && m.keyId == keyId && m.argsHash == argsHash) {
-        tbl[slot] = -1;
+        unsafe { tbl[slot] = -1; }
         return;
       }
     }
@@ -428,23 +442,24 @@ function linkRevEdgeDirect(db: QueryDb, depKind: i32, depIdx: i32, memoIdx: i32)
   let headPtr: i32* = 0 as i32*;
   let maxDep: i32 = 0;
   if (depKind == QUERY_DEP_INPUT) {
-    headPtr = db.inputRevHead as i32*;
+    unsafe { headPtr = db.inputRevHead as i32*; }
     maxDep = db.inputCap;
   } else if (depKind == QUERY_DEP_MEMO) {
-    headPtr = db.memoRevHead as i32*;
+    unsafe { headPtr = db.memoRevHead as i32*; }
     maxDep = db.memoCap;
   } else if (depKind == QUERY_DEP_DOMAIN) {
-    headPtr = db.domainRevHead as i32*;
+    unsafe { headPtr = db.domainRevHead as i32*; }
     maxDep = MAX_DOMAINS;
   } else if (depKind == QUERY_DEP_NAME) {
-    headPtr = db.nameRevHead as i32*;
+    unsafe { headPtr = db.nameRevHead as i32*; }
     maxDep = NAME_REV_CAP;
   } else {
     return;
   }
   if (depIdx >= maxDep) return;
 
-  let cur: i32 = headPtr[depIdx];
+  let cur: i32;
+  unsafe { cur = headPtr[depIdx]; }
   while (cur >= 0) {
     let re: QueryRevEdge = revEdgeAt(db, cur);
     if (re.memoIdx == memoIdx) return;
@@ -461,8 +476,10 @@ function linkRevEdgeDirect(db: QueryDb, depKind: i32, depIdx: i32, memoIdx: i32)
   db.revEdgeCount += 1;
   let newRe: QueryRevEdge = revEdgeAt(db, eIdx);
   newRe.memoIdx = memoIdx;
-  newRe.nextEdge = headPtr[depIdx];
-  headPtr[depIdx] = eIdx;
+  unsafe {
+    newRe.nextEdge = headPtr[depIdx];
+    headPtr[depIdx] = eIdx;
+  }
 }
 
 function rebuildIndexesAndRevDeps(db: QueryDb): void {
@@ -475,13 +492,14 @@ function rebuildIndexesAndRevDeps(db: QueryDb): void {
   zeroI32Array(db.nameRevHead, NAME_REV_CAP, -1);
   db.revEdgeCount = 0;
 
-  let denseRev: i32* = db.denseInputRevPtr as i32*;
+  let denseRev: i32*;
+  unsafe { denseRev = db.denseInputRevPtr as i32*; }
   for (let i: i32 = 0; i < db.inputCount; i++) {
     let inp: QueryInput = inputAt(db, i);
     if (inp.used != 0) {
       hashInsertInput(db, inp.keyId, i);
       if (inp.keyId >= 0 && inp.keyId < DENSE_REV_CAP) {
-        denseRev[inp.keyId] = inp.changedAt;
+        unsafe { denseRev[inp.keyId] = inp.changedAt; }
       }
     }
   }
@@ -499,11 +517,13 @@ function rebuildIndexesAndRevDeps(db: QueryDb): void {
   db.freeInputHead = freeInp;
 
   let freeM: i32 = -1;
-  let dirty: u8* = db.dirtyFlags as u8*;
-  let accHeads: i32* = db.accumHead as i32*;
-  for (let i: i32 = 0; i < db.memoCap; i++) accHeads[i] = -1;
+  let dirty: u8*;
+  unsafe { dirty = db.dirtyFlags as u8*; }
+  let accHeads: i32*;
+  unsafe { accHeads = db.accumHead as i32*; }
+  unsafe { for (let i: i32 = 0; i < db.memoCap; i++) accHeads[i] = -1; }
   for (let i: i32 = 0; i < db.memoCount; i++) {
-    dirty[i] = 0;
+    unsafe { dirty[i] = 0; }
     let m: QueryMemo = memoAt(db, i);
     if (m.used != 0) {
       liveCnt += 1;
@@ -523,8 +543,10 @@ function rebuildIndexesAndRevDeps(db: QueryDb): void {
   for (let a: i32 = 0; a < db.accumCount; a++) {
     let acc: QueryAccum = accumAt(db, a);
     if (acc.memoIdx >= 0 && acc.memoIdx < db.memoCount && memoAt(db, acc.memoIdx).used != 0) {
-      acc.next = accHeads[acc.memoIdx];
-      accHeads[acc.memoIdx] = a;
+      unsafe {
+        acc.next = accHeads[acc.memoIdx];
+        accHeads[acc.memoIdx] = a;
+      }
     } else {
       acc.memoIdx = -1;
       acc.next = -1;
@@ -598,7 +620,8 @@ function growEntities(db: QueryDb, minCap: i32): void {
 
 export function queryNew(valSlabBytes: i32): QueryDb {
   let cap: i32 = valSlabBytes if valSlabBytes >= 4096 else 4096;
-  let db: QueryDb = alloc(sizeof(QueryDb)) as QueryDb;
+  let db: QueryDb;
+  unsafe { db = alloc(sizeof(QueryDb)) as QueryDb; }
   db.revision = 1;
   db.lastChangedLow = 1;
   db.lastChangedMed = 1;
@@ -789,10 +812,12 @@ function recordDepOnTopFrame(db: QueryDb, depKind: i32, depIdx: i32, dur: i32): 
   if (db.stackDepth <= 0) return;
   let fr: QueryFrame = frameAt(db, db.stackDepth - 1);
   if (dur < fr.durability) fr.durability = dur;
-  let kinds: i32* = fr.depKinds as i32*;
-  let idxs: i32* = fr.depIdxs as i32*;
+  let kinds: i32*;
+  unsafe { kinds = fr.depKinds as i32*; }
+  let idxs: i32*;
+  unsafe { idxs = fr.depIdxs as i32*; }
   for (let i: i32 = 0; i < fr.depCount; i++) {
-    if (kinds[i] == depKind && idxs[i] == depIdx) return;
+    unsafe { if (kinds[i] == depKind && idxs[i] == depIdx) return; }
   }
   if (fr.depCount >= fr.depCap) {
     let newCap: i32 = fr.depCap * 2;
@@ -803,11 +828,15 @@ function recordDepOnTopFrame(db: QueryDb, depKind: i32, depIdx: i32, dur: i32): 
     fr.depKinds = newKinds;
     fr.depIdxs = newIdxs;
     fr.depCap = newCap;
-    kinds = newKinds as i32*;
-    idxs = newIdxs as i32*;
+    unsafe {
+      kinds = newKinds as i32*;
+      idxs = newIdxs as i32*;
+    }
   }
-  kinds[fr.depCount] = depKind;
-  idxs[fr.depCount] = depIdx;
+  unsafe {
+    kinds[fr.depCount] = depKind;
+    idxs[fr.depCount] = depIdx;
+  }
   fr.depCount += 1;
 }
 
@@ -877,8 +906,9 @@ export function querySetInput(
   inp.durability = dur;
   inp.changedAt = db.revision;
   if (keyId >= 0 && keyId < DENSE_REV_CAP) {
-    let denseRev: i32* = db.denseInputRevPtr as i32*;
-    denseRev[keyId] = db.revision;
+    let denseRev: i32*;
+    unsafe { denseRev = db.denseInputRevPtr as i32*; }
+    unsafe { denseRev[keyId] = db.revision; }
   }
 
   db.lastChangedLow = db.revision;
@@ -890,7 +920,7 @@ export function querySetInput(
 export function queryInputRevision(db: QueryDb, keyId: i32): i32 {
   if ((db as usize) == 0) return 0;
   if (keyId >= 0 && keyId < DENSE_REV_CAP) {
-    return (db.denseInputRevPtr as i32*)[keyId];
+    unsafe { return (db.denseInputRevPtr as i32*)[keyId]; }
   }
   let idx: i32 = findInputIdx(db, keyId);
   return inputAt(db, idx).changedAt if idx >= 0 else 0;
@@ -980,7 +1010,8 @@ export function queryTrackEntityByHash(
 }
 
 function sweepDeadChildEntities(db: QueryDb, parentMemo: i32, livePass: i32): void {
-  let denseRev: i32* = db.denseInputRevPtr as i32*;
+  let denseRev: i32*;
+  unsafe { denseRev = db.denseInputRevPtr as i32*; }
   for (let i: i32 = 0; i < db.entityCount; i++) {
     let e: QueryEntity = entityAt(db, i);
     if (e.used != 0 && e.parentMemo == parentMemo && e.touchedPass != livePass) {
@@ -994,7 +1025,7 @@ function sweepDeadChildEntities(db: QueryDb, parentMemo: i32, livePass: i32): vo
           inp.valOff = 0;
           inp.valLen = 0;
           inp.valCap = 0;
-          if (inp.keyId < DENSE_REV_CAP) denseRev[inp.keyId] = 0;
+          unsafe { if (inp.keyId < DENSE_REV_CAP) denseRev[inp.keyId] = 0; }
         }
       }
       e.used = 0;
@@ -1028,7 +1059,8 @@ function deepVerifyMemo(db: QueryDb, startIdx: i32, _depth: i32): i32 {
   if (startIdx < 0 || startIdx >= db.memoCount) return 0;
   let m0: QueryMemo = memoAt(db, startIdx);
   if (m0.used == 0 || m0.isVolatile != 0) return 0;
-  let isDirty0: bool = (load<u8>(db.dirtyFlags + (startIdx as usize)) as i32) != 0;
+  let isDirty0: bool;
+  unsafe { isDirty0 = (load<u8>(db.dirtyFlags + (startIdx as usize)) as i32) != 0; }
   if (!isDirty0) {
     if (m0.verifiedAt == db.revision) return 1;
     if (m0.verifiedAt >= lastChangedForDur(db, m0.durability)) {
@@ -1040,53 +1072,71 @@ function deepVerifyMemo(db: QueryDb, startIdx: i32, _depth: i32): i32 {
 
   let maxStk: i32 = db.memoCount + 16;
   let mark: usize = arenaMark();
-  let stkMemo: i32* = alloc(maxStk * 4) as i32*;
-  let stkDep: i32* = alloc(maxStk * 4) as i32*;
-  let inStk: u8* = alloc(db.memoCap) as u8*;
-  for (let zi: i32 = 0; zi < db.memoCap; zi++) inStk[zi] = 0;
+  let stkMemo: i32*;
+  unsafe { stkMemo = alloc(maxStk * 4) as i32*; }
+  let stkDep: i32*;
+  unsafe { stkDep = alloc(maxStk * 4) as i32*; }
+  let inStk: u8*;
+  unsafe { inStk = alloc(db.memoCap) as u8*; }
+  unsafe { for (let zi: i32 = 0; zi < db.memoCap; zi++) inStk[zi] = 0; }
   let top: i32 = 1;
-  stkMemo[0] = startIdx;
-  stkDep[0] = 0;
-  inStk[startIdx] = 1;
+  unsafe {
+    stkMemo[0] = startIdx;
+    stkDep[0] = 0;
+    inStk[startIdx] = 1;
+  }
   db.deepVerifies += 1;
 
-  let denseRev: i32* = db.denseInputRevPtr as i32*;
-  let domRev: i32* = db.domainRevPtr as i32*;
-  let nameRev: i32* = db.nameRevValPtr as i32*;
+  let denseRev: i32*;
+  unsafe { denseRev = db.denseInputRevPtr as i32*; }
+  let domRev: i32*;
+  unsafe { domRev = db.domainRevPtr as i32*; }
+  let nameRev: i32*;
+  unsafe { nameRev = db.nameRevValPtr as i32*; }
   let ok: i32 = 1;
 
   while (top > 0) {
     let f: i32 = top - 1;
-    let idx: i32 = stkMemo[f];
-    let di: i32 = stkDep[f];
+    let idx: i32;
+    unsafe { idx = stkMemo[f]; }
+    let di: i32;
+    unsafe { di = stkDep[f]; }
     let m: QueryMemo = memoAt(db, idx);
     if (di >= m.depsLen) {
-      if ((load<u8>(db.dirtyFlags + (idx as usize)) as i32) != 0) {
-        store<u8>(db.dirtyFlags + (idx as usize), 0);
+      unsafe {
+        if ((load<u8>(db.dirtyFlags + (idx as usize)) as i32) != 0) {
+          store<u8>(db.dirtyFlags + (idx as usize), 0);
+        }
       }
       m.verifiedAt = db.revision;
-      inStk[idx] = 0;
+      unsafe { inStk[idx] = 0; }
       top -= 1;
       continue;
     }
-    stkDep[f] = di + 1;
+    unsafe { stkDep[f] = di + 1; }
     let dep: QueryDep = depAt(db, m.depsStart + di);
     if (dep.depKind == QUERY_DEP_INPUT) {
       let inp: QueryInput = inputAt(db, dep.depIdx);
       if (inp.used == 0) { ok = 0; break; }
-      let rev: i32 = denseRev[inp.keyId] if (inp.keyId >= 0 && inp.keyId < DENSE_REV_CAP) else inp.changedAt;
+      let rev: i32;
+      unsafe { rev = denseRev[inp.keyId] if (inp.keyId >= 0 && inp.keyId < DENSE_REV_CAP) else inp.changedAt; }
       if (rev > m.verifiedAt) { ok = 0; break; }
     } else if (dep.depKind == QUERY_DEP_DOMAIN) {
-      if (dep.depIdx >= 0 && dep.depIdx < MAX_DOMAINS && domRev[dep.depIdx] > m.verifiedAt) { ok = 0; break; }
+      unsafe {
+        if (dep.depIdx >= 0 && dep.depIdx < MAX_DOMAINS && domRev[dep.depIdx] > m.verifiedAt) { ok = 0; break; }
+      }
     } else if (dep.depKind == QUERY_DEP_NAME) {
-      if (dep.depIdx >= 0 && dep.depIdx < NAME_REV_CAP && nameRev[dep.depIdx] > m.verifiedAt) { ok = 0; break; }
+      unsafe {
+        if (dep.depIdx >= 0 && dep.depIdx < NAME_REV_CAP && nameRev[dep.depIdx] > m.verifiedAt) { ok = 0; break; }
+      }
     } else if (dep.depKind == QUERY_DEP_MEMO) {
       let cIdx: i32 = dep.depIdx;
       if (cIdx < 0 || cIdx >= db.memoCount) { ok = 0; break; }
       let dm: QueryMemo = memoAt(db, cIdx);
       if (dm.used == 0 || dm.isVolatile != 0 || dm.inProgress != 0) { ok = 0; break; }
-      if (inStk[cIdx] != 0) { ok = 0; break; }
-      let cDirty: bool = (load<u8>(db.dirtyFlags + (cIdx as usize)) as i32) != 0;
+      unsafe { if (inStk[cIdx] != 0) { ok = 0; break; } }
+      let cDirty: bool;
+      unsafe { cDirty = (load<u8>(db.dirtyFlags + (cIdx as usize)) as i32) != 0; }
       let cNeedsCheck: bool = true;
       if (!cDirty) {
         if (dm.verifiedAt == db.revision) {
@@ -1106,9 +1156,11 @@ function deepVerifyMemo(db: QueryDb, startIdx: i32, _depth: i32): i32 {
         // So if dm.changedAt > m.verifiedAt already, fail immediately before recursing:
         if (dm.changedAt > m.verifiedAt) { ok = 0; break; }
         db.deepVerifies += 1;
-        stkMemo[top] = cIdx;
-        stkDep[top] = 0;
-        inStk[cIdx] = 1;
+        unsafe {
+          stkMemo[top] = cIdx;
+          stkDep[top] = 0;
+          inStk[cIdx] = 1;
+        }
         top += 1;
       }
     }
@@ -1138,8 +1190,10 @@ function findStaleMemoDepRec(
         if (findStaleMemoDepRec(db, dep.depIdx, depth + 1, outKindPtr, outKeyPtr) != 0) {
           return 1;
         }
-        store<i32>(outKindPtr, dm.queryKind);
-        store<i32>(outKeyPtr, dm.keyId);
+        unsafe {
+          store<i32>(outKindPtr, dm.queryKind);
+          store<i32>(outKeyPtr, dm.keyId);
+        }
         return 1;
       }
     }
@@ -1163,29 +1217,31 @@ export function queryFindStaleDepWith(
     return 1;
   }
   let m: QueryMemo = memoAt(db, idx);
-  if ((load<u8>(db.dirtyFlags + (idx as usize)) as i32) != 0 && m.isVolatile == 0) {
-    let allClean: bool = true;
-    let denseRev: i32* = db.denseInputRevPtr as i32*;
-    let domRev: i32* = db.domainRevPtr as i32*;
-    let nameRev: i32* = db.nameRevValPtr as i32*;
-    for (let i: i32 = 0; i < m.depsLen; i++) {
-      let dep: QueryDep = depAt(db, m.depsStart + i);
-      if (dep.depKind == QUERY_DEP_INPUT) {
-        let inp: QueryInput = inputAt(db, dep.depIdx);
-        let rev: i32 = denseRev[inp.keyId] if (inp.keyId >= 0 && inp.keyId < DENSE_REV_CAP) else inp.changedAt;
-        if (inp.used == 0 || rev > m.verifiedAt) { allClean = false; break; }
-      } else if (dep.depKind == QUERY_DEP_MEMO) {
-        let dm: QueryMemo = memoAt(db, dep.depIdx);
-        if (dm.used == 0 || dm.changedAt > m.verifiedAt) { allClean = false; break; }
-      } else if (dep.depKind == QUERY_DEP_DOMAIN) {
-        if (dep.depIdx >= 0 && dep.depIdx < MAX_DOMAINS && domRev[dep.depIdx] > m.verifiedAt) { allClean = false; break; }
-      } else if (dep.depKind == QUERY_DEP_NAME) {
-        if (dep.depIdx >= 0 && dep.depIdx < NAME_REV_CAP && nameRev[dep.depIdx] > m.verifiedAt) { allClean = false; break; }
+  unsafe {
+    if ((load<u8>(db.dirtyFlags + (idx as usize)) as i32) != 0 && m.isVolatile == 0) {
+      let allClean: bool = true;
+      let denseRev: i32* = db.denseInputRevPtr as i32*;
+      let domRev: i32* = db.domainRevPtr as i32*;
+      let nameRev: i32* = db.nameRevValPtr as i32*;
+      for (let i: i32 = 0; i < m.depsLen; i++) {
+        let dep: QueryDep = depAt(db, m.depsStart + i);
+        if (dep.depKind == QUERY_DEP_INPUT) {
+          let inp: QueryInput = inputAt(db, dep.depIdx);
+          let rev: i32 = denseRev[inp.keyId] if (inp.keyId >= 0 && inp.keyId < DENSE_REV_CAP) else inp.changedAt;
+          if (inp.used == 0 || rev > m.verifiedAt) { allClean = false; break; }
+        } else if (dep.depKind == QUERY_DEP_MEMO) {
+          let dm: QueryMemo = memoAt(db, dep.depIdx);
+          if (dm.used == 0 || dm.changedAt > m.verifiedAt) { allClean = false; break; }
+        } else if (dep.depKind == QUERY_DEP_DOMAIN) {
+          if (dep.depIdx >= 0 && dep.depIdx < MAX_DOMAINS && domRev[dep.depIdx] > m.verifiedAt) { allClean = false; break; }
+        } else if (dep.depKind == QUERY_DEP_NAME) {
+          if (dep.depIdx >= 0 && dep.depIdx < NAME_REV_CAP && nameRev[dep.depIdx] > m.verifiedAt) { allClean = false; break; }
+        }
       }
-    }
-    if (allClean) {
-      store<u8>(db.dirtyFlags + (idx as usize), 0);
-      m.verifiedAt = db.revision;
+      if (allClean) {
+        store<u8>(db.dirtyFlags + (idx as usize), 0);
+        m.verifiedAt = db.revision;
+      }
     }
   }
   return 0;
@@ -1397,24 +1453,26 @@ export function queryMarkCurrentVolatile(db: QueryDb): void {
 export function querySetDomainDurability(db: QueryDb, domainId: i32, durability: i32): void {
   if ((db as usize) == 0 || domainId < 0 || domainId >= MAX_DOMAINS) return;
   let d: i32 = QUERY_DUR_LOW if durability < QUERY_DUR_LOW else (QUERY_DUR_HIGH if durability > QUERY_DUR_HIGH else durability);
-  (db.domainDurPtr as i32*)[domainId] = d;
+  unsafe { (db.domainDurPtr as i32*)[domainId] = d; }
 }
 
 export function queryGetDomainDurability(db: QueryDb, domainId: i32): i32 {
   if ((db as usize) == 0 || domainId < 0 || domainId >= MAX_DOMAINS) return QUERY_DUR_LOW;
-  return (db as QueryDb.domainDurPtr as i32*)[domainId];
+  unsafe { return (db as QueryDb.domainDurPtr as i32*)[domainId]; }
 }
 
 export function queryGetDomainRevision(db: QueryDb, domainId: i32): i32 {
   if ((db as usize) == 0 || domainId < 0 || domainId >= MAX_DOMAINS) return 0;
-  let dur: i32 = (db.domainDurPtr as i32*)[domainId];
+  let dur: i32;
+  unsafe { dur = (db.domainDurPtr as i32*)[domainId]; }
   recordDepOnTopFrame(db, QUERY_DEP_DOMAIN, domainId, dur);
-  return (db.domainRevPtr as i32*)[domainId];
+  unsafe { return (db.domainRevPtr as i32*)[domainId]; }
 }
 
 export function queryInvalidateDomain(db: QueryDb, domainId: i32): i32 {
   if ((db as usize) == 0 || domainId < 0 || domainId >= MAX_DOMAINS) return 0;
-  let dur: i32 = (db.domainDurPtr as i32*)[domainId];
+  let dur: i32;
+  unsafe { dur = (db.domainDurPtr as i32*)[domainId]; }
   if (db.batchDepth > 0) {
     if (db.batchDirty == 0) {
       db.revision += 1;
@@ -1426,21 +1484,26 @@ export function queryInvalidateDomain(db: QueryDb, domainId: i32): i32 {
   db.lastChangedLow = db.revision;
   if (dur >= QUERY_DUR_MED) db.lastChangedMed = db.revision;
   if (dur >= QUERY_DUR_HIGH) db.lastChangedHigh = db.revision;
-  let domRev: i32* = db.domainRevPtr as i32*;
-  domRev[domainId] = db.revision;
+  let domRev: i32*;
+  unsafe { domRev = db.domainRevPtr as i32*; }
+  unsafe { domRev[domainId] = db.revision; }
   return db.revision;
 }
 
 function findOrAllocNameSlot(db: QueryDb, namePtr: usize, nameLen: i32): i32 {
   let nh: i32 = queryHashLo(namePtr, nameLen) ^ queryHashHi(namePtr, nameLen);
   if (nh == 0) nh = 1;
-  let tbl: i32* = db.nameRevHashPtr as i32*;
+  let tbl: i32*;
+  unsafe { tbl = db.nameRevHashPtr as i32*; }
   let slot: i32 = nh & NAME_REV_MASK;
   for (let p: i32 = 0; p < NAME_REV_CAP; p++) {
-    let cur: i32 = tbl[slot];
+    let cur: i32;
+    unsafe { cur = tbl[slot]; }
     if (cur == 0) {
-      tbl[slot] = nh;
-      (db.nameRevValPtr as i32*)[slot] = 1;
+      unsafe {
+        tbl[slot] = nh;
+        (db.nameRevValPtr as i32*)[slot] = 1;
+      }
       return slot;
     }
     if (cur == nh) return slot;
@@ -1468,7 +1531,7 @@ export function queryInvalidateByName(db: QueryDb, namePtr: usize, nameLen: i32)
     db.revision += 1;
   }
   db.lastChangedLow = db.revision;
-  (db.nameRevValPtr as i32*)[slot] = db.revision;
+  unsafe { (db.nameRevValPtr as i32*)[slot] = db.revision; }
   return db.revision;
 }
 
@@ -1532,24 +1595,24 @@ export function queryCheckMemoOrProvisionalWith(
   outStatusPtr: i32*
 ): i32 {
   if ((db as usize) == 0) {
-    if (outStatusPtr != 0) outStatusPtr[0] = QUERY_STATUS_MISS;
+    unsafe { if (outStatusPtr != 0) outStatusPtr[0] = QUERY_STATUS_MISS; }
     return -1;
   }
   if (db.cancelToken != 0) {
     db.cancelledCount += 1;
-    if (outStatusPtr != 0) outStatusPtr[0] = QUERY_CANCELLED;
+    unsafe { if (outStatusPtr != 0) outStatusPtr[0] = QUERY_CANCELLED; }
     return QUERY_CANCELLED;
   }
   let idx: i32 = findMemoIdxWith(db, queryKind, keyId, argsHash);
   if (idx >= 0 && memoAt(db, idx).inProgress != 0) {
     db.cycleCount += 1;
     recordDepOnTopFrame(db, QUERY_DEP_MEMO, idx, QUERY_DUR_LOW);
-    if (outStatusPtr != 0) outStatusPtr[0] = QUERY_STATUS_PROVISIONAL;
+    unsafe { if (outStatusPtr != 0) outStatusPtr[0] = QUERY_STATUS_PROVISIONAL; }
     return idx;
   }
   let res: i32 = queryCheckMemoWith(db, queryKind, keyId, argsHash);
   if (outStatusPtr != 0) {
-    outStatusPtr[0] = QUERY_STATUS_HIT if res >= 0 else QUERY_STATUS_MISS;
+    unsafe { outStatusPtr[0] = QUERY_STATUS_HIT if res >= 0 else QUERY_STATUS_MISS; }
   }
   return res;
 }
@@ -1571,19 +1634,19 @@ export function queryTryClaim(
   outMemoPtr: i32*
 ): i32 {
   if ((db as usize) == 0) {
-    if (outMemoPtr != 0) outMemoPtr[0] = -1;
+    unsafe { if (outMemoPtr != 0) outMemoPtr[0] = -1; }
     return -1;
   }
   if (db.cancelToken != 0) {
     db.cancelledCount += 1;
-    if (outMemoPtr != 0) outMemoPtr[0] = -1;
+    unsafe { if (outMemoPtr != 0) outMemoPtr[0] = -1; }
     return QUERY_CANCELLED;
   }
   let existing: i32 = findMemoIdx(db, queryKind, keyId);
   if (existing >= 0) {
     let em: QueryMemo = memoAt(db, existing);
     if (em.inProgress != 0) {
-      if (outMemoPtr != 0) outMemoPtr[0] = existing;
+      unsafe { if (outMemoPtr != 0) outMemoPtr[0] = existing; }
       if (em.claimOwner == ownerId) {
         db.cycleCount += 1;
         return QUERY_CLAIM_CYCLE;
@@ -1593,16 +1656,16 @@ export function queryTryClaim(
   }
   let hit: i32 = queryCheckMemo(db, queryKind, keyId);
   if (hit >= 0) {
-    if (outMemoPtr != 0) outMemoPtr[0] = hit;
+    unsafe { if (outMemoPtr != 0) outMemoPtr[0] = hit; }
     return QUERY_CLAIM_HIT;
   }
   let idx: i32 = queryBeginCompute(db, queryKind, keyId);
   if (idx < 0) {
-    if (outMemoPtr != 0) outMemoPtr[0] = idx;
+    unsafe { if (outMemoPtr != 0) outMemoPtr[0] = idx; }
     return idx;
   }
   memoAt(db, idx).claimOwner = ownerId;
-  if (outMemoPtr != 0) outMemoPtr[0] = idx;
+  unsafe { if (outMemoPtr != 0) outMemoPtr[0] = idx; }
   return QUERY_CLAIM_CLAIMED;
 }
 
@@ -1620,8 +1683,10 @@ export function queryPublishClaim(
 
 function clearMemoAccum(db: QueryDb, memoIdx: i32): void {
   if (memoIdx < 0 || memoIdx >= db.memoCap) return;
-  let accHeads: i32* = db.accumHead as i32*;
-  let cur: i32 = accHeads[memoIdx];
+  let accHeads: i32*;
+  unsafe { accHeads = db.accumHead as i32*; }
+  let cur: i32;
+  unsafe { cur = accHeads[memoIdx]; }
   while (cur >= 0) {
     let acc: QueryAccum = accumAt(db, cur);
     let nxt: i32 = acc.next;
@@ -1631,7 +1696,7 @@ function clearMemoAccum(db: QueryDb, memoIdx: i32): void {
     acc.next = -1;
     cur = nxt;
   }
-  accHeads[memoIdx] = -1;
+  unsafe { accHeads[memoIdx] = -1; }
 }
 
 export function queryBeginComputeWith(db: QueryDb, queryKind: i32, keyId: i32, argsHash: i32): i32 {
@@ -1702,7 +1767,8 @@ function compactMemoDeps(db: QueryDb): void {
       let n: i32 = m.depsLen;
       for (let k: i32 = 0; k < n; k++) {
         let sDep: QueryDep = depAt(db, m.depsStart + k);
-        let dDep: QueryDep = (tmp + (((dstOff + k) * sizeof(QueryDep)) as usize)) as QueryDep;
+        let dDep: QueryDep;
+        unsafe { dDep = (tmp + (((dstOff + k) * sizeof(QueryDep)) as usize)) as QueryDep; }
         dDep.depKind = sDep.depKind;
         dDep.depIdx = sDep.depIdx;
       }
@@ -1716,7 +1782,8 @@ function compactMemoDeps(db: QueryDb): void {
   }
   for (let i: i32 = 0; i < dstOff; i++) {
     let dDep: QueryDep = depAt(db, i);
-    let sDep: QueryDep = (tmp + ((i * sizeof(QueryDep)) as usize)) as QueryDep;
+    let sDep: QueryDep;
+    unsafe { sDep = (tmp + ((i * sizeof(QueryDep)) as usize)) as QueryDep; }
     dDep.depKind = sDep.depKind;
     dDep.depIdx = sDep.depIdx;
   }
@@ -1743,16 +1810,20 @@ function finalizeTopFrameDeps(db: QueryDb, memoIdx: i32): void {
     db.depCount += dc;
   }
   m.depsLen = dc;
-  let kinds: i32* = fr.depKinds as i32*;
-  let idxs: i32* = fr.depIdxs as i32*;
+  let kinds: i32*;
+  unsafe { kinds = fr.depKinds as i32*; }
+  let idxs: i32*;
+  unsafe { idxs = fr.depIdxs as i32*; }
   if (db.revEdgeCount + dc > db.revEdgeCap) {
     rebuildIndexesAndRevDeps(db);
   }
   for (let i: i32 = 0; i < dc; i++) {
     let dep: QueryDep = depAt(db, m.depsStart + i);
-    dep.depKind = kinds[i];
-    dep.depIdx = idxs[i];
-    linkRevEdgeDirect(db, kinds[i], idxs[i], memoIdx);
+    unsafe {
+      dep.depKind = kinds[i];
+      dep.depIdx = idxs[i];
+      linkRevEdgeDirect(db, kinds[i], idxs[i], memoIdx);
+    }
   }
 }
 
@@ -1801,7 +1872,7 @@ export function queryEndCompute(
 
   finalizeTopFrameDeps(db, memoIdx);
 
-  store<u8>(db.dirtyFlags + (memoIdx as usize), 0);
+  unsafe { store<u8>(db.dirtyFlags + (memoIdx as usize), 0); }
   m.inProgress = 0;
   recordDepOnTopFrame(db, QUERY_DEP_MEMO, memoIdx, m.durability);
   enforceSlabBudget(db, memoIdx);
@@ -1894,7 +1965,7 @@ export function queryStepCycle(
   m.cycleStable = 1;
   db.cycleFixedPointCount += 1;
   finalizeTopFrameDeps(db, memoIdx);
-  store<u8>(db.dirtyFlags + (memoIdx as usize), 0);
+  unsafe { store<u8>(db.dirtyFlags + (memoIdx as usize), 0); }
   m.inProgress = 0;
   recordDepOnTopFrame(db, QUERY_DEP_MEMO, memoIdx, m.durability);
   return QUERY_CYCLE_CONVERGED;
@@ -1943,40 +2014,50 @@ function collectDirtyFromHead(
 ): i32 {
   let mCap: i32 = db.memoCap;
   let mark: usize = arenaMark();
-  let seen: u8* = alloc(mCap) as u8*;
-  for (let si: i32 = 0; si < mCap; si++) seen[si] = 0;
-  let queue: i32* = alloc(mCap * 4) as i32*;
+  let seen: u8*;
+  unsafe { seen = alloc(mCap) as u8*; }
+  unsafe { for (let si: i32 = 0; si < mCap; si++) seen[si] = 0; }
+  let queue: i32*;
+  unsafe { queue = alloc(mCap * 4) as i32*; }
   let qHead: i32 = 0;
   let qTail: i32 = 0;
   let outCnt: i32 = 0;
-  let dirty: u8* = db.dirtyFlags as u8*;
+  let dirty: u8*;
+  unsafe { dirty = db.dirtyFlags as u8*; }
 
   let e: i32 = firstEdge;
   while (e >= 0) {
     let re: QueryRevEdge = revEdgeAt(db, e);
     let mIdx: i32 = re.memoIdx;
-    if (mIdx >= 0 && mIdx < mCap && seen[mIdx] == 0 && memoDependsOn(db, mIdx, depKind, depIdx)) {
-      seen[mIdx] = 1;
-      dirty[mIdx] = 1;
-      if (qTail < mCap) { queue[qTail] = mIdx; qTail += 1; }
-      if (outCnt < maxOut && outMemoIdxs != 0) { outMemoIdxs[outCnt] = mIdx; outCnt += 1; }
+    unsafe {
+      if (mIdx >= 0 && mIdx < mCap && seen[mIdx] == 0 && memoDependsOn(db, mIdx, depKind, depIdx)) {
+        seen[mIdx] = 1;
+        dirty[mIdx] = 1;
+        if (qTail < mCap) { queue[qTail] = mIdx; qTail += 1; }
+        if (outCnt < maxOut && outMemoIdxs != 0) { outMemoIdxs[outCnt] = mIdx; outCnt += 1; }
+      }
     }
     e = re.nextEdge;
   }
 
-  let mHeadPtr: i32* = db.memoRevHead as i32*;
+  let mHeadPtr: i32*;
+  unsafe { mHeadPtr = db.memoRevHead as i32*; }
   while (qHead < qTail) {
-    let curM: i32 = queue[qHead];
+    let curM: i32;
+    unsafe { curM = queue[qHead]; }
     qHead += 1;
-    let me: i32 = mHeadPtr[curM];
+    let me: i32;
+    unsafe { me = mHeadPtr[curM]; }
     while (me >= 0) {
       let mre: QueryRevEdge = revEdgeAt(db, me);
       let nextM: i32 = mre.memoIdx;
-      if (nextM >= 0 && nextM < mCap && seen[nextM] == 0 && memoDependsOn(db, nextM, QUERY_DEP_MEMO, curM)) {
-        seen[nextM] = 1;
-        dirty[nextM] = 1;
-        if (qTail < mCap) { queue[qTail] = nextM; qTail += 1; }
-        if (outCnt < maxOut && outMemoIdxs != 0) { outMemoIdxs[outCnt] = nextM; outCnt += 1; }
+      unsafe {
+        if (nextM >= 0 && nextM < mCap && seen[nextM] == 0 && memoDependsOn(db, nextM, QUERY_DEP_MEMO, curM)) {
+          seen[nextM] = 1;
+          dirty[nextM] = 1;
+          if (qTail < mCap) { queue[qTail] = nextM; qTail += 1; }
+          if (outCnt < maxOut && outMemoIdxs != 0) { outMemoIdxs[outCnt] = nextM; outCnt += 1; }
+        }
       }
       me = mre.nextEdge;
     }
@@ -1995,8 +2076,9 @@ export function queryCollectDirty(
   if ((db as usize) == 0 || maxOut <= 0) return 0;
   let inpIdx: i32 = findInputIdx(db, inputKeyId);
   if (inpIdx < 0) return 0;
-  let iHeadPtr: i32* = db.inputRevHead as i32*;
-  return collectDirtyFromHead(db, QUERY_DEP_INPUT, inpIdx, iHeadPtr[inpIdx], outMemoIdxs, maxOut);
+  let iHeadPtr: i32*;
+  unsafe { iHeadPtr = db.inputRevHead as i32*; }
+  unsafe { return collectDirtyFromHead(db, QUERY_DEP_INPUT, inpIdx, iHeadPtr[inpIdx], outMemoIdxs, maxOut); }
 }
 
 export function queryCollectDirtyDomain(
@@ -2006,8 +2088,11 @@ export function queryCollectDirtyDomain(
   maxOut: i32
 ): i32 {
   if ((db as usize) == 0 || maxOut <= 0 || domainId < 0 || domainId >= MAX_DOMAINS) return 0;
-  let dHeadPtr: i32* = db.domainRevHead as i32*;
-  return collectDirtyFromHead(db, QUERY_DEP_DOMAIN, domainId, dHeadPtr[domainId], outMemoIdxs, maxOut);
+  let dHeadPtr: i32*;
+  unsafe { dHeadPtr = db.domainRevHead as i32*; }
+  unsafe {
+    return collectDirtyFromHead(db, QUERY_DEP_DOMAIN, domainId, dHeadPtr[domainId], outMemoIdxs, maxOut);
+  }
 }
 
 export function queryCollectDirtyByName(
@@ -2019,47 +2104,58 @@ export function queryCollectDirtyByName(
 ): i32 {
   if ((db as usize) == 0 || maxOut <= 0 || namePtr == 0 || nameLen <= 0) return 0;
   let slot: i32 = findOrAllocNameSlot(db, namePtr, nameLen);
-  let nHeadPtr: i32* = db.nameRevHead as i32*;
-  return collectDirtyFromHead(db, QUERY_DEP_NAME, slot, nHeadPtr[slot], outMemoIdxs, maxOut);
+  let nHeadPtr: i32*;
+  unsafe { nHeadPtr = db.nameRevHead as i32*; }
+  unsafe { return collectDirtyFromHead(db, QUERY_DEP_NAME, slot, nHeadPtr[slot], outMemoIdxs, maxOut); }
 }
 
 @unsafe
 export function queryIsMemoDirty(db: QueryDb, memoIdx: i32): i32 {
   if ((db as usize) == 0 || memoIdx < 0) return 0;
   if (memoIdx >= db.memoCap) return 0;
-  return load<u8>(db.dirtyFlags + (memoIdx as usize)) as i32;
+  unsafe { return load<u8>(db.dirtyFlags + (memoIdx as usize)) as i32; }
 }
 
 @unsafe
 export function queryClearDirty(db: QueryDb, memoIdx: i32): void {
   if ((db as usize) == 0 || memoIdx < 0) return;
   if (memoIdx >= db.memoCap) return;
-  store<u8>(db.dirtyFlags + (memoIdx as usize), 0);
+  unsafe { store<u8>(db.dirtyFlags + (memoIdx as usize), 0); }
 }
 
 function markMemoDependentsDirty(db: QueryDb, startMemoIdx: i32): void {
   let mCap: i32 = db.memoCap;
   let mark: usize = arenaMark();
-  let seen: u8* = alloc(mCap) as u8*;
-  for (let si: i32 = 0; si < mCap; si++) seen[si] = 0;
-  let queue: i32* = alloc(mCap * 4) as i32*;
+  let seen: u8*;
+  unsafe { seen = alloc(mCap) as u8*; }
+  unsafe { for (let si: i32 = 0; si < mCap; si++) seen[si] = 0; }
+  let queue: i32*;
+  unsafe { queue = alloc(mCap * 4) as i32*; }
   let qHead: i32 = 0;
   let qTail: i32 = 1;
-  queue[0] = startMemoIdx;
-  seen[startMemoIdx] = 1;
-  let mHeadPtr: i32* = db.memoRevHead as i32*;
-  let dirty: u8* = db.dirtyFlags as u8*;
+  unsafe {
+    queue[0] = startMemoIdx;
+    seen[startMemoIdx] = 1;
+  }
+  let mHeadPtr: i32*;
+  unsafe { mHeadPtr = db.memoRevHead as i32*; }
+  let dirty: u8*;
+  unsafe { dirty = db.dirtyFlags as u8*; }
   while (qHead < qTail) {
-    let curM: i32 = queue[qHead];
+    let curM: i32;
+    unsafe { curM = queue[qHead]; }
     qHead += 1;
-    let me: i32 = mHeadPtr[curM];
+    let me: i32;
+    unsafe { me = mHeadPtr[curM]; }
     while (me >= 0) {
       let mre: QueryRevEdge = revEdgeAt(db, me);
       let nextM: i32 = mre.memoIdx;
-      if (nextM >= 0 && nextM < mCap && seen[nextM] == 0 && memoDependsOn(db, nextM, QUERY_DEP_MEMO, curM)) {
-        seen[nextM] = 1;
-        dirty[nextM] = 1;
-        if (qTail < mCap) { queue[qTail] = nextM; qTail += 1; }
+      unsafe {
+        if (nextM >= 0 && nextM < mCap && seen[nextM] == 0 && memoDependsOn(db, nextM, QUERY_DEP_MEMO, curM)) {
+          seen[nextM] = 1;
+          dirty[nextM] = 1;
+          if (qTail < mCap) { queue[qTail] = nextM; qTail += 1; }
+        }
       }
       me = mre.nextEdge;
     }
@@ -2092,7 +2188,7 @@ export function queryEvictMemo(db: QueryDb, memoIdx: i32): i32 {
   m.isVolatile = 0;
   if (db.liveMemoCount > 0) db.liveMemoCount -= 1;
   db.evictions += 1;
-  store<u8>(db.dirtyFlags + (memoIdx as usize), 0);
+  unsafe { store<u8>(db.dirtyFlags + (memoIdx as usize), 0); }
   return 1;
 }
 
@@ -2127,11 +2223,12 @@ export function queryRemoveInput(db: QueryDb, keyId: i32): i32 {
 
   let mark: usize = arenaMark();
   let mCap: i32 = db.memoCap;
-  let dirtyBuf: i32* = alloc(mCap * 4) as i32*;
+  let dirtyBuf: i32*;
+  unsafe { dirtyBuf = alloc(mCap * 4) as i32*; }
   let nDirty: i32 = queryCollectDirty(db, keyId, dirtyBuf, mCap);
   let evicted: i32 = 0;
   for (let i: i32 = 0; i < nDirty; i++) {
-    evicted += queryEvictMemo(db, dirtyBuf[i]);
+    unsafe { evicted += queryEvictMemo(db, dirtyBuf[i]); }
   }
   arenaReset(mark);
 
@@ -2144,8 +2241,9 @@ export function queryRemoveInput(db: QueryDb, keyId: i32): i32 {
   inp.valLen = 0;
   inp.valCap = 0;
   if (keyId >= 0 && keyId < DENSE_REV_CAP) {
-    let denseRev: i32* = db.denseInputRevPtr as i32*;
-    denseRev[keyId] = 0;
+    let denseRev: i32*;
+    unsafe { denseRev = db.denseInputRevPtr as i32*; }
+    unsafe { denseRev[keyId] = 0; }
   }
 
   if (db.batchDepth > 0) {
@@ -2198,9 +2296,12 @@ export function queryAccumulate(db: QueryDb, accKind: i32, dataPtr: usize, dataL
   acc.accKind = accKind;
   acc.valOff = vOff;
   acc.valLen = len;
-  let accHeads: i32* = db.accumHead as i32*;
-  acc.next = accHeads[memoIdx];
-  accHeads[memoIdx] = aIdx;
+  let accHeads: i32*;
+  unsafe { accHeads = db.accumHead as i32*; }
+  unsafe {
+    acc.next = accHeads[memoIdx];
+    accHeads[memoIdx] = aIdx;
+  }
   return 1;
 }
 
@@ -2218,28 +2319,37 @@ export function queryCollectAccumulated(
 
   let mCap: i32 = db.memoCap;
   let mark: usize = arenaMark();
-  let seen: u8* = alloc(mCap) as u8*;
-  for (let si: i32 = 0; si < mCap; si++) seen[si] = 0;
-  let queue: i32* = alloc(mCap * 4) as i32*;
+  let seen: u8*;
+  unsafe { seen = alloc(mCap) as u8*; }
+  unsafe { for (let si: i32 = 0; si < mCap; si++) seen[si] = 0; }
+  let queue: i32*;
+  unsafe { queue = alloc(mCap * 4) as i32*; }
   let qHead: i32 = 0;
   let qTail: i32 = 1;
-  queue[0] = rootMemoIdx;
-  seen[rootMemoIdx] = 1;
+  unsafe {
+    queue[0] = rootMemoIdx;
+    seen[rootMemoIdx] = 1;
+  }
 
   let found: i32 = 0;
-  let accHeads: i32* = db.accumHead as i32*;
+  let accHeads: i32*;
+  unsafe { accHeads = db.accumHead as i32*; }
   while (qHead < qTail && found < maxOut) {
-    let curM: i32 = queue[qHead];
+    let curM: i32;
+    unsafe { curM = queue[qHead]; }
     qHead += 1;
     let m: QueryMemo = memoAt(db, curM);
     if (m.used == 0) continue;
 
-    let aIdx: i32 = accHeads[curM];
+    let aIdx: i32;
+    unsafe { aIdx = accHeads[curM]; }
     while (aIdx >= 0 && found < maxOut) {
       let acc: QueryAccum = accumAt(db, aIdx);
       if (acc.memoIdx == curM && acc.accKind == accKind) {
-        if (outPtrs != 0) outPtrs[found] = db.valSlabPtr + (acc.valOff as usize);
-        if (outLens != 0) outLens[found] = acc.valLen;
+        unsafe {
+          if (outPtrs != 0) outPtrs[found] = db.valSlabPtr + (acc.valOff as usize);
+          if (outLens != 0) outLens[found] = acc.valLen;
+        }
         found += 1;
       }
       aIdx = acc.next;
@@ -2249,9 +2359,11 @@ export function queryCollectAccumulated(
       let dep: QueryDep = depAt(db, m.depsStart + d);
       if (dep.depKind == QUERY_DEP_MEMO) {
         let subM: i32 = dep.depIdx;
-        if (subM >= 0 && subM < mCap && seen[subM] == 0) {
-          seen[subM] = 1;
-          if (qTail < mCap) { queue[qTail] = subM; qTail += 1; }
+        unsafe {
+          if (subM >= 0 && subM < mCap && seen[subM] == 0) {
+            seen[subM] = 1;
+            if (qTail < mCap) { queue[qTail] = subM; qTail += 1; }
+          }
         }
       }
     }
@@ -2300,17 +2412,20 @@ export function querySaveSnapshot(db: QueryDb, outPtr: usize, maxCap: i32): i32 
   let totalBytes: i32 = 40 + inpBytes + memoBytes + depBytes + slabBytes + 4 + accBytes + 4 + intBytes + 4 + entBytes + metaBytes;
   if (totalBytes > maxCap) return -1;
 
-  let hdr: i32* = outPtr as i32*;
-  hdr[0] = QUERY_SNAP_MAGIC;
-  hdr[1] = 1;
-  hdr[2] = db.revision;
-  hdr[3] = db.lastChangedLow;
-  hdr[4] = db.lastChangedMed;
-  hdr[5] = db.lastChangedHigh;
-  hdr[6] = db.inputCount;
-  hdr[7] = db.memoCount;
-  hdr[8] = db.depCount;
-  hdr[9] = slabBytes;
+  let hdr: i32*;
+  unsafe { hdr = outPtr as i32*; }
+  unsafe {
+    hdr[0] = QUERY_SNAP_MAGIC;
+    hdr[1] = 1;
+    hdr[2] = db.revision;
+    hdr[3] = db.lastChangedLow;
+    hdr[4] = db.lastChangedMed;
+    hdr[5] = db.lastChangedHigh;
+    hdr[6] = db.inputCount;
+    hdr[7] = db.memoCount;
+    hdr[8] = db.depCount;
+    hdr[9] = slabBytes;
+  }
 
   let off: i32 = 40;
   if (inpBytes > 0) {
@@ -2329,31 +2444,31 @@ export function querySaveSnapshot(db: QueryDb, outPtr: usize, maxCap: i32): i32 
     copyBytes(outPtr + (off as usize), db.valSlabPtr, slabBytes);
     off += slabBytes;
   }
-  store<i32>(outPtr + (off as usize), db.accumCount);
+  unsafe { store<i32>(outPtr + (off as usize), db.accumCount); }
   off += 4;
   if (accBytes > 0) {
     copyBytes(outPtr + (off as usize), db.accumPtr, accBytes);
     off += accBytes;
   }
-  store<i32>(outPtr + (off as usize), db.internCount);
+  unsafe { store<i32>(outPtr + (off as usize), db.internCount); }
   off += 4;
   if (intBytes > 0) {
     copyBytes(outPtr + (off as usize), db.internsPtr, intBytes);
     off += intBytes;
   }
-  store<i32>(outPtr + (off as usize), db.entityCount);
+  unsafe { store<i32>(outPtr + (off as usize), db.entityCount); }
   off += 4;
   if (entBytes > 0) {
     copyBytes(outPtr + (off as usize), db.entitiesPtr, entBytes);
     off += entBytes;
   }
-  store<i32>(outPtr + (off as usize), db.structureRevision);
+  unsafe { store<i32>(outPtr + (off as usize), db.structureRevision); }
   off += 4;
   copyBytes(outPtr + (off as usize), db.domainRevPtr, domBytes);
   off += domBytes;
   copyBytes(outPtr + (off as usize), db.domainDurPtr, domBytes);
   off += domBytes;
-  store<i32>(outPtr + (off as usize), NAME_REV_CAP);
+  unsafe { store<i32>(outPtr + (off as usize), NAME_REV_CAP); }
   off += 4;
   copyBytes(outPtr + (off as usize), db.nameRevHashPtr, nameBytes);
   off += nameBytes;
@@ -2364,13 +2479,18 @@ export function querySaveSnapshot(db: QueryDb, outPtr: usize, maxCap: i32): i32 
 @unsafe
 export function queryLoadSnapshot(db: QueryDb, inPtr: usize, inLen: i32): i32 {
   if ((db as usize) == 0 || inPtr == 0 || inLen < 40) return -1;
-  let hdr: i32* = inPtr as i32*;
-  if (hdr[0] != QUERY_SNAP_MAGIC || hdr[1] != 1) return -2;
+  let hdr: i32*;
+  unsafe { hdr = inPtr as i32*; }
+  unsafe { if (hdr[0] != QUERY_SNAP_MAGIC || hdr[1] != 1) return -2; }
 
-  let inpCnt: i32 = hdr[6];
-  let memoCnt: i32 = hdr[7];
-  let depCnt: i32 = hdr[8];
-  let slabBytes: i32 = hdr[9];
+  let inpCnt: i32;
+  unsafe { inpCnt = hdr[6]; }
+  let memoCnt: i32;
+  unsafe { memoCnt = hdr[7]; }
+  let depCnt: i32;
+  unsafe { depCnt = hdr[8]; }
+  let slabBytes: i32;
+  unsafe { slabBytes = hdr[9]; }
   if (inpCnt < 0 || memoCnt < 0 || depCnt < 0 || slabBytes < 0) {
     return -3;
   }
@@ -2383,10 +2503,12 @@ export function queryLoadSnapshot(db: QueryDb, inPtr: usize, inLen: i32): i32 {
   if (inpCnt > db.inputCap) growInputs(db, inpCnt);
   if (memoCnt > db.memoCap) growMemos(db, memoCnt);
   if (depCnt > db.depCap) growDeps(db, depCnt);
-  db.revision = hdr[2];
-  db.lastChangedLow = hdr[3];
-  db.lastChangedMed = hdr[4];
-  db.lastChangedHigh = hdr[5];
+  unsafe {
+    db.revision = hdr[2];
+    db.lastChangedLow = hdr[3];
+    db.lastChangedMed = hdr[4];
+    db.lastChangedHigh = hdr[5];
+  }
   db.inputCount = inpCnt;
   db.memoCount = memoCnt;
   db.depCount = depCnt;
@@ -2418,7 +2540,8 @@ export function queryLoadSnapshot(db: QueryDb, inPtr: usize, inLen: i32): i32 {
   }
   db.accumCount = 0;
   if (off + 4 <= inLen) {
-    let accCnt: i32 = load<i32>(inPtr + (off as usize));
+    let accCnt: i32;
+    unsafe { accCnt = load<i32>(inPtr + (off as usize)); }
     off += 4;
     if (accCnt >= 0 && off + accCnt * sizeof(QueryAccum) <= inLen) {
       if (accCnt > db.accumCap) growAccum(db, accCnt);
@@ -2431,7 +2554,8 @@ export function queryLoadSnapshot(db: QueryDb, inPtr: usize, inLen: i32): i32 {
   }
   db.internCount = 0;
   if (off + 4 <= inLen) {
-    let intCnt: i32 = load<i32>(inPtr + (off as usize));
+    let intCnt: i32;
+    unsafe { intCnt = load<i32>(inPtr + (off as usize)); }
     off += 4;
     if (intCnt >= 0 && off + intCnt * sizeof(QueryIntern) <= inLen) {
       if (intCnt > db.internCap) growInterns(db, intCnt);
@@ -2444,7 +2568,8 @@ export function queryLoadSnapshot(db: QueryDb, inPtr: usize, inLen: i32): i32 {
   }
   db.entityCount = 0;
   if (off + 4 <= inLen) {
-    let entCnt: i32 = load<i32>(inPtr + (off as usize));
+    let entCnt: i32;
+    unsafe { entCnt = load<i32>(inPtr + (off as usize)); }
     off += 4;
     if (entCnt > 0 && off + entCnt * sizeof(QueryEntity) <= inLen) {
       if (entCnt > db.entityCap) growEntities(db, entCnt);
@@ -2459,7 +2584,7 @@ export function queryLoadSnapshot(db: QueryDb, inPtr: usize, inLen: i32): i32 {
   zeroI32Array(db.nameRevValPtr, NAME_REV_CAP, 1);
   let domBytes: i32 = MAX_DOMAINS * 4;
   if (off + 4 + domBytes + domBytes <= inLen) {
-    db.structureRevision = load<i32>(inPtr + (off as usize));
+    unsafe { db.structureRevision = load<i32>(inPtr + (off as usize)); }
     off += 4;
     copyBytes(db.domainRevPtr, inPtr + (off as usize), domBytes);
     off += domBytes;
@@ -2467,7 +2592,8 @@ export function queryLoadSnapshot(db: QueryDb, inPtr: usize, inLen: i32): i32 {
     off += domBytes;
   }
   if (off + 4 <= inLen) {
-    let savedNameCap: i32 = load<i32>(inPtr + (off as usize));
+    let savedNameCap: i32;
+    unsafe { savedNameCap = load<i32>(inPtr + (off as usize)); }
     off += 4;
     if (savedNameCap == NAME_REV_CAP && off + NAME_REV_CAP * 8 <= inLen) {
       copyBytes(db.nameRevHashPtr, inPtr + (off as usize), NAME_REV_CAP * 4);
@@ -2507,17 +2633,23 @@ function allocOrFindMemoSlotDirect(db: QueryDb, queryKind: i32, keyId: i32, args
 @unsafe
 export function queryMergeSnapshot(dstDb: QueryDb, srcSnapPtr: usize, srcSnapLen: i32): i32 {
   if ((dstDb as usize) == 0 || srcSnapPtr == 0 || srcSnapLen < 40) return -1;
-  let hdr: i32* = srcSnapPtr as i32*;
-  if (hdr[0] != QUERY_SNAP_MAGIC || hdr[1] != 1) return -2;
+  let hdr: i32*;
+  unsafe { hdr = srcSnapPtr as i32*; }
+  unsafe { if (hdr[0] != QUERY_SNAP_MAGIC || hdr[1] != 1) return -2; }
 
-  let srcRev: i32 = hdr[2];
+  let srcRev: i32;
+  unsafe { srcRev = hdr[2]; }
   let db: QueryDb = dstDb;
   if (srcRev < db.revision) return QUERY_CANCELLED;
 
-  let inpCnt: i32 = hdr[6];
-  let memoCnt: i32 = hdr[7];
-  let depCnt: i32 = hdr[8];
-  let slabBytes: i32 = hdr[9];
+  let inpCnt: i32;
+  unsafe { inpCnt = hdr[6]; }
+  let memoCnt: i32;
+  unsafe { memoCnt = hdr[7]; }
+  let depCnt: i32;
+  unsafe { depCnt = hdr[8]; }
+  let slabBytes: i32;
+  unsafe { slabBytes = hdr[9]; }
   if (inpCnt < 0 || memoCnt < 0 || depCnt < 0 || slabBytes < 0) return -3;
   let inpBase: usize = srcSnapPtr + 40;
   let memoBase: usize = inpBase + ((inpCnt * sizeof(QueryInput)) as usize);
@@ -2530,7 +2662,7 @@ export function queryMergeSnapshot(dstDb: QueryDb, srcSnapPtr: usize, srcSnapLen
   let srcAccBase: usize = 0;
   let metaOff: i32 = endNeed;
   if (metaOff + 4 <= srcSnapLen) {
-    srcAccCnt = load<i32>(srcSnapPtr + (metaOff as usize));
+    unsafe { srcAccCnt = load<i32>(srcSnapPtr + (metaOff as usize)); }
     metaOff += 4;
     srcAccBase = srcSnapPtr + (metaOff as usize);
     if (srcAccCnt >= 0 && metaOff + srcAccCnt * sizeof(QueryAccum) <= srcSnapLen) {
@@ -2540,14 +2672,16 @@ export function queryMergeSnapshot(dstDb: QueryDb, srcSnapPtr: usize, srcSnapLen
     }
   }
   if (metaOff + 4 <= srcSnapLen) {
-    let srcIntCnt: i32 = load<i32>(srcSnapPtr + (metaOff as usize));
+    let srcIntCnt: i32;
+    unsafe { srcIntCnt = load<i32>(srcSnapPtr + (metaOff as usize)); }
     metaOff += 4;
     if (srcIntCnt >= 0 && metaOff + srcIntCnt * sizeof(QueryIntern) <= srcSnapLen) {
       metaOff += srcIntCnt * sizeof(QueryIntern);
     }
   }
   if (metaOff + 4 <= srcSnapLen) {
-    let srcEntCnt: i32 = load<i32>(srcSnapPtr + (metaOff as usize));
+    let srcEntCnt: i32;
+    unsafe { srcEntCnt = load<i32>(srcSnapPtr + (metaOff as usize)); }
     metaOff += 4;
     if (srcEntCnt >= 0 && metaOff + srcEntCnt * sizeof(QueryEntity) <= srcSnapLen) {
       metaOff += srcEntCnt * sizeof(QueryEntity);
@@ -2555,38 +2689,50 @@ export function queryMergeSnapshot(dstDb: QueryDb, srcSnapPtr: usize, srcSnapLen
   }
   let domBytes: i32 = MAX_DOMAINS * 4;
   if (metaOff + 4 + domBytes + domBytes <= srcSnapLen) {
-    let srcStructRev: i32 = load<i32>(srcSnapPtr + (metaOff as usize));
+    let srcStructRev: i32;
+    unsafe { srcStructRev = load<i32>(srcSnapPtr + (metaOff as usize)); }
     if (srcStructRev > db.structureRevision) db.structureRevision = srcStructRev;
     metaOff += 4;
-    let dRev: i32* = db.domainRevPtr as i32*;
-    let sRevPtr: i32* = (srcSnapPtr + (metaOff as usize)) as i32*;
+    let dRev: i32*;
+    unsafe { dRev = db.domainRevPtr as i32*; }
+    let sRevPtr: i32*;
+    unsafe { sRevPtr = (srcSnapPtr + (metaOff as usize)) as i32*; }
     for (let di: i32 = 0; di < MAX_DOMAINS; di++) {
-      if (sRevPtr[di] > dRev[di]) dRev[di] = sRevPtr[di];
+      unsafe { if (sRevPtr[di] > dRev[di]) dRev[di] = sRevPtr[di]; }
     }
     metaOff += domBytes;
-    let dDur: i32* = db.domainDurPtr as i32*;
-    let sDurPtr: i32* = (srcSnapPtr + (metaOff as usize)) as i32*;
+    let dDur: i32*;
+    unsafe { dDur = db.domainDurPtr as i32*; }
+    let sDurPtr: i32*;
+    unsafe { sDurPtr = (srcSnapPtr + (metaOff as usize)) as i32*; }
     for (let di: i32 = 0; di < MAX_DOMAINS; di++) {
-      if (sDurPtr[di] > dDur[di]) dDur[di] = sDurPtr[di];
+      unsafe { if (sDurPtr[di] > dDur[di]) dDur[di] = sDurPtr[di]; }
     }
   }
 
   if (srcRev > db.revision) db.revision = srcRev;
-  if (hdr[3] > db.lastChangedLow) db.lastChangedLow = hdr[3];
-  if (hdr[4] > db.lastChangedMed) db.lastChangedMed = hdr[4];
-  if (hdr[5] > db.lastChangedHigh) db.lastChangedHigh = hdr[5];
+  unsafe {
+    if (hdr[3] > db.lastChangedLow) db.lastChangedLow = hdr[3];
+    if (hdr[4] > db.lastChangedMed) db.lastChangedMed = hdr[4];
+    if (hdr[5] > db.lastChangedHigh) db.lastChangedHigh = hdr[5];
+  }
 
   let mark: usize = arenaMark();
-  let inpMap: i32* = alloc((inpCnt if inpCnt > 0 else 1) * 4) as i32*;
-  let memoMap: i32* = alloc((memoCnt if memoCnt > 0 else 1) * 4) as i32*;
-  let memoUpdated: u8* = alloc(memoCnt if memoCnt > 0 else 1) as u8*;
-  let denseRev: i32* = db.denseInputRevPtr as i32*;
+  let inpMap: i32*;
+  unsafe { inpMap = alloc((inpCnt if inpCnt > 0 else 1) * 4) as i32*; }
+  let memoMap: i32*;
+  unsafe { memoMap = alloc((memoCnt if memoCnt > 0 else 1) * 4) as i32*; }
+  let memoUpdated: u8*;
+  unsafe { memoUpdated = alloc(memoCnt if memoCnt > 0 else 1) as u8*; }
+  let denseRev: i32*;
+  unsafe { denseRev = db.denseInputRevPtr as i32*; }
 
   for (let i: i32 = 0; i < inpCnt; i++) {
-    let sInp: QueryInput = (inpBase + ((i * sizeof(QueryInput)) as usize)) as QueryInput;
-    if (sInp.used == 0) { inpMap[i] = -1; continue; }
+    let sInp: QueryInput;
+    unsafe { sInp = (inpBase + ((i * sizeof(QueryInput)) as usize)) as QueryInput; }
+    unsafe { if (sInp.used == 0) { inpMap[i] = -1; continue; } }
     let dIdx: i32 = allocOrFindInputSlotDirect(db, sInp.keyId);
-    inpMap[i] = dIdx;
+    unsafe { inpMap[i] = dIdx; }
     let dInp: QueryInput = inputAt(db, dIdx);
     if (dInp.used == 0 || sInp.changedAt > dInp.changedAt) {
       dInp.used = 1;
@@ -2604,16 +2750,17 @@ export function queryMergeSnapshot(dstDb: QueryDb, srcSnapPtr: usize, srcSnapLen
       dInp.changedAt = sInp.changedAt;
       dInp.durability = sInp.durability;
       hashInsertInput(db, dInp.keyId, dIdx);
-      if (dInp.keyId >= 0 && dInp.keyId < DENSE_REV_CAP) denseRev[dInp.keyId] = dInp.changedAt;
+      unsafe { if (dInp.keyId >= 0 && dInp.keyId < DENSE_REV_CAP) denseRev[dInp.keyId] = dInp.changedAt; }
     }
   }
 
   let merged: i32 = 0;
   for (let j: i32 = 0; j < memoCnt; j++) {
-    let sM: QueryMemo = (memoBase + ((j * sizeof(QueryMemo)) as usize)) as QueryMemo;
-    if (sM.used == 0) { memoMap[j] = -1; continue; }
+    let sM: QueryMemo;
+    unsafe { sM = (memoBase + ((j * sizeof(QueryMemo)) as usize)) as QueryMemo; }
+    unsafe { if (sM.used == 0) { memoMap[j] = -1; continue; } }
     let dIdx: i32 = allocOrFindMemoSlotDirect(db, sM.queryKind, sM.keyId, sM.argsHash);
-    memoMap[j] = dIdx;
+    unsafe { memoMap[j] = dIdx; }
     let dM: QueryMemo = memoAt(db, dIdx);
     if (dM.used == 0 || sM.verifiedAt > dM.verifiedAt) {
       dM.used = 1;
@@ -2642,15 +2789,17 @@ export function queryMergeSnapshot(dstDb: QueryDb, srcSnapPtr: usize, srcSnapLen
       db.lruTick += 1;
       dM.lastUsedTick = db.lruTick;
       hashInsertMemoWith(db, dM.queryKind, dM.keyId, dM.argsHash, dIdx);
-      memoUpdated[j] = 1;
+      unsafe { memoUpdated[j] = 1; }
       merged += 1;
     }
   }
 
   for (let j: i32 = 0; j < memoCnt; j++) {
-    if (memoUpdated[j] == 0) continue;
-    let sM: QueryMemo = (memoBase + ((j * sizeof(QueryMemo)) as usize)) as QueryMemo;
-    let dIdx: i32 = memoMap[j];
+    unsafe { if (memoUpdated[j] == 0) continue; }
+    let sM: QueryMemo;
+    unsafe { sM = (memoBase + ((j * sizeof(QueryMemo)) as usize)) as QueryMemo; }
+    let dIdx: i32;
+    unsafe { dIdx = memoMap[j]; }
     let dM: QueryMemo = memoAt(db, dIdx);
     let dc: i32 = sM.depsLen;
     if (dc > dM.depsCap) {
@@ -2661,13 +2810,14 @@ export function queryMergeSnapshot(dstDb: QueryDb, srcSnapPtr: usize, srcSnapLen
     }
     dM.depsLen = dc;
     for (let k: i32 = 0; k < dc; k++) {
-      let sDep: QueryDep = (depBase + (((sM.depsStart + k) * sizeof(QueryDep)) as usize)) as QueryDep;
+      let sDep: QueryDep;
+      unsafe { sDep = (depBase + (((sM.depsStart + k) * sizeof(QueryDep)) as usize)) as QueryDep; }
       let dDep: QueryDep = depAt(db, dM.depsStart + k);
       dDep.depKind = sDep.depKind;
       if (sDep.depKind == QUERY_DEP_INPUT && sDep.depIdx >= 0 && sDep.depIdx < inpCnt) {
-        dDep.depIdx = inpMap[sDep.depIdx];
+        unsafe { dDep.depIdx = inpMap[sDep.depIdx]; }
       } else if (sDep.depKind == QUERY_DEP_MEMO && sDep.depIdx >= 0 && sDep.depIdx < memoCnt) {
-        dDep.depIdx = memoMap[sDep.depIdx];
+        unsafe { dDep.depIdx = memoMap[sDep.depIdx]; }
       } else {
         dDep.depIdx = sDep.depIdx;
       }
@@ -2676,22 +2826,25 @@ export function queryMergeSnapshot(dstDb: QueryDb, srcSnapPtr: usize, srcSnapLen
   }
 
   for (let a: i32 = 0; a < srcAccCnt; a++) {
-    let sAcc: QueryAccum = (srcAccBase + ((a * sizeof(QueryAccum)) as usize)) as QueryAccum;
-    if (sAcc.memoIdx >= 0 && sAcc.memoIdx < memoCnt && memoUpdated[sAcc.memoIdx] != 0) {
-      let dIdx: i32 = memoMap[sAcc.memoIdx];
-      if (db.accumCount >= db.accumCap) growAccum(db, db.accumCap * 2);
-      let aIdx: i32 = db.accumCount;
-      db.accumCount += 1;
-      let vOff: i32 = allocSlabSlot(dstDb, sAcc.valLen) if sAcc.valLen > 0 else 0;
-      if (sAcc.valLen > 0) {
-        copyBytes(db.valSlabPtr + (vOff as usize), slabBase + (sAcc.valOff as usize), sAcc.valLen);
+    let sAcc: QueryAccum;
+    unsafe { sAcc = (srcAccBase + ((a * sizeof(QueryAccum)) as usize)) as QueryAccum; }
+    unsafe {
+      if (sAcc.memoIdx >= 0 && sAcc.memoIdx < memoCnt && memoUpdated[sAcc.memoIdx] != 0) {
+        let dIdx: i32 = memoMap[sAcc.memoIdx];
+        if (db.accumCount >= db.accumCap) growAccum(db, db.accumCap * 2);
+        let aIdx: i32 = db.accumCount;
+        db.accumCount += 1;
+        let vOff: i32 = allocSlabSlot(dstDb, sAcc.valLen) if sAcc.valLen > 0 else 0;
+        if (sAcc.valLen > 0) {
+          copyBytes(db.valSlabPtr + (vOff as usize), slabBase + (sAcc.valOff as usize), sAcc.valLen);
+        }
+        let dAcc: QueryAccum = accumAt(db, aIdx);
+        dAcc.memoIdx = dIdx;
+        dAcc.accKind = sAcc.accKind;
+        dAcc.valOff = vOff;
+        dAcc.valLen = sAcc.valLen;
+        dAcc.next = -1;
       }
-      let dAcc: QueryAccum = accumAt(db, aIdx);
-      dAcc.memoIdx = dIdx;
-      dAcc.accKind = sAcc.accKind;
-      dAcc.valOff = vOff;
-      dAcc.valLen = sAcc.valLen;
-      dAcc.next = -1;
     }
   }
 
@@ -2837,10 +2990,12 @@ export function queryResetStats(db: QueryDb): void {
 @unsafe
 function dotAppendStr(outPtr: usize, pos: i32, maxCap: i32, sPtr: u8*): i32 {
   let i: i32 = 0;
-  while (sPtr[i] != 0) {
-    if (pos < maxCap) store<u8>(outPtr + (pos as usize), sPtr[i]);
-    pos += 1;
-    i += 1;
+  unsafe {
+    while (sPtr[i] != 0) {
+      if (pos < maxCap) store<u8>(outPtr + (pos as usize), sPtr[i]);
+      pos += 1;
+      i += 1;
+    }
   }
   return pos;
 }
@@ -2848,24 +3003,25 @@ function dotAppendStr(outPtr: usize, pos: i32, maxCap: i32, sPtr: u8*): i32 {
 @unsafe
 function dotAppendI32(outPtr: usize, pos: i32, maxCap: i32, val: i32): i32 {
   if (val == 0) {
-    if (pos < maxCap) store<u8>(outPtr + (pos as usize), 48);
+    unsafe { if (pos < maxCap) store<u8>(outPtr + (pos as usize), 48); }
     return pos + 1;
   }
   let v: i32 = val;
   if (v < 0) {
-    if (pos < maxCap) store<u8>(outPtr + (pos as usize), 45);
+    unsafe { if (pos < maxCap) store<u8>(outPtr + (pos as usize), 45); }
     pos += 1;
     v = -v;
   }
-  let digs: u8* = alloc(16) as u8*;
+  let digs: u8*;
+  unsafe { digs = alloc(16) as u8*; }
   let n: i32 = 0;
   while (v > 0 && n < 16) {
-    digs[n] = (48 + (v % 10)) as u8;
+    unsafe { digs[n] = (48 + (v % 10)) as u8; }
     v = v / 10;
     n += 1;
   }
   for (let i: i32 = n - 1; i >= 0; i--) {
-    if (pos < maxCap) store<u8>(outPtr + (pos as usize), digs[i]);
+    unsafe { if (pos < maxCap) store<u8>(outPtr + (pos as usize), digs[i]); }
     pos += 1;
   }
   return pos;
@@ -2996,7 +3152,7 @@ export function querySpecifyWith(
   }
   db.lruTick += 1;
   m.lastUsedTick = db.lruTick;
-  store<u8>(db.dirtyFlags + (idx as usize), 0);
+  unsafe { store<u8>(db.dirtyFlags + (idx as usize), 0); }
   hashInsertMemoWith(db, queryKind, keyId, argsHash, idx);
   recordDepOnTopFrame(db, QUERY_DEP_MEMO, idx, m.durability);
   enforceSlabBudget(db, idx);

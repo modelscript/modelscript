@@ -46,12 +46,12 @@ export function reloc(ptr: usize, delta: usize): usize {
 export function relocNode(node: SymbolicNode?, delta: usize): SymbolicNode? {
   if (node == null) return null;
   if (delta == 0) return node;
-  return ((node as usize) + delta) as SymbolicNode;
+  unsafe { return ((node as usize) + delta) as SymbolicNode; }
 }
 
 export function relocNodePtr(ptr: usize, delta: usize): SymbolicNode? {
   if (ptr == 0) return null;
-  return (ptr + delta) as SymbolicNode;
+  unsafe { return (ptr + delta) as SymbolicNode; }
 }
 
 export function symStrEq(p1: usize, l1: i32, p2: usize, l2: i32): bool {

@@ -8,7 +8,7 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { DslLexer, LANG_EN, LexerModeSnapshot, LEX_EOF, LEX_FLOAT, LEX_IDENT, LEX_KW_BASE, LEX_OP_BASE, Token } from "./lexer";
 import { CstArena, CstErrorMeta, TextEdit } from "./cst";
-import { glrParse, glrParseIncremental, glrSetActiveCombTable, GlrTable } from "./glr";
+import { glrParse, glrParseIncremental, glrSetActiveCombTable, glrSetActiveFieldMap, GlrTable } from "./glr";
 import { glrSetActivePrecTable } from "./disambig";
 import { GlrAction, recSetActiveCombTable, recSetActiveRecvTable } from "./recovery";
 import {
@@ -23,6 +23,7 @@ import {
   GlrSymNameEntry,
   glrLoadTablesBlob,
   glrLoadTablesBlobComb,
+  glrLoadTablesBlobFieldMap,
   glrLoadTablesBlobFields,
   glrLoadTablesBlobLexer,
   glrLoadTablesBlobLspt,
@@ -39,11 +40,11 @@ import {
 import { loadEmbeddedModelscriptTblb } from "../../gen/modelscript-tblb";
 
 function readLeU32Safe(ptr: usize, off: i32): i32 {
-  let b = ptr as u8*;
+  unsafe { let b = ptr as u8*;
   return (b[off] as i32) |
     ((b[off + 1] as i32) << 8) |
     ((b[off + 2] as i32) << 16) |
-    ((b[off + 3] as i32) << 24);
+    ((b[off + 3] as i32) << 24); }
 }
 
 function hasLangDirectivePrefix(src: String): bool {
@@ -52,7 +53,7 @@ function hasLangDirectivePrefix(src: String): bool {
   let b = src.data as u8*;
   let i = 0;
   while (i + 4 < limit) {
-    if (
+    unsafe { if (
       (b[i] as i32) == '@' &&
       (b[i + 1] as i32) == 'l' &&
       (b[i + 2] as i32) == 'a' &&
@@ -60,7 +61,7 @@ function hasLangDirectivePrefix(src: String): bool {
       (b[i + 4] as i32) == 'g'
     ) {
       return true;
-    }
+    } }
     i += 1;
   }
   return false;
@@ -132,18 +133,18 @@ export function relexLexerIncrementalWithSnapshots(
   let keepCount = 0;
   while (lo < hi) {
     let mid = (lo + hi) >> 1;
-    let mt = (prevToks + ((mid as usize) * tokSz)) as Token;
+    unsafe { let mt = (prevToks + ((mid as usize) * tokSz)) as Token;
     if (mt.end < s) {
       keepCount = mid + 1;
       lo = mid + 1;
     } else {
       hi = mid;
-    }
+    } }
   }
 
   // Keep safety margin for raw string prefix `r"..."` and `.0` tuple-index lookbehind.
   while (keepCount > 0) {
-    let kt = (prevToks + (((keepCount - 1) as usize) * tokSz)) as Token;
+    unsafe { let kt = (prevToks + (((keepCount - 1) as usize) * tokSz)) as Token;
     let ktIsRawR =
       kt.kind == LEX_IDENT &&
       kt.end - kt.start == 1 &&
@@ -173,7 +174,7 @@ export function relexLexerIncrementalWithSnapshots(
       keepCount -= 1;
     } else {
       break;
-    }
+    } }
   }
 
   if (keepCount <= 0) {
@@ -183,7 +184,7 @@ export function relexLexerIncrementalWithSnapshots(
     return false;
   }
 
-  let relexPos = ((prevToks + (((keepCount - 1) as usize) * tokSz)) as Token).end;
+  unsafe { let relexPos = ((prevToks + (((keepCount - 1) as usize) * tokSz)) as Token).end;
   if (relexPos < 0 || relexPos >= s || relexPos > newLen) {
     lex.resetForSource(newPtr, newLen);
     lex.setRecordModeSnapshots(true);
@@ -241,7 +242,7 @@ export function relexLexerIncrementalWithSnapshots(
   copyBytes(lex.modeSnapPtr + prefSnapBytes, savedSufSnaps, sufSnapBytes);
   lex.modeSnapCount = totalCount;
 
-  scratchReset(scMk);
+  scratchReset(scMk); }
   return true;
 }
 
@@ -259,6 +260,8 @@ class ParserDriver {
   cachedPrecTblPtr: usize;
   cachedFieldsPtr: usize;
   cachedFieldCount: i32;
+  cachedFieldMapPtr: usize;
+  cachedFieldMapCount: i32;
   cachedSymNamesPtr: usize;
   cachedSymNameCount: i32;
   cachedRecvTblPtr: usize;
@@ -271,7 +274,7 @@ class ParserDriver {
 
   constructor() {
     this.lastArena = null;
-    this.arenaPool = alloc((16 as usize) * (sizeof(usize) as usize)) as usize*;
+    unsafe { this.arenaPool = alloc((16 as usize) * (sizeof(usize) as usize)) as usize*; }
     this.arenaPoolLen = 0;
     this.overridePathPtr = 0;
     this.overridePathLen = 0;
@@ -283,6 +286,8 @@ class ParserDriver {
     this.cachedPrecTblPtr = 0;
     this.cachedFieldsPtr = 0;
     this.cachedFieldCount = 0;
+    this.cachedFieldMapPtr = 0;
+    this.cachedFieldMapCount = 0;
     this.cachedSymNamesPtr = 0;
     this.cachedSymNameCount = 0;
     this.cachedRecvTblPtr = 0;
@@ -297,9 +302,9 @@ class ParserDriver {
   acquireArena(srcPtr: usize, srcLen: i32): CstArena {
     if (this.arenaPoolLen > 0) {
       this.arenaPoolLen -= 1;
-      let recycled = (this.arenaPool[this.arenaPoolLen]) as CstArena;
+      unsafe { let recycled = (this.arenaPool[this.arenaPoolLen]) as CstArena;
       recycled.reset(srcPtr, srcLen);
-      return recycled;
+      return recycled; }
     }
     let initCap = srcLen / 4;
     if (initCap < 256) initCap = 256;
@@ -315,10 +320,10 @@ class ParserDriver {
     }
     let ap = arena as usize;
     for (let i = 0; i < this.arenaPoolLen; i += 1) {
-      if (this.arenaPool[i] == ap) return;
+      unsafe { if (this.arenaPool[i] == ap) return; }
     }
     if (this.arenaPoolLen < 16) {
-      this.arenaPool[this.arenaPoolLen] = ap;
+      unsafe { this.arenaPool[this.arenaPoolLen] = ap; }
       this.arenaPoolLen += 1;
     }
   }
@@ -342,7 +347,7 @@ class ParserDriver {
     }
     let buf = alloc((pLen as usize) + 1);
     copyBytes(buf, path.data as usize, pLen as usize);
-    (buf as u8*)[pLen] = 0u8;
+    unsafe { (buf as u8*)[pLen] = 0u8; }
     this.overridePathPtr = buf;
     this.overridePathLen = pLen;
     this.cachedBlobPtr = 0;
@@ -353,6 +358,8 @@ class ParserDriver {
     this.cachedPrecTblPtr = 0;
     this.cachedFieldsPtr = 0;
     this.cachedFieldCount = 0;
+    this.cachedFieldMapPtr = 0;
+    this.cachedFieldMapCount = 0;
     this.cachedSymNamesPtr = 0;
     this.cachedSymNameCount = 0;
     this.cachedRecvTblPtr = 0;
@@ -387,10 +394,10 @@ class ParserDriver {
       blobBuf = alloc(n as usize);
       copyBytes(blobBuf, tmpBuf, n as usize);
     } else {
-      let embLenOut = scratchAlloc(4) as i32*;
+      unsafe { let embLenOut = scratchAlloc(4) as i32*;
       embLenOut[0] = 0;
       blobBuf = loadEmbeddedModelscriptTblb(embLenOut);
-      n = embLenOut[0];
+      n = embLenOut[0]; }
       if (blobBuf == 0 || n <= 0) {
         let maxBlob = 1048576;
         let tmpBuf = scratchAlloc(maxBlob as usize);
@@ -409,7 +416,7 @@ class ParserDriver {
       }
     }
 
-    let tmOut = scratchAlloc(8) as usize*;
+    unsafe { let tmOut = scratchAlloc(8) as usize*;
     let cntOut = scratchAlloc(4) as i32*;
     tmOut[0] = 0;
     cntOut[0] = 0;
@@ -430,6 +437,9 @@ class ParserDriver {
     let termMapPtr = tmOut[0];
     let fieldsPtr = glrLoadTablesBlobFields(blob, cntOut);
     let fieldCount = cntOut[0];
+    cntOut[0] = 0;
+    let fieldMapPtr = glrLoadTablesBlobFieldMap(blob, cntOut);
+    let fieldMapCount = cntOut[0];
     cntOut[0] = 0;
     let symNamesPtr = glrLoadTablesBlobSymNames(blob, cntOut);
     let symNameCount = cntOut[0];
@@ -454,6 +464,8 @@ class ParserDriver {
     this.cachedPrecTblPtr = glrLoadTablesBlobPrec(blob);
     this.cachedFieldsPtr = fieldsPtr;
     this.cachedFieldCount = fieldCount;
+    this.cachedFieldMapPtr = fieldMapPtr;
+    this.cachedFieldMapCount = fieldMapCount;
     this.cachedSymNamesPtr = symNamesPtr;
     this.cachedSymNameCount = symNameCount;
     this.cachedRecvTblPtr = recvTblPtr;
@@ -464,7 +476,7 @@ class ParserDriver {
     glrLoadTablesBlobLexer(blob, lex);
     lex.defaultLangMask = this.defaultLangMask;
     lex.activeLangMask = this.defaultLangMask;
-    this.cachedLexer = lex;
+    this.cachedLexer = lex; }
     recSetActiveCombTable(this.cachedCombTblPtr);
     recSetActiveRecvTable(this.cachedRecvTblPtr);
     return true;
@@ -472,7 +484,7 @@ class ParserDriver {
 
   parse(src: String): i32 {
     if (!this.ensureTblbLoaded()) return -1;
-    let tbl = this.cachedTblPtr as GlrTable;
+    unsafe { let tbl = this.cachedTblPtr as GlrTable;
     let lex = this.cachedLexer;
     if (lex == null) return -1;
     lex.resetForSource(src.data as usize, src.len);
@@ -482,14 +494,34 @@ class ParserDriver {
     this.lastArena = arena;
     glrSetActivePrecTable(this.cachedPrecTblPtr);
     glrSetActiveCombTable(this.cachedCombTblPtr);
+    glrSetActiveFieldMap(this.cachedFieldMapPtr, this.cachedFieldMapCount);
     recSetActiveCombTable(this.cachedCombTblPtr);
     recSetActiveRecvTable(this.cachedRecvTblPtr);
-    return glrParse(this.cachedTblPtr, lex, arena, this.cachedTermMapPtr, tbl.numTerms);
+    return glrParse(this.cachedTblPtr, lex, arena, this.cachedTermMapPtr, tbl.numTerms); }
+  }
+
+  parseWithMeta(src: String): i32 {
+    if (!this.ensureTblbLoaded()) return -1;
+    unsafe { let tbl = this.cachedTblPtr as GlrTable;
+    let lex = this.cachedLexer;
+    if (lex == null) return -1;
+    lex.resetForSource(src.data as usize, src.len);
+    lex.setRecordModeSnapshots(true);
+    lex.tokenize();
+    let arena = this.acquireArena(src.data as usize, src.len);
+    arena.enableIncrementalMeta();
+    this.lastArena = arena;
+    glrSetActivePrecTable(this.cachedPrecTblPtr);
+    glrSetActiveCombTable(this.cachedCombTblPtr);
+    glrSetActiveFieldMap(this.cachedFieldMapPtr, this.cachedFieldMapCount);
+    recSetActiveCombTable(this.cachedCombTblPtr);
+    recSetActiveRecvTable(this.cachedRecvTblPtr);
+    return glrParse(this.cachedTblPtr, lex, arena, this.cachedTermMapPtr, tbl.numTerms); }
   }
 
   parsePool1(src: String): i32 {
     if (!this.ensureTblbLoaded()) return -1;
-    let tbl = this.cachedTblPtr as GlrTable;
+    unsafe { let tbl = this.cachedTblPtr as GlrTable;
     let lex = this.cachedLexer;
     if (lex == null) return -1;
     lex.resetForSource(src.data as usize, src.len);
@@ -502,9 +534,10 @@ class ParserDriver {
     this.lastArena = arena;
     glrSetActivePrecTable(this.cachedPrecTblPtr);
     glrSetActiveCombTable(this.cachedCombTblPtr);
+    glrSetActiveFieldMap(this.cachedFieldMapPtr, this.cachedFieldMapCount);
     recSetActiveCombTable(this.cachedCombTblPtr);
     recSetActiveRecvTable(this.cachedRecvTblPtr);
-    return glrParse(this.cachedTblPtr, lex, arena, this.cachedTermMapPtr, tbl.numTerms);
+    return glrParse(this.cachedTblPtr, lex, arena, this.cachedTermMapPtr, tbl.numTerms); }
   }
 
   parseIncremental(
@@ -515,7 +548,7 @@ class ParserDriver {
     prevRootId: i32
   ): i32 {
     if (!this.ensureTblbLoaded()) return -1;
-    let tbl = this.cachedTblPtr as GlrTable;
+    unsafe { let tbl = this.cachedTblPtr as GlrTable;
     let lex = this.cachedLexer;
     if (lex == null) return -1;
     if ((prevArena as usize) == 0 || prevRootId < 0 || prevRootId >= prevArena.nodeCount) {
@@ -530,6 +563,7 @@ class ParserDriver {
     }
     glrSetActivePrecTable(this.cachedPrecTblPtr);
     glrSetActiveCombTable(this.cachedCombTblPtr);
+    glrSetActiveFieldMap(this.cachedFieldMapPtr, this.cachedFieldMapCount);
     recSetActiveCombTable(this.cachedCombTblPtr);
     recSetActiveRecvTable(this.cachedRecvTblPtr);
     let rootId = glrParseIncremental(
@@ -546,7 +580,7 @@ class ParserDriver {
     if (rootId >= 0) {
       this.lastArena = prevArena;
       return rootId;
-    }
+    } }
     return this.parse(newSrc);
   }
 }
@@ -601,16 +635,16 @@ export function aotGlrFieldName(fieldId: i32): String {
   if (!d.ensureTblbLoaded()) return "";
   if (fieldId <= 0 || fieldId > d.cachedFieldCount || d.cachedFieldsPtr == 0) return "";
   let idx = fieldId - 1;
-  let e = (d.cachedFieldsPtr + (idx as usize) * (sizeof(GlrFieldEntry) as usize)) as GlrFieldEntry;
-  return String.new(e.ptr, e.len as isize);
+  unsafe { let e = (d.cachedFieldsPtr + (idx as usize) * (sizeof(GlrFieldEntry) as usize)) as GlrFieldEntry;
+  return String.new(e.ptr, e.len as isize); }
 }
 
 export function aotGlrSymbolName(symId: i32): String {
   let d = getParserDriver();
   if (!d.ensureTblbLoaded()) return "";
   if (symId < 0 || symId >= d.cachedSymNameCount || d.cachedSymNamesPtr == 0) return "";
-  let e = (d.cachedSymNamesPtr + (symId as usize) * (sizeof(GlrSymNameEntry) as usize)) as GlrSymNameEntry;
-  return String.new(e.ptr, e.len as isize);
+  unsafe { let e = (d.cachedSymNamesPtr + (symId as usize) * (sizeof(GlrSymNameEntry) as usize)) as GlrSymNameEntry;
+  return String.new(e.ptr, e.len as isize); }
 }
 
 export function setParserDefaultLangMask(mask: i32): void {
@@ -629,6 +663,10 @@ export function ensureAotTablesLoaded(): bool {
 
 export function parseWithAot(src: String): i32 {
   return getParserDriver().parse(src);
+}
+
+export function parseWithAotWithMeta(src: String): i32 {
+  return getParserDriver().parseWithMeta(src);
 }
 
 export function parseWithAotPool1(src: String): i32 {
@@ -691,8 +729,8 @@ export function aotGlrSemtKindForTok(tokId: i32): i32 {
   if (!d.ensureTblbLoaded() || d.cachedSemtPtr == 0 || d.cachedSemtCount <= 0) return -1;
   let eSz = sizeof(GlrSemtEntry) as usize;
   for (let i = 0; i < d.cachedSemtCount; i += 1) {
-    let e = (d.cachedSemtPtr + (i as usize) * eSz) as GlrSemtEntry;
-    if (e.tokId == tokId) return e.semKind;
+    unsafe { let e = (d.cachedSemtPtr + (i as usize) * eSz) as GlrSemtEntry;
+    if (e.tokId == tokId) return e.semKind; }
   }
   return -1;
 }
@@ -700,26 +738,26 @@ export function aotGlrSemtKindForTok(tokId: i32): i32 {
 export function aotGlrIsFoldableRule(cstKind: i32): bool {
   let d = getParserDriver();
   if (!d.ensureTblbLoaded() || d.cachedLsptTblPtr == 0) return false;
-  let lt = d.cachedLsptTblPtr as GlrLsptTable;
+  unsafe { let lt = d.cachedLsptTblPtr as GlrLsptTable;
   if (lt.foldsPtr == 0 || lt.foldCount <= 0) return false;
   let fSz = sizeof(GlrLsptFoldRule) as usize;
   for (let i = 0; i < lt.foldCount; i += 1) {
     let fe = (lt.foldsPtr + (i as usize) * fSz) as GlrLsptFoldRule;
     if (fe.cstKind == cstKind) return true;
-  }
+  } }
   return false;
 }
 
 export function aotGlrSymRuleForCstKind(cstKind: i32): usize {
   let d = getParserDriver();
   if (!d.ensureTblbLoaded() || d.cachedLsptTblPtr == 0) return 0;
-  let lt = d.cachedLsptTblPtr as GlrLsptTable;
+  unsafe { let lt = d.cachedLsptTblPtr as GlrLsptTable;
   if (lt.symsPtr == 0 || lt.symCount <= 0) return 0;
   let sSz = sizeof(GlrLsptSymRule) as usize;
   for (let i = 0; i < lt.symCount; i += 1) {
     let se = (lt.symsPtr + (i as usize) * sSz) as GlrLsptSymRule;
     if (se.cstKind == cstKind) return se as usize;
-  }
+  } }
   return 0;
 }
 
@@ -729,10 +767,10 @@ export function aotGlrSymNameForTok(tokId: i32): String {
   if (!d.ensureTblbLoaded() || d.cachedSymNamesPtr == 0 || d.cachedSymNameCount <= 0) return "";
   let eSz = sizeof(GlrSymNameEntry) as usize;
   for (let i = 0; i < d.cachedSymNameCount; i += 1) {
-    let e = (d.cachedSymNamesPtr + (i as usize) * eSz) as GlrSymNameEntry;
+    unsafe { let e = (d.cachedSymNamesPtr + (i as usize) * eSz) as GlrSymNameEntry;
     if (e.category != 0 && e.tokId == tokId && e.len > 0) {
       return String.new(e.ptr, e.len as isize);
-    }
+    } }
   }
   return "";
 }
@@ -743,14 +781,14 @@ export function aotGlrIsKeywordText(word: String): bool {
   if (!d.ensureTblbLoaded()) return false;
   let ltPtr = d.cachedLsptTblPtr;
   if (ltPtr != 0) {
-    let lt = ltPtr as GlrLsptTable;
+    unsafe { let lt = ltPtr as GlrLsptTable;
     let kSz = sizeof(GlrLsptCompKw) as usize;
     for (let i = 0; i < lt.compKwCount; i += 1) {
       let ke = (lt.compKwsPtr + (i as usize) * kSz) as GlrLsptCompKw;
       if (ke.compKind == 14 && ke.len == (word.len as i32)) {
         if (bytesSliceEqual(ke.ptr, ke.len, word.data as usize, word.len as i32)) return true;
       }
-    }
+    } }
   }
   return false;
 }
@@ -761,27 +799,27 @@ export function aotGlrIsPrimitiveTypeText(word: String): bool {
   if (!d.ensureTblbLoaded()) return false;
   let ltPtr = d.cachedLsptTblPtr;
   if (ltPtr != 0) {
-    let lt = ltPtr as GlrLsptTable;
+    unsafe { let lt = ltPtr as GlrLsptTable;
     let kSz = sizeof(GlrLsptCompKw) as usize;
     for (let i = 0; i < lt.compKwCount; i += 1) {
       let ke = (lt.compKwsPtr + (i as usize) * kSz) as GlrLsptCompKw;
       if (ke.compKind == 25 && ke.len == (word.len as i32)) {
         if (bytesSliceEqual(ke.ptr, ke.len, word.data as usize, word.len as i32)) return true;
       }
-    }
+    } }
   }
   return false;
 }
 
 function drvIsAsciiIdentWord(s: String): bool {
   if (s.len < 3) return false;
-  let c0 = s.data[0] as i32;
-  if (!((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z') || c0 == '_')) return false;
+  unsafe { let c0 = s.data[0] as i32;
+  if (!((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z') || c0 == '_')) return false; }
   for (let i: isize = 1; i < s.len; i += 1) {
-    let c = s.data[i] as i32;
+    unsafe { let c = s.data[i] as i32;
     if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) {
       return false;
-    }
+    } }
   }
   return true;
 }
@@ -795,7 +833,7 @@ function drvLevenshteinBounded(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32, m
   if (aLen == 0) return bLen;
   if (bLen == 0) return aLen;
   let mk = scratchMark();
-  let prev = scratchAlloc(((bLen + 1) as usize) * 4) as i32*;
+  unsafe { let prev = scratchAlloc(((bLen + 1) as usize) * 4) as i32*;
   let curr = scratchAlloc(((bLen + 1) as usize) * 4) as i32*;
   for (let j = 0; j <= bLen; j += 1) {
     (((prev as usize) + (j as usize) * 4) as i32*)[0] = j;
@@ -826,14 +864,14 @@ function drvLevenshteinBounded(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32, m
   }
   let res = (((prev as usize) + (bLen as usize) * 4) as i32*)[0];
   scratchReset(mk);
-  return res;
+  return res; }
 }
 
 export function aotGlrSuggestKeyword(word: String): String {
   if (!drvIsAsciiIdentWord(word)) return "";
   let d = getParserDriver();
   if (!d.ensureTblbLoaded() || d.cachedLsptTblPtr == 0) return "";
-  let lt = d.cachedLsptTblPtr as GlrLsptTable;
+  unsafe { let lt = d.cachedLsptTblPtr as GlrLsptTable;
   if (lt.compKwsPtr == 0 || lt.compKwCount <= 0) return "";
   let wLen = word.len as i32;
   let maxDist = 1 if wLen <= 4 else 2;
@@ -857,12 +895,12 @@ export function aotGlrSuggestKeyword(word: String): String {
     }
   }
   if (bestPtr == 0 || bestLen <= 0) return "";
-  return String.new(bestPtr, bestLen as isize);
+  return String.new(bestPtr, bestLen as isize); }
 }
 
 function drvShouldDisplaySymName(nm: String): bool {
   if (nm.len <= 0) return false;
-  if ((nm.data[0] as i32) == '_' && nm.len >= 2 && (nm.data[1] as i32) == '_') return false;
+  unsafe { if ((nm.data[0] as i32) == '_' && nm.len >= 2 && (nm.data[1] as i32) == '_') return false; }
   return true;
 }
 
@@ -884,8 +922,8 @@ export function aotGlrFormatRichError(
   if (snipLen > 32) snipLen = 32;
   let clippedLen: isize = 0;
   while (clippedLen < snipLen) {
-    let ch = src.data[start + clippedLen] as i32;
-    if (ch == '\n' || ch == '\r') break;
+    unsafe { let ch = src.data[start + clippedLen] as i32;
+    if (ch == '\n' || ch == '\r') break; }
     clippedLen += 1;
   }
   let foundSlice: String = String.new(0, 0);
@@ -899,13 +937,13 @@ export function aotGlrFormatRichError(
   let foundText = foundSlice;
   let foundIsEof = false;
   if (metaPtr != 0) {
-    let em = metaPtr as CstErrorMeta;
+    unsafe { let em = metaPtr as CstErrorMeta;
     if (em.foundTokId == LEX_EOF && clippedLen == 0) {
       foundText = "end of input";
       foundIsEof = true;
     } else if (foundText.len <= 0 && em.foundTokId > 0) {
       foundText = aotGlrSymNameForTok(em.foundTokId);
-    }
+    } }
   }
 
   let mb = new ByteBuffer(128);
@@ -920,7 +958,7 @@ export function aotGlrFormatRichError(
   }
 
   if (metaPtr != 0) {
-    let em = metaPtr as CstErrorMeta;
+    unsafe { let em = metaPtr as CstErrorMeta;
     let shown = 0;
     let namesPtr = alloc((4 as usize) * (sizeof(usize) as usize)) as usize*;
     let lensPtr = alloc(16) as i32*;
@@ -947,7 +985,7 @@ export function aotGlrFormatRichError(
         mb.writeBytes(np as u8*, nl as isize);
         mb.writeByte('\'');
       }
-    }
+    } }
   }
 
   if (foundSlice.len > 0) {
@@ -963,7 +1001,7 @@ export function aotGlrFormatRichError(
 
 function drvMapTokToTerm(tokKind: i32, termMapPtr: usize, numTerms: i32): i32 {
   for (let i = 0; i < numTerms; i += 1) {
-    if ((((termMapPtr as usize) + (i as usize) * 4) as i32*)[0] == tokKind) return i;
+    unsafe { if ((((termMapPtr as usize) + (i as usize) * 4) as i32*)[0] == tokKind) return i; }
   }
   return -1;
 }
@@ -980,7 +1018,7 @@ export function aotGlrValidKeywordsAtOffset(
   if (maxOut <= 0 || src.len < 0) return 0;
   let d = getParserDriver();
   if (!d.ensureTblbLoaded() || d.cachedCombTblPtr == 0) return 0;
-  let ct = d.cachedCombTblPtr as GlrCombTable;
+  unsafe { let ct = d.cachedCombTblPtr as GlrCombTable;
   let lex = aotGlrAuxLexer();
   if (lex == null) return 0;
 
@@ -1087,5 +1125,5 @@ export function aotGlrValidKeywordsAtOffset(
     }
   }
   scratchReset(mk);
-  return outCnt;
+  return outCnt; }
 }

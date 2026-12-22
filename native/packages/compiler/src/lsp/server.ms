@@ -151,19 +151,19 @@ class LspReader {
   }
 
   private findHeaderEnd(): i32 {
-    let b = this.bufPtr as u8*;
+    unsafe { let b = this.bufPtr as u8*;
     let p = this.bufStart;
     while (p + 3 < this.bufEnd) {
       if (b[p] == 13u8 && b[p + 1] == 10u8 && b[p + 2] == 13u8 && b[p + 3] == 10u8) {
         return p;
       }
       p += 1;
-    }
+    } }
     return -1;
   }
 
   private parseContentLength(hdrStart: i32, hdrEnd: i32): i32 {
-    let b = this.bufPtr as u8*;
+    unsafe { let b = this.bufPtr as u8*;
     let prefix: String = "content-length:";
     let p = hdrStart;
     while (p < hdrEnd) {
@@ -197,7 +197,7 @@ class LspReader {
         }
       }
       p = lineEnd + 1;
-    }
+    } }
     return -1;
   }
 
@@ -210,7 +210,7 @@ class LspReader {
         if (contentLen < 0) {
           return String.new(0, 0);
         }
-        let bodyPtr = alloc((contentLen + 1) as usize) as u8*;
+        unsafe { let bodyPtr = alloc((contentLen + 1) as usize) as u8*;
         let got: i32 = 0;
         let avail = this.bufEnd - this.bufStart;
         if (avail > 0) {
@@ -230,7 +230,7 @@ class LspReader {
           got += n;
         }
         bodyPtr[contentLen] = 0u8;
-        return String.fromBytes(bodyPtr, contentLen as isize);
+        return String.fromBytes(bodyPtr, contentLen as isize); }
       }
       if (this.fillMore() <= 0) {
         return String.new(0, 0);
@@ -396,35 +396,35 @@ function handleHover(rawId: String, doc: LspDoc?, line0: i32, col0: i32): void {
   if (ctx != null) {
     let fPtr = ctx.findFunction(word.data as usize, word.len as i32);
     if (fPtr != 0) {
-      lspBuildFnSignature(sig, ctx, fPtr as FunctionInfo);
+      unsafe { lspBuildFnSignature(sig, ctx, fPtr as FunctionInfo); }
       lspSendHoverText(rawId, sig.toView());
       return;
     }
     let stPtr = ctx.findStruct(word.data as usize, word.len as i32);
     if (stPtr != 0) {
-      lspBuildStructSignature(sig, ctx, stPtr as StructInfo);
+      unsafe { lspBuildStructSignature(sig, ctx, stPtr as StructInfo); }
       lspSendHoverText(rawId, sig.toView());
       return;
     }
     let gPtr = ctx.findGlobal(word.data as usize, word.len as i32);
     if (gPtr != 0) {
-      let g = gPtr as GlobalInfo;
+      unsafe { let g = gPtr as GlobalInfo;
       sig.writeString("let " as u8*);
       sig.writeView(word);
       sig.writeString(": " as u8*);
-      lspWriteTypeName(sig, ctx, g.typeId);
+      lspWriteTypeName(sig, ctx, g.typeId); }
       lspSendHoverText(rawId, sig.toView());
       return;
     }
     let ntPtr = ctx.findNewtype(word.data as usize, word.len as i32);
     if (ntPtr != 0) {
-      let nt = ntPtr as NewtypeInfo;
+      unsafe { let nt = ntPtr as NewtypeInfo;
       sig.writeString("newtype " as u8*);
       sig.writeView(word);
       if (nt.baseType > 0) {
         sig.writeString(" = " as u8*);
         lspWriteTypeName(sig, ctx, nt.baseType);
-      }
+      } }
       lspSendHoverText(rawId, sig.toView());
       return;
     }
@@ -449,7 +449,7 @@ function handleHover(rawId: String, doc: LspDoc?, line0: i32, col0: i32): void {
   }
 
   // 4. Cross-file imported / workspace symbol hover.
-  let outDoc = alloc(sizeof(usize) as usize) as usize*;
+  unsafe { let outDoc = alloc(sizeof(usize) as usize) as usize*;
   outDoc[0] = 0;
   let extSym = lspFindSymbolAcrossWorkspace(doc, word, outDoc);
   if (extSym != null && outDoc[0] != 0) {
@@ -471,7 +471,7 @@ function handleHover(rawId: String, doc: LspDoc?, line0: i32, col0: i32): void {
     sig.writeView(extSym.name);
     lspSendHoverText(rawId, sig.toView());
     return;
-  }
+  } }
 
   sendLspResult(rawId, "null");
 }
@@ -525,39 +525,39 @@ function handleDefinition(rawId: String, doc: LspDoc?, line0: i32, col0: i32): v
   if (ctx != null) {
     let fPtr = ctx.findFunction(word.data as usize, word.len as i32);
     if (fPtr != 0) {
-      let fnNode = (fPtr as FunctionInfo).nodePtr;
+      unsafe { let fnNode = (fPtr as FunctionInfo).nodePtr;
       if (fnNode != null && fnNode.line > 0) {
         lspSendLocation(rawId, doc.uri, fnNode.line, fnNode.col, fnNode.getEndLine(), fnNode.getEndCol(), word.len as i32);
         return;
-      }
+      } }
     }
     let stPtr = ctx.findStruct(word.data as usize, word.len as i32);
     if (stPtr != 0) {
-      let stNode = (stPtr as StructInfo).nodePtr;
+      unsafe { let stNode = (stPtr as StructInfo).nodePtr;
       if (stNode != null && stNode.line > 0) {
         lspSendLocation(rawId, doc.uri, stNode.line, stNode.col, stNode.getEndLine(), stNode.getEndCol(), word.len as i32);
         return;
-      }
+      } }
     }
     let gPtr = ctx.findGlobal(word.data as usize, word.len as i32);
     if (gPtr != 0) {
-      let gNode = (gPtr as GlobalInfo).nodePtr;
+      unsafe { let gNode = (gPtr as GlobalInfo).nodePtr;
       if (gNode != null && gNode.line > 0) {
         lspSendLocation(rawId, doc.uri, gNode.line, gNode.col, gNode.getEndLine(), gNode.getEndCol(), word.len as i32);
         return;
-      }
+      } }
     }
   }
 
   // 4. Cross-file import / workspace symbol lookup.
-  let outDoc = alloc(sizeof(usize) as usize) as usize*;
+  unsafe { let outDoc = alloc(sizeof(usize) as usize) as usize*;
   outDoc[0] = 0;
   let extSym = lspFindSymbolAcrossWorkspace(doc, word, outDoc);
   if (extSym != null && outDoc[0] != 0) {
     let targetDoc = outDoc[0] as LspDoc;
     lspSendLocation(rawId, targetDoc.uri, extSym.line, extSym.col, extSym.endLine, extSym.endCol, extSym.name.len as i32);
     return;
-  }
+  } }
 
   sendLspResult(rawId, "null");
 }
@@ -577,15 +577,15 @@ function lspExtractDocFromParams(msg: String, paramsPos: isize, limit: isize, en
 }
 
 function lspExtractPosFromParams(msg: String, paramsPos: isize, limit: isize, outLine0: i32*, outCol0: i32*): void {
-  outLine0[0] = 0;
-  outCol0[0] = 0;
+  unsafe { outLine0[0] = 0;
+  outCol0[0] = 0; }
   if (paramsPos < 0) return;
   let posPos = lspFindObjectField(msg, paramsPos, limit, "position");
   if (posPos < 0) return;
   let lp = lspFindObjectField(msg, posPos, limit, "line");
   let cp = lspFindObjectField(msg, posPos, limit, "character");
-  if (lp >= 0) outLine0[0] = lspReadI32(msg, lp, limit);
-  if (cp >= 0) outCol0[0] = lspReadI32(msg, cp, limit);
+  unsafe { if (lp >= 0) outLine0[0] = lspReadI32(msg, lp, limit);
+  if (cp >= 0) outCol0[0] = lspReadI32(msg, cp, limit); }
 }
 
 function lspBuildInitResultJson(): String {
@@ -606,7 +606,7 @@ export function runLspServer(): i32 {
   setCheckerExitOnError(false);
 
   let reader = new LspReader(16384);
-  let endBuf = alloc(4) as i32*;
+  unsafe { let endBuf = alloc(4) as i32*;
   let posBuf = alloc(8) as i32*;
   let linePtr = posBuf;
   let colPtr = (posBuf as usize + 4) as i32*;
@@ -945,6 +945,6 @@ export function runLspServer(): i32 {
     } else if (hasId) {
       sendLspError(rawId, -32601, "Method not found");
     }
-  }
+  } }
   return 0;
 }

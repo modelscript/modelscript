@@ -141,7 +141,7 @@ export extend CstLoweringContext {
     let mv = this.children(modId);
     let flags = 0;
     for (let i = 0; i < mv.count; i++) {
-      let cid = mv.items[i];
+      unsafe { let cid = mv.items[i];
       if (this.tokIs(cid, TOK_KW_EXPORT)) flags = flags | DECL_FLAG_EXPORT;
       else if (this.tokIs(cid, TOK_KW_DECLARE)) flags = flags | DECL_FLAG_DECLARE;
       else if (this.tokIs(cid, TOK_KW_STATIC)) flags = flags | DECL_FLAG_STATIC;
@@ -149,7 +149,7 @@ export extend CstLoweringContext {
       else if (this.tokIs(cid, TOK_KW_PROTECTED)) flags = flags | DECL_FLAG_PROTECTED;
       else if (this.tokIs(cid, TOK_KW_OVERRIDE)) flags = flags | DECL_FLAG_OVERRIDE;
       else if (this.tokIs(cid, TOK_KW_READONLY)) flags = flags | DECL_FLAG_READONLY;
-      else if (this.tokIs(cid, TOK_KW_ABSTRACT)) flags = flags | DECL_FLAG_ABSTRACT;
+      else if (this.tokIs(cid, TOK_KW_ABSTRACT)) flags = flags | DECL_FLAG_ABSTRACT; }
     }
     return flags;
   }
@@ -163,7 +163,7 @@ export extend CstLoweringContext {
     let nameId = this.childByField(fnId, CST_F_NAME);
     let flags = 0;
     for (let i = 0; i < cv.count; i++) {
-      let cid = cv.items[i];
+      unsafe { let cid = cv.items[i];
       if (cid == nameId) break;
       let ck = this.node(cid).kind;
       if (ck == CST_R_ANNOTATION) {
@@ -191,7 +191,7 @@ export extend CstLoweringContext {
       } else if (nameId < 0) {
         nameId = cid;
         break;
-      }
+      } }
     }
     if (nameId >= 0) {
       fnNode.namePtr = this.textPtr(nameId);
@@ -211,9 +211,9 @@ export extend CstLoweringContext {
       } else {
         let tv = this.children(throwsId);
         for (let ti = 0; ti < tv.count; ti++) {
-          if (this.tokIs(tv.items[ti], TOK_KW_RETHROWS)) {
+          unsafe { if (this.tokIs(tv.items[ti], TOK_KW_RETHROWS)) {
             flags = flags | DECL_FLAG_RETHROWS;
-          }
+          } }
         }
       }
     }
@@ -226,7 +226,7 @@ export extend CstLoweringContext {
     if (implListId >= 0) {
       let tlv = this.children(implListId);
       for (let ti = 0; ti < tlv.count; ti++) {
-        if (this.node(tlv.items[ti]).kind == CST_R_TYPE_REF) {
+        unsafe { if (this.node(tlv.items[ti]).kind == CST_R_TYPE_REF) {
           let implTy = this.lowerTypeRefCst(tlv.items[ti]);
           if (implTy != null) {
             let cn = newNode(NodeKind.Contract, 1, 1);
@@ -237,11 +237,11 @@ export extend CstLoweringContext {
             else contractTail.next = cn;
             contractTail = cn;
           }
-        }
+        } }
       }
     }
     for (let i = 0; i < cv.count; i++) {
-      let cid = cv.items[i];
+      unsafe { let cid = cv.items[i];
       if (this.node(cid).kind == CST_R_SIG_CONTRACT_CLAUSE) {
         let cn = this.lowerSigContractClauseCst(cid);
         if (cn != null) {
@@ -249,7 +249,7 @@ export extend CstLoweringContext {
           else contractTail.next = cn;
           contractTail = cn;
         }
-      }
+      } }
     }
     let bodyId = this.childByField(fnId, CST_F_BODY);
     if (bodyId >= 0) fnNode.right = this.lowerBlockCst(bodyId);
@@ -302,14 +302,14 @@ export extend CstLoweringContext {
       let tlv = this.children(implListId);
       let tailImpl: AstNode? = null;
       for (let ti = 0; ti < tlv.count; ti++) {
-        if (this.node(tlv.items[ti]).kind == CST_R_TYPE_REF) {
+        unsafe { if (this.node(tlv.items[ti]).kind == CST_R_TYPE_REF) {
           let implTy = this.lowerTypeRefCst(tlv.items[ti]);
           if (implTy != null) {
             if (tailImpl == null) sn.typeNode = implTy;
             else tailImpl.next = implTy;
             tailImpl = implTy;
           }
-        }
+        } }
       }
     }
     let packedFlags = 0;
@@ -333,7 +333,7 @@ export extend CstLoweringContext {
     let savedExtPtr = this.extPtr;
     let savedExtLen = this.extLen;
     for (let i = 0; i < cv.count; i++) {
-      let cid = cv.items[i];
+      unsafe { let cid = cv.items[i];
       let ck = this.node(cid).kind;
       if (ck == CST_R_FN_DECL || ck == CST_R_METHOD_DECL) {
         this.annPtr = null; this.extPtr = 0; this.extLen = 0;
@@ -359,7 +359,7 @@ export extend CstLoweringContext {
           if (fValId >= 0) fn2.right = this.lowerExprCst(fValId);
           appendChild(sn, fn2);
         }
-      }
+      } }
     }
     this.annPtr = savedAnn;
     this.extPtr = savedExtPtr;
@@ -414,17 +414,17 @@ export extend CstLoweringContext {
     if (accId >= 0) {
       let av = this.children(accId);
       if (av.count > 0) {
-        let aid = av.items[0];
+        unsafe { let aid = av.items[0];
         if (this.tokIs(aid, TOK_KW_RO)) rn.op = 1;
         else if (this.tokIs(aid, TOK_KW_WO)) rn.op = 2;
-        else rn.op = 0;
+        else rn.op = 0; }
       }
     }
     for (let k = 0; k < rv.count; k++) {
-      let cid = rv.items[k];
+      unsafe { let cid = rv.items[k];
       if (this.node(cid).kind == CST_R_MMIO_FIELD_DECL) {
         appendChild(rn, this.lowerMmioFieldCst(cid));
-      }
+      } }
     }
     return rn;
   }
@@ -446,10 +446,10 @@ export extend CstLoweringContext {
       mn.intVal64 = this.parseInt64(baseId);
     }
     for (let k = 0; k < mv.count; k++) {
-      let cid = mv.items[k];
+      unsafe { let cid = mv.items[k];
       if (this.node(cid).kind == CST_R_MMIO_REG_DECL) {
         appendChild(mn, this.lowerMmioRegCst(cid));
-      }
+      } }
     }
     return mn;
   }
@@ -458,7 +458,7 @@ export extend CstLoweringContext {
     let cv = this.children(topId);
     let i = this.collectTopAnnotations(cv, 0);
     if (i >= cv.count) return null;
-    let dId = cv.items[i];
+    unsafe { let dId = cv.items[i];
     let dk = this.node(dId).kind;
 
     switch (dk) {
@@ -864,7 +864,7 @@ export extend CstLoweringContext {
       }
       default:
         return null;
-    }
+    } }
   }
 
   lowerTopDeclsInto(nodeId: i32, progNode: AstNode): void {
@@ -1007,7 +1007,7 @@ export function synthesizeMainFromTopStmts(prog: AstNode?): i32 {
 export function lowerGlrCstToAst(arena: CstArena, rootId: i32, srcPtr: usize): AstNode {
   glrResetLowerErrors();
   let _scGuard = new ScratchGuard(0);
-  let ctx = (scratchAlloc(sizeof(CstLoweringContext))) as CstLoweringContext;
+  unsafe { let ctx = (scratchAlloc(sizeof(CstLoweringContext))) as CstLoweringContext;
   ctx.arena = arena;
   ctx.srcPtr = srcPtr;
   ctx.lcBuf = scratchAlloc(24);
@@ -1018,16 +1018,22 @@ export function lowerGlrCstToAst(arena: CstArena, rootId: i32, srcPtr: usize): A
   ctx.scMark = 0;
   ctx.fileId = currentLowerFileId();
   let a = arena;
+  let absCap = a.nodeCount if a.nodeCount > 1 else 1;
+  let absBuf = scratchAlloc((absCap as usize) * 4usize) as i32*;
+  ctx.absStartsPtr = absBuf;
+  if (rootId >= 0) {
+    a.fillAbsStarts(rootId, absBuf);
+  }
   let maxOff = a.srcLen;
   if (rootId >= 0) {
-    let rn = ctx.node(rootId);
-    if (rn.end > maxOff) maxOff = rn.end;
+    let rEnd = ctx.nodeEnd(rootId);
+    if (rEnd > maxOff) maxOff = rEnd;
   }
   ctx.buildLineStarts(maxOff);
   let prog = newNode(NodeKind.Program, 1, 1);
   if (rootId >= 0) {
     ctx.lowerTopDeclsInto(rootId, prog);
   }
-  return prog;
+  return prog; }
 }
 

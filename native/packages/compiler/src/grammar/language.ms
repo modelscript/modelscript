@@ -60,9 +60,9 @@ class StringList {
 function addUniqueStr(list: StringList, ptr: usize, len: i32): void {
   let cur = list.head;
   while (cur != 0) {
-    let item = cur as StringItem;
+    unsafe { let item = cur as StringItem;
     if (symStrEq(item.ptr, item.len, ptr, len)) return;
-    cur = item.next;
+    cur = item.next; }
   }
   let idx = list.count;
   list.count = idx + 1;
@@ -100,11 +100,11 @@ export function emitStage0Impl(
   let i = 0;
   let relSymPtr = symPtr + baseDelta;
   while (i < symCount) {
-    let hdr = (relSymPtr + ((i * sizeof(SymbolicBlockHeader)) as usize)) as SymbolicBlockHeader;
+    unsafe { let hdr = (relSymPtr + ((i * sizeof(SymbolicBlockHeader)) as usize)) as SymbolicBlockHeader;
     if (symLitEq(reloc(hdr.blkPtr, baseDelta), hdr.blkLen, "rules")) {
       rulesFirstExpr = hdr.firstExpr;
       break;
-    }
+    } }
     i += 1;
   }
   if (rulesFirstExpr == 0) return -1;
@@ -147,7 +147,7 @@ export function emitStage0Impl(
   b.writeString("export function classifyGeneratedKeyword(ptr: usize, len: i32): i32 {\n");
   let kCur = kwList.head;
   while (kCur != 0) {
-    let ki = kCur as StringItem;
+    unsafe { let ki = kCur as StringItem;
     let tkName = kwTokenName(ki.ptr, ki.len);
     b.writeString("  if (len == ");
     b.writeDecimalI32(ki.len);
@@ -165,7 +165,7 @@ export function emitStage0Impl(
     b.writeString("; // ");
     b.writeBytes(ki.ptr as u8*, ki.len);
     b.writeString("\n");
-    kCur = ki.next;
+    kCur = ki.next; }
   }
   b.writeString("  return TK_IDENT;\n");
   b.writeString("}\n");

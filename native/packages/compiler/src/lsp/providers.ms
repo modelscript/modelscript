@@ -21,7 +21,7 @@ import {
   unwrapNullable,
 } from "../ir/types";
 import { CheckContext } from "../ir/symbols";
-import { CstArena, CstNode } from "../parse/cst";
+import { CstArena, CstNode, cstNodeKind } from "../parse/cst";
 import {
   LEX_EOF,
   LEX_IDENT,
@@ -132,11 +132,11 @@ function lspPrefixMatches(cand: String, prefix: String): bool {
   if (prefix.len <= 0) return true;
   if (cand.len < prefix.len) return false;
   for (let i: isize = 0; i < prefix.len; i += 1) {
-    let a = cand.data[i] as i32;
+    unsafe { let a = cand.data[i] as i32;
     let b = prefix.data[i] as i32;
     if (a >= 65 && a <= 90) a += 32;
     if (b >= 65 && b <= 90) b += 32;
-    if (a != b) return false;
+    if (a != b) return false; }
   }
   return true;
 }
@@ -148,14 +148,14 @@ function lspContainsCaseInsensitive(hay: String, needle: String): bool {
   for (let s: isize = 0; s <= maxStart; s += 1) {
     let ok = true;
     for (let k: isize = 0; k < needle.len; k += 1) {
-      let a = hay.data[s + k] as i32;
+      unsafe { let a = hay.data[s + k] as i32;
       let b = needle.data[k] as i32;
       if (a >= 65 && a <= 90) a += 32;
       if (b >= 65 && b <= 90) b += 32;
       if (a != b) {
         ok = false;
         break;
-      }
+      } }
     }
     if (ok) return true;
   }
@@ -174,13 +174,13 @@ class StrSeenNode {
 }
 
 function lspMarkSeen(headPtr: usize*, text: String): bool {
-  let cur = (headPtr[0]) as StrSeenNode?;
+  unsafe { let cur = (headPtr[0]) as StrSeenNode?;
   while (cur != null) {
     if (cur.text.equals(text)) return false;
     cur = cur.next;
   }
   let n = new StrSeenNode(text, (headPtr[0]) as StrSeenNode?);
-  headPtr[0] = n as usize;
+  headPtr[0] = n as usize; }
   return true;
 }
 
@@ -244,7 +244,7 @@ function lspFindFnAcrossWorkspace(doc: LspDoc, name: String, outCtx: usize*): As
   if (local != null) {
     let f = lspFindDeclByNameInProg(local, name, NodeKind.Fn);
     if (f != null) {
-      outCtx[0] = (lspActiveCheckCtx(doc)) as usize;
+      unsafe { outCtx[0] = (lspActiveCheckCtx(doc)) as usize; }
       return f;
     }
   }
@@ -256,7 +256,7 @@ function lspFindFnAcrossWorkspace(doc: LspDoc, name: String, outCtx: usize*): As
       if (p != null) {
         let f = lspFindDeclByNameInProg(p, name, NodeKind.Fn);
         if (f != null) {
-          outCtx[0] = (lspActiveCheckCtx(d)) as usize;
+          unsafe { outCtx[0] = (lspActiveCheckCtx(d)) as usize; }
           return f;
         }
       }
@@ -297,10 +297,10 @@ function lspInferExprTypeName(prog: AstNode?, ctx: CheckContext?, expr: AstNode?
       if (ctx != null) {
         let fPtr = ctx.findFunction(callee.data as usize, callee.len as i32);
         if (fPtr != 0) {
-          let fi = fPtr as FunctionInfo;
+          unsafe { let fi = fPtr as FunctionInfo;
           let tb = new ByteBuffer(32);
           lspWriteTypeName(tb, ctx, fi.retType);
-          return tb.toView();
+          return tb.toView(); }
         }
       }
     }
@@ -330,10 +330,10 @@ function lspResolveReceiverTypeName(doc: LspDoc, recv: String, line0: i32): Stri
           if (isStructId(ty)) {
             let stPtr = ctx.findStructById(ty - TY_STRUCT_BASE);
             if (stPtr != 0) {
-              let st = stPtr as StructInfo;
+              unsafe { let st = stPtr as StructInfo;
               if (st.namePtr != 0 && st.nameLen > 0) {
                 return String.new(st.namePtr, st.nameLen as isize);
-              }
+              } }
             }
           }
           if (isNewtypeId(ty)) {
@@ -370,7 +370,7 @@ function lspResolveReceiverTypeName(doc: LspDoc, recv: String, line0: i32): Stri
     // 4. Fallback lexical scan of `let <recv>[: Type] = Type { ... }` in raw text (helps mid-edit!)
     let srcPtr = doc.textPtr;
     let srcLen = doc.textLen;
-    let data = srcPtr as u8*;
+    unsafe { let data = srcPtr as u8*;
     let p = 0;
     while (p < srcLen) {
       while (p < srcLen && !lspIsIdentStartChar(data[p] as i32)) p += 1;
@@ -406,7 +406,7 @@ function lspResolveReceiverTypeName(doc: LspDoc, recv: String, line0: i32): Stri
           }
         }
       }
-    }
+    } }
   }
   return String.new(0, 0);
 }
@@ -416,8 +416,8 @@ function lspResolveReceiverTypeName(doc: LspDoc, recv: String, line0: i32): Stri
 // ---------------------------------------------------------------------------
 
 function lspWriteCompletionItem(b: ByteBuffer, firstPtr: i32*, label: String, kind: i32, detail: String): void {
-  if (firstPtr[0] == 0) b.writeByte(44); // ','
-  firstPtr[0] = 0;
+  unsafe { if (firstPtr[0] == 0) b.writeByte(44); // ','
+  firstPtr[0] = 0; }
   b.writeString("{\"label\":" as u8*);
   lspWriteJsonString(b, label);
   b.writeString(",\"kind\":" as u8*);
@@ -443,7 +443,7 @@ function lspCollectStructMembers(
   if (ctx != null) {
     let stPtr = ctx.findStruct(typeName.data as usize, typeName.len as i32);
     if (stPtr != 0) {
-      let st = stPtr as StructInfo;
+      unsafe { let st = stPtr as StructInfo;
       let fp = st.firstField;
       while (fp != 0) {
         let fi = fp as FieldInfo;
@@ -465,7 +465,7 @@ function lspCollectStructMembers(
             lspCollectStructMembers(doc, String.new(bst.namePtr, bst.nameLen as isize), prefix, b, firstPtr, seenHeadPtr, depth + 1);
           }
         }
-      }
+      } }
     }
   }
 
@@ -572,7 +572,7 @@ function lspSymKindToCompKind(sk: i32): i32 {
 export function lspHandleCompletion(doc: LspDoc?, line0: i32, col0: i32): String {
   if (doc == null || doc.textPtr == 0) return "{\"isIncomplete\":false,\"items\":[]}";
   let cursor = lspLineCol0ToByte(doc.textPtr, doc.textLen, line0, col0);
-  let data = doc.textPtr as u8*;
+  unsafe { let data = doc.textPtr as u8*;
   let lineStart = cursor;
   while (lineStart > 0 && (data[lineStart - 1] as i32) != 10) lineStart -= 1;
 
@@ -702,7 +702,7 @@ export function lspHandleCompletion(doc: LspDoc?, line0: i32, col0: i32): String
   }
 
   b.writeString("]}" as u8*);
-  return b.toView();
+  return b.toView(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -712,7 +712,7 @@ export function lspHandleCompletion(doc: LspDoc?, line0: i32, col0: i32): String
 export function lspHandleSignatureHelp(doc: LspDoc?, line0: i32, col0: i32): String {
   if (doc == null || doc.textPtr == 0) return "null";
   let cursor = lspLineCol0ToByte(doc.textPtr, doc.textLen, line0, col0);
-  let data = doc.textPtr as u8*;
+  unsafe { let data = doc.textPtr as u8*;
 
   // Walk backwards to locate the enclosing unclosed '(' and count top-level commas.
   let depth = 0;
@@ -853,7 +853,7 @@ export function lspHandleSignatureHelp(doc: LspDoc?, line0: i32, col0: i32): Str
   res.writeString("}],\"activeSignature\":0,\"activeParameter\":" as u8*);
   res.writeDecimalI32(activeParam);
   res.writeByte(125);
-  return res.toView();
+  return res.toView(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -863,9 +863,9 @@ export function lspHandleSignatureHelp(doc: LspDoc?, line0: i32, col0: i32): Str
 function lspIsDefOrWritePos(data: u8*, n: i32, s: i32, e: i32): bool {
   // Check if preceded by `let`, `const`, `function`, `struct`, `class`, `enum`, `interface`
   let k = s;
-  while (k > 0 && ((data[k - 1] as i32) == 32 || (data[k - 1] as i32) == 9)) k -= 1;
+  unsafe { while (k > 0 && ((data[k - 1] as i32) == 32 || (data[k - 1] as i32) == 9)) k -= 1; }
   let ke = k;
-  while (k > 0 && lspIsIdentChar(data[k - 1] as i32)) k -= 1;
+  unsafe { while (k > 0 && lspIsIdentChar(data[k - 1] as i32)) k -= 1; }
   if (ke > k) {
     let prev = String.new((data as usize) + (k as usize), (ke - k) as isize);
     if (prev.equals("let") || prev.equals("const") || prev.equals("function") || prev.equals("struct") || prev.equals("class") || prev.equals("enum")) {
@@ -874,10 +874,10 @@ function lspIsDefOrWritePos(data: u8*, n: i32, s: i32, e: i32): bool {
   }
   // Check if followed by `=` (not `==`)
   let a = e;
-  while (a < n && ((data[a] as i32) == 32 || (data[a] as i32) == 9)) a += 1;
+  unsafe { while (a < n && ((data[a] as i32) == 32 || (data[a] as i32) == 9)) a += 1;
   if (a < n && (data[a] as i32) == 61) {
     if (a + 1 >= n || (data[a + 1] as i32) != 61) return true;
-  }
+  } }
   return false;
 }
 
@@ -894,7 +894,7 @@ function lspScanIdentOccurrencesInDoc(
   firstPtr: i32*
 ): void {
   if (doc.textPtr == 0 || doc.textLen <= 0 || word.len <= 0) return;
-  let data = doc.textPtr as u8*;
+  unsafe { let data = doc.textPtr as u8*;
   let n = doc.textLen;
   let line = 0;
   let col = 0;
@@ -980,7 +980,7 @@ function lspScanIdentOccurrencesInDoc(
     }
     i += 1;
     col += 1;
-  }
+  } }
 }
 
 // ---------------------------------------------------------------------------
@@ -993,7 +993,7 @@ export function lspHandleReferences(doc: LspDoc?, line0: i32, col0: i32, include
   if (word.len <= 0 || lspIsKeyword(word)) return "[]";
 
   let b = new ByteBuffer(256);
-  let firstBuf = alloc(4) as i32*;
+  unsafe { let firstBuf = alloc(4) as i32*;
   firstBuf[0] = 1;
   b.writeByte(91); // '['
 
@@ -1022,7 +1022,7 @@ export function lspHandleReferences(doc: LspDoc?, line0: i32, col0: i32, include
       lspScanIdentOccurrencesInDoc(cur, word, 0, -1, false, 0, "", b, firstBuf);
       cur = cur.next;
     }
-  }
+  } }
 
   b.writeByte(93); // ']'
   return b.toView();
@@ -1038,7 +1038,7 @@ export function lspHandleDocumentHighlight(doc: LspDoc?, line0: i32, col0: i32):
   if (word.len <= 0 || lspIsKeyword(word)) return "[]";
 
   let b = new ByteBuffer(256);
-  let firstBuf = alloc(4) as i32*;
+  unsafe { let firstBuf = alloc(4) as i32*;
   firstBuf[0] = 1;
   b.writeByte(91);
 
@@ -1053,7 +1053,7 @@ export function lspHandleDocumentHighlight(doc: LspDoc?, line0: i32, col0: i32):
       endLine0 = (el - 1) if el >= encFn.line else -1;
     }
   }
-  lspScanIdentOccurrencesInDoc(doc, word, startLine0, endLine0, true, 1, "", b, firstBuf);
+  lspScanIdentOccurrencesInDoc(doc, word, startLine0, endLine0, true, 1, "", b, firstBuf); }
   b.writeByte(93);
   return b.toView();
 }
@@ -1064,7 +1064,7 @@ export function lspHandleDocumentHighlight(doc: LspDoc?, line0: i32, col0: i32):
 
 export function lspHandlePrepareRename(doc: LspDoc?, line0: i32, col0: i32): String {
   if (doc == null) return "null";
-  let bounds = alloc(8) as i32*;
+  unsafe { let bounds = alloc(8) as i32*;
   let word = lspDocExtractWordRangeAt(doc, line0, col0, bounds, (bounds as usize + 4) as i32*);
   if (word.len <= 0 || lspIsKeyword(word)) return "null";
   let b = new ByteBuffer(128);
@@ -1073,14 +1073,14 @@ export function lspHandlePrepareRename(doc: LspDoc?, line0: i32, col0: i32): Str
   b.writeString(",\"placeholder\":" as u8*);
   lspWriteJsonString(b, word);
   b.writeByte(125);
-  return b.toView();
+  return b.toView(); }
 }
 
 export function lspIsValidIdentifier(name: String): bool {
   if (name.len <= 0) return false;
-  if (!lspIsIdentStartChar(name.data[0] as i32)) return false;
+  unsafe { if (!lspIsIdentStartChar(name.data[0] as i32)) return false; }
   for (let i: isize = 1; i < name.len; i += 1) {
-    if (!lspIsIdentChar(name.data[i] as i32)) return false;
+    unsafe { if (!lspIsIdentChar(name.data[i] as i32)) return false; }
   }
   return !lspIsKeyword(name);
 }
@@ -1107,7 +1107,7 @@ export function lspHandleRename(doc: LspDoc?, line0: i32, col0: i32, newName: St
     }
   }
 
-  let firstEditBuf = alloc(4) as i32*;
+  unsafe { let firstEditBuf = alloc(4) as i32*;
   if (isLocal) {
     let edits = new ByteBuffer(128);
     firstEditBuf[0] = 1;
@@ -1135,7 +1135,7 @@ export function lspHandleRename(doc: LspDoc?, line0: i32, col0: i32, newName: St
       }
       cur = cur.next;
     }
-  }
+  } }
 
   b.writeString("}}" as u8*);
   return b.toView();
@@ -1167,8 +1167,8 @@ function lspEmitInlayHintsStmt(
         tyStr = lspInferExprTypeName(prog, ctx, stmt.left);
       }
       if (tyStr.len > 0 && !tyStr.equals("unknown") && !tyStr.equals("<error>")) {
-        if (firstPtr[0] == 0) b.writeByte(44);
-        firstPtr[0] = 0;
+        unsafe { if (firstPtr[0] == 0) b.writeByte(44);
+        firstPtr[0] = 0; }
         let lbl = new ByteBuffer(tyStr.len + 4);
         lbl.writeString(": " as u8*);
         lbl.writeView(tyStr);
@@ -1220,7 +1220,7 @@ export function lspHandleInlayHints(doc: LspDoc?, startLine0: i32, endLine0: i32
   if (prog == null) return "[]";
   let ctx = lspActiveCheckCtx(doc);
   let b = new ByteBuffer(256);
-  let firstBuf = alloc(4) as i32*;
+  unsafe { let firstBuf = alloc(4) as i32*;
   firstBuf[0] = 1;
   b.writeByte(91);
 
@@ -1232,7 +1232,7 @@ export function lspHandleInlayHints(doc: LspDoc?, startLine0: i32, endLine0: i32
       lspEmitInlayHintsStmt(cur.right, prog, ctx, s1, e1, b, firstBuf);
     }
     cur = cur.next;
-  }
+  } }
   b.writeByte(93);
   return b.toView();
 }
@@ -1289,22 +1289,22 @@ function lspEmitSemanticTok(
   tokMod: i32
 ): void {
   if (len <= 0) return;
-  let dLine = line - prevLinePtr[0];
+  unsafe { let dLine = line - prevLinePtr[0];
   let dCol = col if dLine > 0 else (col - prevColPtr[0]);
   if (dLine < 0 || dCol < 0) return;
   if (firstPtr[0] == 0) b.writeByte(44);
   firstPtr[0] = 0;
   b.writeDecimalI32(dLine);
   b.writeByte(44);
-  b.writeDecimalI32(dCol);
+  b.writeDecimalI32(dCol); }
   b.writeByte(44);
   b.writeDecimalI32(len);
   b.writeByte(44);
   b.writeDecimalI32(tokType);
   b.writeByte(44);
   b.writeDecimalI32(tokMod);
-  prevLinePtr[0] = line;
-  prevColPtr[0] = col;
+  unsafe { prevLinePtr[0] = line;
+  prevColPtr[0] = col; }
 }
 
 function lspAdvanceLineCol(
@@ -1314,7 +1314,7 @@ function lspAdvanceLineCol(
   linePtr: i32*,
   colPtr: i32*
 ): void {
-  let pos = posPtr[0];
+  unsafe { let pos = posPtr[0];
   let line = linePtr[0];
   let col = colPtr[0];
   while (pos < target) {
@@ -1328,7 +1328,7 @@ function lspAdvanceLineCol(
   }
   posPtr[0] = pos;
   linePtr[0] = line;
-  colPtr[0] = col;
+  colPtr[0] = col; }
 }
 
 function lspEmitSpanSemanticToks(
@@ -1347,7 +1347,7 @@ function lspEmitSpanSemanticToks(
   if (end <= start || semKind < 0) return;
   lspAdvanceLineCol(data, start, curPosPtr, curLinePtr, curColPtr);
   let segStart = start;
-  let line = curLinePtr[0];
+  unsafe { let line = curLinePtr[0];
   let col = curColPtr[0];
   let p = start;
   while (p < end) {
@@ -1369,14 +1369,14 @@ function lspEmitSpanSemanticToks(
   let endCol = col + (p - segStart);
   curPosPtr[0] = end;
   curLinePtr[0] = line;
-  curColPtr[0] = endCol;
+  curColPtr[0] = endCol; }
 }
 
 export function lspHandleSemanticTokensFull(doc: LspDoc?): String {
   if (doc == null || doc.textPtr == 0 || doc.textLen <= 0) return "{\"data\":[]}";
   let lex = aotGlrAuxLexer();
   if (lex == null) return "{\"data\":[]}";
-  let data = doc.textPtr as u8*;
+  unsafe { let data = doc.textPtr as u8*;
   let n = doc.textLen;
 
   lex.resetForSource(doc.textPtr, n);
@@ -1463,7 +1463,7 @@ export function lspHandleSemanticTokensFull(doc: LspDoc?): String {
   }
   lex.setRecordTrivia(false);
   b.writeString("]}" as u8*);
-  return b.toView();
+  return b.toView(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -1495,7 +1495,7 @@ function invokeLspExtraCodeActionHook(
 
 function lspGetLineBounds(doc: LspDoc, line0: i32, outStart: i32*, outEnd: i32*): bool {
   if (doc.textPtr == 0 || doc.textLen <= 0 || line0 < 0) return false;
-  let data = doc.textPtr as u8*;
+  unsafe { let data = doc.textPtr as u8*;
   let n = doc.textLen;
   let curLine = 0;
   let i = 0;
@@ -1508,7 +1508,7 @@ function lspGetLineBounds(doc: LspDoc, line0: i32, outStart: i32*, outEnd: i32*)
   while (le < n && (data[le] as i32) != 10) le += 1;
   if (le > i && (data[le - 1] as i32) == 13) le -= 1;
   outStart[0] = i;
-  outEnd[0] = le;
+  outEnd[0] = le; }
   return true;
 }
 
@@ -1522,7 +1522,7 @@ function lspFindExportedSymbolInOtherDoc(doc: LspDoc, name: String, outDoc: usiz
       let sym = lspActiveSymbols(cur);
       while (sym != null) {
         if (sym.name.equals(name) && sym.declNode != null && sym.declNode.isExport()) {
-          outDoc[0] = cur as usize;
+          unsafe { outDoc[0] = cur as usize; }
           return sym;
         }
         sym = sym.next;
@@ -1537,7 +1537,7 @@ function lspFindExportedSymbolInOtherDoc(doc: LspDoc, name: String, outDoc: usiz
       let sym = lspActiveSymbols(cur);
       while (sym != null) {
         if (sym.name.equals(name) && sym.line > 0) {
-          outDoc[0] = cur as usize;
+          unsafe { outDoc[0] = cur as usize; }
           return sym;
         }
         sym = sym.next;
@@ -1551,11 +1551,11 @@ function lspFindExportedSymbolInOtherDoc(doc: LspDoc, name: String, outDoc: usiz
 function lspExtractSingleQuotedName(msg: String): String {
   let first = -1;
   for (let i: isize = 0; i < msg.len; i += 1) {
-    let ch = msg.data[i] as i32;
+    unsafe { let ch = msg.data[i] as i32;
     if (ch == 39) { // '\''
       if (first < 0) first = i as i32;
       else if ((i as i32) > first + 1) return msg.slice((first + 1) as isize, i);
-    }
+    } }
   }
   return String.new(0, 0);
 }
@@ -1571,8 +1571,8 @@ function lspWriteQuickFixAction(
   ec: i32,
   newText: String
 ): void {
-  if (firstPtr[0] == 0) b.writeByte(44);
-  firstPtr[0] = 0;
+  unsafe { if (firstPtr[0] == 0) b.writeByte(44);
+  firstPtr[0] = 0; }
   b.writeString("{\"title\":" as u8*);
   lspWriteJsonString(b, title);
   b.writeString(",\"kind\":\"quickfix\",\"edit\":{\"changes\":{" as u8*);
@@ -1587,7 +1587,7 @@ function lspWriteQuickFixAction(
 export function lspHandleCodeAction(doc: LspDoc?, reqStartLine0: i32, reqEndLine0: i32): String {
   if (doc == null) return "[]";
   let b = new ByteBuffer(256);
-  let firstBuf = alloc(4) as i32*;
+  unsafe { let firstBuf = alloc(4) as i32*;
   firstBuf[0] = 1;
   b.writeByte(91);
 
@@ -1788,7 +1788,7 @@ export function lspHandleCodeAction(doc: LspDoc?, reqStartLine0: i32, reqEndLine
       line += 1;
       i += 1;
     }
-  }
+  } }
 
   b.writeByte(93);
   return b.toView();
@@ -1800,8 +1800,8 @@ export function lspHandleCodeAction(doc: LspDoc?, reqStartLine0: i32, reqEndLine
 
 function lspEmitFoldingRange(b: ByteBuffer, firstPtr: i32*, startLine: i32, endLine: i32, kind: String): void {
   if (endLine <= startLine) return;
-  if (firstPtr[0] == 0) b.writeByte(44);
-  firstPtr[0] = 0;
+  unsafe { if (firstPtr[0] == 0) b.writeByte(44);
+  firstPtr[0] = 0; }
   b.writeString("{\"startLine\":" as u8*);
   b.writeDecimalI32(startLine);
   b.writeString(",\"endLine\":" as u8*);
@@ -1816,6 +1816,7 @@ function lspEmitFoldingRange(b: ByteBuffer, firstPtr: i32*, startLine: i32, endL
 function lspWalkCstFoldRanges(
   arena: CstArena,
   nodeId: i32,
+  prevEnd: i32,
   textPtr: usize,
   textLen: i32,
   depth: i32,
@@ -1827,11 +1828,14 @@ function lspWalkCstFoldRanges(
   firstPtr: i32*
 ): void {
   if ((arena as usize) == 0 || nodeId < 0 || nodeId >= arena.nodeCount || depth > 128) return;
-  let n = arena.nodePtr(nodeId) as CstNode;
-  if (n.kind > 0 && aotGlrIsFoldableRule(n.kind) && n.start >= 0 && n.end > n.start) {
-    lspByteToLineCol0(textPtr, textLen, n.start, lcBuf, (lcBuf as usize + 4) as i32*);
+  unsafe { let n = arena.nodePtr(nodeId) as CstNode;
+  let nKind = cstNodeKind(n);
+  let ns = (prevEnd + n.padLen) if n.byteLen >= 0 else -1;
+  let ne = (ns + n.byteLen) if n.byteLen >= 0 else -1;
+  if (nKind > 0 && aotGlrIsFoldableRule(nKind) && ns >= 0 && ne > ns) {
+    lspByteToLineCol0(textPtr, textLen, ns, lcBuf, (lcBuf as usize + 4) as i32*);
     let sLine = lcBuf[0];
-    lspByteToLineCol0(textPtr, textLen, n.end, lcBuf, (lcBuf as usize + 4) as i32*);
+    lspByteToLineCol0(textPtr, textLen, ne, lcBuf, (lcBuf as usize + 4) as i32*);
     let eLine = lcBuf[0];
     if (eLine > sLine) {
       let dup = false;
@@ -1848,16 +1852,19 @@ function lspWalkCstFoldRanges(
     }
   }
   let ch = n.firstChild;
+  let cur = ns if ns >= 0 else 0;
   while (ch >= 0 && ch < arena.nodeCount) {
-    lspWalkCstFoldRanges(arena, ch, textPtr, textLen, depth + 1, lcBuf, seenStarts, seenEnds, seenCntPtr, b, firstPtr);
-    ch = (arena.nodePtr(ch) as CstNode).nextSibling;
-  }
+    let cn = arena.nodePtr(ch) as CstNode;
+    lspWalkCstFoldRanges(arena, ch, cur, textPtr, textLen, depth + 1, lcBuf, seenStarts, seenEnds, seenCntPtr, b, firstPtr);
+    if (cn.byteLen >= 0) cur = cur + cn.padLen + cn.byteLen;
+    ch = cn.nextSibling;
+  } }
 }
 
 export function lspHandleFoldingRange(doc: LspDoc?): String {
   if (doc == null || doc.textPtr == 0 || doc.textLen <= 0) return "[]";
   let b = new ByteBuffer(256);
-  let firstBuf = alloc(4) as i32*;
+  unsafe { let firstBuf = alloc(4) as i32*;
   firstBuf[0] = 1;
   let lcBuf = alloc(8) as i32*;
   let seenStarts = alloc(256 * 4) as i32*;
@@ -1868,7 +1875,7 @@ export function lspHandleFoldingRange(doc: LspDoc?): String {
 
   // 1. Metadata-driven CST `@foldable` region ranges from TBLB v2 LSPT section.
   if ((doc.cstArena as usize) != 0 && doc.cstRootId >= 0) {
-    lspWalkCstFoldRanges(doc.cstArena, doc.cstRootId, doc.textPtr, doc.textLen, 0, lcBuf, seenStarts, seenEnds, seenCntPtr, b, firstBuf);
+    lspWalkCstFoldRanges(doc.cstArena, doc.cstRootId, 0, doc.textPtr, doc.textLen, 0, lcBuf, seenStarts, seenEnds, seenCntPtr, b, firstBuf);
   }
 
   // 2. Comment folding ranges from DslLexer trivia stream.
@@ -1905,7 +1912,7 @@ export function lspHandleFoldingRange(doc: LspDoc?): String {
     }
     if (runEnd > runStart) lspEmitFoldingRange(b, firstBuf, runStart, runEnd, "comment");
     lex.setRecordTrivia(false);
-  }
+  } }
 
   b.writeByte(93);
   return b.toView();
@@ -1919,7 +1926,7 @@ export function lspHandleWorkspaceSymbol(query: String): String {
   let w = lspGetWorkspace();
   let b = new ByteBuffer(256);
   let first = true;
-  let seenBuf = alloc(sizeof(usize) as usize) as usize*;
+  unsafe { let seenBuf = alloc(sizeof(usize) as usize) as usize*;
   seenBuf[0] = 0;
 
   b.writeByte(91);
@@ -1976,7 +1983,7 @@ export function lspHandleWorkspaceSymbol(query: String): String {
     b.writeString(",\"range\":" as u8*);
     lspWriteRange0Json(b, 0, 0, 0, wsSym.nameLen);
     b.writeString("}}" as u8*);
-  }
+  } }
 
   b.writeByte(93);
   return b.toView();
@@ -1990,7 +1997,7 @@ function lspCountLineBraces(line: String, inBlockCommentPtr: i32*, outLeadingClo
   let leadClose = 0;
   let sawCode = false;
   let net = 0;
-  let inBlock = inBlockCommentPtr[0] != 0;
+  unsafe { let inBlock = inBlockCommentPtr[0] != 0;
   let i: isize = 0;
   let n = line.len;
 
@@ -2039,13 +2046,13 @@ function lspCountLineBraces(line: String, inBlockCommentPtr: i32*, outLeadingClo
   }
   inBlockCommentPtr[0] = 1 if inBlock else 0;
   outLeadingClose[0] = leadClose;
-  outNetDelta[0] = net;
+  outNetDelta[0] = net; }
 }
 
 export function lspHandleFormatting(doc: LspDoc?, tabSize: i32, insertSpaces: bool): String {
   if (doc == null || doc.textPtr == 0 || doc.textLen <= 0) return "[]";
   let indentUnit = tabSize if (tabSize > 0 && tabSize <= 8) else 2;
-  let data = doc.textPtr as u8*;
+  unsafe { let data = doc.textPtr as u8*;
   let n = doc.textLen;
   let out = new ByteBuffer(n + 128);
 
@@ -2120,7 +2127,7 @@ export function lspHandleFormatting(doc: LspDoc?, tabSize: i32, insertSpaces: bo
   res.writeString(",\"newText\":" as u8*);
   lspWriteJsonString(res, formatted);
   res.writeString("}]" as u8*);
-  return res.toView();
+  return res.toView(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -2130,7 +2137,7 @@ export function lspHandleFormatting(doc: LspDoc?, tabSize: i32, insertSpaces: bo
 function lspStripTypeDecorators(raw: String): String {
   let s = raw;
   while (s.len > 0) {
-    let last = s.data[s.len - 1] as i32;
+    unsafe { let last = s.data[s.len - 1] as i32;
     if (last == 63 || last == 42 || last == 32 || last == 9) { // '?', '*', ws
       s = s.slice(0, s.len - 1);
     } else if (last == 93) { // ']' strip array suffix
@@ -2140,7 +2147,7 @@ function lspStripTypeDecorators(raw: String): String {
       else break;
     } else {
       break;
-    }
+    } }
   }
   return s;
 }
@@ -2165,7 +2172,7 @@ function lspFindTypeDeclAndDocAcrossWorkspace(
         cur.nameLen > 0 &&
         cur.hasName(clean)
       ) {
-        outDoc[0] = doc as usize;
+        unsafe { outDoc[0] = doc as usize; }
         return cur;
       }
       cur = cur.next;
@@ -2188,7 +2195,7 @@ function lspFindTypeDeclAndDocAcrossWorkspace(
             cur.nameLen > 0 &&
             cur.hasName(clean)
           ) {
-            outDoc[0] = d as usize;
+            unsafe { outDoc[0] = d as usize; }
             return cur;
           }
           cur = cur.next;
@@ -2201,7 +2208,7 @@ function lspFindTypeDeclAndDocAcrossWorkspace(
 }
 
 function lspFindMemberTypeName(doc: LspDoc, recvType: String, memberName: String): String {
-  let outDoc = alloc(sizeof(usize) as usize) as usize*;
+  unsafe { let outDoc = alloc(sizeof(usize) as usize) as usize*;
   outDoc[0] = 0;
   let tDecl = lspFindTypeDeclAndDocAcrossWorkspace(doc, recvType, outDoc);
   if (tDecl == null) return String.new(0, 0);
@@ -2223,13 +2230,13 @@ function lspFindMemberTypeName(doc: LspDoc, recvType: String, memberName: String
   }
   if (tDecl.right != null && tDecl.right.nameLen > 0) {
     return lspFindMemberTypeName(targetDoc, tDecl.right.nameView(), memberName);
-  }
+  } }
   return String.new(0, 0);
 }
 
 export function lspHandleTypeDefinition(doc: LspDoc?, line0: i32, col0: i32): String {
   if (doc == null) return "null";
-  let bounds = alloc(8) as i32*;
+  unsafe { let bounds = alloc(8) as i32*;
   let word = lspDocExtractWordRangeAt(doc, line0, col0, bounds, (bounds as usize + 4) as i32*);
   if (word.len <= 0 || lspIsKeyword(word)) return "null";
 
@@ -2298,7 +2305,7 @@ export function lspHandleTypeDefinition(doc: LspDoc?, line0: i32, col0: i32): St
   res.writeString(",\"range\":" as u8*);
   lspWriteRangeJson(res, decl.line, decl.col, decl.getEndLine(), decl.getEndCol(), decl.nameLen);
   res.writeByte(125);
-  return res.toView();
+  return res.toView(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -2335,8 +2342,8 @@ function lspEmitLocationEntry(
   endCol1: i32,
   nameLen: i32
 ): void {
-  if (firstPtr[0] == 0) b.writeByte(44);
-  firstPtr[0] = 0;
+  unsafe { if (firstPtr[0] == 0) b.writeByte(44);
+  firstPtr[0] = 0; }
   b.writeString("{\"uri\":" as u8*);
   lspWriteJsonString(b, uri);
   b.writeString(",\"range\":" as u8*);
@@ -2348,13 +2355,13 @@ function lspFnNameMatchesClassMethod(fnName: String, clsName: String, methodName
   let expectedLen = clsName.len + 1 + methodName.len;
   if (fnName.len != expectedLen) return false;
   if (clsName.len <= 0 || methodName.len <= 0) return false;
-  if ((fnName.data[clsName.len] as i32) != 95) return false;
+  unsafe { if ((fnName.data[clsName.len] as i32) != 95) return false; }
   for (let i: isize = 0; i < clsName.len; i += 1) {
-    if (fnName.data[i] != clsName.data[i]) return false;
+    unsafe { if (fnName.data[i] != clsName.data[i]) return false; }
   }
   let baseOff = clsName.len + 1;
   for (let j: isize = 0; j < methodName.len; j += 1) {
-    if (fnName.data[baseOff + j] != methodName.data[j]) return false;
+    unsafe { if (fnName.data[baseOff + j] != methodName.data[j]) return false; }
   }
   return true;
 }
@@ -2454,7 +2461,7 @@ export function lspHandleImplementation(doc: LspDoc?, line0: i32, col0: i32): St
   if (word.len <= 0 || lspIsKeyword(word)) return "[]";
 
   let b = new ByteBuffer(256);
-  let firstBuf = alloc(4) as i32*;
+  unsafe { let firstBuf = alloc(4) as i32*;
   firstBuf[0] = 1;
   let seenBuf = alloc(sizeof(usize) as usize) as usize*;
   seenBuf[0] = 0;
@@ -2510,7 +2517,7 @@ export function lspHandleImplementation(doc: LspDoc?, line0: i32, col0: i32): St
 
   if (baseName.len > 0) {
     lspCollectImplementors(baseName, methodName, b, firstBuf, seenBuf, 0);
-  }
+  } }
 
   b.writeByte(93);
   return b.toView();
@@ -2560,16 +2567,16 @@ function lspFindCallableAndDoc(
       let cur = p.firstChild;
       while (cur != null) {
         if ((cur.kind == NodeKind.Fn || cur.kind == NodeKind.MacroFn) && cur.nameLen > 0 && cur.hasName(name)) {
-          outDoc[0] = preferredDoc as usize;
-          outKind[0] = 12; // Function
+          unsafe { outDoc[0] = preferredDoc as usize;
+          outKind[0] = 12; } // Function
           return cur;
         }
         if (cur.kind == NodeKind.Class || cur.kind == NodeKind.Struct || cur.kind == NodeKind.Trait) {
           let m = cur.firstChild;
           while (m != null) {
             if (m.kind == NodeKind.Fn && m.nameLen > 0 && m.hasName(name)) {
-              outDoc[0] = preferredDoc as usize;
-              outKind[0] = 6; // Method
+              unsafe { outDoc[0] = preferredDoc as usize;
+              outKind[0] = 6; } // Method
               return m;
             }
             m = m.next;
@@ -2588,16 +2595,16 @@ function lspFindCallableAndDoc(
         let cur = p.firstChild;
         while (cur != null) {
           if ((cur.kind == NodeKind.Fn || cur.kind == NodeKind.MacroFn) && cur.nameLen > 0 && cur.hasName(name)) {
-            outDoc[0] = d as usize;
-            outKind[0] = 12;
+            unsafe { outDoc[0] = d as usize;
+            outKind[0] = 12; }
             return cur;
           }
           if (cur.kind == NodeKind.Class || cur.kind == NodeKind.Struct || cur.kind == NodeKind.Trait) {
             let m = cur.firstChild;
             while (m != null) {
               if (m.kind == NodeKind.Fn && m.nameLen > 0 && m.hasName(name)) {
-                outDoc[0] = d as usize;
-                outKind[0] = 6;
+                unsafe { outDoc[0] = d as usize;
+                outKind[0] = 6; }
                 return m;
               }
               m = m.next;
@@ -2616,7 +2623,7 @@ export function lspHandlePrepareCallHierarchy(doc: LspDoc?, line0: i32, col0: i3
   if (doc == null) return "null";
   let word = lspDocExtractWordAt(doc, line0, col0);
   if (word.len <= 0 || lspIsKeyword(word)) return "null";
-  let outDoc = alloc(sizeof(usize) as usize) as usize*;
+  unsafe { let outDoc = alloc(sizeof(usize) as usize) as usize*;
   outDoc[0] = 0;
   let outKind = alloc(4) as i32*;
   outKind[0] = 12;
@@ -2636,7 +2643,7 @@ export function lspHandlePrepareCallHierarchy(doc: LspDoc?, line0: i32, col0: i3
     fnNode.getEndCol()
   );
   b.writeByte(93);
-  return b.toView();
+  return b.toView(); }
 }
 
 function lspExtractCalleeName(callNode: AstNode): String {
@@ -2658,8 +2665,8 @@ function lspCollectCallRangesInNode(
   if (node.kind == NodeKind.Call) {
     let cname = lspExtractCalleeName(node);
     if (cname.len > 0 && cname.equals(targetName)) {
-      if (firstRangePtr[0] == 0) rangesBuf.writeByte(44);
-      firstRangePtr[0] = 0;
+      unsafe { if (firstRangePtr[0] == 0) rangesBuf.writeByte(44);
+      firstRangePtr[0] = 0; }
       let ln = node.line if node.line > 0 else 1;
       let cl = node.col if node.col > 0 else 1;
       if (node.left != null && node.left.line > 0) {
@@ -2689,8 +2696,8 @@ function lspCollectCalleeNamesInNode(
   if (node.kind == NodeKind.Call) {
     let cname = lspExtractCalleeName(node);
     if (cname.len > 0 && lspMarkSeen(seenHeadPtr, cname)) {
-      let item = new StrSeenNode(cname, (namesHeadPtr[0]) as StrSeenNode?);
-      namesHeadPtr[0] = item as usize;
+      unsafe { let item = new StrSeenNode(cname, (namesHeadPtr[0]) as StrSeenNode?);
+      namesHeadPtr[0] = item as usize; }
     }
   }
   lspCollectCalleeNamesInNode(node.left, seenHeadPtr, namesHeadPtr, depth + 1);
@@ -2713,12 +2720,12 @@ function lspCheckCallerForIncoming(
 ): void {
   if (callerFn.right == null || callerFn.nameLen <= 0) return;
   let rBuf = new ByteBuffer(128);
-  let frBuf = alloc(4) as i32*;
+  unsafe { let frBuf = alloc(4) as i32*;
   frBuf[0] = 1;
   lspCollectCallRangesInNode(callerFn.right, targetName, rBuf, frBuf, 0);
   if (frBuf[0] != 0) return;
   if (firstPtr[0] == 0) outBuf.writeByte(44);
-  firstPtr[0] = 0;
+  firstPtr[0] = 0; }
   outBuf.writeString("{\"from\":" as u8*);
   lspWriteCallHierarchyItem(
     outBuf,
@@ -2739,7 +2746,7 @@ export function lspHandleIncomingCalls(itemUri: String, itemName: String): Strin
   if (itemName.len <= 0) return "[]";
   let _u = itemUri;
   let b = new ByteBuffer(256);
-  let firstBuf = alloc(4) as i32*;
+  unsafe { let firstBuf = alloc(4) as i32*;
   firstBuf[0] = 1;
   b.writeByte(91);
 
@@ -2766,7 +2773,7 @@ export function lspHandleIncomingCalls(itemUri: String, itemName: String): Strin
       }
     }
     d = d.next;
-  }
+  } }
 
   b.writeByte(93);
   return b.toView();
@@ -2786,7 +2793,7 @@ export function lspHandleOutgoingCalls(itemUri: String, itemName: String): Strin
       cur = cur.next;
     }
   }
-  let outDoc = alloc(sizeof(usize) as usize) as usize*;
+  unsafe { let outDoc = alloc(sizeof(usize) as usize) as usize*;
   outDoc[0] = 0;
   let outKind = alloc(4) as i32*;
   outKind[0] = 12;
@@ -2841,5 +2848,5 @@ export function lspHandleOutgoingCalls(itemUri: String, itemName: String): Strin
   }
 
   b.writeByte(93);
-  return b.toView();
+  return b.toView(); }
 }

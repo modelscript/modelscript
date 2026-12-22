@@ -103,19 +103,19 @@ export struct TblbEmitStats {
 
 function findNonTermCstKind(gc: GlrCompiler, ptr: usize, len: i32): i32 {
   for (let i: i32 = 0; i < gc.symCount; i++) {
-    let s: GrammarSymbol = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+    unsafe { let s: GrammarSymbol = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
     if (s.isTerm == 0 && symStrEq(s.namePtr, s.nameLen, ptr, len)) {
       return 100 + i;
-    }
+    } }
   }
   return -1;
 }
 
 function findFieldIdByName(gc: GlrCompiler, ptr: usize, len: i32): i32 {
   for (let i: i32 = 0; i < gc.fieldCount; i++) {
-    let fPtr = (gc.fieldPtrs as usize*)[i * 2];
+    unsafe { let fPtr = (gc.fieldPtrs as usize*)[i * 2];
     let fLen = gc.fieldLens[i];
-    if (symStrEq(fPtr, fLen, ptr, len)) return i + 1;
+    if (symStrEq(fPtr, fLen, ptr, len)) return i + 1; }
   }
   return 0;
 }
@@ -160,7 +160,7 @@ function recordSemtEntry(
   flag: i32
 ): void {
   if (tokId <= 0 || tokId > 65535 || semKind < 0) return;
-  let cnt = countPtr[0];
+  unsafe { let cnt = countPtr[0];
   for (let i: i32 = 0; i < cnt; i++) {
     let tid = (((tokIds as usize) + (i as usize) * 4) as i32*)[0];
     if (tid == tokId) {
@@ -177,7 +177,7 @@ function recordSemtEntry(
   (((tokIds as usize) + (cnt as usize) * 4) as i32*)[0] = tokId;
   (((kinds as usize) + (cnt as usize) * 4) as i32*)[0] = semKind;
   (((flags as usize) + (cnt as usize) * 4) as i32*)[0] = flag;
-  countPtr[0] = cnt + 1;
+  countPtr[0] = cnt + 1; }
 }
 
 function collectSemtFromSymNode(
@@ -230,7 +230,7 @@ function buildSemtSection(
   out: ByteBuffer
 ): void {
   let cap: i32 = 512;
-  let tokIds = alloc((cap as usize) * 4) as i32*;
+  unsafe { let tokIds = alloc((cap as usize) * 4) as i32*;
   let kinds = alloc((cap as usize) * 4) as i32*;
   let flags = alloc((cap as usize) * 4) as i32*;
   let cntBox = alloc(4) as i32*;
@@ -274,7 +274,7 @@ function buildSemtSection(
     out.writeByte((tid >> 8) & 255);
     out.writeByte(sk & 255);
     out.writeByte(fl & 255);
-  }
+  } }
 }
 
 function buildRecvSection(
@@ -292,7 +292,7 @@ function buildRecvSection(
   let eofMaxCompletions: i32 = 4;
 
   let maxPairs: i32 = 32;
-  let pairOpen = alloc((maxPairs as usize) * 4) as i32*;
+  unsafe { let pairOpen = alloc((maxPairs as usize) * 4) as i32*;
   let pairClose = alloc((maxPairs as usize) * 4) as i32*;
   let pairCost = alloc((maxPairs as usize) * 4) as i32*;
   let pairPen = alloc((maxPairs as usize) * 4) as i32*;
@@ -444,7 +444,7 @@ function buildRecvSection(
     out.writeByte(ic & 255); out.writeByte((ic >> 8) & 255);
     out.writeByte(ep & 255); out.writeByte((ep >> 8) & 255);
     out.writeByte(fl & 255); out.writeByte((fl >> 8) & 255);
-  }
+  } }
 }
 
 function buildLsptSection(
@@ -454,7 +454,7 @@ function buildLsptSection(
   out: ByteBuffer
 ): void {
   let maxFolds: i32 = 128;
-  let foldKinds = alloc((maxFolds as usize) * 4) as i32*;
+  unsafe { let foldKinds = alloc((maxFolds as usize) * 4) as i32*;
   let foldFlags = alloc((maxFolds as usize) * 4) as i32*;
   let foldCount: i32 = 0;
 
@@ -601,15 +601,15 @@ function buildLsptSection(
     out.writeByte(25); // COMP_TYPE_PARAM
     out.writeByte(tl & 255);
     out.writeBytes(tp as u8*, tl);
-  }
+  } }
 }
 
 function findTermTokKind(gc: GlrCompiler, ptr: usize, len: i32): i32 {
   for (let i: i32 = 0; i < gc.symCount; i++) {
-    let s: GrammarSymbol = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+    unsafe { let s: GrammarSymbol = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
     if (s.isTerm != 0 && s.tokKind > 0 && symStrEq(s.namePtr, s.nameLen, ptr, len)) {
       return s.tokKind;
-    }
+    } }
   }
   return -1;
 }
@@ -624,7 +624,7 @@ function emitLexiconAliases(
   let emitted: i32 = 0;
   let relSymPtr: usize = symPtr + baseDelta;
   for (let i: i32 = 0; i < symCount; i++) {
-    let hdr: SymbolicBlockHeader = (relSymPtr + ((i * sizeof(SymbolicBlockHeader)) as usize)) as SymbolicBlockHeader;
+    unsafe { let hdr: SymbolicBlockHeader = (relSymPtr + ((i * sizeof(SymbolicBlockHeader)) as usize)) as SymbolicBlockHeader;
     let blkName: usize = reloc(hdr.blkPtr, baseDelta);
     if (!symLitEq(blkName, hdr.blkLen, "lexicon")) continue;
     let cur = relocNodePtr(hdr.firstExpr, 0);
@@ -672,22 +672,22 @@ function emitLexiconAliases(
         }
       }
       cur = rawStmt.next;
-    }
+    } }
   }
   return emitted;
 }
 
 function bufUpperIdent(b: ByteBuffer, p: usize, len: i32): void {
-  let bytes: u8* = p as u8*;
+  unsafe { let bytes: u8* = p as u8*;
   for (let i: i32 = 0; i < len; i++) {
     let c: i32 = bytes[i] as i32;
     if (c >= 'a' && c <= 'z') c -= ('a' - 'A');
     b.writeByte(c);
-  }
+  } }
 }
 
 function bufOpConstName(b: ByteBuffer, p: usize, len: i32): void {
-  let bytes: u8* = p as u8*;
+  unsafe { let bytes: u8* = p as u8*;
   for (let i: i32 = 0; i < len; i++) {
     let c: i32 = bytes[i] as i32;
     if (c == '.') b.writeString("DOT" as u8*);
@@ -717,7 +717,7 @@ function bufOpConstName(b: ByteBuffer, p: usize, len: i32): void {
     else if (c >= 'a' && c <= 'z') b.writeByte(c - ('a' - 'A'));
     else if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') b.writeByte(c);
     else b.writeByte('_');
-  }
+  } }
 }
 
 export function emitLanguageCstKindsMs(
@@ -733,19 +733,19 @@ export function emitLanguageCstKindsMs(
   let formatsFirstExpr: usize = 0;
   let relSymPtr: usize = symPtr + baseDelta;
   for (let i: i32 = 0; i < symCount; i++) {
-    let hdr: SymbolicBlockHeader = (relSymPtr + ((i * sizeof(SymbolicBlockHeader)) as usize)) as SymbolicBlockHeader;
+    unsafe { let hdr: SymbolicBlockHeader = (relSymPtr + ((i * sizeof(SymbolicBlockHeader)) as usize)) as SymbolicBlockHeader;
     let blkName: usize = reloc(hdr.blkPtr, baseDelta);
     if (symLitEq(blkName, hdr.blkLen, "rules") && rulesFirstExpr == 0) {
       rulesFirstExpr = hdr.firstExpr;
     } else if (symLitEq(blkName, hdr.blkLen, "formats") && formatsFirstExpr == 0) {
       formatsFirstExpr = hdr.firstExpr;
-    }
+    } }
   }
   if (rulesFirstExpr == 0) return -2;
 
   let resPtr: usize = buildGlrFromRulesEx(rulesFirstExpr, formatsFirstExpr, 0, 0, baseDelta);
   if (resPtr == 0) return -3;
-  let res: GlrBuildResult = resPtr as GlrBuildResult;
+  unsafe { let res: GlrBuildResult = resPtr as GlrBuildResult;
   let gc: GlrCompiler = res.gcPtr as GlrCompiler;
 
   let out: ByteBuffer = new ByteBuffer(32768);
@@ -806,7 +806,7 @@ export function emitLanguageCstKindsMs(
   for (let i: i32 = 0; i < totalLen; i++) {
     outP[i] = out.data[i];
   }
-  return totalLen;
+  return totalLen; }
 }
 
 function unwrapLexerStmt(rawNode: SymbolicNode?, baseDelta: usize): SymbolicNode? {
@@ -835,8 +835,8 @@ function emitLextRec(out: ByteBuffer, recKind: i32, tokId: i32, p1: usize, l1: i
   out.writeByte(totLen & 255);
   out.writeByte(tokId & 255);
   out.writeByte((tokId >> 8) & 255);
-  if (p1 != 0 && l1 > 0) out.writeBytes(p1 as u8*, l1);
-  if (p2 != 0 && l2 > 0) out.writeBytes(p2 as u8*, l2);
+  unsafe { if (p1 != 0 && l1 > 0) out.writeBytes(p1 as u8*, l1);
+  if (p2 != 0 && l2 > 0) out.writeBytes(p2 as u8*, l2); }
   return 1;
 }
 
@@ -880,7 +880,7 @@ export function emitLanguageTablesBlobEx(
   let lspFirstExpr: usize = 0;
   let relSymPtr: usize = symPtr + baseDelta;
   for (let i: i32 = 0; i < symCount; i++) {
-    let hdr: SymbolicBlockHeader = (relSymPtr + ((i * sizeof(SymbolicBlockHeader)) as usize)) as SymbolicBlockHeader;
+    unsafe { let hdr: SymbolicBlockHeader = (relSymPtr + ((i * sizeof(SymbolicBlockHeader)) as usize)) as SymbolicBlockHeader;
     let blkName: usize = reloc(hdr.blkPtr, baseDelta);
     if (symLitEq(blkName, hdr.blkLen, "rules") && rulesFirstExpr == 0) {
       rulesFirstExpr = hdr.firstExpr;
@@ -894,13 +894,13 @@ export function emitLanguageTablesBlobEx(
       recoveryFirstExpr = hdr.firstExpr;
     } else if (symLitEq(blkName, hdr.blkLen, "lsp") && lspFirstExpr == 0) {
       lspFirstExpr = hdr.firstExpr;
-    }
+    } }
   }
   if (rulesFirstExpr == 0) return -2;
 
   let resPtr: usize = buildGlrFromRulesWithConflicts(rulesFirstExpr, formatsFirstExpr, conflictsFirstExpr, 0, 0, baseDelta);
   if (resPtr == 0) return -3;
-  let res: GlrBuildResult = resPtr as GlrBuildResult;
+  unsafe { let res: GlrBuildResult = resPtr as GlrBuildResult;
   let gc: GlrCompiler = res.gcPtr as GlrCompiler;
 
   // 1. CORE section (comb-compressed ACTION/GOTO + def-reduce masks + productions + conflicts + termMap)
@@ -1102,45 +1102,30 @@ export function emitLanguageTablesBlobEx(
     fldsBuf.writeByte((fLen >> 8) & 255);
     if (fLen > 0) fldsBuf.writeBytes(fPtr as u8*, fLen);
   }
-  let symFieldIds: i32* = alloc(((gc.symCount + 1) as usize) * 4) as i32*;
-  for (let i: i32 = 0; i < gc.symCount; i++) {
-    (((symFieldIds as usize) + (i as usize) * 4) as i32*)[0] = 0;
-  }
-  for (let p: i32 = 0; p < gc.prodCount; p++) {
-    let pr: GrammarProduction = (gc.prodsPtr + ((p * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
-    let fid = (pr.cstKind >> 16) & 0x3fff;
-    if ((pr.cstKind & RK_ANON_BIT) != 0 && fid > 0 && pr.lhs >= 0 && pr.lhs < gc.symCount) {
-      (((symFieldIds as usize) + (pr.lhs as usize) * 4) as i32*)[0] = fid;
-    }
-  }
   let fieldMapCount: i32 = 0;
   for (let p: i32 = 0; p < gc.prodCount; p++) {
     let pr: GrammarProduction = (gc.prodsPtr + ((p * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+    if ((pr.rhsFieldIds as usize) == 0) continue;
     for (let k: i32 = 0; k < pr.rhsLen; k++) {
-      let rsym = (((pr.rhs as usize) + (k as usize) * 4) as i32*)[0];
-      if (rsym >= 0 && rsym < gc.symCount) {
-        let fid = (((symFieldIds as usize) + (rsym as usize) * 4) as i32*)[0];
-        if (fid > 0) fieldMapCount += 1;
-      }
+      let fid = pr.rhsFieldIds[k];
+      if (fid > 0) fieldMapCount += 1;
     }
   }
   fldsBuf.writeU32(fieldMapCount);
   for (let p: i32 = 0; p < gc.prodCount; p++) {
     let pr: GrammarProduction = (gc.prodsPtr + ((p * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+    if ((pr.rhsFieldIds as usize) == 0) continue;
     for (let k: i32 = 0; k < pr.rhsLen; k++) {
-      let rsym = (((pr.rhs as usize) + (k as usize) * 4) as i32*)[0];
-      if (rsym >= 0 && rsym < gc.symCount) {
-        let fid = (((symFieldIds as usize) + (rsym as usize) * 4) as i32*)[0];
-        if (fid > 0) {
-          fldsBuf.writeByte(p & 255);
-          fldsBuf.writeByte((p >> 8) & 255);
-          fldsBuf.writeByte(k & 255);
-          fldsBuf.writeByte((k >> 8) & 255);
-          fldsBuf.writeByte(fid & 255);
-          fldsBuf.writeByte((fid >> 8) & 255);
-          fldsBuf.writeByte(0);
-          fldsBuf.writeByte(0);
-        }
+      let fid = pr.rhsFieldIds[k];
+      if (fid > 0) {
+        fldsBuf.writeByte(p & 255);
+        fldsBuf.writeByte((p >> 8) & 255);
+        fldsBuf.writeByte(k & 255);
+        fldsBuf.writeByte((k >> 8) & 255);
+        fldsBuf.writeByte(fid & 255);
+        fldsBuf.writeByte((fid >> 8) & 255);
+        fldsBuf.writeByte(0);
+        fldsBuf.writeByte(0);
       }
     }
   }
@@ -1232,7 +1217,7 @@ export function emitLanguageTablesBlobEx(
     st.totalBlobBytes = totalLen;
     st.conflictReportPtr = res.conflictReportPtr;
   }
-  return totalLen;
+  return totalLen; }
 }
 
 // Base64 encoder emitting Stage-0-safe chunked `modelscript-tblb.ms` (no giant Array<u8> literals or globals).
@@ -1244,7 +1229,7 @@ export function emitEmbeddedTblbMs(
 ): i32 {
   if (blobLen <= 0) return -1;
   let b64Chars: u8* = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" as u8*;
-  let src: u8* = blobPtr as u8*;
+  unsafe { let src: u8* = blobPtr as u8*;
   let rawBytesPerChunk: i32 = 96; // 96 bytes -> 128 base64 ASCII chars per line
   let chunksPerPart: i32 = 48;    // 48 chunks -> ~4.5 KB binary per helper function
 
@@ -1269,6 +1254,7 @@ export function emitEmbeddedTblbMs(
   out.writeString("function decodeB64Chunk(dst: u8*, pos: i32, src: u8*, len: i32): i32 {\n" as u8*);
   out.writeString("  let out = pos;\n" as u8*);
   out.writeString("  let i = 0;\n" as u8*);
+  out.writeString("  unsafe {\n" as u8*);
   out.writeString("  while (i + 3 < len) {\n" as u8*);
   out.writeString("    let a = b64Val(src[i] as i32);\n" as u8*);
   out.writeString("    let b = b64Val(src[i + 1] as i32);\n" as u8*);
@@ -1286,6 +1272,7 @@ export function emitEmbeddedTblbMs(
   out.writeString("      }\n" as u8*);
   out.writeString("    }\n" as u8*);
   out.writeString("    i += 4;\n" as u8*);
+  out.writeString("  }\n" as u8*);
   out.writeString("  }\n" as u8*);
   out.writeString("  return out;\n" as u8*);
   out.writeString("}\n\n" as u8*);
@@ -1329,6 +1316,7 @@ export function emitEmbeddedTblbMs(
 
   out.writeString("export function loadEmbeddedModelscriptTblb(outLen: i32*): usize {\n" as u8*);
   out.writeString("  let buf = alloc(MODELSCRIPT_TBLB_EMBEDDED_LEN as usize);\n" as u8*);
+  out.writeString("  unsafe {\n" as u8*);
   out.writeString("  let dst = buf as u8*;\n" as u8*);
   out.writeString("  let p = 0;\n" as u8*);
   for (let pi = 0; pi < partIdx; pi++) {
@@ -1337,6 +1325,7 @@ export function emitEmbeddedTblbMs(
     out.writeString("(dst, p);\n" as u8*);
   }
   out.writeString("  if ((outLen as usize) != 0) outLen[0] = p;\n" as u8*);
+  out.writeString("  }\n" as u8*);
   out.writeString("  return buf;\n" as u8*);
   out.writeString("}\n" as u8*);
 
@@ -1346,5 +1335,5 @@ export function emitEmbeddedTblbMs(
   for (let j: i32 = 0; j < totalLen; j++) {
     outP[j] = out.data[j];
   }
-  return totalLen;
+  return totalLen; }
 }

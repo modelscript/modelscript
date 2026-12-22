@@ -22,10 +22,24 @@ import {
 import {
   CST_ANON_LIST,
   CST_ERROR,
+  CST_FIELD_NONE,
+  CST_LR_META_NONE,
   CST_NODE_SIZE,
   CstArena,
   CstNode,
   TextEdit,
+  cstLrMetaEnvHash,
+  cstLrMetaLookahead,
+  cstLrMetaStartState,
+  cstNodeFieldId,
+  cstNodeHasError,
+  cstNodeIsDirty,
+  cstNodeKind,
+  cstNodeSetFieldId,
+  cstNodeSetHasError,
+  cstNodeSetIsLeaf,
+  cstNodeSetReused,
+  cstPackLrMeta,
 } from "./cst";
 import {
   GlrAction,
@@ -47,6 +61,7 @@ import {
 import { Gss, GSS_NONE } from "./gss";
 import {
   GlrCombTable,
+  GlrFieldMapEntry,
   glrLookupActionComb,
   glrLookupGotoComb,
 } from "./table-codec";
@@ -73,31 +88,31 @@ export class GlrTable {
 
 @inline
 function glrLoadI32(base: usize, idx: i32): i32 {
-  let p = (base + ((idx as usize) * 4usize)) as i32*;
-  return p[0];
+  unsafe { let p = (base + ((idx as usize) * 4usize)) as i32*;
+  return p[0]; }
 }
 
 @inline
 function glrStoreI32(base: usize, idx: i32, val: i32): void {
-  let p = (base + ((idx as usize) * 4usize)) as i32*;
-  p[0] = val;
+  unsafe { let p = (base + ((idx as usize) * 4usize)) as i32*;
+  p[0] = val; }
 }
 
 @inline
 function glrLoadU8(base: usize, idx: i32): i32 {
-  let p = (base + (idx as usize)) as u8*;
-  return p[0] as i32;
+  unsafe { let p = (base + (idx as usize)) as u8*;
+  return p[0] as i32; }
 }
 
 @inline
 function glrStoreU8(base: usize, idx: i32, val: i32): void {
-  let p = (base + (idx as usize)) as u8*;
-  p[0] = val as u8;
+  unsafe { let p = (base + (idx as usize)) as u8*;
+  p[0] = val as u8; }
 }
 
 @inline
 function glrLoadTok(toksPtr: usize, idx: i32): Token {
-  return (toksPtr + (((idx as usize) * (sizeof(Token) as usize)))) as Token;
+  unsafe { return (toksPtr + (((idx as usize) * (sizeof(Token) as usize)))) as Token; }
 }
 
 // ============================================================================
@@ -105,6 +120,13 @@ function glrLoadTok(toksPtr: usize, idx: i32): Token {
 // ============================================================================
 
 let gActiveCombTblPtr: usize = 0;
+let gActiveFieldMapPtr: usize = 0;
+let gActiveFieldMapCount: i32 = 0;
+let gFieldHashKeysPtr: usize = 0;
+let gFieldHashValsPtr: usize = 0;
+let gFieldHashCap: i32 = 0;
+let gProdHasFieldPtr: usize = 0;
+let gProdHasFieldCap: i32 = 0;
 let gLastCombLookups: i32 = 0;
 let gLastGssUsed: bool = false;
 let gLastGssMerges: i32 = 0;
@@ -121,6 +143,104 @@ export function glrSetActiveCombTable(ctPtr: usize): void {
 
 export function glrActiveCombTable(): usize {
   return gActiveCombTblPtr;
+}
+
+export function glrActiveFieldMap(): usize {
+  return gActiveFieldMapPtr;
+}
+
+export function glrActiveFieldMapCount(): i32 {
+  return gActiveFieldMapCount;
+}
+
+// Registers the TBLB v2 FLDS `(prodId, childIndex) -> fieldId` map (no-op when count <= 0).
+export function glrSetActiveFieldMap(entriesPtr: usize, count: i32): void {
+  if (entriesPtr == gActiveFieldMapPtr && count == gActiveFieldMapCount) return;
+  gActiveFieldMapPtr = entriesPtr;
+  gActiveFieldMapCount = count;
+  if (entriesPtr == 0 || count <= 0) {
+    gFieldHashKeysPtr = 0;
+    gFieldHashValsPtr = 0;
+    gFieldHashCap = 0;
+    gProdHasFieldPtr = 0;
+    gProdHasFieldCap = 0;
+    return;
+  }
+  let eSz = sizeof(GlrFieldMapEntry) as usize;
+  let maxProd = 0;
+  for (let i = 0; i < count; i += 1) {
+    unsafe { let e = (entriesPtr + ((i as usize) * eSz)) as GlrFieldMapEntry;
+    if (e.prodId > maxProd) maxProd = e.prodId; }
+  }
+  let pCap = maxProd + 1;
+  let pFlags = alloc(pCap as usize);
+  unsafe {
+    let pb = pFlags as u8*;
+    for (let i = 0; i < pCap; i += 1) pb[i] = 0u8;
+  }
+  let hCap = 16;
+  while (hCap < count * 2) hCap = hCap * 2;
+  let hKeys = alloc((hCap as usize) * 4usize);
+  let hVals = alloc((hCap as usize) * 4usize);
+  unsafe {
+    let kp = hKeys as i32*;
+    let vp = hVals as i32*;
+    for (let i = 0; i < hCap; i += 1) {
+      kp[i] = 0;
+      vp[i] = -1;
+    }
+    let mask = hCap - 1;
+    let pb = pFlags as u8*;
+    for (let i = 0; i < count; i += 1) {
+      let e = (entriesPtr + ((i as usize) * eSz)) as GlrFieldMapEntry;
+      let pid = e.prodId;
+      let cidx = e.childIndex;
+      let fid = e.fieldId;
+      if (pid < 0 || cidx < 0 || fid < 0 || fid >= CST_FIELD_NONE) continue;
+      pb[pid] = 1u8;
+      let key = ((pid & 0x7fff) << 16) | (cidx & 0xffff);
+      let stored = key + 1;
+      let slot = ((pid * 2654435761) ^ (cidx * 40503)) & mask;
+      for (let probe = 0; probe < hCap; probe += 1) {
+        if (kp[slot] == 0 || kp[slot] == stored) {
+          kp[slot] = stored;
+          vp[slot] = fid;
+          break;
+        }
+        slot = (slot + 1) & mask;
+      }
+    }
+  }
+  gFieldHashKeysPtr = hKeys;
+  gFieldHashValsPtr = hVals;
+  gFieldHashCap = hCap;
+  gProdHasFieldPtr = pFlags;
+  gProdHasFieldCap = pCap;
+}
+
+@inline
+function glrProdHasField(prodId: i32): bool {
+  if (gActiveFieldMapCount <= 0 || prodId < 0 || prodId >= gProdHasFieldCap) return false;
+  return glrLoadU8(gProdHasFieldPtr, prodId) != 0;
+}
+
+@inline
+function glrLookupFieldId(prodId: i32, childIdx: i32): i32 {
+  if (gFieldHashCap <= 0 || prodId < 0 || childIdx < 0) return -1;
+  let stored = (((prodId & 0x7fff) << 16) | (childIdx & 0xffff)) + 1;
+  let mask = gFieldHashCap - 1;
+  let slot = ((prodId * 2654435761) ^ (childIdx * 40503)) & mask;
+  unsafe {
+    let kp = gFieldHashKeysPtr as i32*;
+    let vp = gFieldHashValsPtr as i32*;
+    for (let probe = 0; probe < gFieldHashCap; probe += 1) {
+      let k = kp[slot];
+      if (k == 0) return -1;
+      if (k == stored) return vp[slot];
+      slot = (slot + 1) & mask;
+    }
+  }
+  return -1;
 }
 
 export function glrLastCombLookups(): i32 {
@@ -169,7 +289,7 @@ function glrLookupAction(
 ): i32 {
   if (combTblPtr != 0) {
     gLastCombLookups += 1;
-    return glrLookupActionComb(combTblPtr as GlrCombTable, st, termIdx);
+    unsafe { return glrLookupActionComb(combTblPtr as GlrCombTable, st, termIdx); }
   }
   return glrLoadI32(actionPtr, st * numTerms + termIdx);
 }
@@ -184,7 +304,7 @@ function glrLookupGoto(
 ): i32 {
   if (combTblPtr != 0) {
     gLastCombLookups += 1;
-    return glrLookupGotoComb(combTblPtr as GlrCombTable, st, lhs);
+    unsafe { return glrLookupGotoComb(combTblPtr as GlrCombTable, st, lhs); }
   }
   return glrLoadI32(gotoPtr, st * numNonTerms + lhs);
 }
@@ -210,7 +330,7 @@ class GlrUndoBuffer {
 @alloc(ManualScratch)
 function initUndoBuf(cap: i32): GlrUndoBuffer {
   let uPtr = scratchAlloc(sizeof(GlrUndoBuffer) as usize);
-  let u = uPtr as GlrUndoBuffer;
+  unsafe { let u = uPtr as GlrUndoBuffer;
   let bytes = (cap as usize) * 4usize;
   u.idxPtr = scratchAlloc(bytes);
   u.stPtr = scratchAlloc(bytes);
@@ -223,7 +343,7 @@ function initUndoBuf(cap: i32): GlrUndoBuffer {
   u.watermark = 0;
   u.savedDepth = 0;
   u.savedReduce = 0;
-  return u;
+  return u; }
 }
 
 @alloc(ManualScratch)
@@ -256,7 +376,7 @@ function growUndoBuf(u: GlrUndoBuffer, newCap: i32): void {
 @alloc(ManualScratch)
 function copyGssDetIntoStack(gss: Gss, dstPtr: usize): void {
   let dLen = gss.detLen;
-  let dst = dstPtr as GlrStack;
+  unsafe { let dst = dstPtr as GlrStack;
   if (dLen > dst.cap) {
     let nc = dLen * 2;
     let ns = scratchAlloc((nc as usize) * 4usize);
@@ -271,12 +391,12 @@ function copyGssDetIntoStack(gss: Gss, dstPtr: usize): void {
   }
   dst.depth = dLen;
   dst.reduceCount = gss.detReduceCount;
-  dst.next = 0;
+  dst.next = 0; }
 }
 
 @alloc(ManualScratch)
 function applyUndoToStack(u: GlrUndoBuffer, stackPtr: usize): void {
-  let s = stackPtr as GlrStack;
+  unsafe { let s = stackPtr as GlrStack;
   if (u.savedDepth > s.cap) {
     let nc = u.savedDepth * 2;
     let ns = scratchAlloc((nc as usize) * 4usize);
@@ -296,24 +416,90 @@ function applyUndoToStack(u: GlrUndoBuffer, stackPtr: usize): void {
     glrStoreI32(s.nodesPtr, k, glrLoadI32(u.ndPtr, i));
   }
   s.depth = u.savedDepth;
-  s.reduceCount = u.savedReduce;
+  s.reduceCount = u.savedReduce; }
 }
 
-function importStackIntoGssDet(gss: Gss, stackPtr: usize, curGen: i32): void {
-  let s = stackPtr as GlrStack;
+function importStackIntoGssDet(gss: Gss, stackPtr: usize, curGen: i32, a: CstArena): void {
+  unsafe { let s = stackPtr as GlrStack;
   gss.reset();
   let d = s.depth;
+  let hasArena = (a as usize) != 0;
   for (let i = 0; i < d; i += 1) {
     let st = glrLoadI32(s.statesPtr, i);
     let nd = glrLoadI32(s.nodesPtr, i);
-    gss.detPushAt(st, nd, curGen if i == d - 1 else i, -1, -1);
+    let sOff = -1;
+    let eOff = -1;
+    if (hasArena && nd >= 0 && nd < a.nodeCount) {
+      let n = a.nodePtr(nd) as CstNode;
+      if (n.byteLen >= 0) {
+        sOff = n.padLen;
+        eOff = sOff + n.byteLen;
+      }
+    }
+    gss.detPushAt(st, nd, curGen if i == d - 1 else i, sOff, eOff);
   }
-  gss.detReduceCount = s.reduceCount;
+  gss.detReduceCount = s.reduceCount; }
+}
+
+@alloc(ManualScratch)
+function collapseGssChainToDet(gss: Gss, headNode: i32, curGen: i32): void {
+  let cap = 64;
+  let states = scratchAlloc((cap as usize) * 4usize);
+  let nodes = scratchAlloc((cap as usize) * 4usize);
+  let starts = scratchAlloc((cap as usize) * 4usize);
+  let ends = scratchAlloc((cap as usize) * 4usize);
+  let len = 0;
+  let cur = headNode;
+  while (cur >= 0 && len < 4096) {
+    if (len >= cap) {
+      let nc = cap * 2;
+      let ns = scratchAlloc((nc as usize) * 4usize);
+      let nn = scratchAlloc((nc as usize) * 4usize);
+      let nst = scratchAlloc((nc as usize) * 4usize);
+      let nen = scratchAlloc((nc as usize) * 4usize);
+      copyI32s(ns, states, len);
+      copyI32s(nn, nodes, len);
+      copyI32s(nst, starts, len);
+      copyI32s(nen, ends, len);
+      states = ns;
+      nodes = nn;
+      starts = nst;
+      ends = nen;
+      cap = nc;
+    }
+    glrStoreI32(states, len, gss.nodeState(cur));
+    let eid = gss.nodeFirstEdge(cur);
+    if (eid >= 0) {
+      glrStoreI32(nodes, len, gss.edgeCstVal(eid));
+      glrStoreI32(starts, len, gss.edgeStartOff(eid));
+      glrStoreI32(ends, len, gss.edgeEndOff(eid));
+      cur = gss.edgeTarget(eid);
+    } else {
+      glrStoreI32(nodes, len, -1);
+      glrStoreI32(starts, len, -1);
+      glrStoreI32(ends, len, -1);
+      cur = GSS_NONE;
+    }
+    len += 1;
+  }
+  let redCnt = gss.nodeReduceCount(headNode);
+  gss.reset();
+  for (let i = len - 1; i >= 0; i -= 1) {
+    let idx = len - 1 - i;
+    gss.detPushAt(
+      glrLoadI32(states, i),
+      glrLoadI32(nodes, i),
+      curGen if i == 0 else idx,
+      glrLoadI32(starts, i),
+      glrLoadI32(ends, i)
+    );
+  }
+  gss.detReduceCount = redCnt;
 }
 
 @alloc(ManualScratch)
 function ensureBackupCap(stackPtr: usize, minCap: i32): void {
-  let s = stackPtr as GlrStack;
+  unsafe { let s = stackPtr as GlrStack;
   if (minCap <= s.cap) return;
   let nc = minCap * 2;
   let ns = scratchAlloc((nc as usize) * 4usize);
@@ -324,12 +510,106 @@ function ensureBackupCap(stackPtr: usize, minCap: i32): void {
   }
   s.statesPtr = ns;
   s.nodesPtr = nn;
-  s.cap = nc;
+  s.cap = nc; }
 }
 
 // ============================================================================
 // CST reduction helpers (shared between deterministic fast path & GSS/RNGLR)
 // ============================================================================
+
+// Transient scratch tail cache for `CST_ANON_LIST` splicing during backward reduction.
+// Never stored on `CstNode` or `CstArena` (0 B persistent overhead).
+class GlrAnonTailMap {
+  keysPtr: usize; // i32* (anonNodeId + 1; 0 = empty)
+  valsPtr: usize; // i32* (tailChildId)
+  cap: i32;
+  count: i32;
+}
+
+@alloc(ManualScratch)
+function initAnonTailMap(cap: i32): GlrAnonTailMap {
+  let c = 64;
+  while (c < cap) c = c * 2;
+  unsafe { let m = scratchAlloc(sizeof(GlrAnonTailMap) as usize) as GlrAnonTailMap;
+  m.keysPtr = scratchAlloc((c as usize) * 4usize);
+  m.valsPtr = scratchAlloc((c as usize) * 4usize);
+  m.cap = c;
+  m.count = 0;
+  unsafe {
+    let kp = m.keysPtr as i32*;
+    for (let i = 0; i < c; i += 1) kp[i] = 0;
+  }
+  return m; }
+}
+
+@alloc(ManualScratch)
+function anonTailSet(m: GlrAnonTailMap, anonId: i32, tailId: i32): void {
+  if ((m as usize) == 0 || anonId < 0 || tailId < 0) return;
+  if (m.count * 2 >= m.cap) {
+    let nc = m.cap * 2;
+    let nk = scratchAlloc((nc as usize) * 4usize);
+    let nv = scratchAlloc((nc as usize) * 4usize);
+    unsafe {
+      let nkp = nk as i32*;
+      let nvp = nv as i32*;
+      for (let i = 0; i < nc; i += 1) nkp[i] = 0;
+      let okp = m.keysPtr as i32*;
+      let ovp = m.valsPtr as i32*;
+      let nmask = nc - 1;
+      for (let i = 0; i < m.cap; i += 1) {
+        let k = okp[i];
+        if (k == 0) continue;
+        let sl = (k * 2654435761) & nmask;
+        while (nkp[sl] != 0) sl = (sl + 1) & nmask;
+        nkp[sl] = k;
+        nvp[sl] = ovp[i];
+      }
+    }
+    m.keysPtr = nk;
+    m.valsPtr = nv;
+    m.cap = nc;
+  }
+  let stored = anonId + 1;
+  let mask = m.cap - 1;
+  let slot = (stored * 2654435761) & mask;
+  unsafe {
+    let kp = m.keysPtr as i32*;
+    let vp = m.valsPtr as i32*;
+    for (let p = 0; p < m.cap; p += 1) {
+      let k = kp[slot];
+      if (k == 0) {
+        kp[slot] = stored;
+        vp[slot] = tailId;
+        m.count += 1;
+        return;
+      }
+      if (k == stored) {
+        vp[slot] = tailId;
+        return;
+      }
+      slot = (slot + 1) & mask;
+    }
+  }
+}
+
+@inline
+function anonTailGet(m: GlrAnonTailMap, anonId: i32): i32 {
+  if ((m as usize) == 0 || m.count == 0 || anonId < 0) return -1;
+  let stored = anonId + 1;
+  let mask = m.cap - 1;
+  let slot = (stored * 2654435761) & mask;
+  unsafe {
+    let kp = m.keysPtr as i32*;
+    let vp = m.valsPtr as i32*;
+    for (let p = 0; p < m.cap; p += 1) {
+      let k = kp[slot];
+      if (k == 0) return -1;
+      if (k == stored) return vp[slot];
+      slot = (slot + 1) & mask;
+    }
+  }
+  return -1;
+}
 
 @inline
 function fastNewNode(a: CstArena, kind: i32, start: i32, end: i32): i32 {
@@ -338,153 +618,352 @@ function fastNewNode(a: CstArena, kind: i32, start: i32, end: i32): i32 {
     a.growNodes();
   }
   a.nodeCount = id + 1;
-  let n = (a.nodesPtr + ((id as usize) * (CST_NODE_SIZE as usize))) as CstNode;
-  n.kind = kind;
-  n.start = start;
-  n.end = end;
+  unsafe { let n = (a.nodesPtr + ((id as usize) * (CST_NODE_SIZE as usize))) as CstNode;
+  n.kind = kind as i16;
+  let ff = CST_FIELD_NONE;
+  if (kind == CST_ERROR) ff = ff | 0x0800;      // CST_FF_HAS_ERROR
+  else if (kind == CST_ANON_LIST) ff = ff | 0x4000; // CST_FF_IS_ANON_LIST
+  else ff = ff | 0x1000;                        // CST_FF_IS_LEAF
+  n.fieldFlags = ff as u16;
+  if (start >= 0 && end >= start) {
+    n.padLen = start;
+    n.byteLen = end - start;
+  } else {
+    n.padLen = 0;
+    n.byteLen = -1;
+  }
   n.firstChild = -1;
-  n.lastChild = -1;
-  n.nextSibling = -1;
-  n.fieldId = -1;
+  n.nextSibling = -1; }
+  if (a.merklePtr != 0) {
+    if (id >= a.metaCap) a.ensureMetaCap(id + 1);
+    unsafe {
+      (a.merklePtr as u64*)[id] = 0 as u64;
+      (a.lrMetaPtr as u32*)[id] = CST_LR_META_NONE;
+    }
+  }
   return id;
 }
 
+// Forward child-linking (`0` to `rlen - 1`): builds `firstChild`/`nextSibling` directly
+// in a single pass with relative `(padLen, byteLen)` spans from `(sStarts, sEnds)`,
+// applies FLDS `(prodId, rhsIndex) -> fieldId` overrides, splices `CST_ANON_LIST` in O(1)
+// via `anonTails` (shifting only its first non-empty child's `padLen` when gap != 0),
+// and propagates `CST_FLAG_HAS_ERROR` bottom-up.
 @inline
 function attachChildrenFast(
-  arenaPtr: CstArena,
   a: CstArena,
   outNode: i32,
   sNodes: usize,
+  sStarts: usize,
+  sEnds: usize,
   base: i32,
   rlen: i32,
+  prodId: i32,
   tokStart: i32,
-  setEmptySpan: bool
+  setEmptySpan: bool,
+  anonTails: GlrAnonTailMap,
+  recordOutTail: bool
 ): void {
   let aNodes = a.nodesPtr;
-  let pn = (aNodes + ((outNode as usize) * (CST_NODE_SIZE as usize))) as CstNode;
+  let checkFields = glrProdHasField(prodId);
   let pFirst = -1;
   let pLast = -1;
+  let firstPosId = -1;
   let pStart = -1;
   let pEnd = -1;
+  let cursor = 0;
+  let pHasErr = false;
+
   for (let i = 0; i < rlen; i += 1) {
     let cid = glrLoadI32(sNodes, base + i);
     if (cid < 0) continue;
-    let cn = (aNodes + ((cid as usize) * (CST_NODE_SIZE as usize))) as CstNode;
-    if (cn.kind == CST_ANON_LIST) {
-      if (cn.fieldId < 0) {
-        let f = cn.firstChild;
-        let l = cn.lastChild;
-        if (f >= 0) {
-          if (pFirst < 0) pFirst = f;
-          else ((aNodes + ((pLast as usize) * (CST_NODE_SIZE as usize))) as CstNode).nextSibling = f;
-          pLast = l;
-          ((aNodes + ((l as usize) * (CST_NODE_SIZE as usize))) as CstNode).nextSibling = -1;
-          if (cn.start >= 0 && (pStart < 0 || cn.start < pStart)) pStart = cn.start;
-          if (cn.end > pEnd) pEnd = cn.end;
+    let slotStart = glrLoadI32(sStarts, base + i);
+    let slotEnd = glrLoadI32(sEnds, base + i);
+    let slotHas = slotStart >= 0 && slotEnd >= slotStart;
+    let overrideFid = glrLookupFieldId(prodId, i) if checkFields else -1;
+    let cnPtr = aNodes + ((cid as usize) * (CST_NODE_SIZE as usize));
+    unsafe { let cn = cnPtr as CstNode;
+    if ((cn.kind as i32) == CST_ANON_LIST) {
+      let f = cn.firstChild;
+      if (f >= 0) {
+        let ownFid = cstNodeFieldId(cn);
+        let effFid = overrideFid if overrideFid >= 0 else ownFid;
+        if (cstNodeHasError(cn)) pHasErr = true;
+        let tail = -1;
+        let firstAnonPos = -1;
+        if (effFid < 0) {
+          tail = anonTailGet(anonTails, cid);
+          let fn = (aNodes + ((f as usize) * (CST_NODE_SIZE as usize))) as CstNode;
+          if (fn.byteLen >= 0) {
+            firstAnonPos = f;
+          }
+          if (tail < 0 || (slotHas && firstAnonPos < 0)) {
+            let cur = f;
+            while (cur >= 0) {
+              let sn = (aNodes + ((cur as usize) * (CST_NODE_SIZE as usize))) as CstNode;
+              if (firstAnonPos < 0 && sn.byteLen >= 0) firstAnonPos = cur;
+              if (cstNodeHasError(sn)) pHasErr = true;
+              tail = cur;
+              cur = sn.nextSibling;
+            }
+          }
+        } else {
+          let cur = f;
+          while (cur >= 0) {
+            let snPtr = aNodes + ((cur as usize) * (CST_NODE_SIZE as usize));
+            let sn = snPtr as CstNode;
+            if (firstAnonPos < 0 && sn.byteLen >= 0) firstAnonPos = cur;
+            if (cstNodeFieldId(sn) < 0) cstNodeSetFieldId(snPtr, effFid);
+            if (cstNodeHasError(sn)) pHasErr = true;
+            tail = cur;
+            cur = sn.nextSibling;
+          }
         }
-      } else {
-        pn.firstChild = pFirst;
-        pn.lastChild = pLast;
-        pn.start = pStart;
-        pn.end = pEnd;
-        arenaPtr.spliceOrAdd(outNode, cid, false, -1);
-        pn = (a.nodesPtr + ((outNode as usize) * (CST_NODE_SIZE as usize))) as CstNode;
-        pFirst = pn.firstChild;
-        pLast = pn.lastChild;
-        pStart = pn.start;
-        pEnd = pn.end;
+        if (tail >= 0) {
+          if (slotHas) {
+            if (pStart < 0) {
+              pStart = slotStart;
+              pEnd = slotEnd;
+              cursor = slotStart;
+              if (firstAnonPos >= 0) firstPosId = firstAnonPos;
+            } else {
+              if (slotStart < pStart) {
+                let shift = pStart - slotStart;
+                if (firstPosId >= 0) {
+                  let fpN = (aNodes + ((firstPosId as usize) * (CST_NODE_SIZE as usize))) as CstNode;
+                  fpN.padLen = fpN.padLen + shift;
+                }
+                pStart = slotStart;
+              }
+              if (slotEnd > pEnd) pEnd = slotEnd;
+            }
+            if (firstAnonPos >= 0 && slotStart != cursor) {
+              let fan = (aNodes + ((firstAnonPos as usize) * (CST_NODE_SIZE as usize))) as CstNode;
+              fan.padLen = fan.padLen + (slotStart - cursor);
+            }
+            cursor = slotEnd;
+          }
+          if (pFirst < 0) {
+            pFirst = f;
+          } else {
+            ((aNodes + ((pLast as usize) * (CST_NODE_SIZE as usize))) as CstNode).nextSibling = f;
+          }
+          pLast = tail;
+          ((aNodes + ((tail as usize) * (CST_NODE_SIZE as usize))) as CstNode).nextSibling = -1;
+        }
       }
     } else {
+      if (overrideFid >= 0 && cstNodeFieldId(cn) < 0) {
+        cstNodeSetFieldId(cnPtr, overrideFid);
+      }
+      if (cstNodeHasError(cn)) pHasErr = true;
+      if (slotHas) {
+        if (pStart < 0) {
+          pStart = slotStart;
+          pEnd = slotEnd;
+          cursor = slotStart;
+          cn.padLen = 0;
+          firstPosId = cid;
+        } else {
+          if (slotStart < pStart) {
+            let shift = pStart - slotStart;
+            if (firstPosId >= 0) {
+              let fpN = (aNodes + ((firstPosId as usize) * (CST_NODE_SIZE as usize))) as CstNode;
+              fpN.padLen = fpN.padLen + shift;
+            }
+            pStart = slotStart;
+          }
+          if (slotEnd > pEnd) pEnd = slotEnd;
+          cn.padLen = slotStart - cursor;
+        }
+        cn.byteLen = slotEnd - slotStart;
+        cursor = slotEnd;
+      } else {
+        cn.padLen = 0;
+        cn.byteLen = -1;
+      }
       cn.nextSibling = -1;
-      if (pFirst < 0) pFirst = cid;
-      else ((aNodes + ((pLast as usize) * (CST_NODE_SIZE as usize))) as CstNode).nextSibling = cid;
+      if (pFirst < 0) {
+        pFirst = cid;
+      } else {
+        ((aNodes + ((pLast as usize) * (CST_NODE_SIZE as usize))) as CstNode).nextSibling = cid;
+      }
       pLast = cid;
-      if (cn.start >= 0 && (pStart < 0 || cn.start < pStart)) pStart = cn.start;
-      if (cn.end > pEnd) pEnd = cn.end;
-    }
+    } }
   }
+
+  let pnPtr = aNodes + ((outNode as usize) * (CST_NODE_SIZE as usize));
+  unsafe { let pn = pnPtr as CstNode;
   pn.firstChild = pFirst;
-  pn.lastChild = pLast;
-  pn.end = pEnd;
-  if (setEmptySpan && pStart < 0) {
-    pn.start = tokStart;
-    pn.end = tokStart;
+  if (pFirst >= 0) cstNodeSetIsLeaf(pnPtr, false);
+  if (pHasErr) cstNodeSetHasError(pnPtr, true);
+  if (pStart >= 0) {
+    pn.padLen = pStart;
+    pn.byteLen = pEnd - pStart;
+  } else if (setEmptySpan) {
+    pn.padLen = tokStart;
+    pn.byteLen = 0;
   } else {
-    pn.start = pStart;
+    pn.padLen = 0;
+    pn.byteLen = -1;
+  } }
+  if (recordOutTail && pLast >= 0) {
+    anonTailSet(anonTails, outNode, pLast);
   }
+}
+
+function spliceOrAddCopyWithSpan(
+  a: CstArena,
+  parentId: i32,
+  childId: i32,
+  slotStart: i32,
+  slotEnd: i32,
+  overrideFieldId: i32
+): void {
+  if (parentId < 0 || childId < 0) return;
+  let slotHas = slotStart >= 0 && slotEnd >= slotStart;
+  unsafe { let cn = a.nodePtr(childId) as CstNode;
+  if ((cn.kind as i32) == CST_ANON_LIST) {
+    let effField = overrideFieldId if overrideFieldId >= 0 else cstNodeFieldId(cn);
+    let sub = cn.firstChild;
+    let subCur = slotStart if slotHas else 0;
+    while (sub >= 0) {
+      let sn = a.nodePtr(sub) as CstNode;
+      let nextSub = sn.nextSibling;
+      let subHas = sn.byteLen >= 0;
+      let subAbsStart = 0;
+      let subAbsEnd = 0;
+      if (subHas) {
+        subAbsStart = subCur + sn.padLen;
+        subAbsEnd = subAbsStart + sn.byteLen;
+        subCur = subAbsEnd;
+      }
+      let ins = a.detachCopy(sub);
+      let insN = a.nodePtr(ins) as CstNode;
+      if (subHas) {
+        insN.padLen = subAbsStart;
+      }
+      if (effField >= 0 && cstNodeFieldId(insN) < 0) {
+        a.setField(ins, effField);
+      }
+      a.addChild(parentId, ins);
+      sub = nextSub;
+    }
+    return;
+  } }
+  let ins = a.detachCopy(childId);
+  unsafe { let insN = a.nodePtr(ins) as CstNode;
+  if (slotHas) {
+    insN.padLen = slotStart;
+    insN.byteLen = slotEnd - slotStart;
+  } else {
+    insN.padLen = 0;
+    insN.byteLen = -1;
+  }
+  if (overrideFieldId >= 0 && cstNodeFieldId(insN) < 0) {
+    a.setField(ins, overrideFieldId);
+  } }
+  a.addChild(parentId, ins);
 }
 
 function buildReducedNodeShared(
   a: CstArena,
+  prodId: i32,
   rawKind: i32,
   rhsPtr: usize,
+  rhsStartsPtr: usize,
+  rhsEndsPtr: usize,
   rlen: i32,
   tokStart: i32
 ): i32 {
   let isAnon = (rawKind & 0x40000000) != 0;
   let fieldId = (rawKind >> 16) & 0x3fff;
+  let checkFields = glrProdHasField(prodId);
   if (isAnon) {
     if (rlen == 0) return -1;
     if (rlen == 1) {
       let cid = glrLoadI32(rhsPtr, 0);
       if (cid < 0) return -1;
-      if (fieldId > 0) {
+      let effFid = glrLookupFieldId(prodId, 0) if checkFields else -1;
+      if (effFid < 0 && fieldId > 0) effFid = fieldId;
+      if (effFid > 0 && effFid < CST_FIELD_NONE) {
         let outN = a.detachCopy(cid);
-        if ((a.nodePtr(outN) as CstNode).fieldId < 0) a.setField(outN, fieldId);
+        let os = glrLoadI32(rhsStartsPtr, 0);
+        let oe = glrLoadI32(rhsEndsPtr, 0);
+        unsafe { let on = a.nodePtr(outN) as CstNode;
+        if (os >= 0 && oe >= os) { on.padLen = os; on.byteLen = oe - os; }
+        if (cstNodeFieldId(on) < 0) a.setField(outN, effFid); }
+        if (a.merklePtr != 0) a.computeNodeMerkle(outN);
         return outN;
       }
       return cid;
     }
     let nonEmpty = 0;
     let onlyId = -1;
+    let onlyIdx = 0;
     for (let i = 0; i < rlen; i += 1) {
       let cid = glrLoadI32(rhsPtr, i);
       if (cid >= 0) {
         nonEmpty += 1;
         onlyId = cid;
+        onlyIdx = i;
       }
     }
     if (nonEmpty == 0) return -1;
     if (nonEmpty == 1) {
-      if (fieldId > 0) {
+      let effFid = glrLookupFieldId(prodId, onlyIdx) if checkFields else -1;
+      if (effFid < 0 && fieldId > 0) effFid = fieldId;
+      if (effFid > 0 && effFid < CST_FIELD_NONE) {
         let outN = a.detachCopy(onlyId);
-        if ((a.nodePtr(outN) as CstNode).fieldId < 0) a.setField(outN, fieldId);
+        let os = glrLoadI32(rhsStartsPtr, onlyIdx);
+        let oe = glrLoadI32(rhsEndsPtr, onlyIdx);
+        unsafe { let on = a.nodePtr(outN) as CstNode;
+        if (os >= 0 && oe >= os) { on.padLen = os; on.byteLen = oe - os; }
+        if (cstNodeFieldId(on) < 0) a.setField(outN, effFid); }
+        if (a.merklePtr != 0) a.computeNodeMerkle(outN);
         return outN;
       }
       return onlyId;
     }
     let listNode = fastNewNode(a, CST_ANON_LIST, -1, -1);
-    if (fieldId > 0) a.setField(listNode, fieldId);
+    if (fieldId > 0 && fieldId < CST_FIELD_NONE) a.setField(listNode, fieldId);
     for (let j = 0; j < rlen; j += 1) {
       let cid = glrLoadI32(rhsPtr, j);
-      if (cid >= 0) a.spliceOrAdd(listNode, cid, true, -1);
+      if (cid >= 0) {
+        let slotFid = glrLookupFieldId(prodId, j) if checkFields else -1;
+        spliceOrAddCopyWithSpan(a, listNode, cid, glrLoadI32(rhsStartsPtr, j), glrLoadI32(rhsEndsPtr, j), slotFid);
+      }
     }
     return listNode;
   }
 
   let rkind = rawKind & 0xffff;
-  if (fieldId == 0 && rlen >= 1 && rlen <= 2 && glrIsPassThroughPrecRule(rkind)) {
+  if (fieldId == 0 && !checkFields && rlen >= 1 && rlen <= 2 && glrIsPassThroughPrecRule(rkind)) {
     if (rlen == 1) {
       let cid = glrLoadI32(rhsPtr, 0);
-      if (cid >= 0 && (a.nodePtr(cid) as CstNode).kind != CST_ANON_LIST) return cid;
+      unsafe { if (cid >= 0 && cstNodeKind(a.nodePtr(cid) as CstNode) != CST_ANON_LIST) return cid; }
     } else {
       let c0 = glrLoadI32(rhsPtr, 0);
       let c1 = glrLoadI32(rhsPtr, 1);
-      if (c0 >= 0 && c1 < 0 && (a.nodePtr(c0) as CstNode).kind != CST_ANON_LIST) return c0;
+      unsafe { if (c0 >= 0 && c1 < 0 && cstNodeKind(a.nodePtr(c0) as CstNode) != CST_ANON_LIST) return c0; }
     }
   }
 
   let outNode = fastNewNode(a, rkind, -1, -1);
-  if (fieldId > 0) a.setField(outNode, fieldId);
+  if (fieldId > 0 && fieldId < CST_FIELD_NONE) a.setField(outNode, fieldId);
   for (let i = 0; i < rlen; i += 1) {
     let cid = glrLoadI32(rhsPtr, i);
-    if (cid >= 0) a.spliceOrAdd(outNode, cid, true, -1);
+    if (cid >= 0) {
+      let slotFid = glrLookupFieldId(prodId, i) if checkFields else -1;
+      spliceOrAddCopyWithSpan(a, outNode, cid, glrLoadI32(rhsStartsPtr, i), glrLoadI32(rhsEndsPtr, i), slotFid);
+    }
   }
-  let pn = a.nodePtr(outNode) as CstNode;
-  if (pn.start < 0) {
-    pn.start = tokStart;
-    pn.end = tokStart;
-  }
+  unsafe { let pn = a.nodePtr(outNode) as CstNode;
+  if (pn.byteLen < 0) {
+    pn.padLen = tokStart;
+    pn.byteLen = 0;
+  } }
+  if (a.merklePtr != 0) a.computeNodeMerkle(outNode);
   return outNode;
 }
 
@@ -502,11 +981,11 @@ function isSplittableGtRun(lex: DslLexer, tok: Token): bool {
 }
 
 function makeSplitGtToken(synTokPtr: usize, origTok: Token, gtTokKind: i32, offset: i32): Token {
-  let t = synTokPtr as Token;
+  unsafe { let t = synTokPtr as Token;
   t.kind = gtTokKind;
   t.start = origTok.start + offset;
   t.end = t.start + 1;
-  return t;
+  return t; }
 }
 
 // ============================================================================
@@ -538,14 +1017,17 @@ class GssStepCtx {
 
   pathBufPtr: usize;
   rhsBufPtr: usize;
+  rhsStartsPtr: usize;
+  rhsEndsPtr: usize;
   pathCap: i32;
   rhsCap: i32;
+  envHash: i32;
 }
 
 @alloc(ManualScratch)
 function initGssStepCtx(): GssStepCtx {
   let p = scratchAlloc(sizeof(GssStepCtx) as usize);
-  let ctx = p as GssStepCtx;
+  unsafe { let ctx = p as GssStepCtx;
   ctx.actorCap = GSS_ACTOR_INIT_CAP;
   ctx.actorQueuePtr = scratchAlloc((ctx.actorCap as usize) * 4usize);
   ctx.actorHead = 0;
@@ -571,7 +1053,10 @@ function initGssStepCtx(): GssStepCtx {
   ctx.pathBufPtr = scratchAlloc((ctx.pathCap as usize) * 4usize);
   ctx.rhsCap = 64;
   ctx.rhsBufPtr = scratchAlloc((ctx.rhsCap as usize) * 4usize);
-  return ctx;
+  ctx.rhsStartsPtr = scratchAlloc((ctx.rhsCap as usize) * 4usize);
+  ctx.rhsEndsPtr = scratchAlloc((ctx.rhsCap as usize) * 4usize);
+  ctx.envHash = 0;
+  return ctx; }
 }
 
 @alloc(ManualScratch)
@@ -643,6 +1128,8 @@ function ensureStepPathCap(ctx: GssStepCtx, pathInts: i32, rhsInts: i32): void {
     let nc = ctx.rhsCap;
     while (nc < rhsInts) nc = nc * 2;
     ctx.rhsBufPtr = scratchAlloc((nc as usize) * 4usize);
+    ctx.rhsStartsPtr = scratchAlloc((nc as usize) * 4usize);
+    ctx.rhsEndsPtr = scratchAlloc((nc as usize) * 4usize);
     ctx.rhsCap = nc;
   }
 }
@@ -662,10 +1149,8 @@ function gssAddOrPackEdge(
   precTblPtr: usize
 ): i32 {
   if (outNode >= 0 && gss.nodeEdgeCount(w) > 0) {
-    let outN = a.nodePtr(outNode) as CstNode;
+    unsafe { let outN = a.nodePtr(outNode) as CstNode;
     let oKind = outN.kind;
-    let oStart = outN.start;
-    let oEnd = outN.end;
     let eid = gss.nodeFirstEdge(w);
     while (eid >= 0) {
       if (gss.edgeTarget(eid) == targetNode) {
@@ -676,7 +1161,7 @@ function gssAddOrPackEdge(
         }
         if (existingCst >= 0) {
           let exN = a.nodePtr(existingCst) as CstNode;
-          if (exN.kind == oKind && exN.start == oStart && exN.end == oEnd) {
+          if (exN.kind == oKind && gss.edgeStartOff(eid) == startOff && gss.edgeEndOff(eid) == endOff) {
             let exRed = gss.edgeReduceCount(eid);
             if (glrIsPreferredSubtree(a, outNode, existingCst, redCnt, exRed, precTblPtr)) {
               glrStoreI32(gss.edgeCstValPtr, eid, outNode);
@@ -688,7 +1173,7 @@ function gssAddOrPackEdge(
         }
       }
       eid = gss.edgeNext(eid);
-    }
+    } }
   }
   return gss.addEdgeEx(w, targetNode, outNode, startOff, endOff, 0, redCnt);
 }
@@ -795,11 +1280,11 @@ function gssProcessOneAction(
       let candCst = gss.edgeCstVal(eid);
       let candRed = gss.edgeReduceCount(eid);
       if (candCst >= 0) {
-        let curBest = acceptOut[0];
+        unsafe { let curBest = acceptOut[0];
         if (curBest < 0 || glrIsPreferredSubtree(a, candCst, curBest, candRed, acceptRedOut[0], precTblPtr)) {
           acceptOut[0] = candCst;
           acceptRedOut[0] = candRed;
-        }
+        } }
       }
       eid = gss.edgeNext(eid);
     }
@@ -825,10 +1310,13 @@ function gssProcessOneAction(
     if (rlen == 0) {
       // RNGLR epsilon / 0-pop reduction with cycle suppression on (state, gen, ruleId).
       ensureStepPathCap(ctx, 8, 4);
-      let emitted = gss.rnglrEnumerateRightNullable(u, 0, 0, arg, ctx.pathBufPtr as i32*, 1);
-      if (emitted <= 0) return;
+      unsafe { let emitted = gss.rnglrEnumerateRightNullable(u, 0, 0, arg, ctx.pathBufPtr as i32*, 1);
+      if (emitted <= 0) return; }
       let rawKind = glrLoadI32(tbl.ruleKindPtr, arg);
-      let outNode = buildReducedNodeShared(a, rawKind, ctx.rhsBufPtr, 0, tok.start);
+      let outNode = buildReducedNodeShared(a, arg, rawKind, ctx.rhsBufPtr, ctx.rhsStartsPtr, ctx.rhsEndsPtr, 0, tok.start);
+      if (a.merklePtr != 0 && outNode >= 0) {
+        a.setLrMeta(outNode, cstPackLrMeta(uState, ctx.envHash, termIdx));
+      }
       let lhs = glrLoadI32(tbl.ruleLhsPtr, arg);
       let nextSt = glrLookupGoto(combTblPtr, tbl.gotoPtr, tbl.numNonTerms, uState, lhs);
       let redCnt = gss.nodeReduceCount(u) + 1;
@@ -872,7 +1360,7 @@ function gssStepToken(
   nextStepGen: i32,
   acceptOut: i32*
 ): i32 {
-  acceptOut[0] = -1;
+  unsafe { acceptOut[0] = -1;
   let acceptRedBox = scratchAlloc(4) as i32*;
   acceptRedBox[0] = 0x3fffffff;
 
@@ -926,10 +1414,22 @@ function gssStepToken(
         let leafId = -1;
         if (op == GlrAction.Shift || op == GlrAction.Split) {
           if (pass == 0) {
-            if (kwLeaf < 0) kwLeaf = fastNewNode(a, tok.kind, tok.start, tok.end);
+            if (kwLeaf < 0) {
+              kwLeaf = fastNewNode(a, tok.kind, tok.start, tok.end);
+              if (a.merklePtr != 0) {
+                a.computeLeafMerkle(kwLeaf);
+                a.setLrMeta(kwLeaf, cstPackLrMeta(uState, ctx.envHash, termIdx));
+              }
+            }
             leafId = kwLeaf;
           } else {
-            if (idLeaf < 0) idLeaf = fastNewNode(a, LEX_IDENT, tok.start, tok.end);
+            if (idLeaf < 0) {
+              idLeaf = fastNewNode(a, LEX_IDENT, tok.start, tok.end);
+              if (a.merklePtr != 0) {
+                a.computeLeafMerkle(idLeaf);
+                a.setLrMeta(idLeaf, cstPackLrMeta(uState, ctx.envHash, identTermIdx));
+              }
+            }
             leafId = idLeaf;
           }
         }
@@ -970,27 +1470,35 @@ function gssStepToken(
     let baseRed = gss.edgeReduceCount(firstEdgeId);
 
     ensureStepPathCap(ctx, GSS_MAX_REDUCE_PATHS * (rem + 2), rlen + 2);
-    let nPaths = gss.enumeratePaths(midNode, rem, ctx.pathBufPtr as i32*, GSS_MAX_REDUCE_PATHS);
+    let nPaths = gss.enumerateEdgePaths(midNode, rem, ctx.pathBufPtr as i32*, GSS_MAX_REDUCE_PATHS);
     let stride = rem + 1;
 
     for (let pi = 0; pi < nPaths; pi += 1) {
       let pOff = pi * stride;
       let targetNode = glrLoadI32(ctx.pathBufPtr, pOff);
       for (let k = 0; k < rem; k += 1) {
-        glrStoreI32(ctx.rhsBufPtr, k, glrLoadI32(ctx.pathBufPtr, pOff + 1 + k));
+        let slotEid = glrLoadI32(ctx.pathBufPtr, pOff + 1 + k);
+        glrStoreI32(ctx.rhsBufPtr, k, gss.edgeCstVal(slotEid));
+        glrStoreI32(ctx.rhsStartsPtr, k, gss.edgeStartOff(slotEid));
+        glrStoreI32(ctx.rhsEndsPtr, k, gss.edgeEndOff(slotEid));
       }
       glrStoreI32(ctx.rhsBufPtr, rem, firstCst);
+      glrStoreI32(ctx.rhsStartsPtr, rem, gss.edgeStartOff(firstEdgeId));
+      glrStoreI32(ctx.rhsEndsPtr, rem, gss.edgeEndOff(firstEdgeId));
 
-      let outNode = buildReducedNodeShared(a, rawKind, ctx.rhsBufPtr, rlen, tok.start);
+      let outNode = buildReducedNodeShared(a, prodId, rawKind, ctx.rhsBufPtr, ctx.rhsStartsPtr, ctx.rhsEndsPtr, rlen, tok.start);
       let tState = gss.nodeState(targetNode);
+      if (a.merklePtr != 0 && outNode >= 0) {
+        a.setLrMeta(outNode, cstPackLrMeta(tState, ctx.envHash, termIdx));
+      }
       let nextSt = glrLookupGoto(combTblPtr, tbl.gotoPtr, tbl.numNonTerms, tState, lhs);
       let eStart = tok.start;
       let eEnd = tok.start;
       if (outNode >= 0) {
         let on = a.nodePtr(outNode) as CstNode;
-        if (on.start >= 0) {
-          eStart = on.start;
-          eEnd = on.end;
+        if (on.byteLen >= 0) {
+          eStart = on.padLen;
+          eEnd = eStart + on.byteLen;
         }
       }
       let redCnt = baseRed + 1;
@@ -1010,7 +1518,7 @@ function gssStepToken(
         enqueueNewEdgeReductions(ctx, combTblPtr, tbl, gss, w, eid, termIdx, identTermIdx, isCtxTok, curStepGen);
       }
     }
-  }
+  } }
 
   gLastGssMerges = gss.mergeCount;
   gLastGssEdgeDedups = gss.edgeDedupCount;
@@ -1050,11 +1558,11 @@ function gssExtractLinearStack(gss: Gss, headNode: i32): usize {
     len += 1;
   }
   let sPtr = newStack(len if len > 64 else 64);
-  let s = sPtr as GlrStack;
+  unsafe { let s = sPtr as GlrStack;
   for (let i = len - 1; i >= 0; i -= 1) {
     pushFrame(sPtr, glrLoadI32(states, i), glrLoadI32(nodes, i));
   }
-  s.reduceCount = gss.nodeReduceCount(headNode);
+  s.reduceCount = gss.nodeReduceCount(headNode); }
   return sPtr;
 }
 
@@ -1069,20 +1577,16 @@ class IncReuseCtx {
   reuseIdPtr: usize;
   reuseNewStartPtr: usize;
   reuseNewEndPtr: usize;
-  reuseDeltaPtr: usize;
   reuseSidePtr: usize;
   reuseCount: i32;
   reuseCur: i32;
-
-  deferredOrigPtr: usize;
-  deferredDeltaPtr: usize;
-  deferredCount: i32;
-  deferredCap: i32;
 
   editStart: i32;
   editOldEnd: i32;
   editNewEnd: i32;
   shiftsApplied: i32;
+  hasLrMeta: bool;
+  envHash: i32;
 }
 
 let gCachedK2LCombPtr: usize = 0;
@@ -1168,42 +1672,6 @@ function isContinuationBoundaryTok(lex: DslLexer, tok: Token): bool {
 }
 
 @alloc(ManualScratch)
-function recordDeferredShift(ctx: IncReuseCtx, origId: i32, delta: i32): void {
-  if (delta == 0) return;
-  if (ctx.deferredCount >= ctx.deferredCap) {
-    let nc = ctx.deferredCap * 2;
-    let no = scratchAlloc((nc as usize) * 4usize);
-    let nd = scratchAlloc((nc as usize) * 4usize);
-    if (ctx.deferredCount > 0) {
-      copyI32s(no, ctx.deferredOrigPtr, ctx.deferredCount);
-      copyI32s(nd, ctx.deferredDeltaPtr, ctx.deferredCount);
-    }
-    ctx.deferredOrigPtr = no;
-    ctx.deferredDeltaPtr = nd;
-    ctx.deferredCap = nc;
-  }
-  let idx = ctx.deferredCount;
-  glrStoreI32(ctx.deferredOrigPtr, idx, origId);
-  glrStoreI32(ctx.deferredDeltaPtr, idx, delta);
-  ctx.deferredCount = idx + 1;
-}
-
-@alloc(ManualScratch)
-function commitDeferredShifts(ctx: IncReuseCtx, arena: CstArena): void {
-  let cnt = ctx.deferredCount;
-  for (let i = 0; i < cnt; i += 1) {
-    let origId = glrLoadI32(ctx.deferredOrigPtr, i);
-    let delta = glrLoadI32(ctx.deferredDeltaPtr, i);
-    if (delta == 0) continue;
-    let c = (arena.nodePtr(origId) as CstNode).firstChild;
-    while (c >= 0 && c < arena.nodeCount) {
-      arena.shiftSubtree(c, delta);
-      c = (arena.nodePtr(c) as CstNode).nextSibling;
-    }
-  }
-}
-
-@alloc(ManualScratch)
 function tryReuseSubtreeAtCursor(
   ctx: IncReuseCtx,
   a: CstArena,
@@ -1238,9 +1706,11 @@ function tryReuseSubtreeAtCursor(
   }
 
   let candId = glrLoadI32(ctx.reuseIdPtr, cur);
-  let candN = a.nodePtr(candId) as CstNode;
-  if (candN.firstChild < 0 || candN.fieldId != -1) return false;
-  let candKind = candN.kind;
+  unsafe { let candN = a.nodePtr(candId) as CstNode;
+  if (candN.firstChild < 0 || cstNodeIsDirty(candN)) return false;
+  let candFieldId = cstNodeFieldId(candN);
+  if (!ctx.hasLrMeta && candFieldId != -1) return false;
+  let candKind = candN.kind as i32;
   if (candKind < 0 || candKind >= ctx.kindToLhsCap) return false;
   let lhs = glrLoadI32(ctx.kindToLhsPtr, candKind);
   if (lhs < 0) return false;
@@ -1267,55 +1737,85 @@ function tryReuseSubtreeAtCursor(
   if (afterTermIdx < 0) return false;
 
   let afterAct = glrLookupAction(combTblPtr, actionPtr, numTerms, gotoState, afterTermIdx);
-  if (((afterAct >> 24) & 0xff) == GlrAction.Err) {
+  let afterOp = (afterAct >> 24) & 0xff;
+  if (afterOp == GlrAction.Err) {
     if (lex.hasContextualKeywords() && lex.isContextualTok(afterTk)) {
       let idT = mapTokToTerm(LEX_IDENT, termMapPtr, termMapCount);
       if (idT < 0) return false;
       let idAct = glrLookupAction(combTblPtr, actionPtr, numTerms, gotoState, idT);
-      if (((idAct >> 24) & 0xff) == GlrAction.Err) return false;
+      afterOp = (idAct >> 24) & 0xff;
+      if (afterOp == GlrAction.Err) return false;
     } else {
       return false;
     }
   }
 
   let side = glrLoadI32(ctx.reuseSidePtr, cur);
-  let lastTk = prevEndTok.kind;
-  let isDelimitedEnd = lastTk == (LEX_PUNCT_BASE + ';') || lastTk == (LEX_PUNCT_BASE + '}');
-  if (side == 0) {
-    // Pre-edit subtree: safe if its LR(1) lookahead is untouched or subtree is closed by ';' / '}'.
-    if (afterTok.end >= ctx.editStart && !(afterTok.start > ctx.editNewEnd && isDelimitedEnd)) {
-      return false;
-    }
-  } else {
-    // Post-edit subtree: require clean left/right statement/decl boundaries.
-    if (tokStart <= ctx.editNewEnd) return false;
-    if (!isDelimitedEnd) return false;
-    if (tokIdx > 0) {
-      let pTk = glrLoadTok(toksPtr, tokIdx - 1).kind;
-      if (pTk != (LEX_PUNCT_BASE + ';') && pTk != (LEX_PUNCT_BASE + '{') && pTk != (LEX_PUNCT_BASE + '}')) {
+  let lrMatched = false;
+  if (ctx.hasLrMeta) {
+    let m = a.lrMetaAt(candId);
+    if (m != CST_LR_META_NONE) {
+      let mStart = cstLrMetaStartState(m);
+      let mEnv = cstLrMetaEnvHash(m);
+      let mLa = cstLrMetaLookahead(m);
+      if (mStart != (curState & 0xffff) || mEnv != ctx.envHash) {
         return false;
       }
+      if (mLa != 255 && mLa != (afterTermIdx & 0xff)) {
+        return false;
+      }
+      if (side == 0) {
+        // Pre-edit subtree: exact LR match if lookahead is untouched or strictly past edit with matching lookahead.
+        if (afterTok.end < ctx.editStart || (afterTok.start > ctx.editNewEnd && mLa != 255 && afterOp != GlrAction.Split)) {
+          lrMatched = true;
+        }
+      } else {
+        // Post-edit subtree: exact LR(1) match unlocks reuse of inner statements, expressions, & fieldId>=0 nodes.
+        if (tokStart > ctx.editNewEnd && mLa != 255 && afterOp != GlrAction.Split) {
+          lrMatched = true;
+        }
+      }
     }
-    let firstTok = glrLoadTok(toksPtr, tokIdx);
-    if (isContinuationBoundaryTok(lex, firstTok)) return false;
   }
 
-  // O(1) reuse: allocate only a 1-node header copy (28B); defer child span shifts until commit.
-  let delta = glrLoadI32(ctx.reuseDeltaPtr, cur);
-  let hdrCopy = a.detachCopy(candId);
-  let hn = a.nodePtr(hdrCopy) as CstNode;
-  hn.start = tokStart;
-  hn.end = candNewEnd;
-  hn.nextSibling = -1;
-  if (delta != 0) {
-    recordDeferredShift(ctx, candId, delta);
+  if (!lrMatched) {
+    // Fallback delimiter heuristic when `lrMetaPtr == 0` (or entry metadata unavailable).
+    if (candFieldId != -1) return false;
+    let lastTk = prevEndTok.kind;
+    let isDelimitedEnd = lastTk == (LEX_PUNCT_BASE + ';') || lastTk == (LEX_PUNCT_BASE + '}');
+    if (side == 0) {
+      if (afterTok.end >= ctx.editStart && !(afterTok.start > ctx.editNewEnd && isDelimitedEnd)) {
+        return false;
+      }
+    } else {
+      if (tokStart <= ctx.editNewEnd) return false;
+      if (!isDelimitedEnd) return false;
+      if (tokIdx > 0) {
+        let pTk = glrLoadTok(toksPtr, tokIdx - 1).kind;
+        if (pTk != (LEX_PUNCT_BASE + ';') && pTk != (LEX_PUNCT_BASE + '{') && pTk != (LEX_PUNCT_BASE + '}')) {
+          return false;
+        }
+      }
+      let firstTok = glrLoadTok(toksPtr, tokIdx);
+      if (isContinuationBoundaryTok(lex, firstTok)) return false;
+    }
   }
+
+  // True O(1) zero-mutation reuse: allocate only a 1-node header copy (20 B).
+  // Relative `(padLen, byteLen)` inside all descendants remain bit-identical with 0 shifts.
+  let hdrCopy = a.detachCopy(candId);
+  let hnPtr = a.nodePtr(hdrCopy);
+  let hn = hnPtr as CstNode;
+  hn.padLen = tokStart;
+  hn.byteLen = candNewEnd - tokStart;
+  hn.nextSibling = -1;
+  cstNodeSetReused(hnPtr, true);
   ctx.reuseCur = cur + 1;
   ctx.shiftsApplied += 1;
 
   outNextTokIdx[0] = afterTokIdx;
   outNextState[0] = gotoState;
-  outNodeId[0] = hdrCopy;
+  outNodeId[0] = hdrCopy; }
   return true;
 }
 
@@ -1381,7 +1881,7 @@ function glrParseCore(
   let steps = 0;
   let prevSavedHead: usize = 0;
   let prevTokIdx = -1;
-  let tbl = tblPtr as GlrTableView;
+  unsafe { let tbl = tblPtr as GlrTableView;
   let actionPtr = tbl.actionPtr;
   let gotoPtr = tbl.gotoPtr;
   let ruleLhsPtr = tbl.ruleLhsPtr;
@@ -1401,6 +1901,13 @@ function glrParseCore(
   let gtTermIdx = (glrLoadU8(tokLutPtr, gtTokKind) if useByteLut else glrLoadI32(tokLutPtr, gtTokKind)) - 1;
   let identTermIdx = (glrLoadU8(tokLutPtr, LEX_IDENT) if useByteLut else glrLoadI32(tokLutPtr, LEX_IDENT)) - 1;
   let hasContextual = lex.hasContextualKeywords() if (lex as usize) != 0 else false;
+  let envHash = 0;
+  if ((lex as usize) != 0) {
+    envHash = lex.activeLangMask ^ (0x80 if lex.enableModalTemplates else 0) ^ (0x40 if lex.indentEnabled != 0 else 0);
+    if (hasContextual) envHash = envHash ^ 0x20;
+    envHash = envHash & 0xff;
+  }
+  let anonTails = initAnonTailMap(128);
 
   let synTokPtr = scratchAlloc(sizeof(Token) as usize);
   let splitGtOffset = 0;
@@ -1489,7 +1996,8 @@ function glrParseCore(
             if (sDepth >= sCap) {
               gss.detLen = sDepth;
               gss.detReduceCount = sReduceCount;
-              gss.detPushAt(reuseOutState[0], reuseOutNode[0], tokIdx, tokStart, (a.nodePtr(reuseOutNode[0]) as CstNode).end);
+              let rnEndGrow = tokStart + (a.nodePtr(reuseOutNode[0]) as CstNode).byteLen;
+              gss.detPushAt(reuseOutState[0], reuseOutNode[0], tokIdx, tokStart, rnEndGrow);
               sStates = gss.detStatesPtr;
               sNodes = gss.detCstValsPtr;
               sGens = gss.detGensPtr;
@@ -1508,7 +2016,7 @@ function glrParseCore(
               markUndoCap = uCur.cap;
               markGssBytes = gss.estimatedBytes();
             } else {
-              let rnEnd = (a.nodePtr(reuseOutNode[0]) as CstNode).end;
+              let rnEnd = tokStart + (a.nodePtr(reuseOutNode[0]) as CstNode).byteLen;
               glrStoreI32(sStates, sDepth, reuseOutState[0]);
               glrStoreI32(sNodes, sDepth, reuseOutNode[0]);
               glrStoreI32(sGens, sDepth, tokIdx);
@@ -1572,48 +2080,70 @@ function glrParseCore(
           let fieldId = (rawKind >> 16) & 0x3fff;
           let base = sDepth - rlen;
           let outNode = -1;
+          let stPrev = glrLoadI32(sStates, base - 1);
+          let collapsed = -1;
+          let checkFields = glrProdHasField(arg);
 
           if (isAnon) {
             if (rlen == 1) {
               let cid = glrLoadI32(sNodes, base);
-              if (cid >= 0 && fieldId > 0) {
-                let cn = a.nodePtr(cid) as CstNode;
-                if (cn.fieldId < 0) cn.fieldId = fieldId;
+              if (cid >= 0) {
+                let effFid = glrLookupFieldId(arg, 0) if checkFields else -1;
+                if (effFid < 0 && fieldId > 0) effFid = fieldId;
+                if (effFid > 0 && effFid < CST_FIELD_NONE) {
+                  let cnPtr = a.nodePtr(cid);
+                  let cn = cnPtr as CstNode;
+                  if (cstNodeFieldId(cn) < 0) {
+                    cstNodeSetFieldId(cnPtr, effFid);
+                    if (a.merklePtr != 0) a.computeNodeMerkle(cid);
+                  }
+                }
               }
               outNode = cid;
+              collapsed = cid;
             } else if (rlen > 1) {
               let nonEmpty = 0;
               let onlyId = -1;
+              let onlyIdx = 0;
               for (let i = 0; i < rlen; i += 1) {
                 let cid = glrLoadI32(sNodes, base + i);
                 if (cid >= 0) {
                   nonEmpty += 1;
                   onlyId = cid;
+                  onlyIdx = i;
                 }
               }
               if (nonEmpty == 1) {
-                if (fieldId > 0) {
-                  let cn = a.nodePtr(onlyId) as CstNode;
-                  if (cn.fieldId < 0) cn.fieldId = fieldId;
+                let effFid = glrLookupFieldId(arg, onlyIdx) if checkFields else -1;
+                if (effFid < 0 && fieldId > 0) effFid = fieldId;
+                if (effFid > 0 && effFid < CST_FIELD_NONE) {
+                  let cnPtr = a.nodePtr(onlyId);
+                  let cn = cnPtr as CstNode;
+                  if (cstNodeFieldId(cn) < 0) {
+                    cstNodeSetFieldId(cnPtr, effFid);
+                    if (a.merklePtr != 0) a.computeNodeMerkle(onlyId);
+                  }
                 }
                 outNode = onlyId;
+                collapsed = onlyId;
               } else if (nonEmpty > 1) {
                 outNode = fastNewNode(a, CST_ANON_LIST, -1, -1);
-                if (fieldId > 0) (a.nodePtr(outNode) as CstNode).fieldId = fieldId;
-                attachChildrenFast(arenaPtr, a, outNode, sNodes, base, rlen, tokStart, false);
+                if (fieldId > 0 && fieldId < CST_FIELD_NONE) {
+                  cstNodeSetFieldId(a.nodePtr(outNode), fieldId);
+                }
+                attachChildrenFast(a, outNode, sNodes, sStarts, sEnds, base, rlen, arg, tokStart, false, anonTails, true);
               }
             }
           } else {
             let rkind = rawKind & 0xffff;
-            let collapsed = -1;
-            if (fieldId == 0 && rlen >= 1 && rlen <= 2 && glrIsPassThroughPrecRule(rkind)) {
+            if (fieldId == 0 && !checkFields && rlen >= 1 && rlen <= 2 && glrIsPassThroughPrecRule(rkind)) {
               if (rlen == 1) {
                 let cid = glrLoadI32(sNodes, base);
-                if (cid >= 0 && (a.nodePtr(cid) as CstNode).kind != CST_ANON_LIST) collapsed = cid;
+                if (cid >= 0 && cstNodeKind(a.nodePtr(cid) as CstNode) != CST_ANON_LIST) collapsed = cid;
               } else {
                 let c0 = glrLoadI32(sNodes, base);
                 let c1 = glrLoadI32(sNodes, base + 1);
-                if (c0 >= 0 && c1 < 0 && (a.nodePtr(c0) as CstNode).kind != CST_ANON_LIST) collapsed = c0;
+                if (c0 >= 0 && c1 < 0 && cstNodeKind(a.nodePtr(c0) as CstNode) != CST_ANON_LIST) collapsed = c0;
               }
             }
             if (collapsed >= 0) {
@@ -1621,42 +2151,55 @@ function glrParseCore(
             } else {
               outNode = fastNewNode(a, rkind, -1, -1);
               let aNodes = a.nodesPtr;
-              let pn = (aNodes + ((outNode as usize) * (CST_NODE_SIZE as usize))) as CstNode;
-              if (fieldId > 0) pn.fieldId = fieldId;
+              let pnPtr = aNodes + ((outNode as usize) * (CST_NODE_SIZE as usize));
+              let pn = pnPtr as CstNode;
+              if (fieldId > 0 && fieldId < CST_FIELD_NONE) cstNodeSetFieldId(pnPtr, fieldId);
               if (rlen == 1) {
                 let cid = glrLoadI32(sNodes, base);
                 if (cid >= 0) {
-                  let cn = (aNodes + ((cid as usize) * (CST_NODE_SIZE as usize))) as CstNode;
-                  if (cn.kind != CST_ANON_LIST) {
+                  let cnPtr = aNodes + ((cid as usize) * (CST_NODE_SIZE as usize));
+                  let cn = cnPtr as CstNode;
+                  if ((cn.kind as i32) != CST_ANON_LIST) {
+                    let slotFid = glrLookupFieldId(arg, 0) if checkFields else -1;
+                    if (slotFid >= 0 && cstNodeFieldId(cn) < 0) {
+                      cstNodeSetFieldId(cnPtr, slotFid);
+                      if (a.merklePtr != 0) a.computeNodeMerkle(cid);
+                    }
                     cn.nextSibling = -1;
                     pn.firstChild = cid;
-                    pn.lastChild = cid;
-                    if (cn.start >= 0) {
-                      pn.start = cn.start;
-                      pn.end = cn.end;
+                    cstNodeSetIsLeaf(pnPtr, false);
+                    if (cstNodeHasError(cn)) cstNodeSetHasError(pnPtr, true);
+                    let slotS = glrLoadI32(sStarts, base);
+                    let slotE = glrLoadI32(sEnds, base);
+                    if (slotS >= 0 && slotE >= slotS) {
+                      pn.padLen = slotS;
+                      pn.byteLen = slotE - slotS;
+                      cn.padLen = 0;
+                      cn.byteLen = slotE - slotS;
                     } else {
-                      pn.start = tokStart;
-                      pn.end = tokStart;
+                      pn.padLen = tokStart;
+                      pn.byteLen = 0;
+                      cn.padLen = 0;
+                      cn.byteLen = -1;
                     }
                   } else {
-                    arenaPtr.spliceOrAdd(outNode, cid, false, -1);
-                    pn = (a.nodesPtr + ((outNode as usize) * (CST_NODE_SIZE as usize))) as CstNode;
-                    if (pn.start < 0) {
-                      pn.start = tokStart;
-                      pn.end = tokStart;
-                    }
+                    attachChildrenFast(a, outNode, sNodes, sStarts, sEnds, base, 1, arg, tokStart, true, anonTails, false);
                   }
                 } else {
-                  pn.start = tokStart;
-                  pn.end = tokStart;
+                  pn.padLen = tokStart;
+                  pn.byteLen = 0;
                 }
               } else {
-                attachChildrenFast(arenaPtr, a, outNode, sNodes, base, rlen, tokStart, true);
+                attachChildrenFast(a, outNode, sNodes, sStarts, sEnds, base, rlen, arg, tokStart, true, anonTails, false);
               }
             }
           }
 
-          let stPrev = glrLoadI32(sStates, base - 1);
+          if (a.merklePtr != 0 && outNode >= 0 && collapsed < 0) {
+            if (!isAnon) a.computeNodeMerkle(outNode);
+            a.setLrMeta(outNode, cstPackLrMeta(stPrev, envHash, termIdx));
+          }
+
           let nextSt = glrLookupGoto(combTblPtr, gotoPtr, numNonTerms, stPrev, lhs);
           if (base < uWatermark) {
             for (let uk = base; uk < uWatermark; uk += 1) {
@@ -1674,9 +2217,9 @@ function glrParseCore(
           let outEnd = tokStart;
           if (outNode >= 0) {
             let on = a.nodePtr(outNode) as CstNode;
-            if (on.start >= 0) {
-              outStart = on.start;
-              outEnd = on.end;
+            if (on.byteLen >= 0) {
+              outStart = on.padLen;
+              outEnd = outStart + on.byteLen;
             }
           }
           if (base >= sCap) {
@@ -1721,6 +2264,10 @@ function glrParseCore(
 
         if (op == GlrAction.Shift) {
           let leaf = fastNewNode(a, tk, tokStart, tokEnd);
+          if (a.merklePtr != 0) {
+            a.computeLeafMerkle(leaf);
+            a.setLrMeta(leaf, cstPackLrMeta(st, envHash, termIdx));
+          }
           prevSavedHead = 0;
           if (needLoopReset) {
             if (
@@ -1849,6 +2396,7 @@ function glrParseCore(
           for (let ei = 0; ei < errCount; ei += 1) {
             arenaPtr.addChild(accNode, glrLoadI32(errNodes, ei));
           }
+          arenaPtr.lastRootId = accNode;
           return accNode;
         }
 
@@ -1899,6 +2447,7 @@ function glrParseCore(
           gssCtxPtr = initGssStepCtx() as usize;
         }
         let activeCtx = gssCtxPtr as GssStepCtx;
+        activeCtx.envHash = envHash;
         if ((accOut as usize) == 0) accOut = scratchAlloc(4) as i32*;
         savedGssHeadCount = gss.activeHeadCount;
         if (savedGssHeadCount > savedGssHeadsCap) {
@@ -1938,6 +2487,7 @@ function glrParseCore(
         gssCtxPtr = initGssStepCtx() as usize;
       }
       let activeCtx = gssCtxPtr as GssStepCtx;
+      activeCtx.envHash = envHash;
       if ((accOut as usize) == 0) accOut = scratchAlloc(4) as i32*;
       savedGssHeadCount = gss.activeHeadCount;
       if (savedGssHeadCount > savedGssHeadsCap) {
@@ -1964,6 +2514,7 @@ function glrParseCore(
       for (let ei = 0; ei < errCount; ei += 1) {
         arenaPtr.addChild(acceptedNode, glrLoadI32(errNodes, ei));
       }
+      arenaPtr.lastRootId = acceptedNode;
       return acceptedNode;
     }
 
@@ -2002,10 +2553,11 @@ function glrParseCore(
           }
         } else if (savedHead != 0) {
           let testGss = Gss.createScratch(32, 64);
-          importStackIntoGssDet(testGss, savedHead, 0);
+          importStackIntoGssDet(testGss, savedHead, 0, arenaPtr);
           let tGen = 1;
           testGss.promoteToGssAt(tGen);
           let tCtx = initGssStepCtx();
+          tCtx.envHash = envHash;
           let tHeads = gssStepToken(
             tCtx, testGss, combTblPtr, tbl, arenaPtr,
             gtTermIdx, identTermIdx, false,
@@ -2057,6 +2609,7 @@ function glrParseCore(
             for (let ei = 0; ei < errCount; ei += 1) {
               arenaPtr.addChild(completedRoot, glrLoadI32(errNodes, ei));
             }
+            arenaPtr.lastRootId = completedRoot;
             return completedRoot;
           }
         }
@@ -2072,6 +2625,7 @@ function glrParseCore(
           for (let ei = 0; ei < errCount; ei += 1) {
             arenaPtr.addChild(eRoot, glrLoadI32(errNodes, ei));
           }
+          arenaPtr.lastRootId = eRoot;
           return eRoot;
         }
         return -1;
@@ -2095,7 +2649,7 @@ function glrParseCore(
             let errNodeP = arenaPtr.newNode(CST_ERROR, rec.errStart, rec.errEnd);
             if (errCount < 256) { glrStoreI32(errNodes, errCount, errNodeP); errCount += 1; }
             consecErrs = 1;
-            importStackIntoGssDet(gss, rec.nextHead, tokIdx);
+            importStackIntoGssDet(gss, rec.nextHead, tokIdx, arenaPtr);
             tokIdx = rec.nextTokIdx;
             prevSavedHead = 0;
             needLoopReset = true;
@@ -2110,7 +2664,7 @@ function glrParseCore(
           let errNode = arenaPtr.newNode(CST_ERROR, rec.errStart, rec.errEnd);
           if (errCount < 256) { glrStoreI32(errNodes, errCount, errNode); errCount += 1; }
           consecErrs += 1;
-          importStackIntoGssDet(gss, rec.nextHead, tokIdx);
+          importStackIntoGssDet(gss, rec.nextHead, tokIdx, arenaPtr);
           tokIdx = rec.nextTokIdx;
           needLoopReset = true;
           continue;
@@ -2123,14 +2677,14 @@ function glrParseCore(
       tokIdx += 1;
       needLoopReset = true;
       if (savedHead != 0 && consecErrs <= 2) {
-        importStackIntoGssDet(gss, savedHead, tokIdx);
+        importStackIntoGssDet(gss, savedHead, tokIdx, arenaPtr);
       } else if (savedHead != 0) {
         if (glrRecoverUnwind(tblPtr, arenaPtr, savedHead, lex, tokIdx, termMapPtr, termMapCount, rec)) {
-          importStackIntoGssDet(gss, rec.nextHead, tokIdx);
+          importStackIntoGssDet(gss, rec.nextHead, tokIdx, arenaPtr);
           tokIdx = rec.nextTokIdx;
           continue;
         }
-        importStackIntoGssDet(gss, savedHead, tokIdx);
+        importStackIntoGssDet(gss, savedHead, tokIdx, arenaPtr);
       } else {
         gss.reset();
         gss.detPushAt(0, -1, 0, -1, -1);
@@ -2160,8 +2714,7 @@ function glrParseCore(
         hops += 1;
       }
       if (isLinear && walk >= 0 && gss.nodeEdgeCount(walk) == 0) {
-        let collapsedStack = gssExtractLinearStack(gss, headId);
-        importStackIntoGssDet(gss, collapsedStack, tokIdx);
+        collapseGssChainToDet(gss, headId, tokIdx);
         needLoopReset = false;
       }
     }
@@ -2178,7 +2731,7 @@ function glrParseCore(
     } else if (tok.kind != LEX_EOF) {
       tokIdx += 1;
     }
-  }
+  } }
   return -1;
 }
 
@@ -2213,19 +2766,18 @@ function glrFallbackFull(
   return glrParse(tblPtr, lex, arena, termMapPtr, termMapCount);
 }
 
+// O(1) error check via bottom-up propagated `CST_FLAG_HAS_ERROR` bit on `rootId`.
+// Dead uncompacted `CST_ERROR` nodes from prior edits no longer trigger false reparses.
 function arenaHasError(arena: CstArena, rootId: i32): bool {
-  let cnt = arena.nodeCount;
-  for (let i = 0; i < cnt; i += 1) {
-    if ((arena.nodePtr(i) as CstNode).kind == CST_ERROR) return true;
-  }
-  return rootId < 0;
+  if (rootId < 0 || rootId >= arena.nodeCount) return true;
+  unsafe { return cstNodeHasError(arena.nodePtr(rootId) as CstNode); }
 }
 
 function isTopLevelDeclCountChanged(arena: CstArena, prevRootId: i32, newRootId: i32): bool {
   if (prevRootId < 0 || newRootId < 0) return true;
-  let pr = arena.nodePtr(prevRootId) as CstNode;
+  unsafe { let pr = arena.nodePtr(prevRootId) as CstNode;
   let nr = arena.nodePtr(newRootId) as CstNode;
-  if (pr.kind != nr.kind) return true;
+  if (pr.kind != nr.kind) return true; }
   let pc = arena.childCount(prevRootId);
   let nc = arena.childCount(newRootId);
   return pc != nc;
@@ -2276,7 +2828,7 @@ export function glrParseIncremental(
   }
 
   let combTblPtr = gActiveCombTblPtr;
-  let tbl = tblPtr as GlrTableView;
+  unsafe { let tbl = tblPtr as GlrTableView;
   let numProds = 0;
   if (combTblPtr != 0) {
     numProds = (combTblPtr as GlrCombTable).numProds;
@@ -2291,89 +2843,93 @@ export function glrParseIncremental(
   }
 
   let _scGuard = new ScratchGuard(0);
+  let hasLrMeta = prevArena.hasIncrementalMeta();
+  let envHash = lex.activeLangMask ^ (0x80 if lex.enableModalTemplates else 0) ^ (0x40 if lex.indentEnabled != 0 else 0);
+  if (lex.hasContextualKeywords()) envHash = envHash ^ 0x20;
+  envHash = envHash & 0xff;
 
   // Build ordered list of clean non-terminal subtrees by descending ONLY dirty nodes.
+  // Relative spans let us track exact absolute `(ns, ne)` top-down with 0 descent into clean subtrees.
   let reuseCap = 256;
   let reuseIdPtr = scratchAlloc((reuseCap as usize) * 4usize);
   let reuseStartPtr = scratchAlloc((reuseCap as usize) * 4usize);
   let reuseEndPtr = scratchAlloc((reuseCap as usize) * 4usize);
-  let reuseDeltaPtr = scratchAlloc((reuseCap as usize) * 4usize);
   let reuseSidePtr = scratchAlloc((reuseCap as usize) * 4usize);
   let reuseCount = 0;
 
   let dfsCap = 256;
   let dfsPtr = scratchAlloc((dfsCap as usize) * 4usize);
+  let dfsStartPtr = scratchAlloc((dfsCap as usize) * 4usize);
   let dfsTop = 0;
-  glrStoreI32(dfsPtr, dfsTop, prevRootId);
-  dfsTop += 1;
+  let rootNode = prevArena.nodePtr(prevRootId) as CstNode;
+  if (rootNode.byteLen >= 0) {
+    glrStoreI32(dfsPtr, dfsTop, prevRootId);
+    glrStoreI32(dfsStartPtr, dfsTop, rootNode.padLen);
+    dfsTop += 1;
+  }
 
   let kidCap = 64;
   let kidPtr = scratchAlloc((kidCap as usize) * 4usize);
+  let kidStartPtr = scratchAlloc((kidCap as usize) * 4usize);
 
   while (dfsTop > 0) {
     dfsTop -= 1;
     let nid = glrLoadI32(dfsPtr, dfsTop);
+    let ns = glrLoadI32(dfsStartPtr, dfsTop);
     let n = prevArena.nodePtr(nid) as CstNode;
-    if (n.start < 0 || n.end < 0 || n.end < n.start) continue;
+    if (ns < 0 || n.byteLen < 0) continue;
+    let ne = ns + n.byteLen;
 
-    if (n.end < s) {
+    if (ne < s) {
       // Pre-edit clean subtree: reuse in O(1), do not descend.
-      if (n.firstChild >= 0 && n.fieldId == -1) {
+      if (n.firstChild >= 0 && (hasLrMeta || cstNodeFieldId(n) == -1)) {
         if (reuseCount >= reuseCap) {
           let nc = reuseCap * 2;
           let ni = scratchAlloc((nc as usize) * 4usize);
-          let ns = scratchAlloc((nc as usize) * 4usize);
+          let nsBuf = scratchAlloc((nc as usize) * 4usize);
           let ne2 = scratchAlloc((nc as usize) * 4usize);
-          let nd = scratchAlloc((nc as usize) * 4usize);
           let nsd = scratchAlloc((nc as usize) * 4usize);
           copyI32s(ni, reuseIdPtr, reuseCount);
-          copyI32s(ns, reuseStartPtr, reuseCount);
+          copyI32s(nsBuf, reuseStartPtr, reuseCount);
           copyI32s(ne2, reuseEndPtr, reuseCount);
-          copyI32s(nd, reuseDeltaPtr, reuseCount);
           copyI32s(nsd, reuseSidePtr, reuseCount);
           reuseIdPtr = ni;
-          reuseStartPtr = ns;
+          reuseStartPtr = nsBuf;
           reuseEndPtr = ne2;
-          reuseDeltaPtr = nd;
           reuseSidePtr = nsd;
           reuseCap = nc;
         }
         glrStoreI32(reuseIdPtr, reuseCount, nid);
-        glrStoreI32(reuseStartPtr, reuseCount, n.start);
-        glrStoreI32(reuseEndPtr, reuseCount, n.end);
-        glrStoreI32(reuseDeltaPtr, reuseCount, 0);
+        glrStoreI32(reuseStartPtr, reuseCount, ns);
+        glrStoreI32(reuseEndPtr, reuseCount, ne);
         glrStoreI32(reuseSidePtr, reuseCount, 0);
         reuseCount += 1;
       }
       continue;
     }
 
-    if (n.start > oe) {
-      // Post-edit clean subtree: reuse in O(1) with deferred span shift `delta`.
-      if (n.firstChild >= 0 && n.fieldId == -1) {
+    if (ns > oe) {
+      // Post-edit clean subtree: reuse in O(1) with ZERO descendant mutations (relative spans).
+      if (n.firstChild >= 0 && (hasLrMeta || cstNodeFieldId(n) == -1)) {
         if (reuseCount >= reuseCap) {
           let nc = reuseCap * 2;
           let ni = scratchAlloc((nc as usize) * 4usize);
-          let ns = scratchAlloc((nc as usize) * 4usize);
+          let nsBuf = scratchAlloc((nc as usize) * 4usize);
           let ne2 = scratchAlloc((nc as usize) * 4usize);
-          let nd = scratchAlloc((nc as usize) * 4usize);
           let nsd = scratchAlloc((nc as usize) * 4usize);
           copyI32s(ni, reuseIdPtr, reuseCount);
-          copyI32s(ns, reuseStartPtr, reuseCount);
+          copyI32s(nsBuf, reuseStartPtr, reuseCount);
           copyI32s(ne2, reuseEndPtr, reuseCount);
-          copyI32s(nd, reuseDeltaPtr, reuseCount);
           copyI32s(nsd, reuseSidePtr, reuseCount);
           reuseIdPtr = ni;
-          reuseStartPtr = ns;
+          reuseStartPtr = nsBuf;
           reuseEndPtr = ne2;
-          reuseDeltaPtr = nd;
           reuseSidePtr = nsd;
           reuseCap = nc;
         }
         glrStoreI32(reuseIdPtr, reuseCount, nid);
-        glrStoreI32(reuseStartPtr, reuseCount, n.start + delta);
-        glrStoreI32(reuseEndPtr, reuseCount, n.end + delta);
-        glrStoreI32(reuseDeltaPtr, reuseCount, delta);
+        glrStoreI32(reuseStartPtr, reuseCount, ns + delta);
+        glrStoreI32(reuseEndPtr, reuseCount, ne + delta);
         glrStoreI32(reuseSidePtr, reuseCount, 1);
         reuseCount += 1;
       }
@@ -2382,29 +2938,44 @@ export function glrParseIncremental(
 
     // Dirty node overlapping [s, oe]: descend into its children in left-to-right order.
     let kCount = 0;
+    let cur = ns;
     let c = n.firstChild;
     while (c >= 0 && c < prevArena.nodeCount) {
-      if (kCount >= kidCap) {
-        let nc = kidCap * 2;
-        let nk = scratchAlloc((nc as usize) * 4usize);
-        copyI32s(nk, kidPtr, kCount);
-        kidPtr = nk;
-        kidCap = nc;
+      let cn = prevArena.nodePtr(c) as CstNode;
+      if (cn.byteLen >= 0) {
+        let cs = cur + cn.padLen;
+        let ce = cs + cn.byteLen;
+        if (kCount >= kidCap) {
+          let nc = kidCap * 2;
+          let nk = scratchAlloc((nc as usize) * 4usize);
+          let nks = scratchAlloc((nc as usize) * 4usize);
+          copyI32s(nk, kidPtr, kCount);
+          copyI32s(nks, kidStartPtr, kCount);
+          kidPtr = nk;
+          kidStartPtr = nks;
+          kidCap = nc;
+        }
+        glrStoreI32(kidPtr, kCount, c);
+        glrStoreI32(kidStartPtr, kCount, cs);
+        kCount += 1;
+        cur = ce;
       }
-      glrStoreI32(kidPtr, kCount, c);
-      kCount += 1;
-      c = (prevArena.nodePtr(c) as CstNode).nextSibling;
+      c = cn.nextSibling;
     }
     if (dfsTop + kCount > dfsCap) {
       let nc = dfsCap * 2;
       while (nc < dfsTop + kCount) nc = nc * 2;
       let nd = scratchAlloc((nc as usize) * 4usize);
+      let nds = scratchAlloc((nc as usize) * 4usize);
       copyI32s(nd, dfsPtr, dfsTop);
+      copyI32s(nds, dfsStartPtr, dfsTop);
       dfsPtr = nd;
+      dfsStartPtr = nds;
       dfsCap = nc;
     }
     for (let ki = kCount - 1; ki >= 0; ki -= 1) {
       glrStoreI32(dfsPtr, dfsTop, glrLoadI32(kidPtr, ki));
+      glrStoreI32(dfsStartPtr, dfsTop, glrLoadI32(kidStartPtr, ki));
       dfsTop += 1;
     }
   }
@@ -2421,18 +2992,15 @@ export function glrParseIncremental(
   ctx.reuseIdPtr = reuseIdPtr;
   ctx.reuseNewStartPtr = reuseStartPtr;
   ctx.reuseNewEndPtr = reuseEndPtr;
-  ctx.reuseDeltaPtr = reuseDeltaPtr;
   ctx.reuseSidePtr = reuseSidePtr;
   ctx.reuseCount = reuseCount;
   ctx.reuseCur = 0;
-  ctx.deferredCap = 64;
-  ctx.deferredOrigPtr = scratchAlloc((ctx.deferredCap as usize) * 4usize);
-  ctx.deferredDeltaPtr = scratchAlloc((ctx.deferredCap as usize) * 4usize);
-  ctx.deferredCount = 0;
   ctx.editStart = s;
   ctx.editOldEnd = oe;
   ctx.editNewEnd = ne;
   ctx.shiftsApplied = 0;
+  ctx.hasLrMeta = hasLrMeta;
+  ctx.envHash = envHash;
 
   let savedNodeCount = prevArena.nodeCount;
   let savedSrcPtr = prevArena.srcPtr;
@@ -2456,8 +3024,8 @@ export function glrParseIncremental(
     return glrFallbackFull(tblPtr, lex, prevArena, newSrcPtr, newSrcLen, termMapPtr, termMapCount);
   }
 
-  commitDeferredShifts(ctx, prevArena);
+  prevArena.lastRootId = newRootId;
   gLastIncReused = true;
   gLastIncSubtreeShifts = ctx.shiftsApplied;
-  return newRootId;
+  return newRootId; }
 }

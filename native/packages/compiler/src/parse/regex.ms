@@ -95,11 +95,11 @@ class NfaBuilder {
   }
 
   stateAt(id: i32): NfaState {
-    return (this.statesPtr + ((id as usize) * (sizeof(NfaState) as usize))) as NfaState;
+    unsafe { return (this.statesPtr + ((id as usize) * (sizeof(NfaState) as usize))) as NfaState; }
   }
 
   classBitsAt(cid: i32): i32* {
-    return (this.classBitsPtr + ((cid as usize) * 16)) as i32*;
+    unsafe { return (this.classBitsPtr + ((cid as usize) * 16)) as i32*; }
   }
 
   addClass(): i32 {
@@ -109,10 +109,10 @@ class NfaBuilder {
     let cid = this.classCount;
     this.classCount += 1;
     let w = this.classBitsAt(cid);
-    w[0] = 0;
+    unsafe { w[0] = 0;
     w[1] = 0;
     w[2] = 0;
-    w[3] = 0;
+    w[3] = 0; }
     return cid;
   }
 
@@ -141,12 +141,12 @@ export class DfaTable {
 function classSetChar(bits: i32*, ch: i32): void {
   if (ch < 0 || ch >= 128) return;
   let wi = ch >> 5;
-  bits[wi] = bits[wi] | (1 << (ch & 31));
+  unsafe { bits[wi] = bits[wi] | (1 << (ch & 31)); }
 }
 
 function classHasChar(bits: i32*, ch: i32): bool {
   if (ch < 0 || ch >= 128) return false;
-  return (bits[ch >> 5] & (1 << (ch & 31))) != 0;
+  unsafe { return (bits[ch >> 5] & (1 << (ch & 31))) != 0; }
 }
 
 function classSetRange(bits: i32*, lo: i32, hi: i32): void {
@@ -160,10 +160,10 @@ function classSetRange(bits: i32*, lo: i32, hi: i32): void {
 }
 
 function classInvert(bits: i32*): void {
-  bits[0] = bits[0] ^ -1;
+  unsafe { bits[0] = bits[0] ^ -1;
   bits[1] = bits[1] ^ -1;
   bits[2] = bits[2] ^ -1;
-  bits[3] = bits[3] ^ -1;
+  bits[3] = bits[3] ^ -1; }
 }
 
 function addShorthandClass(bits: i32*, esc: i32): bool {
@@ -172,14 +172,14 @@ function addShorthandClass(bits: i32*, esc: i32): bool {
     return true;
   }
   if (esc == 'D') {
-    let tmp = alloc(16) as i32*;
+    unsafe { let tmp = alloc(16) as i32*;
     tmp[0] = 0; tmp[1] = 0; tmp[2] = 0; tmp[3] = 0;
     classSetRange(tmp, '0', '9');
     classInvert(tmp);
     bits[0] = bits[0] | tmp[0];
     bits[1] = bits[1] | tmp[1];
     bits[2] = bits[2] | tmp[2];
-    bits[3] = bits[3] | tmp[3];
+    bits[3] = bits[3] | tmp[3]; }
     return true;
   }
   if (esc == 'w') {
@@ -190,7 +190,7 @@ function addShorthandClass(bits: i32*, esc: i32): bool {
     return true;
   }
   if (esc == 'W') {
-    let tmp = alloc(16) as i32*;
+    unsafe { let tmp = alloc(16) as i32*;
     tmp[0] = 0; tmp[1] = 0; tmp[2] = 0; tmp[3] = 0;
     classSetRange(tmp, '0', '9');
     classSetRange(tmp, 'A', 'Z');
@@ -200,7 +200,7 @@ function addShorthandClass(bits: i32*, esc: i32): bool {
     bits[0] = bits[0] | tmp[0];
     bits[1] = bits[1] | tmp[1];
     bits[2] = bits[2] | tmp[2];
-    bits[3] = bits[3] | tmp[3];
+    bits[3] = bits[3] | tmp[3]; }
     return true;
   }
   if (esc == 's') {
@@ -213,7 +213,7 @@ function addShorthandClass(bits: i32*, esc: i32): bool {
     return true;
   }
   if (esc == 'S') {
-    let tmp = alloc(16) as i32*;
+    unsafe { let tmp = alloc(16) as i32*;
     tmp[0] = 0; tmp[1] = 0; tmp[2] = 0; tmp[3] = 0;
     classSetChar(tmp, ' ');
     classSetChar(tmp, '\t');
@@ -225,7 +225,7 @@ function addShorthandClass(bits: i32*, esc: i32): bool {
     bits[0] = bits[0] | tmp[0];
     bits[1] = bits[1] | tmp[1];
     bits[2] = bits[2] | tmp[2];
-    bits[3] = bits[3] | tmp[3];
+    bits[3] = bits[3] | tmp[3]; }
     return true;
   }
   return false;
@@ -251,12 +251,12 @@ function decodeEscapeChar(b: NfaBuilder, esc: i32): i32 {
     return -1;
   }
   if (esc == 'x' && b.pos + 1 < b.pat.len) {
-    let h1 = hexNibble(b.pat.data[b.pos] as i32);
+    unsafe { let h1 = hexNibble(b.pat.data[b.pos] as i32);
     let h2 = hexNibble(b.pat.data[b.pos + 1] as i32);
     if (h1 >= 0 && h2 >= 0) {
       b.pos += 2;
       return (h1 << 4) | h2;
-    }
+    } }
   }
   return esc;
 }
@@ -267,14 +267,14 @@ function parseCharClass(b: NfaBuilder): NfaFragment {
   let cid = b.addClass();
   let bits = b.classBitsAt(cid);
   let negated = false;
-  if (b.pos < b.pat.len && (b.pat.data[b.pos] as i32) == '^') {
+  unsafe { if (b.pos < b.pat.len && (b.pat.data[b.pos] as i32) == '^') {
     negated = true;
     b.pos += 1;
-  }
+  } }
 
   let first = true;
   while (b.pos < b.pat.len) {
-    let c = b.pat.data[b.pos] as i32;
+    unsafe { let c = b.pat.data[b.pos] as i32;
     if (c == ']' && !first) {
       b.pos += 1;
       break;
@@ -327,7 +327,7 @@ function parseCharClass(b: NfaBuilder): NfaFragment {
       }
     } else {
       classSetChar(bits, lo);
-    }
+    } }
   }
 
   if (negated) {
@@ -344,7 +344,7 @@ function parseAtom(b: NfaBuilder): NfaFragment {
     let s = b.addState(NFA_EPS, 0, 0);
     return NfaFragment.new(s, s);
   }
-  let c = b.pat.data[b.pos] as i32;
+  unsafe { let c = b.pat.data[b.pos] as i32;
   if (c == '(') {
     b.pos += 1;
     let inner = parseAlt(b);
@@ -383,13 +383,13 @@ function parseAtom(b: NfaBuilder): NfaFragment {
   let s1 = b.addState(c, 0, 0);
   let s2 = b.addState(NFA_EPS, 0, 0);
   b.stateAt(s1).out1 = s2;
-  return NfaFragment.new(s1, s2);
+  return NfaFragment.new(s1, s2); }
 }
 
 function parsePostfix(b: NfaBuilder): NfaFragment {
   let f = parseAtom(b);
   while (b.pos < b.pat.len) {
-    let op = b.pat.data[b.pos] as i32;
+    unsafe { let op = b.pat.data[b.pos] as i32;
     if (op == '*') {
       b.pos += 1;
       let s0 = b.addState(NFA_EPS, 0, 0);
@@ -415,7 +415,7 @@ function parsePostfix(b: NfaBuilder): NfaFragment {
       f = NfaFragment.new(s0, s1);
     } else {
       break;
-    }
+    } }
   }
   return f;
 }
@@ -423,8 +423,8 @@ function parsePostfix(b: NfaBuilder): NfaFragment {
 function parseConcat(b: NfaBuilder): NfaFragment {
   let acc = parsePostfix(b);
   while (b.pos < b.pat.len) {
-    let ch = b.pat.data[b.pos] as i32;
-    if (ch == '|' || ch == ')') break;
+    unsafe { let ch = b.pat.data[b.pos] as i32;
+    if (ch == '|' || ch == ')') break; }
     let rhs = parsePostfix(b);
     b.stateAt(acc.end).out1 = rhs.start;
     acc = NfaFragment.new(acc.start, rhs.end);
@@ -434,7 +434,7 @@ function parseConcat(b: NfaBuilder): NfaFragment {
 
 function parseAlt(b: NfaBuilder): NfaFragment {
   let acc = parseConcat(b);
-  while (b.pos < b.pat.len && (b.pat.data[b.pos] as i32) == '|') {
+  unsafe { while (b.pos < b.pat.len && (b.pat.data[b.pos] as i32) == '|') {
     b.pos += 1;
     let rhs = parseConcat(b);
     let s0 = b.addState(NFA_EPS, 0, 0);
@@ -444,17 +444,17 @@ function parseAlt(b: NfaBuilder): NfaFragment {
     b.stateAt(acc.end).out1 = s1;
     b.stateAt(rhs.end).out1 = s1;
     acc = NfaFragment.new(s0, s1);
-  }
+  } }
   return acc;
 }
 
 function setBit(bits: i32*, id: i32): void {
   let wi = id >> 5;
-  bits[wi] = bits[wi] | (1 << (id & 31));
+  unsafe { bits[wi] = bits[wi] | (1 << (id & 31)); }
 }
 
 function hasBit(bits: i32*, id: i32): bool {
-  return (bits[id >> 5] & (1 << (id & 31))) != 0;
+  unsafe { return (bits[id >> 5] & (1 << (id & 31))) != 0; }
 }
 
 function epsClosure(b: NfaBuilder, bits: i32*, words: i32): void {
@@ -478,14 +478,14 @@ function epsClosure(b: NfaBuilder, bits: i32*, words: i32): void {
 
 function setsEqual(a: i32*, b: i32*, words: i32): bool {
   for (let i = 0; i < words; i++) {
-    if (a[i] != b[i]) return false;
+    unsafe { if (a[i] != b[i]) return false; }
   }
   return true;
 }
 
 function setEmpty(a: i32*, words: i32): bool {
   for (let i = 0; i < words; i++) {
-    if (a[i] != 0) return false;
+    unsafe { if (a[i] != 0) return false; }
   }
   return true;
 }
@@ -494,7 +494,7 @@ export function compileRegexToDfa(pat: String, tokKind: i32): DfaTable {
   let b = new NfaBuilder(pat);
   let frag = parseAlt(b);
   let dfaCap = 64;
-  let trans = alloc((dfaCap as usize) * 128 * 4) as i32*;
+  unsafe { let trans = alloc((dfaCap as usize) * 128 * 4) as i32*;
   let accept = alloc((dfaCap as usize) * 4) as i32*;
   if (b.count <= 0) {
     for (let ch = 0; ch < 128; ch++) trans[ch] = -1;
@@ -580,24 +580,24 @@ export function compileRegexToDfa(pat: String, tokKind: i32): DfaTable {
     curState += 1;
   }
 
-  return DfaTable { trans: trans, accept: accept, stateCount: stateCount };
+  return DfaTable { trans: trans, accept: accept, stateCount: stateCount }; }
 }
 
 export function dfaMatch(dt: DfaTable, src: String, start: isize): isize {
   let state = 0;
   let lastAcceptEnd: isize = -1;
-  if (dt.accept[0] != 0) lastAcceptEnd = start;
+  unsafe { if (dt.accept[0] != 0) lastAcceptEnd = start; }
   let i = start;
   while (i < src.len) {
-    let ch = src.data[i] as i32;
+    unsafe { let ch = src.data[i] as i32;
     if (ch < 0 || ch >= 128) break;
     let next = dt.trans[state * 128 + ch];
     if (next < 0) break;
-    state = next;
+    state = next; }
     i += 1;
-    if (dt.accept[state] != 0) {
+    unsafe { if (dt.accept[state] != 0) {
       lastAcceptEnd = i;
-    }
+    } }
   }
   return lastAcceptEnd;
 }
@@ -607,21 +607,21 @@ export function dfaMatch(dt: DfaTable, src: String, start: isize): isize {
 // ============================================================================
 
 function readLeU16(b: u8*, pos: i32): i32 {
-  return (b[pos] as i32) | ((b[pos + 1] as i32) << 8);
+  unsafe { return (b[pos] as i32) | ((b[pos + 1] as i32) << 8); }
 }
 
 function readLeU32(b: u8*, pos: i32): i32 {
-  return (b[pos] as i32) |
+  unsafe { return (b[pos] as i32) |
     ((b[pos + 1] as i32) << 8) |
     ((b[pos + 2] as i32) << 16) |
-    ((b[pos + 3] as i32) << 24);
+    ((b[pos + 3] as i32) << 24); }
 }
 
 function writeLeU32At(b: u8*, pos: i32, v: i32): void {
-  b[pos] = (v & 255) as u8;
+  unsafe { b[pos] = (v & 255) as u8;
   b[pos + 1] = ((v >> 8) & 255) as u8;
   b[pos + 2] = ((v >> 16) & 255) as u8;
-  b[pos + 3] = ((v >> 24) & 255) as u8;
+  b[pos + 3] = ((v >> 24) & 255) as u8; }
 }
 
 function writeLeU16(out: ByteBuffer, v: i32): void {
@@ -655,13 +655,13 @@ export function encodeLextDfa(dt: DfaTable, defaultTokKind: i32, out: ByteBuffer
     let relOff = (out.len as i32) - startLen;
     writeLeU32At(out.data, startLen + offTableRel + s * 4, relOff);
 
-    out.writeU32(dt.accept[s]);
+    unsafe { out.writeU32(dt.accept[s]); }
 
     let rowBase = s * 128;
     let runCount = 0;
     let ch = 0;
     while (ch < 128) {
-      let nx = dt.trans[rowBase + ch];
+      unsafe { let nx = dt.trans[rowBase + ch];
       if (nx < 0) {
         ch += 1;
         continue;
@@ -671,7 +671,7 @@ export function encodeLextDfa(dt: DfaTable, defaultTokKind: i32, out: ByteBuffer
         endCh += 1;
       }
       runCount += 1;
-      ch = endCh + 1;
+      ch = endCh + 1; }
     }
 
     writeLeU16(out, runCount);
@@ -679,7 +679,7 @@ export function encodeLextDfa(dt: DfaTable, defaultTokKind: i32, out: ByteBuffer
 
     ch = 0;
     while (ch < 128) {
-      let nx = dt.trans[rowBase + ch];
+      unsafe { let nx = dt.trans[rowBase + ch];
       if (nx < 0) {
         ch += 1;
         continue;
@@ -696,7 +696,7 @@ export function encodeLextDfa(dt: DfaTable, defaultTokKind: i32, out: ByteBuffer
         writeLeU16(out, 0);
         out.writeU32(nx);
       }
-      ch = endCh + 1;
+      ch = endCh + 1; }
     }
   }
 
@@ -706,9 +706,9 @@ export function encodeLextDfa(dt: DfaTable, defaultTokKind: i32, out: ByteBuffer
 // Decodes an `LDFA` v1 blob into an arena-allocated `DfaTable` (returned as `usize`, 0 on error).
 // If `outConsumed != 0`, writes the exact byte span consumed from `blobPtr`.
 export function decodeLextDfa(blobPtr: usize, blobLen: i32, outConsumed: i32*): usize {
-  if ((outConsumed as usize) != 0) outConsumed[0] = 0;
+  unsafe { if ((outConsumed as usize) != 0) outConsumed[0] = 0; }
   if (blobPtr == 0 || blobLen < 20) return 0;
-  let b = blobPtr as u8*;
+  unsafe { let b = blobPtr as u8*;
   if (readLeU32(b, 0) != LDFA_MAGIC) return 0;
   if (readLeU32(b, 4) != LDFA_VERSION) return 0;
   let sc = readLeU32(b, 8);
@@ -753,7 +753,7 @@ export function decodeLextDfa(blobPtr: usize, blobLen: i32, outConsumed: i32*): 
 
   if ((outConsumed as usize) != 0) outConsumed[0] = maxEnd;
   let dt = DfaTable { trans: trans, accept: accept, stateCount: sc };
-  return dt as usize;
+  return dt as usize; }
 }
 
 // Zero-allocation matcher directly over serialized `LDFA` v1 bytes.
@@ -767,7 +767,7 @@ export function lextDfaMatch(
   outTokKind: i32*
 ): isize {
   if (dfaBlobPtr == 0 || dfaBlobLen < 20) return -1;
-  let b = dfaBlobPtr as u8*;
+  unsafe { let b = dfaBlobPtr as u8*;
   if (readLeU32(b, 0) != LDFA_MAGIC) return -1;
   if (readLeU32(b, 4) != LDFA_VERSION) return -1;
   let sc = readLeU32(b, 8);
@@ -834,5 +834,5 @@ export function lextDfaMatch(
   if (lastAcceptEnd >= 0 && (outTokKind as usize) != 0) {
     outTokKind[0] = lastAcceptKind;
   }
-  return lastAcceptEnd;
+  return lastAcceptEnd; }
 }

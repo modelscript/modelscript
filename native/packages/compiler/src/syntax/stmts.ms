@@ -106,7 +106,7 @@ export extend CstLoweringContext {
   // 0=invalid, 1=int/negInt, 3=Enum.Variant or Variant(...), 4=Ident
   private classifySwitchCaseAtom(atomId: i32): i32 {
     let pav = this.children(atomId);
-    if (pav.count == 1 && this.node(pav.items[0]).kind == LEX_INT) return 1;
+    unsafe { if (pav.count == 1 && this.node(pav.items[0]).kind == LEX_INT) return 1;
     if (pav.count == 2 && this.litEq(pav.items[0], "-" as usize) && this.node(pav.items[1]).kind == LEX_INT) return 1;
     if (
       pav.count >= 3 &&
@@ -119,7 +119,7 @@ export extend CstLoweringContext {
     if (pav.count >= 3 && this.node(pav.items[0]).kind == LEX_IDENT && this.litEq(pav.items[1], "(" as usize)) {
       return 3;
     }
-    if (pav.count == 1 && this.node(pav.items[0]).kind == LEX_IDENT) return 4;
+    if (pav.count == 1 && this.node(pav.items[0]).kind == LEX_IDENT) return 4; }
     return 0;
   }
 
@@ -133,11 +133,11 @@ export extend CstLoweringContext {
       let seenAny = false;
       let hasEnum = false;
       for (let i = 0; i < pv.count; i++) {
-        if (this.node(pv.items[i]).kind != CST_R_PATTERN_ATOM) continue;
+        unsafe { if (this.node(pv.items[i]).kind != CST_R_PATTERN_ATOM) continue; }
         seenAny = true;
-        let ak = this.classifySwitchCaseAtom(pv.items[i]);
+        unsafe { let ak = this.classifySwitchCaseAtom(pv.items[i]);
         if (ak == 0) return 0;
-        if (ak == 3) hasEnum = true;
+        if (ak == 3) hasEnum = true; }
       }
       if (!seenAny) return 0;
       if (hasEnum) return 3;
@@ -145,7 +145,7 @@ export extend CstLoweringContext {
     }
     if (pk == CST_R_EXPR) {
       let ev = this.children(patId);
-      if (ev.count == 1 && this.node(ev.items[0]).kind == LEX_INT) return 1;
+      unsafe { if (ev.count == 1 && this.node(ev.items[0]).kind == LEX_INT) return 1;
       if (ev.count == 2 && this.litEq(ev.items[0], "-" as usize) && this.node(ev.items[1]).kind == LEX_INT) return 1;
       if (
         ev.count == 3 &&
@@ -155,7 +155,7 @@ export extend CstLoweringContext {
       ) {
         return 3;
       }
-      if (ev.count == 1 && this.node(ev.items[0]).kind == LEX_IDENT) return 4;
+      if (ev.count == 1 && this.node(ev.items[0]).kind == LEX_IDENT) return 4; }
       return 0;
     }
     return 0;
@@ -164,7 +164,7 @@ export extend CstLoweringContext {
   private tryLowerEnumSwitchAsMatchCst(id: i32, cv: CstNodeList): AstNode? {
     let hasEnumMemberCase = false;
     for (let i = 0; i < cv.count; i++) {
-      let cid = cv.items[i];
+      unsafe { let cid = cv.items[i];
       let ck = this.node(cid).kind;
       if (ck == CST_R_CASE_ARM) {
         let av = this.children(cid);
@@ -186,7 +186,7 @@ export extend CstLoweringContext {
         let patKind = this.classifySwitchCasePattern(cPatId);
         if (patKind == 0) return null;
         if (patKind == 3) hasEnumMemberCase = true;
-      }
+      } }
     }
     if (!hasEnumMemberCase) return null;
 
@@ -197,7 +197,7 @@ export extend CstLoweringContext {
       mNode.left = this.lowerExprCst(scrId);
     }
     for (let i = 0; i < cv.count; i++) {
-      let cid = cv.items[i];
+      unsafe { let cid = cv.items[i];
       let ck = this.node(cid).kind;
       if (ck == CST_R_CASE_ARM) {
         let av = this.children(cid);
@@ -230,7 +230,7 @@ export extend CstLoweringContext {
         }
         arm.right = defBlk;
         appendChild(mNode, arm);
-      }
+      } }
     }
     let swLoop = newNode(NodeKind.While, 1, 1);
     this.setNodeSpan(swLoop, id);
@@ -252,7 +252,7 @@ export extend CstLoweringContext {
       case CST_R_STMT: {
         let cv = this.children(id);
         if (cv.count == 0) return newNode(NodeKind.Block, 1, 1);
-        let inner = cv.items[0];
+        unsafe { let inner = cv.items[0];
         let ik = this.node(inner).kind;
         if (ik == CST_R_EXPR || ik == CST_R_STMT_EXPR) {
           let p = newNode(NodeKind.ExprStmt, 1, 1);
@@ -263,7 +263,7 @@ export extend CstLoweringContext {
         if (this.node(inner).firstChild < 0 && this.litEq(inner, ";" as usize)) {
           return newNode(NodeKind.Block, 1, 1);
         }
-        return this.lowerStmtCst(inner);
+        return this.lowerStmtCst(inner); }
       }
       case CST_R_BLOCK:
         return this.lowerBlockCst(id);
@@ -351,7 +351,7 @@ export extend CstLoweringContext {
         let annHead: AstNode? = null;
         let isConst = false;
         for (let idx = 0; idx < cv.count; idx++) {
-          let cid = cv.items[idx];
+          unsafe { let cid = cv.items[idx];
           if (this.node(cid).kind == CST_R_ANNOTATION) {
             let ap = this.lowerAnnotationCst(cid);
             if (ap != null) {
@@ -363,7 +363,7 @@ export extend CstLoweringContext {
             break;
           } else {
             break;
-          }
+          } }
         }
         if (annHead != null) n.extra = annHead;
         let patId = this.childByField(id, CST_F_NAME);
@@ -449,7 +449,7 @@ export extend CstLoweringContext {
         let bodyBlk: AstNode? = this.lowerBlockCst(bodyId) if bodyId >= 0 else null;
         let condExpr: AstNode? = this.lowerExprCst(condId) if condId >= 0 else null;
         let tid = nextSwitchTempId();
-        let nameBuf = alloc(24) as u8*;
+        unsafe { let nameBuf = alloc(24) as u8*;
         nameBuf[0] = '_' as u8;
         nameBuf[1] = '_' as u8;
         nameBuf[2] = 'd' as u8;
@@ -515,7 +515,7 @@ export extend CstLoweringContext {
         wNode.left = wCond;
         wNode.right = wBody;
         appendChild(outer, wNode);
-        return outer;
+        return outer; }
       }
       case CST_R_WHILE_STMT: {
         let n = newNode(NodeKind.While, 1, 1);
@@ -566,7 +566,7 @@ export extend CstLoweringContext {
       case CST_R_SWITCH_STMT: {
         let cv = this.children(id);
         for (let mi = 0; mi < cv.count; mi++) {
-          if (this.node(cv.items[mi]).kind == CST_R_MATCH_ARM) return this.lowerMatchCst(id);
+          unsafe { if (this.node(cv.items[mi]).kind == CST_R_MATCH_ARM) return this.lowerMatchCst(id); }
         }
         let enumMatchNode = this.tryLowerEnumSwitchAsMatchCst(id, cv);
         if (enumMatchNode != null) return enumMatchNode;
@@ -575,7 +575,7 @@ export extend CstLoweringContext {
         let scrId = this.childByField(id, CST_F_SCRUTINEE);
         let scrutinee: AstNode? = this.lowerExprCst(scrId) if scrId >= 0 else newNode(NodeKind.Int, 1, 1);
         let swId = nextSwitchTempId();
-        let swNameBuf = alloc(20) as u8*;
+        unsafe { let swNameBuf = alloc(20) as u8*;
         swNameBuf[0] = '_' as u8;
         swNameBuf[1] = 's' as u8;
         swNameBuf[2] = 'w' as u8;
@@ -714,7 +714,7 @@ export extend CstLoweringContext {
         if (rootIf != null) appendChild(swLoopBody, rootIf);
         else if (defaultBlk != null) appendChild(swLoopBody, defaultBlk);
         swLoop.right = swLoopBody;
-        appendChild(swBlk, swLoop);
+        appendChild(swBlk, swLoop); }
         return swBlk;
       }
       case CST_R_WHEN_STMT: {
@@ -896,10 +896,10 @@ export extend CstLoweringContext {
     let cv = this.children(id);
     let kindOp = CONTRACT_REQUIRE;
     for (let i = 0; i < cv.count; i++) {
-      if (this.tokIs(cv.items[i], TOK_KW_ENSURE)) {
+      unsafe { if (this.tokIs(cv.items[i], TOK_KW_ENSURE)) {
         kindOp = CONTRACT_ENSURE;
         break;
-      }
+      } }
     }
     let bodyId = this.childByField(id, CST_F_BODY);
     if (bodyId < 0) return null;

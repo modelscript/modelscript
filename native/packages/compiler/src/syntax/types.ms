@@ -61,7 +61,7 @@ export extend CstLoweringContext {
     if (nodeId < 0) return null;
     let cv = this.children(nodeId);
     if (cv.count == 0) return null;
-    let first = cv.items[0];
+    unsafe { let first = cv.items[0];
     let fk = this.node(first).kind;
     if (
       cv.count == 1 &&
@@ -336,13 +336,13 @@ export extend CstLoweringContext {
       }
       i += 1;
     }
-    return n;
+    return n; }
   }
 
   lowerTypeArgCst(argId: i32): AstNode? {
     let av = this.children(argId);
     if (av.count == 0) return null;
-    let c0 = av.items[0];
+    unsafe { let c0 = av.items[0];
     let ck = this.node(c0).kind;
     if (ck == CST_R_TYPE_REF) {
       return this.lowerTypeRefCst(c0);
@@ -364,7 +364,7 @@ export extend CstLoweringContext {
       un.nameLen = this.textLen(c0);
       return un;
     }
-    return this.lowerTypeRefCst(c0);
+    return this.lowerTypeRefCst(c0); }
   }
 
   lowerAnnotationCst(annId: i32): AstNode? {
@@ -431,21 +431,21 @@ export extend CstLoweringContext {
     this.extLen = 0;
     this.annPtr = null;
     let i = startIdx;
-    while (i < cv.count && this.node(cv.items[i]).kind == CST_R_ANNOTATION) {
+    unsafe { while (i < cv.count && this.node(cv.items[i]).kind == CST_R_ANNOTATION) {
       let ap = this.lowerAnnotationCst(cv.items[i]);
       if (ap != null) {
         ap.next = this.annPtr;
         this.annPtr = ap;
       }
       i += 1;
-    }
+    } }
     return i;
   }
 
   lowerParamListInto(paramListId: i32, fnNode: AstNode): void {
     let pv = this.children(paramListId);
     for (let i = 0; i < pv.count; i++) {
-      let pid = pv.items[i];
+      unsafe { let pid = pv.items[i];
       if (this.node(pid).kind == CST_R_PARAM) {
         let nameId = this.childByField(pid, CST_F_NAME);
         let tyId = this.childByField(pid, CST_F_TYPE);
@@ -461,7 +461,7 @@ export extend CstLoweringContext {
           }
           appendChild(fnNode, pn);
         }
-      }
+      } }
     }
   }
 
@@ -470,7 +470,7 @@ export extend CstLoweringContext {
     let head: AstNode? = null;
     let tail: AstNode? = null;
     for (let j = 0; j < bv.count; j++) {
-      if (this.node(bv.items[j]).kind == CST_R_TYPE_REF) {
+      unsafe { if (this.node(bv.items[j]).kind == CST_R_TYPE_REF) {
         let bt = this.lowerTypeRefCst(bv.items[j]);
         if (bt != null) {
           bt.next = null;
@@ -478,7 +478,7 @@ export extend CstLoweringContext {
           else tail.next = bt;
           tail = bt;
         }
-      }
+      } }
     }
     return head;
   }
@@ -488,7 +488,7 @@ export extend CstLoweringContext {
     let head: AstNode? = null;
     let tail: AstNode? = null;
     for (let i = 0; i < tv.count; i++) {
-      let tid = tv.items[i];
+      unsafe { let tid = tv.items[i];
       let tn = this.node(tid);
       if (tn.kind == CST_R_TYPE_PARAM) {
         let nameId = this.childByField(tid, CST_F_NAME);
@@ -524,7 +524,7 @@ export extend CstLoweringContext {
         if (tail == null) head = tpa;
         else tail.next = tpa;
         tail = tpa;
-      }
+      } }
     }
     return head;
   }
@@ -533,7 +533,7 @@ export extend CstLoweringContext {
     if (tpHead == null) return;
     let wv = this.children(wcId);
     for (let i = 0; i < wv.count; i++) {
-      let pid = wv.items[i];
+      unsafe { let pid = wv.items[i];
       if (this.node(pid).kind == CST_R_WHERE_PRED) {
         let nameId = this.childByField(pid, CST_F_NAME);
         let boundId = this.childByField(pid, CST_F_BOUND);
@@ -570,7 +570,7 @@ export extend CstLoweringContext {
             }
           }
         }
-      }
+      } }
     }
   }
 }

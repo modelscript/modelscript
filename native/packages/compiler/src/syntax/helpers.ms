@@ -16,12 +16,12 @@ export class CstNodeList {
   push(id: i32): void {
     if (this.count >= this.cap) {
       let nc = this.cap * 2;
-      let ni = scratchAlloc(nc * 4) as i32*;
+      unsafe { let ni = scratchAlloc(nc * 4) as i32*;
       for (let i = 0; i < this.count; i++) ni[i] = this.items[i];
-      this.items = ni;
+      this.items = ni; }
       this.cap = nc;
     }
-    this.items[this.count] = id;
+    unsafe { this.items[this.count] = id; }
     this.count += 1;
   }
 }
@@ -45,18 +45,34 @@ export class CstLoweringContext {
   scMark: usize;
   _pad6: i32;
   fileId: i32;
+  absStartsPtr: i32*;
 
   node(id: i32): CstNode {
-    return this.arena.nodePtr(id) as CstNode;
+    unsafe { return this.arena.nodePtr(id) as CstNode; }
+  }
+
+  nodeStart(id: i32): i32 {
+    if (id < 0 || id >= this.arena.nodeCount) return -1;
+    unsafe {
+      return this.absStartsPtr[id];
+    }
+  }
+
+  nodeEnd(id: i32): i32 {
+    if (id < 0 || id >= this.arena.nodeCount) return -1;
+    let n = this.node(id);
+    if (n.byteLen < 0) return -1;
+    let s = this.nodeStart(id);
+    return (s + n.byteLen) if s >= 0 else -1;
   }
 
   textPtr(id: i32): usize {
-    return this.srcPtr + (this.node(id).start as usize);
+    return this.srcPtr + (this.nodeStart(id) as usize);
   }
 
   textLen(id: i32): i32 {
-    let n = this.node(id);
-    return n.end - n.start;
+    let bl = this.node(id).byteLen;
+    return bl if bl >= 0 else 0;
   }
 
   tokIs(id: i32, tokKind: i32): bool {
@@ -92,20 +108,20 @@ export class CstLoweringContext {
   litEq(id: i32, lit: usize): bool {
     if (id < 0) return false;
     let n = this.node(id);
-    if (n.firstChild < 0 && (lit as u8*)[0] != 0 && (lit as u8*)[1] == 0) {
+    unsafe { if (n.firstChild < 0 && (lit as u8*)[0] != 0 && (lit as u8*)[1] == 0) {
       let ch = (lit as u8*)[0] as i32;
       if (n.kind == 1000 + ch) return true;
-    }
-    let s = n.start;
-    let len = n.end - s;
+    } }
+    let s = this.nodeStart(id);
+    let len = n.byteLen if n.byteLen >= 0 else 0;
     let i = 0;
     while (i < len) {
-      let lc = (lit as u8*)[i];
+      unsafe { let lc = (lit as u8*)[i];
       if (lc == 0) return false;
-      if ((this.srcPtr as u8*)[s + i] != lc) return false;
+      if ((this.srcPtr as u8*)[s + i] != lc) return false; }
       i += 1;
     }
-    return (lit as u8*)[len] == 0;
+    unsafe { return (lit as u8*)[len] == 0; }
   }
 
   collectHelper(nodeId: i32, v: CstNodeList, depth: i32): void {
@@ -115,7 +131,7 @@ export class CstLoweringContext {
       let cn = this.node(ch);
       if (cn.kind != CST_ERROR) {
         if (cn.firstChild < 0 || cstIsNamedRule(cn.kind)) {
-          if (cn.firstChild >= 0 || cn.end > cn.start) {
+          if (cn.firstChild >= 0 || cn.byteLen > 0) {
             v.push(ch);
           }
         } else {
@@ -137,10 +153,10 @@ export class CstLoweringContext {
     let lines = 1;
     if (this.srcPtr != 0) {
       for (let i = 0; i < maxOffset; i++) {
-        if (((this.srcPtr as u8*)[i] as i32) == '\n') lines += 1;
+        unsafe { if (((this.srcPtr as u8*)[i] as i32) == '\n') lines += 1; }
       }
     }
-    let ls = scratchAlloc(lines * 4) as i32*;
+    unsafe { let ls = scratchAlloc(lines * 4) as i32*;
     ls[0] = 0;
     let idx = 1;
     if (this.srcPtr != 0) {
@@ -151,7 +167,7 @@ export class CstLoweringContext {
         }
       }
     }
-    this.lineStarts = ls;
+    this.lineStarts = ls; }
     this.lineCount = lines;
   }
 
@@ -160,10 +176,10 @@ export class CstLoweringContext {
     let hi = this.lineCount - 1;
     while (lo < hi) {
       let mid = lo + ((hi - lo + 1) >> 1);
-      if (this.lineStarts[mid] <= offset) lo = mid;
-      else hi = mid - 1;
+      unsafe { if (this.lineStarts[mid] <= offset) lo = mid;
+      else hi = mid - 1; }
     }
-    outLine[0] = lo + 1;
+    unsafe { outLine[0] = lo + 1;
     let i = this.lineStarts[lo];
     let col1 = 1;
     if (this.srcPtr != 0) {
@@ -189,27 +205,27 @@ export class CstLoweringContext {
     } else {
       col1 = offset - this.lineStarts[lo] + 1;
     }
-    outCol[0] = col1;
+    outCol[0] = col1; }
   }
 
   setNodeSpan(ast: AstNode?, cstId: i32): void {
     if (cstId < 0 || ast == null) return;
-    let cn = this.node(cstId);
+    let s = this.nodeStart(cstId);
+    let e = this.nodeEnd(cstId);
     let lcAddr = this.lcBuf;
-    let lc = lcAddr as i32*;
-    this.lineColAt(cn.start, lc, (lcAddr + 4) as i32*);
-    this.lineColAt(cn.end, (lcAddr + 8) as i32*, (lcAddr + 12) as i32*);
+    unsafe { let lc = lcAddr as i32*;
+    this.lineColAt(s, lc, (lcAddr + 4) as i32*);
+    this.lineColAt(e, (lcAddr + 8) as i32*, (lcAddr + 12) as i32*);
     ast.line = lc[0];
     ast.col = lc[1];
-    ast.setEndSpan(lc[2], lc[3]);
+    ast.setEndSpan(lc[2], lc[3]); }
     ast.fileId = this.fileId;
   }
 
   parseInt(id: i32): i32 {
-    let n = this.node(id);
-    let s = n.start;
-    let e = n.end;
-    if (s + 2 <= e && ((this.srcPtr as u8*)[s] as i32) == '\'') {
+    let s = this.nodeStart(id);
+    let e = this.nodeEnd(id);
+    unsafe { if (s + 2 <= e && ((this.srcPtr as u8*)[s] as i32) == '\'') {
       let ch = (this.srcPtr as u8*)[s + 1] as i32;
       if (ch == '\\' && s + 3 <= e) {
         let esc = (this.srcPtr as u8*)[s + 2] as i32;
@@ -244,9 +260,9 @@ export class CstLoweringContext {
         }
         return hv;
       }
-    }
+    } }
     let v = 0;
-    let stepBox = (this.lcBuf + 16) as i32*;
+    unsafe { let stepBox = (this.lcBuf + 16) as i32*;
     let i = s;
     while (i < e) {
       let dv = cstDigitVal(this.srcPtr, e, i, stepBox);
@@ -256,15 +272,14 @@ export class CstLoweringContext {
       } else {
         i += 1;
       }
-    }
+    } }
     return v;
   }
 
   parseInt64(id: i32): i64 {
-    let n = this.node(id);
-    let s = n.start;
-    let e = n.end;
-    if (s + 2 <= e && ((this.srcPtr as u8*)[s] as i32) == '\'') {
+    let s = this.nodeStart(id);
+    let e = this.nodeEnd(id);
+    unsafe { if (s + 2 <= e && ((this.srcPtr as u8*)[s] as i32) == '\'') {
       let ch = (this.srcPtr as u8*)[s + 1] as i32;
       if (ch == '\\' && s + 3 <= e) {
         let esc = (this.srcPtr as u8*)[s + 2] as i32;
@@ -299,9 +314,9 @@ export class CstLoweringContext {
         }
         return hv;
       }
-    }
+    } }
     let v = 0i64;
-    let stepBox = (this.lcBuf + 16) as i32*;
+    unsafe { let stepBox = (this.lcBuf + 16) as i32*;
     let i = s;
     while (i < e) {
       let dv = cstDigitVal(this.srcPtr, e, i, stepBox);
@@ -311,16 +326,15 @@ export class CstLoweringContext {
       } else {
         i += 1;
       }
-    }
+    } }
     return v;
   }
 
   @alloc(ManualScratch)
   parseFloat(id: i32): f64 {
-    let n = this.node(id);
-    let s = n.start;
-    let e = n.end;
-    let stepBox = (this.lcBuf + 16) as i32*;
+    let s = this.nodeStart(id);
+    let e = this.nodeEnd(id);
+    unsafe { let stepBox = (this.lcBuf + 16) as i32*;
     let scMark = scratchMark();
     let digits = scratchAlloc(FP_MAX_DIGITS + 2) as u8*;
     let sigDigits = 0;
@@ -384,17 +398,18 @@ export class CstLoweringContext {
     }
     let fv = fpDecimalToF64(digits, sigDigits, decExp, stickyTrunc);
     scratchReset(scMark);
-    return fv;
+    return fv; }
   }
 
   unquote(id: i32, outLenPtr: i32*): usize {
     let n = this.node(id);
-    let len = n.end - n.start;
-    let ptr = this.srcPtr + (n.start as usize);
-    if (len >= 2 && ((ptr as u8*)[0] as i32) == '"') {
+    let s = this.nodeStart(id);
+    let len = n.byteLen if n.byteLen >= 0 else 0;
+    let ptr = this.srcPtr + (s as usize);
+    unsafe { if (len >= 2 && ((ptr as u8*)[0] as i32) == '"') {
       return decodeEscapes(ptr + 1, len - 2, outLenPtr);
     }
-    outLenPtr[0] = len;
+    outLenPtr[0] = len; }
     return ptr;
   }
 }
@@ -427,11 +442,11 @@ export function glrLowerErrorCount(): i32 {
 
 @alloc(ManualScratch)
 export function cstNodeListNew(initCap: i32): CstNodeList {
-  let v = (scratchAlloc(sizeof(CstNodeList))) as CstNodeList;
+  unsafe { let v = (scratchAlloc(sizeof(CstNodeList))) as CstNodeList;
   v.count = 0;
   v.cap = initCap if initCap > 8 else 16;
   v.items = scratchAlloc(v.cap * 4) as i32*;
-  return v;
+  return v; }
 }
 
 // File id (see `diagRegisterFile`) stamped on every AST node lowered next.
@@ -445,7 +460,7 @@ export function currentLowerFileId(): i32 {
 
 export function cstDigitVal(srcPtr: usize, end: i32, pos: i32, outStepPtr: i32*): i32 {
   if (pos >= end) return -1;
-  let b0 = (srcPtr as u8*)[pos] as i32;
+  unsafe { let b0 = (srcPtr as u8*)[pos] as i32;
   if (b0 >= '0' && b0 <= '9') {
     outStepPtr[0] = 1;
     return b0 - '0';
@@ -460,7 +475,7 @@ export function cstDigitVal(srcPtr: usize, end: i32, pos: i32, outStepPtr: i32*)
       outStepPtr[0] = 2;
       return b1 - 0xB0;
     }
-  }
+  } }
   return -1;
 }
 
@@ -475,17 +490,17 @@ export function hexDigitVal(ch: i32): i32 {
 function decodeEscapes(src: usize, len: i32, outLenPtr: i32*): usize {
   let hasEsc = false;
   for (let i = 0; i < len; i++) {
-    if (((src as u8*)[i] as i32) == '\\') { hasEsc = true; break; }
+    unsafe { if (((src as u8*)[i] as i32) == '\\') { hasEsc = true; break; } }
   }
   if (!hasEsc) {
-    outLenPtr[0] = len;
+    unsafe { outLenPtr[0] = len; }
     return src;
   }
   let dst = alloc(len + 1);
   let o = 0;
   let i = 0;
   while (i < len) {
-    let c = (src as u8*)[i] as i32;
+    unsafe { let c = (src as u8*)[i] as i32;
     if (c == '\\' && i + 1 < len) {
       let e = (src as u8*)[i + 1] as i32;
       if (e == 'x' && i + 3 < len) {
@@ -511,17 +526,17 @@ function decodeEscapes(src: usize, len: i32, outLenPtr: i32*): usize {
         continue;
       }
     }
-    (dst as u8*)[o] = c as u8;
+    (dst as u8*)[o] = c as u8; }
     o += 1;
     i += 1;
   }
-  (dst as u8*)[o] = 0 as u8;
-  outLenPtr[0] = o;
+  unsafe { (dst as u8*)[o] = 0 as u8;
+  outLenPtr[0] = o; }
   return dst;
 }
 
 export function setNormalizedTypeName(n: AstNode, p: usize, len: i32): void {
-  if (len > 0 && ((p as u8*)[0] as i32) >= 0x80) {
+  unsafe { if (len > 0 && ((p as u8*)[0] as i32) >= 0x80) {
     let s = String.new(p, len as isize);
     if (s == "ص٣٢" || s == "صحيح٣٢") { n.namePtr = "i32" as usize; n.nameLen = 3; return; }
     if (s == "ص٦٤" || s == "صحيح٦٤") { n.namePtr = "i64" as usize; n.nameLen = 3; return; }
@@ -532,7 +547,7 @@ export function setNormalizedTypeName(n: AstNode, p: usize, len: i32): void {
     if (s == "فراغ") { n.namePtr = "void" as usize; n.nameLen = 4; return; }
     if (s == "حجم") { n.namePtr = "usize" as usize; n.nameLen = 5; return; }
     if (s == "بايت") { n.namePtr = "u8" as usize; n.nameLen = 2; return; }
-  }
+  } }
   n.namePtr = p;
   n.nameLen = len;
 }
@@ -559,12 +574,12 @@ function fpBiMulAddU32(a: u32*, len: i32, mul: u32, add: u32): i32 {
   let m64 = mul as u64;
   let curLen = len;
   for (let i = 0; i < curLen; i++) {
-    let prod = (a[i] as u64) * m64 + carry;
+    unsafe { let prod = (a[i] as u64) * m64 + carry;
     a[i] = prod as u32;
-    carry = prod >> 32;
+    carry = prod >> 32; }
   }
   if (carry != (0 as u64) && curLen < FP_BIG_WORDS) {
-    a[curLen] = carry as u32;
+    unsafe { a[curLen] = carry as u32; }
     curLen += 1;
   }
   return curLen;
@@ -594,11 +609,11 @@ function fpBiShl(a: u32*, len: i32, bits: i32): i32 {
     if (newLen > FP_BIG_WORDS) newLen = FP_BIG_WORDS;
     for (let i = newLen - 1; i >= wordShift; i--) {
       let src = i - wordShift;
-      a[i] = a[src] if src < len else (0 as u32);
+      unsafe { a[i] = a[src] if src < len else (0 as u32); }
     }
     let zeroEnd = wordShift if wordShift < FP_BIG_WORDS else FP_BIG_WORDS;
-    for (let i = 0; i < zeroEnd; i++) a[i] = 0 as u32;
-    while (newLen > 0 && a[newLen - 1] == (0 as u32)) newLen -= 1;
+    unsafe { for (let i = 0; i < zeroEnd; i++) a[i] = 0 as u32;
+    while (newLen > 0 && a[newLen - 1] == (0 as u32)) newLen -= 1; }
     return newLen;
   }
   let inv = 32 - bitShift;
@@ -609,50 +624,50 @@ function fpBiShl(a: u32*, len: i32, bits: i32): i32 {
     let lo = 0 as u32;
     let srcHi = i - wordShift;
     let srcLo = srcHi - 1;
-    if (srcHi >= 0 && srcHi < len) hi = a[srcHi] << bitShift;
+    unsafe { if (srcHi >= 0 && srcHi < len) hi = a[srcHi] << bitShift;
     if (srcLo >= 0 && srcLo < len) lo = a[srcLo] >> inv;
-    a[i] = hi | lo;
+    a[i] = hi | lo; }
   }
-  while (newLen > 0 && a[newLen - 1] == (0 as u32)) newLen -= 1;
+  unsafe { while (newLen > 0 && a[newLen - 1] == (0 as u32)) newLen -= 1; }
   return newLen;
 }
 
 function fpBiCopyShl(dst: u32*, src: u32*, len: i32, bits: i32): i32 {
   if (len <= 0) return 0;
   let copyLen = len if len <= FP_BIG_WORDS else FP_BIG_WORDS;
-  for (let i = 0; i < copyLen; i++) dst[i] = src[i];
+  unsafe { for (let i = 0; i < copyLen; i++) dst[i] = src[i]; }
   return fpBiShl(dst, copyLen, bits);
 }
 
 function fpBiShr1(a: u32*, len: i32): i32 {
   let carry = 0 as u32;
   for (let i = len - 1; i >= 0; i--) {
-    let w = a[i];
+    unsafe { let w = a[i];
     a[i] = (w >> 1) | carry;
-    carry = (w & (1 as u32)) << 31;
+    carry = (w & (1 as u32)) << 31; }
   }
   let curLen = len;
-  while (curLen > 0 && a[curLen - 1] == (0 as u32)) curLen -= 1;
+  unsafe { while (curLen > 0 && a[curLen - 1] == (0 as u32)) curLen -= 1; }
   return curLen;
 }
 
 function fpBiBitLen(a: u32*, len: i32): i32 {
   if (len <= 0) return 0;
-  let top = a[len - 1];
+  unsafe { let top = a[len - 1];
   let b = 0;
   while (top != (0 as u32)) {
     b += 1;
     top = top >> 1;
   }
-  return (len - 1) * 32 + b;
+  return (len - 1) * 32 + b; }
 }
 
 function fpBiCmp(a: u32*, al: i32, b: u32*, bl: i32): i32 {
   if (al != bl) return 1 if al > bl else -1;
   for (let i = al - 1; i >= 0; i--) {
-    let av = a[i];
+    unsafe { let av = a[i];
     let bv = b[i];
-    if (av != bv) return 1 if av > bv else -1;
+    if (av != bv) return 1 if av > bv else -1; }
   }
   return 0;
 }
@@ -661,7 +676,7 @@ function fpBiSub(a: u32*, al: i32, b: u32*, bl: i32): i32 {
   let borrow = 0 as u64;
   let base = (1 as u64) << 32;
   for (let i = 0; i < al; i++) {
-    let av = a[i] as u64;
+    unsafe { let av = a[i] as u64;
     let bv = (b[i] as u64) if i < bl else (0 as u64);
     let sub = bv + borrow;
     if (av >= sub) {
@@ -670,16 +685,16 @@ function fpBiSub(a: u32*, al: i32, b: u32*, bl: i32): i32 {
     } else {
       a[i] = (base + av - sub) as u32;
       borrow = 1 as u64;
-    }
+    } }
   }
   let curLen = al;
-  while (curLen > 0 && a[curLen - 1] == (0 as u32)) curLen -= 1;
+  unsafe { while (curLen > 0 && a[curLen - 1] == (0 as u32)) curLen -= 1; }
   return curLen;
 }
 
 function fpBitsToF64(bits: u64, buf: usize): f64 {
-  (buf as u64*)[0] = bits;
-  return (buf as f64*)[0];
+  unsafe { (buf as u64*)[0] = bits;
+  return (buf as f64*)[0]; }
 }
 
 function fpBuildDecimal(num: u32*, digits: u8*, count: i32): i32 {
@@ -691,7 +706,7 @@ function fpBuildDecimal(num: u32*, digits: u8*, count: i32): i32 {
     let end = i + 9;
     if (end > count) end = count;
     while (i < end) {
-      chunk = chunk * (10 as u32) + (digits[i] as u32);
+      unsafe { chunk = chunk * (10 as u32) + (digits[i] as u32); }
       mul = mul * (10 as u32);
       i += 1;
     }
@@ -704,17 +719,17 @@ function fpBuildDecimal(num: u32*, digits: u8*, count: i32): i32 {
 function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrunc: bool): f64 {
   let sigDigits = sigDigitsIn;
   let decExp = decExpIn;
-  while (sigDigits > 0 && (digits[sigDigits - 1] as i32) == 0) {
+  unsafe { while (sigDigits > 0 && (digits[sigDigits - 1] as i32) == 0) {
     sigDigits -= 1;
     decExp += 1;
-  }
+  } }
   if (sigDigits == 0) return 0.0;
 
   // Fast path (Clinger 1990): exact in binary64 when M < 10^15 and |e| <= 22.
   if (!stickyTrunc && sigDigits <= 15 && decExp >= -22 && decExp <= 22) {
     let m = 0 as u64;
     for (let k = 0; k < sigDigits; k++) {
-      m = m * (10 as u64) + (digits[k] as u64);
+      unsafe { m = m * (10 as u64) + (digits[k] as u64); }
     }
     let mf = m as f64;
     if (decExp == 0) return mf;
@@ -733,7 +748,7 @@ function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrun
   if (sciExp > 310) { let infV = fpBitsToF64(posInfBits, bitsBuf); scratchReset(scMark); return infV; }
 
   // Exact BigInt fallback: V = (num / den) * 2^binExp.
-  let num = scratchAlloc((FP_BIG_WORDS * 4) as usize) as u32*;
+  unsafe { let num = scratchAlloc((FP_BIG_WORDS * 4) as usize) as u32*;
   let den = scratchAlloc((FP_BIG_WORDS * 4) as usize) as u32*;
   let tmp = scratchAlloc((FP_BIG_WORDS * 4) as usize) as u32*;
   let numLen = fpBuildDecimal(num, digits, sigDigits);
@@ -822,5 +837,5 @@ function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrun
   let bits = ((expField as u64) << 52) | (q & mantMask);
   let resV = fpBitsToF64(bits, bitsBuf);
   scratchReset(scMark);
-  return resV;
+  return resV; }
 }

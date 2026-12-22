@@ -54,9 +54,9 @@ function cstEqual(a1: CstArena, id1: i32, a2: CstArena, id2: i32): bool {
     let n1 = a1.nodePtr(id1) as CstNode;
     let n2 = a2.nodePtr(id2) as CstNode;
     if (n1.kind != n2.kind) return false;
-    if (n1.start != n2.start) return false;
-    if (n1.end != n2.end) return false;
-    if (n1.fieldId != n2.fieldId) return false;
+    if (n1.padLen != n2.padLen) return false;
+    if (n1.byteLen != n2.byteLen) return false;
+    if (a1.fieldOf(id1) != a2.fieldOf(id2)) return false;
 
     let c1 = n1.firstChild;
     let c2 = n2.firstChild;
@@ -215,17 +215,27 @@ export function test_apply_edit_spans_and_dirty(): i32 {
       fnBNode = (arena.nodePtr(fnBNode) as CstNode).nextSibling;
     }
     let fnAId = rootNodeBefore.firstChild;
-    let oldBStart = (arena.nodePtr(fnBNode) as CstNode).start;
-    let oldBEnd = (arena.nodePtr(fnBNode) as CstNode).end;
+    let spanBuf = alloc(8) as i32*;
+    if (assertTrue(arena.computeNodeAbsSpan(root, fnBNode, spanBuf, (spanBuf as usize + 4) as i32*)) != 0) return 2;
+    let oldBStart = spanBuf[0];
+    let oldBEnd = spanBuf[1];
+    let oldBPad = (arena.nodePtr(fnBNode) as CstNode).padLen;
+    let oldBLen = (arena.nodePtr(fnBNode) as CstNode).byteLen;
 
     let edit = TextEdit { startByte: onePos, oldEndByte: onePos + 1, newEndByte: onePos + 4 };
-    arena.applyEdit(edit);
+    let mutations = arena.applyEditAt(root, edit);
 
-    if (assertTrue(arena.isDirty(root)) != 0) return 3;
-    if (assertTrue(arena.isDirty(fnAId)) != 0) return 4;
-    if (assertTrue(!arena.isDirty(fnBNode)) != 0) return 5;
-    if (assertEqual((arena.nodePtr(fnBNode) as CstNode).start, oldBStart + 3) != 0) return 6;
-    if (assertEqual((arena.nodePtr(fnBNode) as CstNode).end, oldBEnd + 3) != 0) return 7;
+    if (assertTrue(mutations > 0) != 0) return 3;
+    if (assertTrue(arena.isDirty(root)) != 0) return 4;
+    if (assertTrue(arena.isDirty(fnAId)) != 0) return 5;
+    if (assertTrue(!arena.isDirty(fnBNode)) != 0) return 6;
+    // Relative `(padLen, byteLen)` of unaffected sibling `fnB` MUST be untouched (0 suffix shift!).
+    if (assertEqual((arena.nodePtr(fnBNode) as CstNode).padLen, oldBPad) != 0) return 7;
+    if (assertEqual((arena.nodePtr(fnBNode) as CstNode).byteLen, oldBLen) != 0) return 8;
+    // Reconstructed absolute span of `fnB` MUST shift by exact delta (+3).
+    if (assertTrue(arena.computeNodeAbsSpan(root, fnBNode, spanBuf, (spanBuf as usize + 4) as i32*)) != 0) return 9;
+    if (assertEqual(spanBuf[0], oldBStart + 3) != 0) return 10;
+    if (assertEqual(spanBuf[1], oldBEnd + 3) != 0) return 11;
   }
   return 0;
 }

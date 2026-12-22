@@ -149,19 +149,19 @@ class DapReader {
   }
 
   private findHeaderEnd(): i32 {
-    let b = this.bufPtr as u8*;
+    unsafe { let b = this.bufPtr as u8*;
     let p = this.bufStart;
     while (p + 3 < this.bufEnd) {
       if (b[p] == 13u8 && b[p + 1] == 10u8 && b[p + 2] == 13u8 && b[p + 3] == 10u8) {
         return p;
       }
       p += 1;
-    }
+    } }
     return -1;
   }
 
   private parseContentLength(hdrStart: i32, hdrEnd: i32): i32 {
-    let b = this.bufPtr as u8*;
+    unsafe { let b = this.bufPtr as u8*;
     let prefix: String = "content-length:";
     let p = hdrStart;
     while (p < hdrEnd) {
@@ -195,7 +195,7 @@ class DapReader {
         }
       }
       p = lineEnd + 1;
-    }
+    } }
     return -1;
   }
 
@@ -206,7 +206,7 @@ class DapReader {
         let contentLen = this.parseContentLength(this.bufStart, hdrEnd);
         this.bufStart = hdrEnd + 4;
         if (contentLen < 0) return String.new(0, 0);
-        let bodyPtr = alloc((contentLen + 1) as usize) as u8*;
+        unsafe { let bodyPtr = alloc((contentLen + 1) as usize) as u8*;
         let got: i32 = 0;
         let avail = this.bufEnd - this.bufStart;
         if (avail > 0) {
@@ -226,7 +226,7 @@ class DapReader {
           got += n;
         }
         bodyPtr[contentLen] = 0u8;
-        return String.fromBytes(bodyPtr, contentLen as isize);
+        return String.fromBytes(bodyPtr, contentLen as isize); }
       }
       if (this.fillMore() <= 0) return String.new(0, 0);
     }
@@ -423,7 +423,7 @@ function dapWriteI64(b: ByteBuffer, v: i64): void {
     b.writeByte(45);
     x = -x;
   }
-  let tmp = alloc(32) as u8*;
+  unsafe { let tmp = alloc(32) as u8*;
   let n = 0;
   while (x > 0) {
     tmp[n] = (48 + ((x % 10) as i32)) as u8;
@@ -433,7 +433,7 @@ function dapWriteI64(b: ByteBuffer, v: i64): void {
   while (n > 0) {
     n -= 1;
     b.writeByte(tmp[n] as i32);
-  }
+  } }
 }
 
 function dapFormatVal(v: DapVal): String {
@@ -599,8 +599,8 @@ function dapSession(): DapSession {
 function dapBasename(filePath: String): String {
   let lastSlash: isize = -1;
   for (let i: isize = 0; i < filePath.len; i += 1) {
-    let c = filePath.data[i] as i32;
-    if (c == 47 || c == 92) lastSlash = i;
+    unsafe { let c = filePath.data[i] as i32;
+    if (c == 47 || c == 92) lastSlash = i; }
   }
   if (lastSlash < 0) return filePath;
   return filePath.slice(lastSlash + 1, filePath.len);
@@ -771,13 +771,14 @@ function dapEvalBinary(op: i32, l: DapVal, r: DapVal): DapVal {
 }
 
 function dapEvalExecStmtSync(s: DapSession, frame: DapFrame, stmt: AstNode?, depth: i32, outRet: usize*, hasRetPtr: i32*): void {
-  if (stmt == null || depth > MAX_CALL_DEPTH || hasRetPtr[0] != 0) return;
+  if (stmt == null || depth > MAX_CALL_DEPTH) return;
+  unsafe { if (hasRetPtr[0] != 0) return; }
   let k = stmt.kind;
   if (k == NodeKind.Block) {
     let ch = stmt.firstChild;
     while (ch != null) {
       dapEvalExecStmtSync(s, frame, ch, depth, outRet, hasRetPtr);
-      if (hasRetPtr[0] != 0) return;
+      unsafe { if (hasRetPtr[0] != 0) return; }
       ch = ch.next;
     }
     return;
@@ -793,8 +794,8 @@ function dapEvalExecStmtSync(s: DapSession, frame: DapFrame, stmt: AstNode?, dep
   }
   if (k == NodeKind.Return) {
     let rv = dapEvalExpr(s, frame, stmt.left, depth) if stmt.left != null else dapVoid();
-    outRet[0] = rv as usize;
-    hasRetPtr[0] = 1;
+    unsafe { outRet[0] = rv as usize;
+    hasRetPtr[0] = 1; }
     return;
   }
   if (k == NodeKind.ExprStmt) {
@@ -817,7 +818,7 @@ function dapEvalExecStmtSync(s: DapSession, frame: DapFrame, stmt: AstNode?, dep
       let cond = dapEvalExpr(s, frame, stmt.left, depth);
       if (!dapValIsTruthy(cond)) break;
       dapEvalExecStmtSync(s, frame, stmt.right, depth, outRet, hasRetPtr);
-      if (hasRetPtr[0] != 0) return;
+      unsafe { if (hasRetPtr[0] != 0) return; }
     }
     return;
   }
@@ -831,7 +832,7 @@ function dapEvalExecStmtSync(s: DapSession, frame: DapFrame, stmt: AstNode?, dep
         if (!dapValIsTruthy(cond)) break;
       }
       dapEvalExecStmtSync(s, frame, stmt.firstChild, depth, outRet, hasRetPtr);
-      if (hasRetPtr[0] != 0) return;
+      unsafe { if (hasRetPtr[0] != 0) return; }
       if (stmt.right != null) dapEvalExpr(s, frame, stmt.right, depth);
     }
   }
@@ -857,12 +858,12 @@ function dapCallFnSync(s: DapSession, fnNode: AstNode, argsHead: DapArrElem?, de
     }
     p = p.next;
   }
-  let retBuf = alloc(sizeof(usize) as usize) as usize*;
+  unsafe { let retBuf = alloc(sizeof(usize) as usize) as usize*;
   retBuf[0] = 0;
   let hasRetBuf = alloc(4) as i32*;
   hasRetBuf[0] = 0;
   dapEvalExecStmtSync(s, tmp, fnNode.right, depth + 1, retBuf, hasRetBuf);
-  if (hasRetBuf[0] != 0 && retBuf[0] != 0) return retBuf[0] as DapVal;
+  if (hasRetBuf[0] != 0 && retBuf[0] != 0) return retBuf[0] as DapVal; }
   return dapVoid();
 }
 
@@ -1541,7 +1542,7 @@ function dapHandleVariables(s: DapSession, varRef: i32): String {
 
 export function runDapServer(): i32 {
   let reader = new DapReader(16384);
-  let endBuf = alloc(4) as i32*;
+  unsafe { let endBuf = alloc(4) as i32*;
   let s = dapSession();
 
   while (true) {
@@ -1681,6 +1682,6 @@ export function runDapServer(): i32 {
     } else {
       sendDapResponse(reqSeq, command, "{}");
     }
-  }
+  } }
   return 0;
 }

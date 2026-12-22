@@ -48,7 +48,7 @@ export extend CstLoweringContext {
     let cv = this.children(recId);
     let hasEq = false;
     for (let i = 0; i < cv.count; i++) {
-      let cid = cv.items[i];
+      unsafe { let cid = cv.items[i];
       if (this.node(cid).kind == CST_R_RECORD_ITEM) {
         let iv = this.children(cid);
         if (iv.count >= 3 && this.litEq(iv.items[1], "=" as usize)) {
@@ -56,7 +56,7 @@ export extend CstLoweringContext {
         } else {
           return false;
         }
-      }
+      } }
     }
     return hasEq;
   }
@@ -73,13 +73,13 @@ export extend CstLoweringContext {
       if (namesId >= 0) {
         let iv = this.children(namesId);
         for (let ii = 0; ii < iv.count; ii++) {
-          if (this.node(iv.items[ii]).kind == LEX_IDENT) {
+          unsafe { if (this.node(iv.items[ii]).kind == LEX_IDENT) {
             let idP = newNode(NodeKind.Ident, 1, 1);
             this.setNodeSpan(idP, iv.items[ii]);
             idP.namePtr = this.textPtr(iv.items[ii]);
             idP.nameLen = this.textLen(iv.items[ii]);
             appendChild(pNode, idP);
-          }
+          } }
         }
       }
       return pNode;
@@ -88,14 +88,14 @@ export extend CstLoweringContext {
       let sv = this.children(memId);
       let i = 0;
       let annList: AstNode? = null;
-      while (i < sv.count && this.node(sv.items[i]).kind == CST_R_ANNOTATION) {
+      unsafe { while (i < sv.count && this.node(sv.items[i]).kind == CST_R_ANNOTATION) {
         let ap = this.lowerAnnotationCst(sv.items[i]);
         if (ap != null) {
           ap.next = annList;
           annList = ap;
         }
         i += 1;
-      }
+      } }
       let nameId = this.childByField(memId, CST_F_NAME);
       if (nameId < 0) return null;
       let blk = newNode(NodeKind.SymBlock, 1, 1);
@@ -104,7 +104,7 @@ export extend CstLoweringContext {
       blk.nameLen = this.textLen(nameId);
       if (annList != null) blk.extra = annList;
       while (i < sv.count) {
-        let cid = sv.items[i];
+        unsafe { let cid = sv.items[i];
         let ck = this.node(cid).kind;
         if (ck == CST_R_IF_STMT) {
           appendChild(blk, this.lowerIfStmtCst(cid));
@@ -112,7 +112,7 @@ export extend CstLoweringContext {
           appendChild(blk, this.lowerStmtCst(cid));
         } else if (ck == CST_R_EXPR) {
           appendChild(blk, this.lowerExprCst(cid));
-        }
+        } }
         i += 1;
       }
       return blk;
@@ -135,7 +135,7 @@ export extend CstLoweringContext {
       let i = 0;
       let annList: AstNode? = null;
       let isUnitProp = false;
-      while (i < pv.count && this.node(pv.items[i]).kind == CST_R_ANNOTATION) {
+      unsafe { while (i < pv.count && this.node(pv.items[i]).kind == CST_R_ANNOTATION) {
         let an = this.lowerAnnotationCst(pv.items[i]);
         if (an != null) {
           let nameBytes = (an.namePtr as u8*);
@@ -146,25 +146,25 @@ export extend CstLoweringContext {
           annList = an;
         }
         i += 1;
-      }
+      } }
       let nameId = this.childByField(memId, CST_F_NAME);
       if (nameId < 0) return null;
       let pr = newNode(NodeKind.Prop, 1, 1);
       this.setNodeSpan(pr, memId);
       if (this.node(nameId).kind == LEX_STR) {
-        let lenOut = (this.lcBuf + 20) as i32*;
+        unsafe { let lenOut = (this.lcBuf + 20) as i32*;
         pr.namePtr = this.unquote(nameId, lenOut);
-        pr.nameLen = lenOut[0];
+        pr.nameLen = lenOut[0]; }
       } else {
         pr.namePtr = this.textPtr(nameId);
         pr.nameLen = this.textLen(nameId);
       }
       if (annList != null) pr.extra = annList;
       if (isUnitProp) pr.intVal = 1;
-      while (i < pv.count && pv.items[i] != nameId) i += 1;
+      unsafe { while (i < pv.count && pv.items[i] != nameId) i += 1; }
       i += 1;
       while (i < pv.count) {
-        let cid = pv.items[i];
+        unsafe { let cid = pv.items[i];
         let ck = this.node(cid).kind;
         if (ck == CST_R_PROP_TYPED_INIT) {
           let tid = this.childByField(cid, CST_F_TYPE);
@@ -354,7 +354,7 @@ export extend CstLoweringContext {
               pr.typeNode = tn;
             }
           }
-        }
+        } }
         i += 1;
       }
       return pr;
@@ -365,14 +365,14 @@ export extend CstLoweringContext {
   lowerRecordBodyInto(bodyId: i32, targetNode: AstNode): void {
     let bv = this.children(bodyId);
     for (let i = 0; i < bv.count; i++) {
-      let mid = bv.items[i];
+      unsafe { let mid = bv.items[i];
       if (this.node(mid).kind == CST_R_RECORD_MEMBER) {
         let mv = this.children(mid);
         if (mv.count > 0) {
           let childAst = this.lowerPropOrSymMember(mv.items[0]);
           if (childAst != null) appendChild(targetNode, childAst);
         }
-      }
+      } }
     }
   }
 
@@ -384,9 +384,9 @@ export extend CstLoweringContext {
     this.setNodeSpan(n, id);
     n.namePtr = this.textPtr(nameId);
     n.nameLen = this.textLen(nameId);
-    let lenOut = (this.lcBuf + 20) as i32*;
+    unsafe { let lenOut = (this.lcBuf + 20) as i32*;
     n.extPtr = this.unquote(valId, lenOut);
-    n.extLen = lenOut[0];
+    n.extLen = lenOut[0]; }
     return n;
   }
 }

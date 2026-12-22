@@ -119,11 +119,11 @@ language modelscript {
       "}"
     );
 
-    annotation = seq(
+    annotation = prec(1, seq(
       "@",
       field("name", ident),
       optional(seq("(", optional(field("args", arg_list)), ")"))
-    );
+    ));
 
     import_spec = seq(
       field("name", ident),
@@ -440,21 +440,21 @@ language modelscript {
       choice(
         record_lit,
         prop_typed_init,
-        seq(":", fn_type),
-        seq(":", tuple_type),
-        seq(
+        prec(4, seq(":", fn_type)),
+        prec(4, seq(":", tuple_type)),
+        prec(4, seq(
           ":",
           field("type_name", choice(qname, ident)),
           "<",
           type_arg,
           repeat(seq(",", type_arg)),
           ">"
-        ),
-        seq(":", type_primary, "*"),
-        seq(":", type_primary, "**"),
-        seq(":", type_primary, "?"),
-        seq(":", type_primary, "[", "]"),
-        seq(":", type_primary, "[", choice(int_lit, ident), "]"),
+        )),
+        prec(4, seq(":", type_primary, "*")),
+        prec(4, seq(":", type_primary, "**")),
+        prec(4, seq(":", type_primary, "?")),
+        prec(4, seq(":", type_primary, "[", "]")),
+        prec(4, seq(":", type_primary, "[", choice(int_lit, ident), "]")),
         seq(":", field("value", expr)),
         seq("=", field("value", expr))
       ),
@@ -487,9 +487,9 @@ language modelscript {
     );
 
     type_list = seq(type_ref, repeat(seq(",", type_ref)), optional(","));
-    fn_type_param = seq(optional(seq(ident, ":")), type_ref);
+    fn_type_param = choice(seq(ident, ":", type_ref), type_ref);
     fn_type_params = seq(fn_type_param, repeat(seq(",", fn_type_param)), optional(","));
-    fn_type = seq("(", optional(fn_type_params), ")", "=>", type_ref);
+    fn_type = prec(1, seq("(", optional(fn_type_params), ")", "=>", type_ref));
     tuple_type = seq("(", type_ref, ",", optional(type_list), ")");
     unit_exp = seq(optional("-"), int_lit);
     unit_atom = choice(ident, seq("(", unit_type_expr, ")"));
@@ -502,37 +502,37 @@ language modelscript {
       seq("(", unit_type_expr, ")", optional(seq("^", unit_exp)), repeat(choice(seq("*", unit_factor), seq("/", unit_factor))))
     );
     type_arg = choice(type_ref, unit_type_expr, int_lit);
-    type_base = choice(fn_type, tuple_type, seq("(", type_ref, ")"), qname, ident);
+    type_base = choice(prec(1, fn_type), prec(1, tuple_type), seq("(", type_ref, ")"), prec(2, qname), prec(2, ident));
     type_primary = choice(
-      seq(
-        field("name", choice(qname, ident)),
+      prec(3, seq(
+        field("name", type_base),
         "<",
         type_arg,
         repeat(seq(",", type_arg)),
         ">"
-      ),
-      prec(2, seq(type_primary, "*")),
-      prec(2, seq(type_primary, "**")),
-      prec(2, seq(type_primary, "?")),
-      prec(2, seq(type_primary, "[", "]")),
-      prec(2, seq(type_primary, "[", choice(int_lit, ident), "]")),
-      type_base
+      )),
+      prec(3, seq(type_primary, "*")),
+      prec(3, seq(type_primary, "**")),
+      prec(3, seq(type_primary, "?")),
+      prec(3, seq(type_primary, "[", "]")),
+      prec(3, seq(type_primary, "[", choice(int_lit, ident), "]")),
+      prec(1, type_base)
     );
-    union_member = prec(1, choice("null", type_primary));
-    type_ref = prec(1, choice(union_member, seq(type_ref, "|", union_member)));
+    union_member = prec(2, choice("null", type_primary));
+    type_ref = choice(union_member, prec(2, seq(type_ref, "|", union_member)));
     cast_ptr_type = prec_dynamic(20, choice(seq(cast_type_primary, "*"), seq(cast_type_primary, "**")));
     cast_type_primary = choice(
-      seq(
-        field("name", choice(qname, ident)),
+      prec(3, seq(
+        field("name", type_base),
         "<",
         type_arg,
         repeat(seq(",", type_arg)),
         ">"
-      ),
+      )),
       cast_ptr_type,
-      seq(cast_type_primary, "?"),
-      seq(cast_type_primary, "[", "]"),
-      type_base
+      prec(3, seq(cast_type_primary, "?")),
+      prec(3, seq(cast_type_primary, "[", "]")),
+      prec(1, type_base)
     );
     cast_union_member = choice("null", cast_type_primary);
     cast_type_ref = cast_type_primary;
@@ -787,7 +787,7 @@ language modelscript {
       field("scrutinee", expr),
       ")",
       "{",
-      choice(repeat1(choice(case_arm, default_arm)), repeat1(match_arm), blank),
+      choice(repeat1(choice(case_arm, default_arm)), repeat(match_arm)),
       "}"
     );
 
@@ -797,7 +797,7 @@ language modelscript {
       field("scrutinee", expr),
       ")",
       "{",
-      choice(repeat1(match_arm), blank),
+      repeat(match_arm),
       "}"
     );
 
@@ -852,38 +852,38 @@ language modelscript {
 
     arith_expr = passthrough(choice(
       catch_expr,
-      prec_left(12, seq(arith_expr, field("op", "..="), arith_expr)),
-      prec_left(12, seq(arith_expr, field("op", ".."), arith_expr)),
-      prec_left(13, seq(arith_expr, field("op", "<<"), arith_expr)),
-      prec_left(13, seq(arith_expr, field("op", seq(">", ">")), arith_expr)),
-      prec_left(14, seq(arith_expr, field("op", "+"), arith_expr)),
-      prec_left(14, seq(arith_expr, field("op", "-"), arith_expr)),
-      prec_left(14, seq(arith_expr, field("op", ".+"), arith_expr)),
-      prec_left(14, seq(arith_expr, field("op", ".-"), arith_expr)),
-      prec_left(15, seq(arith_expr, field("op", "*"), arith_expr)),
-      prec_left(15, seq(arith_expr, field("op", "/"), arith_expr)),
-      prec_left(15, seq(arith_expr, field("op", "%"), arith_expr)),
-      prec_left(15, seq(arith_expr, field("op", ".*"), arith_expr)),
-      prec_left(15, seq(arith_expr, field("op", "./"), arith_expr))
+      prec_left(12, seq(field("lhs", arith_expr), field("op", "..="), field("rhs", arith_expr))),
+      prec_left(12, seq(field("lhs", arith_expr), field("op", ".."), field("rhs", arith_expr))),
+      prec_left(13, seq(field("lhs", arith_expr), field("op", "<<"), field("rhs", arith_expr))),
+      prec_left(13, seq(field("lhs", arith_expr), field("op", seq(">", ">")), field("rhs", arith_expr))),
+      prec_left(14, seq(field("lhs", arith_expr), field("op", "+"), field("rhs", arith_expr))),
+      prec_left(14, seq(field("lhs", arith_expr), field("op", "-"), field("rhs", arith_expr))),
+      prec_left(14, seq(field("lhs", arith_expr), field("op", ".+"), field("rhs", arith_expr))),
+      prec_left(14, seq(field("lhs", arith_expr), field("op", ".-"), field("rhs", arith_expr))),
+      prec_left(15, seq(field("lhs", arith_expr), field("op", "*"), field("rhs", arith_expr))),
+      prec_left(15, seq(field("lhs", arith_expr), field("op", "/"), field("rhs", arith_expr))),
+      prec_left(15, seq(field("lhs", arith_expr), field("op", "%"), field("rhs", arith_expr))),
+      prec_left(15, seq(field("lhs", arith_expr), field("op", ".*"), field("rhs", arith_expr))),
+      prec_left(15, seq(field("lhs", arith_expr), field("op", "./"), field("rhs", arith_expr)))
     ));
 
     bin_expr = passthrough(choice(
       arith_expr,
-      prec_left(3, seq(bin_expr, field("op", "|>"), bin_expr)),
-      prec_left(4, seq(bin_expr, field("op", "??"), bin_expr)),
-      prec_left(5, seq(bin_expr, field("op", "||"), bin_expr)),
-      prec_left(6, seq(bin_expr, field("op", "&&"), bin_expr)),
-      prec_left(7, seq(bin_expr, field("op", "|"), bin_expr)),
-      prec_left(8, seq(bin_expr, field("op", "^"), bin_expr)),
-      prec_left(9, seq(bin_expr, field("op", "&"), bin_expr)),
-      prec_left(10, seq(bin_expr, field("op", "=="), bin_expr)),
-      prec_left(10, seq(bin_expr, field("op", "!="), bin_expr)),
-      prec_left(11, seq(bin_expr, field("op", "<="), bin_expr)),
-      prec_left(11, seq(bin_expr, field("op", ">="), bin_expr)),
-      prec_left(11, seq(bin_expr, field("op", "<"), bin_expr)),
-      prec_left(11, seq(bin_expr, field("op", ">"), bin_expr)),
-      prec_left(11, seq(bin_expr, field("op", semanticToken("keyword", "in")), bin_expr)),
-      prec_left(11, seq(bin_expr, field("op", "is"), bin_expr))
+      prec_left(3, seq(field("lhs", bin_expr), field("op", "|>"), field("rhs", bin_expr))),
+      prec_left(4, seq(field("lhs", bin_expr), field("op", "??"), field("rhs", bin_expr))),
+      prec_left(5, seq(field("lhs", bin_expr), field("op", "||"), field("rhs", bin_expr))),
+      prec_left(6, seq(field("lhs", bin_expr), field("op", "&&"), field("rhs", bin_expr))),
+      prec_left(7, seq(field("lhs", bin_expr), field("op", "|"), field("rhs", bin_expr))),
+      prec_left(8, seq(field("lhs", bin_expr), field("op", "^"), field("rhs", bin_expr))),
+      prec_left(9, seq(field("lhs", bin_expr), field("op", "&"), field("rhs", bin_expr))),
+      prec_left(10, seq(field("lhs", bin_expr), field("op", "=="), field("rhs", bin_expr))),
+      prec_left(10, seq(field("lhs", bin_expr), field("op", "!="), field("rhs", bin_expr))),
+      prec_left(11, seq(field("lhs", bin_expr), field("op", "<="), field("rhs", bin_expr))),
+      prec_left(11, seq(field("lhs", bin_expr), field("op", ">="), field("rhs", bin_expr))),
+      prec_left(11, seq(field("lhs", bin_expr), field("op", "<"), field("rhs", bin_expr))),
+      prec_left(11, seq(field("lhs", bin_expr), field("op", ">"), field("rhs", bin_expr))),
+      prec_left(11, seq(field("lhs", bin_expr), field("op", semanticToken("keyword", "in")), field("rhs", bin_expr))),
+      prec_left(11, seq(field("lhs", bin_expr), field("op", "is"), field("rhs", bin_expr)))
     ));
 
     catch_expr = seq(
@@ -943,8 +943,8 @@ language modelscript {
       repeat(choice(
         generic_call,
         seq(".(", optional(arg_list), ")"),
-        seq("(", optional(choice(comp_clause, arg_list)), ")"),
-        seq(".", choice(qname, ident, "*", "meta", "type", "in", "is", "from", "as", "default", "for", "new", "join", "jump", "process")),
+        prec(17, seq("(", optional(choice(comp_clause, arg_list)), ")")),
+        seq(".", choice(qname, ident, int_lit, "*", "meta", "type", "in", "is", "from", "as", "default", "for", "new", "join", "jump", "process")),
         seq(".", "^", choice(qname, ident)),
         seq("?.", choice(
           seq("[", index_args, "]"),
@@ -953,7 +953,7 @@ language modelscript {
           ident
         )),
         seq("..", choice(qname, "*")),
-        seq("[", index_args, "]"),
+        prec(17, seq("[", index_args, "]")),
         seq(semanticToken("keyword", "as"), optional("?"), cast_type_ref),
         "++",
         "--",
@@ -992,11 +992,11 @@ language modelscript {
     expr_block = seq("{", repeat(stmt), expr, "}");
     do_expr = seq(semanticToken("keyword", "do"), expr_block);
 
-    macro_call_expr = seq(
+    macro_call_expr = prec(2, seq(
       "@",
       field("name", ident),
-      optional(seq("(", optional(arg_list), ")"))
-    );
+      optional(seq("(", optional(field("args", arg_list)), ")"))
+    ));
 
     quote_expr = seq("quote", block);
 
@@ -1031,20 +1031,24 @@ language modelscript {
       )
     );
 
-    qty_lit = seq(choice(float_lit, int_lit), field("unit", ident));
+    qty_lit = prec(2, choice(
+      seq(float_lit, field("unit", ident)),
+      seq(int_lit, field("unit", ident))
+    ));
 
     primary_expr = choice(
       new_expr,
       sizeof_type_expr,
       qty_lit,
-      float_lit,
-      int_lit,
-      seq(ident, str_lit),
+      seq(".", choice(float_lit, int_lit)),
+      prec(1, float_lit),
+      prec(1, int_lit),
+      prec(2, seq(ident, str_lit)),
       str_lit,
       template_lit,
       "true",
       "false",
-      "null",
+      prec(1, "null"),
       msx_elem,
       switch_expr,
       do_expr,
@@ -1053,8 +1057,8 @@ language modelscript {
       seq("(", expr, optional(seq(",", optional(seq(expr, repeat(seq(",", expr)), optional(","))))), ")"),
       array_lit,
       record_lit,
-      qname,
-      ident
+      prec(1, qname),
+      prec(1, ident)
     );
 
     arg = choice(seq(field("name", ident), ":", field("value", expr)), field("value", expr));
@@ -1086,40 +1090,31 @@ language modelscript {
   }
 
   conflicts {
-    expect_budget(45, 75);
-    // Generic call `<T>(x)` (`prec_dynamic`) / generic type args vs relational `<`
+    expect_budget(32, 27);
+    // Generic call `<T>(x)` / generic type args vs relational `<`
     expect("shift/reduce", "<");
     expect("reduce/reduce", "<");
-    // Expression vs type_ref / cast_type_ref / union / pointer / array / tuple / pattern
+    // Dynamic pointer cast `as T*` / `as T**` vs binary multiplication/pow
     expect("shift/reduce", "*");
-    expect("reduce/reduce", "*");
     expect("shift/reduce", "**");
-    expect("reduce/reduce", "**");
-    expect("shift/reduce", "[");
-    expect("reduce/reduce", "[");
-    expect("reduce/reduce", "]");
-    expect("shift/reduce", "|");
-    expect("reduce/reduce", "|");
+    // Relational `>` vs `>>` split and `arith_expr` continuation in `bin_expr`
     expect("shift/reduce", ">");
     expect("shift/reduce", "-");
-    expect("reduce/reduce", "=");
+    // Pattern/type/expr ambiguities: tuple vs fn_type, let destructure
+    expect("shift/reduce", "[");
+    expect("shift/reduce", ",");
     expect("reduce/reduce", ",");
-    expect("reduce/reduce", "if");
-    expect("reduce/reduce", "-");
-    expect("reduce/reduce", "&");
-    expect("reduce/reduce", "!");
     // Postfix / primary / record_lit / block / optional modifiers / annotations / contextual keywords
     expect("shift/reduce", "ident");
     expect("reduce/reduce", "ident");
     expect("shift/reduce", "(");
-    expect("reduce/reduce", "(");
+    expect("shift/reduce", ")");
     expect("reduce/reduce", ")");
     expect("shift/reduce", "{");
     expect("reduce/reduce", "{");
+    expect("shift/reduce", "}");
     expect("reduce/reduce", "}");
-    expect("shift/reduce", "str_lit");
     expect("reduce/reduce", "str_lit");
-    expect("shift/reduce", "null");
     expect("shift/reduce", "unsafe");
     expect("shift/reduce", "async");
     expect("shift/reduce", "process");

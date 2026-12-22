@@ -71,8 +71,8 @@ import {
   unwrapNullable,
 } from "../ir/types";
 import { CheckContext } from "../ir/symbols";
-import { CST_ERROR, CstArena, CstNode, TextEdit } from "../parse/cst";
-import { aotGlrFormatRichError, aotGlrLastArena, aotGlrSymRuleForCstKind, parseWithAot, parseWithAotIncremental } from "../parse/driver";
+import { CST_ANON_LIST, CST_ERROR, CstArena, CstNode, TextEdit, cstNodeKind } from "../parse/cst";
+import { aotGlrFormatRichError, aotGlrLastArena, aotGlrSymRuleForCstKind, parseWithAot, parseWithAotIncremental, parseWithAotWithMeta } from "../parse/driver";
 import { GlrLsptSymRule } from "../parse/table-codec";
 import { glrLowerErrorCount, setLowerFileId } from "../syntax/helpers";
 import { lowerGlrCstToAst } from "../syntax/lower";
@@ -155,7 +155,7 @@ export function lspWriteJsonString(b: ByteBuffer, s: String): void {
     let n = s.len;
     let idx: isize = 0;
     while (idx < n) {
-      let c = data[idx] as i32;
+      unsafe { let c = data[idx] as i32;
       if (c == 34) { b.writeByte(92); b.writeByte(34); }
       else if (c == 92) { b.writeByte(92); b.writeByte(92); }
       else if (c == 10) { b.writeByte(92); b.writeByte(110); }
@@ -171,7 +171,7 @@ export function lspWriteJsonString(b: ByteBuffer, s: String): void {
         b.writeByte(48 + lo if lo < 10 else 87 + lo);
       } else {
         b.writeByte(c);
-      }
+      } }
       idx += 1;
     }
   }
@@ -189,38 +189,38 @@ export function lspWriteJsonBytes(b: ByteBuffer, ptr: usize, len: i32): void {
 export function lspSkipWs(src: String, pos: isize, limit: isize): isize {
   let p = pos;
   while (p < limit) {
-    let c = src.data[p] as i32;
+    unsafe { let c = src.data[p] as i32;
     if (c == 32 || c == 9 || c == 10 || c == 13) {
       p += 1;
     } else {
       break;
-    }
+    } }
   }
   return p;
 }
 
 export function lspParseHex4(src: String, pos: isize, limit: isize): i32 {
   if (pos + 4 > limit) return -1;
-  let d0 = lspHexDigit(src.data[pos] as i32);
+  unsafe { let d0 = lspHexDigit(src.data[pos] as i32);
   let d1 = lspHexDigit(src.data[pos + 1] as i32);
   let d2 = lspHexDigit(src.data[pos + 2] as i32);
   let d3 = lspHexDigit(src.data[pos + 3] as i32);
   if (d0 < 0 || d1 < 0 || d2 < 0 || d3 < 0) return -1;
-  return (d0 << 12) | (d1 << 8) | (d2 << 4) | d3;
+  return (d0 << 12) | (d1 << 8) | (d2 << 4) | d3; }
 }
 
 export function lspSkipJsonString(src: String, pos: isize, limit: isize): isize {
-  if (pos >= limit || (src.data[pos] as i32) != 34) return pos;
+  unsafe { if (pos >= limit || (src.data[pos] as i32) != 34) return pos; }
   let p = pos + 1;
   while (p < limit) {
-    let c = src.data[p] as i32;
+    unsafe { let c = src.data[p] as i32;
     if (c == 92) {
       p += 2;
     } else if (c == 34) {
       return p + 1;
     } else {
       p += 1;
-    }
+    } }
   }
   return limit;
 }
@@ -228,7 +228,7 @@ export function lspSkipJsonString(src: String, pos: isize, limit: isize): isize 
 export function lspSkipJsonValue(src: String, pos: isize, limit: isize): isize {
   let p = lspSkipWs(src, pos, limit);
   if (p >= limit) return limit;
-  let c = src.data[p] as i32;
+  unsafe { let c = src.data[p] as i32;
   if (c == 34) return lspSkipJsonString(src, p, limit);
   if (c == 123 || c == 91) { // '{' or '['
     let depth = 1;
@@ -248,10 +248,10 @@ export function lspSkipJsonValue(src: String, pos: isize, limit: isize): isize {
       }
     }
     return p;
-  }
+  } }
   while (p < limit) {
-    let ch = src.data[p] as i32;
-    if (ch == 44 || ch == 125 || ch == 93 || ch == 32 || ch == 9 || ch == 10 || ch == 13) break;
+    unsafe { let ch = src.data[p] as i32;
+    if (ch == 44 || ch == 125 || ch == 93 || ch == 32 || ch == 9 || ch == 10 || ch == 13) break; }
     p += 1;
   }
   return p;
@@ -259,14 +259,14 @@ export function lspSkipJsonValue(src: String, pos: isize, limit: isize): isize {
 
 export function lspDecodeJsonString(src: String, pos: isize, limit: isize, endOut: i32*): String {
   let p = lspSkipWs(src, pos, limit);
-  if (p >= limit || (src.data[p] as i32) != 34) {
+  unsafe { if (p >= limit || (src.data[p] as i32) != 34) {
     if ((endOut as usize) != 0) endOut[0] = p as i32;
     return String.new(0, 0);
-  }
+  } }
   p += 1;
   let out = new ByteBuffer(64);
   while (p < limit) {
-    let c = src.data[p] as i32;
+    unsafe { let c = src.data[p] as i32;
     if (c == 34) {
       p += 1;
       break;
@@ -305,20 +305,20 @@ export function lspDecodeJsonString(src: String, pos: isize, limit: isize, endOu
     } else {
       out.writeByte(c);
       p += 1;
-    }
+    } }
   }
-  if ((endOut as usize) != 0) endOut[0] = p as i32;
+  unsafe { if ((endOut as usize) != 0) endOut[0] = p as i32;
   let copyPtr = alloc((out.len + 1) as usize) as u8*;
   if (out.len > 0) copyBytes(copyPtr as usize, out.data as usize, out.len);
   copyPtr[out.len] = 0u8;
-  return String.fromBytes(copyPtr, out.len);
+  return String.fromBytes(copyPtr, out.len); }
 }
 
 export function lspFindObjectField(src: String, objStart: isize, limit: isize, key: String): isize {
   let p = lspSkipWs(src, objStart, limit);
-  if (p >= limit || (src.data[p] as i32) != 123) return -1; // '{'
+  unsafe { if (p >= limit || (src.data[p] as i32) != 123) return -1; } // '{'
   p += 1;
-  let endBuf = alloc(4) as i32*;
+  unsafe { let endBuf = alloc(4) as i32*;
   while (p < limit) {
     p = lspSkipWs(src, p, limit);
     if (p >= limit || (src.data[p] as i32) == 125) return -1; // '}'
@@ -333,24 +333,24 @@ export function lspFindObjectField(src: String, objStart: isize, limit: isize, k
     p = lspSkipWs(src, p + 1, limit);
     if (decodedKey.equals(key)) return p;
     p = lspSkipJsonValue(src, p, limit);
-  }
+  } }
   return -1;
 }
 
 export function lspFindArrayFirst(src: String, arrStart: isize, limit: isize): isize {
   let p = lspSkipWs(src, arrStart, limit);
-  if (p >= limit || (src.data[p] as i32) != 91) return -1; // '['
+  unsafe { if (p >= limit || (src.data[p] as i32) != 91) return -1; } // '['
   p = lspSkipWs(src, p + 1, limit);
-  if (p >= limit || (src.data[p] as i32) == 93) return -1; // ']'
+  unsafe { if (p >= limit || (src.data[p] as i32) == 93) return -1; } // ']'
   return p;
 }
 
 export function lspFindArrayNext(src: String, elemStart: isize, limit: isize): isize {
   let p = lspSkipJsonValue(src, elemStart, limit);
   p = lspSkipWs(src, p, limit);
-  if (p >= limit || (src.data[p] as i32) != 44) return -1; // ','
+  unsafe { if (p >= limit || (src.data[p] as i32) != 44) return -1; } // ','
   p = lspSkipWs(src, p + 1, limit);
-  if (p >= limit || (src.data[p] as i32) == 93) return -1; // ']'
+  unsafe { if (p >= limit || (src.data[p] as i32) == 93) return -1; } // ']'
   return p;
 }
 
@@ -358,15 +358,15 @@ export function lspReadI32(src: String, pos: isize, limit: isize): i32 {
   let p = lspSkipWs(src, pos, limit);
   if (p >= limit) return 0;
   let neg = false;
-  if ((src.data[p] as i32) == 45) {
+  unsafe { if ((src.data[p] as i32) == 45) {
     neg = true;
     p += 1;
-  }
+  } }
   let val: i32 = 0;
   while (p < limit) {
-    let c = src.data[p] as i32;
+    unsafe { let c = src.data[p] as i32;
     if (c < 48 || c > 57) break;
-    val = val * 10 + (c - 48);
+    val = val * 10 + (c - 48); }
     p += 1;
   }
   return -val if neg else val;
@@ -374,7 +374,7 @@ export function lspReadI32(src: String, pos: isize, limit: isize): i32 {
 
 export function lspReadBool(src: String, pos: isize, limit: isize, defVal: bool): bool {
   let p = lspSkipWs(src, pos, limit);
-  if (p + 4 <= limit &&
+  unsafe { if (p + 4 <= limit &&
       (src.data[p] as i32) == 116 &&
       (src.data[p + 1] as i32) == 114 &&
       (src.data[p + 2] as i32) == 117 &&
@@ -388,7 +388,7 @@ export function lspReadBool(src: String, pos: isize, limit: isize, defVal: bool)
       (src.data[p + 3] as i32) == 115 &&
       (src.data[p + 4] as i32) == 101) {
     return false;
-  }
+  } }
   return defVal;
 }
 
@@ -405,18 +405,18 @@ export function lspReadRawValue(src: String, pos: isize, limit: isize): String {
 // ---------------------------------------------------------------------------
 
 export function lspCopyTextToArena(text: String): usize {
-  let buf = alloc((text.len + 1) as usize) as u8*;
+  unsafe { let buf = alloc((text.len + 1) as usize) as u8*;
   if (text.len > 0) copyBytes(buf as usize, text.data as usize, text.len);
   buf[text.len] = 0u8;
-  return buf as usize;
+  return buf as usize; }
 }
 
 export function lspCopyBytesToArena(ptr: usize, len: i32): usize {
   let n = len if len > 0 else 0;
-  let buf = alloc((n + 1) as usize) as u8*;
+  unsafe { let buf = alloc((n + 1) as usize) as u8*;
   if (n > 0 && ptr != 0) copyBytes(buf as usize, ptr, n as isize);
   buf[n] = 0u8;
-  return buf as usize;
+  return buf as usize; }
 }
 
 export function lspIsIdentChar(c: i32): bool {
@@ -432,20 +432,20 @@ export function lspOffsetToLineCol(src: String, offset: isize, outLine: i32*, ou
   let col = 1;
   let i: isize = 0;
   while (i < offset && i < src.len) {
-    if ((src.data[i] as i32) == 10) {
+    unsafe { if ((src.data[i] as i32) == 10) {
       line += 1;
       col = 1;
     } else {
       col += 1;
-    }
+    } }
     i += 1;
   }
-  outLine[0] = line;
-  outCol[0] = col;
+  unsafe { outLine[0] = line;
+  outCol[0] = col; }
 }
 
 export function lspByteToLineCol0(textPtr: usize, textLen: i32, offset: i32, outLine0: i32*, outCol0: i32*): void {
-  let data = textPtr as u8*;
+  unsafe { let data = textPtr as u8*;
   let limit = offset;
   if (limit < 0) limit = 0;
   if (limit > textLen) limit = textLen;
@@ -462,12 +462,12 @@ export function lspByteToLineCol0(textPtr: usize, textLen: i32, offset: i32, out
     i += 1;
   }
   outLine0[0] = line;
-  outCol0[0] = col;
+  outCol0[0] = col; }
 }
 
 export function lspLineCol0ToByte(textPtr: usize, textLen: i32, targetLine0: i32, targetCol0: i32): i32 {
   if (textPtr == 0 || textLen <= 0 || targetLine0 < 0) return 0;
-  let data = textPtr as u8*;
+  unsafe { let data = textPtr as u8*;
   let line = 0;
   let i = 0;
   while (i < textLen && line < targetLine0) {
@@ -483,7 +483,7 @@ export function lspLineCol0ToByte(textPtr: usize, textLen: i32, targetLine0: i32
   let col = targetCol0 if targetCol0 > 0 else 0;
   let pos = i + col;
   if (pos > clampEnd) pos = clampEnd;
-  return pos;
+  return pos; }
 }
 
 export function lspWriteRangeJson(
@@ -538,7 +538,7 @@ export function lspUriToFsPath(uri: String): String {
   let out = new ByteBuffer(uri.len + 1);
   let i = start;
   while (i < uri.len) {
-    let c = uri.data[i] as i32;
+    unsafe { let c = uri.data[i] as i32;
     if (c == 37 && i + 2 < uri.len) { // '%XX'
       let hi = lspHexDigit(uri.data[i + 1] as i32);
       let lo = lspHexDigit(uri.data[i + 2] as i32);
@@ -548,7 +548,7 @@ export function lspUriToFsPath(uri: String): String {
         continue;
       }
     }
-    out.writeByte(c);
+    out.writeByte(c); }
     i += 1;
   }
   let buf = lspCopyBytesToArena(out.data as usize, out.len as i32);
@@ -560,14 +560,14 @@ export function lspFsPathToUri(fsPath: String): String {
   if (fsPath.startsWith("file://")) return fsPath;
   let out = new ByteBuffer(fsPath.len + 16);
   out.writeString("file://" as u8*);
-  if ((fsPath.data[0] as i32) != 47) out.writeByte(47);
+  unsafe { if ((fsPath.data[0] as i32) != 47) out.writeByte(47); }
   for (let i: isize = 0; i < fsPath.len; i += 1) {
-    let c = fsPath.data[i] as i32;
+    unsafe { let c = fsPath.data[i] as i32;
     if (c == 32) {
       out.writeString("%20" as u8*);
     } else {
       out.writeByte(c);
-    }
+    } }
   }
   let buf = lspCopyBytesToArena(out.data as usize, out.len as i32);
   return String.new(buf, out.len);
@@ -577,7 +577,7 @@ export function lspPathDirname(fsPath: String): String {
   if (!fsPath.isValid() || fsPath.len <= 0) return String.new(0, 0);
   let lastSlash: isize = -1;
   for (let i: isize = 0; i < fsPath.len; i += 1) {
-    if ((fsPath.data[i] as i32) == 47) lastSlash = i;
+    unsafe { if ((fsPath.data[i] as i32) == 47) lastSlash = i; }
   }
   if (lastSlash <= 0) return String.new(0, 0);
   let buf = lspCopyBytesToArena(fsPath.data as usize, lastSlash as i32);
@@ -586,7 +586,7 @@ export function lspPathDirname(fsPath: String): String {
 
 function lspJoinAndNormalizePath(baseDir: String, relPath: String): String {
   let raw = new ByteBuffer(baseDir.len + relPath.len + 16);
-  if (relPath.len > 0 && (relPath.data[0] as i32) == 47) {
+  unsafe { if (relPath.len > 0 && (relPath.data[0] as i32) == 47) {
     raw.writeView(relPath);
   } else {
     if (baseDir.len > 0) {
@@ -626,7 +626,7 @@ function lspJoinAndNormalizePath(baseDir: String, relPath: String): String {
     out.writeBytes((raw.data as usize + segStarts[k] as usize) as u8*, segLens[k] as isize);
   }
   let buf = lspCopyBytesToArena(out.data as usize, out.len as i32);
-  return String.new(buf, out.len);
+  return String.new(buf, out.len); }
 }
 
 // ---------------------------------------------------------------------------
@@ -696,6 +696,19 @@ export class LspDoc {
   diagEndCols: i32*;
   diagMsgs: usize*;
   diagMsgLens: i32*;
+  // Incremental 64-bit Merkle early cutoff & top-level declaration diff tracking.
+  lastRootMerkle: u64;
+  lastHasMerkle: bool;
+  declMerklePtr: usize;
+  declStartPtr: usize;
+  declEndPtr: usize;
+  declCount: i32;
+  declCap: i32;
+  changedRangeCount: i32;
+  changedStartPtr: usize;
+  changedEndPtr: usize;
+  changedCap: i32;
+  earlyCutoffCount: i32;
   next: LspDoc?;
 
   constructor(uri: String, fsPath: String, textPtr: usize, textLen: i32, version: i32, resourceId: i32) {
@@ -725,6 +738,18 @@ export class LspDoc {
     this.diagEndCols = 0 as i32*;
     this.diagMsgs = 0 as usize*;
     this.diagMsgLens = 0 as i32*;
+    this.lastRootMerkle = 0 as u64;
+    this.lastHasMerkle = false;
+    this.declMerklePtr = 0;
+    this.declStartPtr = 0;
+    this.declEndPtr = 0;
+    this.declCount = 0;
+    this.declCap = 0;
+    this.changedRangeCount = 0;
+    this.changedStartPtr = 0;
+    this.changedEndPtr = 0;
+    this.changedCap = 0;
+    this.earlyCutoffCount = 0;
     this.next = null;
   }
 }
@@ -826,6 +851,10 @@ export function lspUpsertDocFull(uri: String, text: String, version: i32): LspDo
     existing.cstRootId = -1;
     existing.editCount = 0;
     existing.lastParseIncremental = false;
+    existing.lastRootMerkle = 0 as u64;
+    existing.lastHasMerkle = false;
+    existing.declCount = 0;
+    existing.changedRangeCount = 0;
     return existing;
   }
   let w = lspGetWorkspace();
@@ -869,12 +898,15 @@ function lspWalkCstForSymbols(
   doc: LspDoc,
   arena: CstArena,
   nodeId: i32,
+  prevEnd: i32,
   depth: i32,
   headPtr: usize*,
   tailPtr: usize*
 ): void {
   if ((arena as usize) == 0 || nodeId < 0 || nodeId >= arena.nodeCount || depth > 64) return;
-  let n = arena.nodePtr(nodeId) as CstNode;
+  unsafe { let n = arena.nodePtr(nodeId) as CstNode;
+  let ns = (prevEnd + n.padLen) if n.byteLen >= 0 else -1;
+  let ne = (ns + n.byteLen) if n.byteLen >= 0 else -1;
   if (n.kind > 0) {
     let srPtr = aotGlrSymRuleForCstKind(n.kind);
     if (srPtr != 0) {
@@ -882,13 +914,21 @@ function lspWalkCstForSymbols(
       let nameStart = -1;
       let nameEnd = -1;
       let ch = n.firstChild;
+      let cCur = ns if ns >= 0 else 0;
       while (ch >= 0 && ch < arena.nodeCount) {
         let cn = arena.nodePtr(ch) as CstNode;
+        let cs = -1;
+        let ce = -1;
+        if (cn.byteLen >= 0) {
+          cs = cCur + cn.padLen;
+          ce = cs + cn.byteLen;
+          cCur = ce;
+        }
         let fid = arena.fieldOf(ch);
         if (sr.nameFieldId > 0 && fid == sr.nameFieldId) {
-          if (cn.start >= 0 && cn.end > cn.start) {
-            nameStart = cn.start;
-            nameEnd = cn.end;
+          if (cs >= 0 && ce > cs) {
+            nameStart = cs;
+            nameEnd = ce;
             break;
           }
         }
@@ -903,10 +943,10 @@ function lspWalkCstForSymbols(
         let sc = 0;
         let el = 0;
         let ec = 0;
-        lspByteToLineCol0(doc.textPtr, doc.textLen, n.start, lcBuf, (lcBuf as usize + 4) as i32*);
+        lspByteToLineCol0(doc.textPtr, doc.textLen, ns, lcBuf, (lcBuf as usize + 4) as i32*);
         sl = lcBuf[0] + 1;
         sc = lcBuf[1] + 1;
-        lspByteToLineCol0(doc.textPtr, doc.textLen, n.end, lcBuf, (lcBuf as usize + 4) as i32*);
+        lspByteToLineCol0(doc.textPtr, doc.textLen, ne, lcBuf, (lcBuf as usize + 4) as i32*);
         el = lcBuf[0] + 1;
         ec = lcBuf[1] + 1;
         let symId = ((doc.resourceId * 100003) ^ lspHashName(nameCopy)) & 0x3fffffff;
@@ -924,19 +964,22 @@ function lspWalkCstForSymbols(
     }
   }
   let ch = n.firstChild;
+  let cur = ns if ns >= 0 else 0;
   while (ch >= 0 && ch < arena.nodeCount) {
-    lspWalkCstForSymbols(doc, arena, ch, depth + 1, headPtr, tailPtr);
-    ch = (arena.nodePtr(ch) as CstNode).nextSibling;
-  }
+    let cn = arena.nodePtr(ch) as CstNode;
+    lspWalkCstForSymbols(doc, arena, ch, cur, depth + 1, headPtr, tailPtr);
+    if (cn.byteLen >= 0) cur = cur + cn.padLen + cn.byteLen;
+    ch = cn.nextSibling;
+  } }
 }
 
 export function lspCollectCstSymbols(doc: LspDoc, arena: CstArena, rootId: i32): LspSymbol? {
-  let headPtr = alloc(sizeof(usize) as usize) as usize*;
+  unsafe { let headPtr = alloc(sizeof(usize) as usize) as usize*;
   let tailPtr = alloc(sizeof(usize) as usize) as usize*;
   headPtr[0] = 0;
   tailPtr[0] = 0;
-  lspWalkCstForSymbols(doc, arena, rootId, 0, headPtr, tailPtr);
-  return headPtr[0] as LspSymbol?;
+  lspWalkCstForSymbols(doc, arena, rootId, 0, 0, headPtr, tailPtr);
+  return headPtr[0] as LspSymbol?; }
 }
 
 export function lspActiveCheckCtx(doc: LspDoc): CheckContext? {
@@ -999,7 +1042,7 @@ export function lspApplyIncrementalChanges(doc: LspDoc, msg: String, chPos: isiz
         let insLen = newText.len as i32;
         let nextLen = sByte + insLen + (curLen - eByte);
         if (nextLen < 0) nextLen = 0;
-        let nextBuf = alloc((nextLen + 1) as usize) as u8*;
+        unsafe { let nextBuf = alloc((nextLen + 1) as usize) as u8*;
         if (sByte > 0 && curPtr != 0) {
           copyBytes(nextBuf as usize, curPtr, sByte as isize);
         }
@@ -1011,7 +1054,7 @@ export function lspApplyIncrementalChanges(doc: LspDoc, msg: String, chPos: isiz
           copyBytes((nextBuf as usize) + ((sByte + insLen) as usize), curPtr + (eByte as usize), tailLen as isize);
         }
         nextBuf[nextLen] = 0u8;
-        curPtr = nextBuf as usize;
+        curPtr = nextBuf as usize; }
         curLen = nextLen;
         hadRange = true;
         if (changeCount == 0) {
@@ -1095,11 +1138,11 @@ export function lspWriteTypeName(b: ByteBuffer, ctx: CheckContext?, ty: i32): vo
   if (isNewtypeId(ty) && ctx != null) {
     let ntPtr = ctx.findNewtypeById(ty - TY_NEWTYPE_BASE);
     if (ntPtr != 0) {
-      let nt = ntPtr as NewtypeInfo;
+      unsafe { let nt = ntPtr as NewtypeInfo;
       if (nt.namePtr != 0 && nt.nameLen > 0) {
         b.writeBytes(nt.namePtr as u8*, nt.nameLen as isize);
         return;
-      }
+      } }
     }
   }
   if (isTypedPtr(ty)) {
@@ -1110,11 +1153,11 @@ export function lspWriteTypeName(b: ByteBuffer, ctx: CheckContext?, ty: i32): vo
   if (isStructId(ty) && ctx != null) {
     let stPtr = ctx.findStructById(ty - TY_STRUCT_BASE);
     if (stPtr != 0) {
-      let st = stPtr as StructInfo;
+      unsafe { let st = stPtr as StructInfo;
       if (st.namePtr != 0 && st.nameLen > 0) {
         b.writeBytes(st.namePtr as u8*, st.nameLen as isize);
         return;
-      }
+      } }
     }
   }
   b.writeString("unknown" as u8*);
@@ -1126,7 +1169,7 @@ export function lspWriteTypeNodeText(b: ByteBuffer, tn: AstNode?): void {
     return;
   }
   if (tn.namePtr != 0 && tn.nameLen > 0) {
-    b.writeBytes(tn.namePtr as u8*, tn.nameLen as isize);
+    unsafe { b.writeBytes(tn.namePtr as u8*, tn.nameLen as isize); }
   } else {
     b.writeString("unknown" as u8*);
   }
@@ -1134,9 +1177,9 @@ export function lspWriteTypeNodeText(b: ByteBuffer, tn: AstNode?): void {
 
 export function lspBuildFnSignature(sig: ByteBuffer, ctx: CheckContext?, fInfo: FunctionInfo): void {
   sig.writeString("function " as u8*);
-  sig.writeBytes(fInfo.namePtr as u8*, fInfo.nameLen as isize);
+  unsafe { sig.writeBytes(fInfo.namePtr as u8*, fInfo.nameLen as isize); }
   sig.writeByte(40); // '('
-  let ptPtr = fInfo.paramTypesPtr as i32*;
+  unsafe { let ptPtr = fInfo.paramTypesPtr as i32*;
   let fnNode = fInfo.nodePtr;
   let pNode: AstNode? = fnNode.firstChild if fnNode != null else null;
   for (let pi = 0; pi < fInfo.paramCount; pi += 1) {
@@ -1153,7 +1196,7 @@ export function lspBuildFnSignature(sig: ByteBuffer, ctx: CheckContext?, fInfo: 
       sig.writeString("unknown" as u8*);
     }
     if (pNode != null) pNode = pNode.next;
-  }
+  } }
   sig.writeString("): " as u8*);
   lspWriteTypeName(sig, ctx, fInfo.retType);
 }
@@ -1161,7 +1204,7 @@ export function lspBuildFnSignature(sig: ByteBuffer, ctx: CheckContext?, fInfo: 
 export function lspBuildFnAstSignature(sig: ByteBuffer, ctx: CheckContext?, fnNode: AstNode): void {
   sig.writeString("function " as u8*);
   if (fnNode.namePtr != 0 && fnNode.nameLen > 0) {
-    sig.writeBytes(fnNode.namePtr as u8*, fnNode.nameLen as isize);
+    unsafe { sig.writeBytes(fnNode.namePtr as u8*, fnNode.nameLen as isize); }
   }
   sig.writeByte(40); // '('
   let pNode = fnNode.firstChild;
@@ -1170,7 +1213,7 @@ export function lspBuildFnAstSignature(sig: ByteBuffer, ctx: CheckContext?, fnNo
     if (pNode.kind == NodeKind.Param) {
       if (pi > 0) sig.writeString(", " as u8*);
       if (pNode.namePtr != 0 && pNode.nameLen > 0) {
-        sig.writeBytes(pNode.namePtr as u8*, pNode.nameLen as isize);
+        unsafe { sig.writeBytes(pNode.namePtr as u8*, pNode.nameLen as isize); }
         sig.writeString(": " as u8*);
       }
       if (pNode.resolvedType != 0 && ctx != null) lspWriteTypeName(sig, ctx, pNode.resolvedType);
@@ -1190,18 +1233,18 @@ export function lspBuildStructSignature(sig: ByteBuffer, ctx: CheckContext?, stI
   let n = stInfo.nodePtr;
   if (n != null && n.kind == NodeKind.Class) sig.writeString("class " as u8*);
   else sig.writeString("struct " as u8*);
-  sig.writeBytes(stInfo.namePtr as u8*, stInfo.nameLen as isize);
+  unsafe { sig.writeBytes(stInfo.namePtr as u8*, stInfo.nameLen as isize); }
   sig.writeString(" { " as u8*);
   let fPtr = stInfo.firstField;
   let first = true;
   while (fPtr != 0) {
-    let fi = fPtr as FieldInfo;
+    unsafe { let fi = fPtr as FieldInfo;
     if (!first) sig.writeString("; " as u8*);
     first = false;
     sig.writeBytes(fi.namePtr as u8*, fi.nameLen as isize);
     sig.writeString(": " as u8*);
     lspWriteTypeName(sig, ctx, fi.nominalTypeId if fi.nominalTypeId != 0 else fi.typeId);
-    fPtr = fi.next;
+    fPtr = fi.next; }
   }
   sig.writeString(" }" as u8*);
 }
@@ -1212,7 +1255,7 @@ export function lspBuildStructSignature(sig: ByteBuffer, ctx: CheckContext?, stI
 
 export function lspDocExtractWordAt(doc: LspDoc, line0: i32, col0: i32): String {
   if (line0 < 0 || col0 < 0 || doc.textLen <= 0 || doc.textPtr == 0) return String.new(0, 0);
-  let data = doc.textPtr as u8*;
+  unsafe { let data = doc.textPtr as u8*;
   let n = doc.textLen;
   let curLine = 0;
   let i = 0;
@@ -1238,7 +1281,7 @@ export function lspDocExtractWordAt(doc: LspDoc, line0: i32, col0: i32): String 
   let e = pos;
   while (e < lineEnd && lspIsIdentChar(data[e] as i32)) e += 1;
   if (e <= s) return String.new(0, 0);
-  return String.new(doc.textPtr + (s as usize), (e - s) as isize);
+  return String.new(doc.textPtr + (s as usize), (e - s) as isize); }
 }
 
 export function lspDocExtractWordRangeAt(
@@ -1249,7 +1292,7 @@ export function lspDocExtractWordRangeAt(
   outEndCol: i32*
 ): String {
   if (line0 < 0 || col0 < 0 || doc.textLen <= 0 || doc.textPtr == 0) return String.new(0, 0);
-  let data = doc.textPtr as u8*;
+  unsafe { let data = doc.textPtr as u8*;
   let n = doc.textLen;
   let curLine = 0;
   let i = 0;
@@ -1277,7 +1320,7 @@ export function lspDocExtractWordRangeAt(
   if (e <= s) return String.new(0, 0);
   outStartCol[0] = s - lineStart;
   outEndCol[0] = e - lineStart;
-  return String.new(doc.textPtr + (s as usize), (e - s) as isize);
+  return String.new(doc.textPtr + (s as usize), (e - s) as isize); }
 }
 
 export function lspFindEnclosingFn(prog: AstNode, line1: i32): AstNode? {
@@ -1357,22 +1400,17 @@ export function lspFindLocalOrParam(fnNode: AstNode, word: String): AstNode? {
 // CST error reporting & symbol indexing
 // ---------------------------------------------------------------------------
 
+// O(1) CST error check using bottom-up propagated `CST_FLAG_HAS_ERROR` on `nodeId`.
 export function lspHasCstError(arena: CstArena, nodeId: i32, depth: i32): bool {
-  if ((arena as usize) == 0 || depth > 1024 || nodeId < 0) return false;
-  let n = arena.nodePtr(nodeId) as CstNode;
-  if (n.kind == CST_ERROR) return true;
-  let ch = n.firstChild;
-  while (ch >= 0) {
-    if (lspHasCstError(arena, ch, depth + 1)) return true;
-    ch = (arena.nodePtr(ch) as CstNode).nextSibling;
-  }
-  return false;
+  if ((arena as usize) == 0 || nodeId < 0 || nodeId >= arena.nodeCount) return false;
+  return arena.hasError(nodeId);
 }
 
 function lspReportCstErrors(
   fid: i32,
   arena: CstArena,
   nodeId: i32,
+  prevEnd: i32,
   src: String,
   depth: i32,
   seenStarts: i32*,
@@ -1380,13 +1418,15 @@ function lspReportCstErrors(
   countOut: i32*,
   maxErrors: i32
 ): void {
-  if ((arena as usize) == 0 || depth > 1024 || nodeId < 0 || countOut[0] >= maxErrors) return;
+  unsafe { if ((arena as usize) == 0 || depth > 1024 || nodeId < 0 || countOut[0] >= maxErrors) return;
   let n = arena.nodePtr(nodeId) as CstNode;
+  let ns = (prevEnd + n.padLen) if n.byteLen >= 0 else -1;
+  let ne = (ns + n.byteLen) if n.byteLen >= 0 else -1;
   if (n.kind == CST_ERROR) {
-    let start: isize = n.start as isize;
+    let start: isize = ns as isize;
     if (start < 0) start = 0;
     if (start > src.len) start = src.len;
-    let end: isize = n.end as isize;
+    let end: isize = ne as isize;
     if (end < start) end = start;
     if (end > src.len) end = src.len;
     for (let si = 0; si < countOut[0]; si += 1) {
@@ -1410,10 +1450,13 @@ function lspReportCstErrors(
     return;
   }
   let ch = n.firstChild;
+  let cur = ns if ns >= 0 else 0;
   while (ch >= 0) {
-    lspReportCstErrors(fid, arena, ch, src, depth + 1, seenStarts, seenEnds, countOut, maxErrors);
-    ch = (arena.nodePtr(ch) as CstNode).nextSibling;
-  }
+    let cn = arena.nodePtr(ch) as CstNode;
+    lspReportCstErrors(fid, arena, ch, cur, src, depth + 1, seenStarts, seenEnds, countOut, maxErrors);
+    if (cn.byteLen >= 0) cur = cur + cn.padLen + cn.byteLen;
+    ch = cn.nextSibling;
+  } }
 }
 
 export function lspNodeToSymbolKind(nodeKind: i32): i32 {
@@ -1430,7 +1473,7 @@ export function lspNodeToSymbolKind(nodeKind: i32): i32 {
 function lspHashName(name: String): i32 {
   let h: i32 = -2128831035;
   for (let i: isize = 0; i < name.len; i += 1) {
-    h = (h ^ (name.data[i] as i32)) * 16777619;
+    unsafe { h = (h ^ (name.data[i] as i32)) * 16777619; }
   }
   h = h & 0x7fffffff;
   return 1 if h == 0 else h;
@@ -1509,7 +1552,7 @@ function lspSaveDocDiagnostics(doc: LspDoc): void {
     doc.diagMsgLens = 0 as i32*;
     return;
   }
-  let lines = alloc((count * 4) as usize) as i32*;
+  unsafe { let lines = alloc((count * 4) as usize) as i32*;
   let cols = alloc((count * 4) as usize) as i32*;
   let endLines = alloc((count * 4) as usize) as i32*;
   let endCols = alloc((count * 4) as usize) as i32*;
@@ -1529,7 +1572,7 @@ function lspSaveDocDiagnostics(doc: LspDoc): void {
   doc.diagEndLines = endLines;
   doc.diagEndCols = endCols;
   doc.diagMsgs = msgs;
-  doc.diagMsgLens = msgLens;
+  doc.diagMsgLens = msgLens; }
 }
 
 // ---------------------------------------------------------------------------
@@ -1541,7 +1584,7 @@ export function lspResolveImportDoc(fromDoc: LspDoc, importSpec: String): LspDoc
   let w = lspGetWorkspace();
   let fromDir = lspPathDirname(fromDoc.fsPath);
   let candidates = new ByteBuffer(importSpec.len + 16);
-  let tryPaths = alloc((4 * (sizeof(usize) as i32)) as usize) as usize*;
+  unsafe { let tryPaths = alloc((4 * (sizeof(usize) as i32)) as usize) as usize*;
   let tryLens = alloc((4 * 4) as usize) as i32*;
   let tryCount = 0;
 
@@ -1621,7 +1664,7 @@ export function lspResolveImportDoc(fromDoc: LspDoc, importSpec: String): LspDoc
       lspIndexDocSilently(loaded, 1);
       return loaded;
     }
-  }
+  } }
   return null;
 }
 
@@ -1659,7 +1702,7 @@ export function lspResolveImportedSymbolLocation(
           let sym = lspActiveSymbols(targetDoc);
           while (sym != null) {
             if (sym.name.equals(origName) && sym.line > 0) {
-              outDoc[0] = targetDoc as usize;
+              unsafe { outDoc[0] = targetDoc as usize; }
               return sym;
             }
             sym = sym.next;
@@ -1686,7 +1729,7 @@ export function lspFindSymbolAcrossWorkspace(
       let sym = lspActiveSymbols(cur);
       while (sym != null) {
         if (sym.name.equals(word) && sym.line > 0) {
-          outDoc[0] = cur as usize;
+          unsafe { outDoc[0] = cur as usize; }
           return sym;
         }
         sym = sym.next;
@@ -1749,7 +1792,7 @@ export function lspComputeRelativeImport(fromFsPath: String, targetFsPath: Strin
     return targetNoExt;
   }
   // Split both paths into segments and strip common prefix.
-  let fStarts = alloc((64 * 4) as usize) as i32*;
+  unsafe { let fStarts = alloc((64 * 4) as usize) as i32*;
   let fLens = alloc((64 * 4) as usize) as i32*;
   let fCount = 0;
   let i: isize = 0;
@@ -1809,7 +1852,7 @@ export function lspComputeRelativeImport(fromFsPath: String, targetFsPath: Strin
     out.writeBytes((targetNoExt.data as usize + tStarts[k] as usize) as u8*, tLens[k] as isize);
   }
   let buf = lspCopyBytesToArena(out.data as usize, out.len as i32);
-  return String.new(buf, out.len);
+  return String.new(buf, out.len); }
 }
 
 // Handle `workspace/didChangeWatchedFiles` event:
@@ -1859,6 +1902,172 @@ export function lspReloadWatchedFile(uri: String, changeType: i32): i32 {
   return 2;
 }
 
+// Top-level declaration Merkle diff & early cutoff helpers.
+function lspCollectTopLevelDeclNodes(
+  arena: CstArena,
+  nodeId: i32,
+  parentStart: i32,
+  depth: i32,
+  idsOut: i32*,
+  startsOut: i32*,
+  endsOut: i32*,
+  cntPtr: i32*,
+  maxDecls: i32
+): void {
+  if ((arena as usize) == 0 || nodeId < 0 || nodeId >= arena.nodeCount || depth > 8) return;
+  unsafe { if (cntPtr[0] >= maxDecls) return;
+  let n = arena.nodePtr(nodeId) as CstNode;
+  let ch = n.firstChild;
+  let cur = parentStart;
+  while (ch >= 0 && ch < arena.nodeCount && cntPtr[0] < maxDecls) {
+    let cn = arena.nodePtr(ch) as CstNode;
+    let ck = cstNodeKind(cn);
+    let cs = -1;
+    let ce = -1;
+    if (cn.byteLen >= 0) {
+      cs = cur + cn.padLen;
+      ce = cs + cn.byteLen;
+      cur = ce;
+    }
+    if (ck == CST_ANON_LIST) {
+      lspCollectTopLevelDeclNodes(arena, ch, cs if cs >= 0 else 0, depth + 1, idsOut, startsOut, endsOut, cntPtr, maxDecls);
+    } else if (ck != CST_ERROR) {
+      let idx = cntPtr[0];
+      unsafe {
+        idsOut[idx] = ch;
+        startsOut[idx] = cs;
+        endsOut[idx] = ce;
+      }
+      cntPtr[0] = idx + 1;
+    }
+    ch = cn.nextSibling;
+  } }
+}
+
+function lspEnsureDocDeclCap(doc: LspDoc, needCap: i32): void {
+  if (needCap <= doc.declCap) return;
+  let nc = doc.declCap if doc.declCap > 0 else 64;
+  while (nc < needCap) nc = nc * 2;
+  doc.declMerklePtr = alloc((nc as usize) * 8usize);
+  doc.declStartPtr = alloc((nc as usize) * 4usize);
+  doc.declEndPtr = alloc((nc as usize) * 4usize);
+  doc.declCap = nc;
+}
+
+function lspEnsureDocChangedCap(doc: LspDoc, needCap: i32): void {
+  if (needCap <= doc.changedCap) return;
+  let nc = doc.changedCap if doc.changedCap > 0 else 32;
+  while (nc < needCap) nc = nc * 2;
+  doc.changedStartPtr = alloc((nc as usize) * 4usize);
+  doc.changedEndPtr = alloc((nc as usize) * 4usize);
+  doc.changedCap = nc;
+}
+
+function lspDiffTopLevelDeclMerkles(doc: LspDoc, arena: CstArena, rootId: i32): void {
+  if ((arena as usize) == 0 || rootId < 0 || !arena.hasIncrementalMeta()) {
+    doc.changedRangeCount = 0;
+    return;
+  }
+  let maxDecls = 256;
+  unsafe { let ids = alloc((maxDecls as usize) * 4usize) as i32*;
+  let dStarts = alloc((maxDecls as usize) * 4usize) as i32*;
+  let dEnds = alloc((maxDecls as usize) * 4usize) as i32*;
+  let cntBox = alloc(4) as i32*;
+  cntBox[0] = 0;
+  let rNode = arena.nodePtr(rootId) as CstNode;
+  let rootStart = rNode.padLen if rNode.byteLen >= 0 else 0;
+  let rootEnd = (rootStart + rNode.byteLen) if rNode.byteLen >= 0 else 0;
+  lspCollectTopLevelDeclNodes(arena, rootId, rootStart, 0, ids, dStarts, dEnds, cntBox, maxDecls);
+  let newCount = cntBox[0];
+
+  let prevCount = doc.declCount;
+  let prevM = doc.declMerklePtr as u64*;
+  let changed = 0;
+  let maxChg = newCount if newCount > prevCount else prevCount;
+  if (maxChg > 0) lspEnsureDocChangedCap(doc, maxChg);
+  let cs = doc.changedStartPtr as i32*;
+  let ce = doc.changedEndPtr as i32*;
+
+  // Compare prefix/suffix matched decl Merkles to find exact changed decl spans.
+  unsafe {
+    if (prevCount == newCount && prevCount > 0) {
+      for (let i = 0; i < newCount; i += 1) {
+        let nid = ids[i];
+        let mh = arena.merkleAt(nid);
+        if (mh != prevM[i]) {
+          cs[changed] = dStarts[i];
+          ce[changed] = dEnds[i];
+          changed += 1;
+        }
+      }
+    } else {
+      // Match common prefix and common suffix by Merkle hash.
+      let pref = 0;
+      while (pref < prevCount && pref < newCount) {
+        if (arena.merkleAt(ids[pref]) != prevM[pref]) break;
+        pref += 1;
+      }
+      let suff = 0;
+      while (suff < prevCount - pref && suff < newCount - pref) {
+        if (arena.merkleAt(ids[newCount - 1 - suff]) != prevM[prevCount - 1 - suff]) break;
+        suff += 1;
+      }
+      let newEndIdx = newCount - suff;
+      for (let i = pref; i < newEndIdx; i += 1) {
+        cs[changed] = dStarts[i];
+        ce[changed] = dEnds[i];
+        changed += 1;
+      }
+      if (changed == 0 && prevCount != newCount) {
+        cs[0] = rootStart;
+        ce[0] = rootEnd;
+        changed = 1;
+      }
+    }
+  }
+  doc.changedRangeCount = changed;
+
+  if (newCount > 0) lspEnsureDocDeclCap(doc, newCount);
+  let dm = doc.declMerklePtr as u64*;
+  let ds = doc.declStartPtr as i32*;
+  let de = doc.declEndPtr as i32*;
+  unsafe {
+    for (let i = 0; i < newCount; i += 1) {
+      let nid = ids[i];
+      dm[i] = arena.merkleAt(nid);
+      ds[i] = dStarts[i];
+      de[i] = dEnds[i];
+    }
+  }
+  doc.declCount = newCount; }
+}
+
+export function lspChangedRanges(doc: LspDoc): i32 {
+  return doc.changedRangeCount;
+}
+
+export function lspChangedRangeStart(doc: LspDoc, idx: i32): i32 {
+  if (idx < 0 || idx >= doc.changedRangeCount || doc.changedStartPtr == 0) return -1;
+  unsafe {
+    return (doc.changedStartPtr as i32*)[idx];
+  }
+}
+
+export function lspChangedRangeEnd(doc: LspDoc, idx: i32): i32 {
+  if (idx < 0 || idx >= doc.changedRangeCount || doc.changedEndPtr == 0) return -1;
+  unsafe {
+    return (doc.changedEndPtr as i32*)[idx];
+  }
+}
+
+export function lspDocEarlyCutoffCount(doc: LspDoc): i32 {
+  return doc.earlyCutoffCount;
+}
+
+export function lspDocRootMerkle(doc: LspDoc): u64 {
+  return doc.lastRootMerkle;
+}
+
 export function lspAnalyzeDoc(
   doc: LspDoc,
   prevTextPtr: usize,
@@ -1888,6 +2097,7 @@ export function lspAnalyzeDoc(
     prevTextLen >= 0
   ) {
     let prevSrc = String.new(prevTextPtr, prevTextLen as isize);
+    doc.cstArena.enableIncrementalMeta();
     root = parseWithAotIncremental(prevSrc, src, pendingEdit, doc.cstArena, doc.cstRootId);
     if (root >= 0) {
       usedIncr = true;
@@ -1895,7 +2105,7 @@ export function lspAnalyzeDoc(
     }
   }
   if (root < 0) {
-    root = parseWithAot(src);
+    root = parseWithAotWithMeta(src);
     doc.editCount = 0;
   }
   doc.lastParseIncremental = usedIncr;
@@ -1906,6 +2116,8 @@ export function lspAnalyzeDoc(
     doc.checkCtx = null;
     doc.symbols = null;
     doc.hasSyntaxError = true;
+    doc.lastHasMerkle = false;
+    doc.lastRootMerkle = 0 as u64;
     lspSaveDocDiagnostics(doc);
     return;
   }
@@ -1921,23 +2133,48 @@ export function lspAnalyzeDoc(
 
   if (lspHasCstError(arena, root, 0)) {
     let maxParseErrors = 20;
-    let seenStarts = alloc((maxParseErrors * 4) as usize) as i32*;
+    unsafe { let seenStarts = alloc((maxParseErrors * 4) as usize) as i32*;
     let seenEnds = alloc((maxParseErrors * 4) as usize) as i32*;
     let countOut = alloc(4) as i32*;
     countOut[0] = 0;
-    lspReportCstErrors(fid, arena, root, src, 0, seenStarts, seenEnds, countOut, maxParseErrors);
+    lspReportCstErrors(fid, arena, root, 0, src, 0, seenStarts, seenEnds, countOut, maxParseErrors);
     if (countOut[0] == 0) {
       diagErrorAtFileIdSpan(fid, 1, 1, 1, 2, "syntax error");
-    }
+    } }
     // Extract outline symbols from CST `@symbol` metadata so broken files stay navigable.
     let cstSyms = lspCollectCstSymbols(doc, arena, root);
     doc.prog = null;
     doc.checkCtx = null;
     doc.symbols = cstSyms;
     doc.hasSyntaxError = true;
+    doc.lastHasMerkle = false;
+    doc.lastRootMerkle = 0 as u64;
     lspSaveDocDiagnostics(doc);
     return;
   }
+
+  let newRootMerkle = arena.merkleAt(root);
+  lspDiffTopLevelDeclMerkles(doc, arena, root);
+
+  // Early cutoff: identical root 64-bit Merkle hash (e.g. comment/whitespace edit)
+  // skips AST lowering, elaboration, and type checking completely (< 1 ms).
+  let hasDiagLineShift = (doc.textLen != prevTextLen) && (doc.diagCount > 0);
+  if (
+    doc.lastHasMerkle &&
+    newRootMerkle != (0 as u64) &&
+    newRootMerkle == doc.lastRootMerkle &&
+    !hasDiagLineShift &&
+    doc.prog != null &&
+    doc.checkCtx != null
+  ) {
+    doc.hasSyntaxError = false;
+    doc.earlyCutoffCount += 1;
+    doc.changedRangeCount = 0;
+    return;
+  }
+
+  doc.lastRootMerkle = newRootMerkle;
+  doc.lastHasMerkle = newRootMerkle != (0 as u64);
 
   setLowerFileId(fid);
   let prog = lowerGlrCstToAst(arena, root, src.data as usize);

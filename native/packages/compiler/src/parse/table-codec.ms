@@ -164,24 +164,24 @@ export struct GlrLsptTable {
 }
 
 function readLeU16(b: u8*, pos: i32): i32 {
-  return (b[pos] as i32) | ((b[pos + 1] as i32) << 8);
+  unsafe { return (b[pos] as i32) | ((b[pos + 1] as i32) << 8); }
 }
 
 function readLeU32(b: u8*, pos: i32): i32 {
-  return (b[pos] as i32) |
+  unsafe { return (b[pos] as i32) |
     ((b[pos + 1] as i32) << 8) |
     ((b[pos + 2] as i32) << 16) |
-    ((b[pos + 3] as i32) << 24);
+    ((b[pos + 3] as i32) << 24); }
 }
 
 function readU32(p: usize, idx: i32): i32 {
-  let ptr = (p + (idx as usize) * 4) as i32*;
-  return ptr[0];
+  unsafe { let ptr = (p + (idx as usize) * 4) as i32*;
+  return ptr[0]; }
 }
 
 function writeU32(p: usize, idx: i32, val: i32): void {
-  let ptr = (p + (idx as usize) * 4) as i32*;
-  ptr[0] = val;
+  unsafe { let ptr = (p + (idx as usize) * 4) as i32*;
+  ptr[0] = val; }
 }
 
 function align4(n: i32): i32 {
@@ -196,16 +196,16 @@ function padBuf4(out: ByteBuffer): void {
 
 function writeU16Pad4(out: ByteBuffer, vals: i32*, count: i32): void {
   for (let i = 0; i < count; i++) {
-    let v = vals[i];
+    unsafe { let v = vals[i];
     out.writeByte(v & 255);
-    out.writeByte((v >> 8) & 255);
+    out.writeByte((v >> 8) & 255); }
   }
   padBuf4(out);
 }
 
 function writeU32Arr(out: ByteBuffer, vals: i32*, count: i32): void {
   for (let i = 0; i < count; i++) {
-    out.writeU32(vals[i]);
+    unsafe { out.writeU32(vals[i]); }
   }
 }
 
@@ -232,8 +232,8 @@ export function glrLookupActionComb(tbl: GlrCombTable, state: i32, term: i32): i
     let grp = 0;
     let chk = 0;
     if (tbl.wideIds == 0) {
-      grp = ((tbl.actGroupPtr + (state as usize) * 2) as u16*)[0] as i32;
-      chk = ((tbl.actCheckPtr + (slot as usize) * 2) as u16*)[0] as i32;
+      unsafe { grp = ((tbl.actGroupPtr + (state as usize) * 2) as u16*)[0] as i32;
+      chk = ((tbl.actCheckPtr + (slot as usize) * 2) as u16*)[0] as i32; }
     } else {
       grp = readU32(tbl.actGroupPtr, state);
       chk = readU32(tbl.actCheckPtr, slot);
@@ -262,10 +262,10 @@ export function glrLookupGotoComb(tbl: GlrCombTable, state: i32, nt: i32): i32 {
     let grp = 0;
     let chk = 0;
     if (tbl.wideIds == 0) {
-      grp = ((tbl.gotoGroupPtr + (state as usize) * 2) as u16*)[0] as i32;
-      chk = ((tbl.gotoCheckPtr + (slot as usize) * 2) as u16*)[0] as i32;
+      unsafe { grp = ((tbl.gotoGroupPtr + (state as usize) * 2) as u16*)[0] as i32;
+      chk = ((tbl.gotoCheckPtr + (slot as usize) * 2) as u16*)[0] as i32; }
       if (grp != 0 && chk == grp) {
-        return ((tbl.gotoValPtr + (slot as usize) * 2) as u16*)[0] as i32;
+        unsafe { return ((tbl.gotoValPtr + (slot as usize) * 2) as u16*)[0] as i32; }
       }
     } else {
       grp = readU32(tbl.gotoGroupPtr, state);
@@ -290,7 +290,7 @@ export function glrFindSection(
   outLen: i32*
 ): bool {
   if (blobLen < 12) return false;
-  let b = blobPtr as u8*;
+  unsafe { let b = blobPtr as u8*;
   if (readLeU32(b, 0) != TBLB_MAGIC) return false;
   if (readLeU32(b, 4) != TBLB_VERSION_V2) return false;
   let secCount = readLeU32(b, 8);
@@ -310,7 +310,7 @@ export function glrFindSection(
       if ((outLen as usize) != 0) outLen[0] = sLen;
       return true;
     }
-  }
+  } }
   return false;
 }
 
@@ -328,21 +328,21 @@ export function glrWriteTblbV2Container(
 
   let curOff = align4(12 + sectionCount * 12);
   for (let i = 0; i < sectionCount; i++) {
-    let sLen = lens[i];
+    unsafe { let sLen = lens[i];
     if (sLen < 0) return -1;
     out.writeU32(tags[i]);
     out.writeU32(curOff);
     out.writeU32(sLen);
-    curOff = align4(curOff + sLen);
+    curOff = align4(curOff + sLen); }
   }
   padBuf4(out);
 
   for (let i = 0; i < sectionCount; i++) {
-    let sLen = lens[i];
+    unsafe { let sLen = lens[i];
     if (sLen > 0) {
       out.writeBytes(ptrs[i] as u8*, sLen);
       padBuf4(out);
-    }
+    } }
   }
   return out.len as i32;
 }
@@ -373,7 +373,7 @@ function packMatrixComb(
   keptTotal: i32
 ): CombPackResult {
   let emptyBase = -numCols - 1;
-  let baseArr = alloc((numStates as usize) * 4 + 4) as i32*;
+  unsafe { let baseArr = alloc((numStates as usize) * 4 + 4) as i32*;
   let groupArr = alloc((numStates as usize) * 4 + 4) as i32*;
   for (let s = 0; s < numStates; s++) {
     baseArr[s] = emptyBase;
@@ -542,7 +542,7 @@ function packMatrixComb(
     groupPtr: groupArr as usize,
     checkPtr: chkArr as usize,
     valPtr: valArr as usize,
-  };
+  }; }
 }
 
 // Serialize comb-compressed CORE section payload (no TBLB header).
@@ -555,7 +555,7 @@ export function glrSerializeCoreComb(
   out: ByteBuffer,
   statsOut: usize
 ): i32 {
-  let tbl = tblPtr as GlrTableView;
+  unsafe { let tbl = tblPtr as GlrTableView;
   let numStates = tbl.numStates;
   let numTerms = tbl.numTerms;
   let numNonTerms = tbl.numNonTerms;
@@ -775,7 +775,7 @@ export function glrSerializeCoreComb(
     st.denseTableBytes = (numStates * numTerms + numStates * numNonTerms) * 4;
     st.combCoreBytes = coreBytes;
   }
-  return coreBytes;
+  return coreBytes; }
 }
 
 // Single-section TBLB v2 convenience wrapper (matches legacy signature).
@@ -789,13 +789,13 @@ export function glrSerializeTablesBlob(
   let coreBuf = new ByteBuffer(65536);
   let coreLen = glrSerializeCoreComb(tblPtr, numProds, conflictLen, termMapPtr, coreBuf, 0);
   if (coreLen <= 0) return -1;
-  let tags = alloc(4) as i32*;
+  unsafe { let tags = alloc(4) as i32*;
   let ptrs = alloc(sizeof(usize) as usize) as usize*;
   let lens = alloc(4) as i32*;
   tags[0] = TBLB_TAG_CORE;
   ptrs[0] = coreBuf.data as usize;
   lens[0] = coreLen;
-  return glrWriteTblbV2Container(out, tags, ptrs, lens, 1);
+  return glrWriteTblbV2Container(out, tags, ptrs, lens, 1); }
 }
 
 // ============================================================================
@@ -805,30 +805,30 @@ export function glrSerializeTablesBlob(
 function copyU16ArrayFromBlob(b: u8*, pos: i32, count: i32): usize {
   if (count <= 0) return 0;
   let dst = alloc((count as usize) * 2 + 4);
-  let d = dst as u16*;
+  unsafe { let d = dst as u16*;
   let o = pos;
   for (let i = 0; i < count; i++) {
     d[i] = readLeU16(b, o) as u16;
     o += 2;
-  }
+  } }
   return dst;
 }
 
 function copyU32ArrayFromBlob(b: u8*, pos: i32, count: i32): usize {
   if (count <= 0) return 0;
   let dst = alloc((count as usize) * 4 + 4);
-  let d = dst as i32*;
+  unsafe { let d = dst as i32*;
   let o = pos;
   for (let i = 0; i < count; i++) {
     d[i] = readLeU32(b, o);
     o += 4;
-  }
+  } }
   return dst;
 }
 
 function loadCoreV2Comb(blobPtr: usize, secOff: i32, secLen: i32, outTermMap: usize*): usize {
   if (secLen < 48) return 0;
-  let b = blobPtr as u8*;
+  unsafe { let b = blobPtr as u8*;
   let p = secOff;
   let secEnd = secOff + secLen;
 
@@ -918,7 +918,7 @@ function loadCoreV2Comb(blobPtr: usize, secOff: i32, secLen: i32, outTermMap: us
 
   if (p > secEnd) return 0;
   if ((outTermMap as usize) != 0) outTermMap[0] = ct.termMapPtr;
-  return ctPtr;
+  return ctPtr; }
 }
 
 // Loads TBLB v2 CORE directly as compact `GlrCombTable` (no ~3.4 MB dense expansion).
@@ -927,21 +927,21 @@ export function glrLoadTablesBlobComb(blob: String, outTermMap: usize*): usize {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
   let mk = scratchMark();
-  let offOut = scratchAlloc(4) as i32*;
+  unsafe { let offOut = scratchAlloc(4) as i32*;
   let lenOut = scratchAlloc(4) as i32*;
   let ok = glrFindSection(blobPtr, blobLen, TBLB_TAG_CORE, offOut, lenOut);
   let sOff = offOut[0];
   let sLen = lenOut[0];
   scratchReset(mk);
   if (!ok) return 0;
-  return loadCoreV2Comb(blobPtr, sOff, sLen, outTermMap);
+  return loadCoreV2Comb(blobPtr, sOff, sLen, outTermMap); }
 }
 
 // Wraps a `GlrCombTable` in a zero-expansion `GlrTableView` (actionPtr=0, gotoPtr=0).
 // Saves ~4.3 MB of dense table RAM on every compile when `glr.ms` & `recovery.ms` use comb lookup.
 export function glrWrapCombAsTableView(ctPtr: usize): usize {
   if (ctPtr == 0) return 0;
-  let ct = ctPtr as GlrCombTable;
+  unsafe { let ct = ctPtr as GlrCombTable;
   let tblPtr = alloc(sizeof(GlrTableView) as usize);
   let tbl = tblPtr as GlrTableView;
   tbl.numStates = ct.numStates;
@@ -953,13 +953,13 @@ export function glrWrapCombAsTableView(ctPtr: usize): usize {
   tbl.ruleLenPtr = ct.ruleLenPtr;
   tbl.ruleKindPtr = ct.ruleKindPtr;
   tbl.conflictPtr = ct.conflictPtr;
-  return tblPtr;
+  return tblPtr; }
 }
 
 // Expands a `GlrCombTable` into legacy dense `GlrTableView` (retained for tests / fallback).
 export function glrExpandCombToDenseTable(ctPtr: usize): usize {
   if (ctPtr == 0) return 0;
-  let ct = ctPtr as GlrCombTable;
+  unsafe { let ct = ctPtr as GlrCombTable;
   let tblPtr = alloc(sizeof(GlrTableView) as usize);
   let tbl = tblPtr as GlrTableView;
   tbl.numStates = ct.numStates;
@@ -984,12 +984,12 @@ export function glrExpandCombToDenseTable(ctPtr: usize): usize {
       if (gv != 0) writeU32(tbl.gotoPtr, gBase + nt, gv);
     }
   }
-  return tblPtr;
+  return tblPtr; }
 }
 
 function loadTablesBlobV1(blobPtr: usize, blobLen: i32, outTermMap: usize*): usize {
   if (blobLen < 36) return 0;
-  let b = blobPtr as u8*;
+  unsafe { let b = blobPtr as u8*;
   if (readLeU32(b, 0) != TBLB_MAGIC || readLeU32(b, 4) != TBLB_VERSION_V1) return 0;
 
   let numStates = readLeU32(b, 8);
@@ -1069,7 +1069,7 @@ function loadTablesBlobV1(blobPtr: usize, blobLen: i32, outTermMap: usize*): usi
   let tmBase = confBase + conflictLen;
   for (let t = 0; t < numTerms; t++) writeU32(termMapPtr, t, readLeU32(b, (tmBase + t) * 4));
 
-  return tblPtr;
+  return tblPtr; }
 }
 
 // Loads either TBLB v2 (comb-compressed CORE expanded for current GlrTableView) or v1 legacy CSR.
@@ -1077,7 +1077,7 @@ export function glrLoadTablesBlob(blob: String, outTermMap: usize*): usize {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
   if (blobLen < 12) return 0;
-  let b = blobPtr as u8*;
+  unsafe { let b = blobPtr as u8*;
   if (readLeU32(b, 0) != TBLB_MAGIC) return 0;
   let ver = readLeU32(b, 4);
   if (ver == TBLB_VERSION_V2) {
@@ -1087,7 +1087,7 @@ export function glrLoadTablesBlob(blob: String, outTermMap: usize*): usize {
   }
   if (ver == TBLB_VERSION_V1) {
     return loadTablesBlobV1(blobPtr, blobLen, outTermMap);
-  }
+  } }
   return 0;
 }
 
@@ -1098,7 +1098,7 @@ function decodeLextRecords(blob: String, startPos: i32, endPos: i32, lex: DslLex
   let pos = startPos + 4;
   for (let i = 0; i < count; i++) {
     if (pos + 4 > endPos) break;
-    let kind = b[pos] as i32;
+    unsafe { let kind = b[pos] as i32;
     let sLen = b[pos + 1] as i32;
     let tokId = (b[pos + 2] as i32) | ((b[pos + 3] as i32) << 8);
     pos += 4;
@@ -1151,7 +1151,7 @@ function decodeLextRecords(blob: String, startPos: i32, endPos: i32, lex: DslLex
     } else if (kind == 13) {
       lex.setEnableModalTemplates(tokId != 0);
     }
-    pos += sLen;
+    pos += sLen; }
   }
   return count;
 }
@@ -1161,7 +1161,7 @@ export function glrLoadTablesBlobLexer(blob: String, lex: DslLexer): i32 {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
   if (blobLen < 12) return 0;
-  let b = blobPtr as u8*;
+  unsafe { let b = blobPtr as u8*;
   if (readLeU32(b, 0) != TBLB_MAGIC) return 0;
   let ver = readLeU32(b, 4);
   if (ver == TBLB_VERSION_V2) {
@@ -1188,7 +1188,7 @@ export function glrLoadTablesBlobLexer(blob: String, lex: DslLexer): i32 {
     (9 + (numStates + 1) + actNz * 2 + (numStates + 1) + gotoNz * 2 + numProds * 3 + conflictLen + numTerms) * 4;
   if (coreEnd + 8 > blobLen) return 0;
   if (readLeU32(b, coreEnd) != TBLB_TAG_LEXT) return 0;
-  return decodeLextRecords(blob, coreEnd + 4, blobLen, lex);
+  return decodeLextRecords(blob, coreEnd + 4, blobLen, lex); }
 }
 
 function decodePrecPayload(b: u8*, startPos: i32, endPos: i32): usize {
@@ -1213,7 +1213,7 @@ export function glrLoadTablesBlobPrec(blob: String): usize {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
   if (blobLen < 12) return 0;
-  let b = blobPtr as u8*;
+  unsafe { let b = blobPtr as u8*;
   if (readLeU32(b, 0) != TBLB_MAGIC) return 0;
   let ver = readLeU32(b, 4);
   if (ver == TBLB_VERSION_V2) {
@@ -1252,17 +1252,17 @@ export function glrLoadTablesBlobPrec(blob: String): usize {
     }
   }
   if (pos + 8 > blobLen || readLeU32(b, pos) != TBLB_TAG_PREC) return 0;
-  return decodePrecPayload(b, pos + 4, blobLen);
+  return decodePrecPayload(b, pos + 4, blobLen); }
 }
 
 // Reads TBLB v2 FLDS section: returns pointer to `GlrFieldEntry[count]`, entry `i` is fieldId `i + 1`.
 @alloc(ManualScratch)
 export function glrLoadTablesBlobFields(blob: String, outCount: i32*): usize {
-  if ((outCount as usize) != 0) outCount[0] = 0;
+  unsafe { if ((outCount as usize) != 0) outCount[0] = 0; }
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
   let mk = scratchMark();
-  let offOut = scratchAlloc(4) as i32*;
+  unsafe { let offOut = scratchAlloc(4) as i32*;
   let lenOut = scratchAlloc(4) as i32*;
   let ok = glrFindSection(blobPtr, blobLen, TBLB_TAG_FLDS, offOut, lenOut);
   let sOff = offOut[0];
@@ -1286,18 +1286,18 @@ export function glrLoadTablesBlobFields(blob: String, outCount: i32*): usize {
     pos += fLen;
   }
   if ((outCount as usize) != 0) outCount[0] = count;
-  return entries;
+  return entries; }
 }
 
 // Reads TBLB v2 FLDS `(prodId, childIndex) -> fieldId` mapping tail.
 // Returns null (0) cleanly on legacy v2 blobs that only carry field names.
 @alloc(ManualScratch)
 export function glrLoadTablesBlobFieldMap(blob: String, outCount: i32*): usize {
-  if ((outCount as usize) != 0) outCount[0] = 0;
+  unsafe { if ((outCount as usize) != 0) outCount[0] = 0; }
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
   let mk = scratchMark();
-  let offOut = scratchAlloc(4) as i32*;
+  unsafe { let offOut = scratchAlloc(4) as i32*;
   let lenOut = scratchAlloc(4) as i32*;
   let ok = glrFindSection(blobPtr, blobLen, TBLB_TAG_FLDS, offOut, lenOut);
   let sOff = offOut[0];
@@ -1329,17 +1329,17 @@ export function glrLoadTablesBlobFieldMap(blob: String, outCount: i32*): usize {
     pos += 8;
   }
   if ((outCount as usize) != 0) outCount[0] = mapCount;
-  return entries;
+  return entries; }
 }
 
 // Reads TBLB v2 SYMN section: returns pointer to `GlrSymNameEntry[count]`.
 @alloc(ManualScratch)
 export function glrLoadTablesBlobSymNames(blob: String, outCount: i32*): usize {
-  if ((outCount as usize) != 0) outCount[0] = 0;
+  unsafe { if ((outCount as usize) != 0) outCount[0] = 0; }
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
   let mk = scratchMark();
-  let offOut = scratchAlloc(4) as i32*;
+  unsafe { let offOut = scratchAlloc(4) as i32*;
   let lenOut = scratchAlloc(4) as i32*;
   let ok = glrFindSection(blobPtr, blobLen, TBLB_TAG_SYMN, offOut, lenOut);
   let sOff = offOut[0];
@@ -1367,17 +1367,17 @@ export function glrLoadTablesBlobSymNames(blob: String, outCount: i32*): usize {
     pos += nLen;
   }
   if ((outCount as usize) != 0) outCount[0] = count;
-  return entries;
+  return entries; }
 }
 
 // Reads TBLB v2 SEMT section: returns pointer to `GlrSemtEntry[count]`.
 @alloc(ManualScratch)
 export function glrLoadTablesBlobSemt(blob: String, outCount: i32*): usize {
-  if ((outCount as usize) != 0) outCount[0] = 0;
+  unsafe { if ((outCount as usize) != 0) outCount[0] = 0; }
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
   let mk = scratchMark();
-  let offOut = scratchAlloc(4) as i32*;
+  unsafe { let offOut = scratchAlloc(4) as i32*;
   let lenOut = scratchAlloc(4) as i32*;
   let ok = glrFindSection(blobPtr, blobLen, TBLB_TAG_SEMT, offOut, lenOut);
   let sOff = offOut[0];
@@ -1399,7 +1399,7 @@ export function glrLoadTablesBlobSemt(blob: String, outCount: i32*): usize {
     pos += 4;
   }
   if ((outCount as usize) != 0) outCount[0] = count;
-  return entries;
+  return entries; }
 }
 
 // Reads TBLB v2 RECV section: returns pointer to `GlrRecvTable`.
@@ -1408,7 +1408,7 @@ export function glrLoadTablesBlobRecv(blob: String): usize {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
   let mk = scratchMark();
-  let offOut = scratchAlloc(4) as i32*;
+  unsafe { let offOut = scratchAlloc(4) as i32*;
   let lenOut = scratchAlloc(4) as i32*;
   let ok = glrFindSection(blobPtr, blobLen, TBLB_TAG_RECV, offOut, lenOut);
   let sOff = offOut[0];
@@ -1464,7 +1464,7 @@ export function glrLoadTablesBlobRecv(blob: String): usize {
   } else {
     rt.syncsPtr = 0;
   }
-  return rtPtr;
+  return rtPtr; }
 }
 
 // Reads TBLB v2 LSPT section: returns pointer to `GlrLsptTable`.
@@ -1473,7 +1473,7 @@ export function glrLoadTablesBlobLspt(blob: String): usize {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
   let mk = scratchMark();
-  let offOut = scratchAlloc(4) as i32*;
+  unsafe { let offOut = scratchAlloc(4) as i32*;
   let lenOut = scratchAlloc(4) as i32*;
   let ok = glrFindSection(blobPtr, blobLen, TBLB_TAG_LSPT, offOut, lenOut);
   let sOff = offOut[0];
@@ -1544,5 +1544,5 @@ export function glrLoadTablesBlobLspt(blob: String): usize {
   } else {
     lt.compKwsPtr = 0;
   }
-  return ltPtr;
+  return ltPtr; }
 }

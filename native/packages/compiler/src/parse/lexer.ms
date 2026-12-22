@@ -72,12 +72,12 @@ export struct LexerModeSnapshot {
 
 function kwHashBucket(ptr: usize, len: i32, caseInsensitive: i32): i32 {
   let h: i32 = 2166136261 as i32;
-  let p = ptr as u8*;
+  unsafe { let p = ptr as u8*;
   for (i in 0..len) {
     let b = p[i] as i32;
     if (caseInsensitive != 0) b = foldAsciiLower(b);
     h = (h ^ b) * (16777619 as i32);
-  }
+  } }
   return h & 255;
 }
 
@@ -257,10 +257,10 @@ export class DslLexer {
       this.triviaPtr = nb;
       this.triviaCap = nc;
     }
-    let tp = (this.triviaPtr + ((this.triviaCount as usize) * trSz)) as TriviaSpan;
+    unsafe { let tp = (this.triviaPtr + ((this.triviaCount as usize) * trSz)) as TriviaSpan;
     tp.kind = kind;
     tp.start = start;
-    tp.end = end;
+    tp.end = end; }
     this.triviaCount += 1;
   }
 
@@ -278,21 +278,21 @@ export class DslLexer {
 
   private pushTmplFrame(braceDepth: i32): void {
     this.ensureTmplCap(this.tmplDepth + 1);
-    let slot = (this.tmplStackPtr + ((this.tmplDepth as usize) * 4)) as i32*;
-    slot[0] = braceDepth;
+    unsafe { let slot = (this.tmplStackPtr + ((this.tmplDepth as usize) * 4)) as i32*;
+    slot[0] = braceDepth; }
     this.tmplDepth += 1;
   }
 
   private topTmplBraceDepth(): i32 {
     if (this.tmplDepth <= 0 || this.tmplStackPtr == 0) return 0;
-    let slot = (this.tmplStackPtr + (((this.tmplDepth - 1) as usize) * 4)) as i32*;
-    return slot[0];
+    unsafe { let slot = (this.tmplStackPtr + (((this.tmplDepth - 1) as usize) * 4)) as i32*;
+    return slot[0]; }
   }
 
   private setTopTmplBraceDepth(val: i32): void {
     if (this.tmplDepth <= 0 || this.tmplStackPtr == 0) return;
-    let slot = (this.tmplStackPtr + (((this.tmplDepth - 1) as usize) * 4)) as i32*;
-    slot[0] = val;
+    unsafe { let slot = (this.tmplStackPtr + (((this.tmplDepth - 1) as usize) * 4)) as i32*;
+    slot[0] = val; }
   }
 
   private popTmplFrame(): void {
@@ -354,7 +354,7 @@ export class DslLexer {
     let clamped = tokIdx if tokIdx < this.modeSnapCount else this.modeSnapCount - 1;
     if (clamped < 0) clamped = 0;
     let snSz = sizeof(LexerModeSnapshot) as usize;
-    let sp = (this.modeSnapPtr + ((clamped as usize) * snSz)) as LexerModeSnapshot;
+    unsafe { let sp = (this.modeSnapPtr + ((clamped as usize) * snSz)) as LexerModeSnapshot;
     return LexerModeSnapshot {
       mode: sp.mode,
       tmplDepth: sp.tmplDepth,
@@ -362,7 +362,7 @@ export class DslLexer {
       atLineStart: sp.atLineStart,
       blockCommentIdx: sp.blockCommentIdx,
       activeLangMask: sp.activeLangMask,
-    };
+    }; }
   }
 
   private pushModeSnapshot(): void {
@@ -379,19 +379,19 @@ export class DslLexer {
       this.modeSnapCap = nc;
     }
     let snap = this.snapshotMode();
-    let dst = (this.modeSnapPtr + ((this.modeSnapCount as usize) * snSz)) as LexerModeSnapshot;
+    unsafe { let dst = (this.modeSnapPtr + ((this.modeSnapCount as usize) * snSz)) as LexerModeSnapshot;
     dst.mode = snap.mode;
     dst.tmplDepth = snap.tmplDepth;
     dst.tmplStackPtr = snap.tmplStackPtr;
     dst.atLineStart = snap.atLineStart;
     dst.blockCommentIdx = snap.blockCommentIdx;
-    dst.activeLangMask = snap.activeLangMask;
+    dst.activeLangMask = snap.activeLangMask; }
     this.modeSnapCount += 1;
   }
 
   private rehashKeywords(): void {
     if (this.kwBuckets == 0) this.kwBuckets = alloc(256 * 8);
-    let buckets = this.kwBuckets as usize*;
+    unsafe { let buckets = this.kwBuckets as usize*;
     for (let bi = 0; bi < 256; bi += 1) buckets[bi] = 0;
     let kPtr = this.firstKw;
     while (kPtr != 0) {
@@ -400,7 +400,7 @@ export class DslLexer {
       k.bucketNext = buckets[b];
       buckets[b] = kPtr;
       kPtr = k.next;
-    }
+    } }
   }
 
   addContextualKeywordView(word: String, kind: i32): void {
@@ -409,7 +409,7 @@ export class DslLexer {
       if (this.contextualFlags == 0) {
         this.contextualFlags = alloc(1024);
       }
-      (this.contextualFlags as u8*)[kind] = 1 as u8;
+      unsafe { (this.contextualFlags as u8*)[kind] = 1 as u8; }
     }
   }
 
@@ -418,7 +418,7 @@ export class DslLexer {
   }
 
   isContextualTok(kind: i32): bool {
-    return this.contextualFlags != 0 && kind >= 0 && kind < 1024 && ((this.contextualFlags as u8*)[kind] as i32) != 0;
+    unsafe { return this.contextualFlags != 0 && kind >= 0 && kind < 1024 && ((this.contextualFlags as u8*)[kind] as i32) != 0; }
   }
 
   setCaseInsensitive(enabled: i32): void {
@@ -509,7 +509,7 @@ export class DslLexer {
     if ((this as usize) == 0 || (kw.data as usize) == 0 || kw.len <= 0) return;
     if (this.kwBuckets == 0) this.kwBuckets = alloc(256 * 8);
     let b = kwHashBucket(kw.data as usize, kw.len as i32, this.caseInsensitive);
-    let buckets = this.kwBuckets as usize*;
+    unsafe { let buckets = this.kwBuckets as usize*;
     let k = KeywordEntry {
       ptr: kw.data as usize,
       len: kw.len as i32,
@@ -520,7 +520,7 @@ export class DslLexer {
     };
     let kAddr = k as usize;
     this.firstKw = kAddr;
-    buckets[b] = kAddr;
+    buckets[b] = kAddr; }
   }
 
   addKeywordLang(kwPtr: usize, kwLen: i32, kind: i32, langMask: i32): void {
@@ -627,23 +627,23 @@ export class DslLexer {
     let keepCount = 0;
     while (lo < hi) {
       let mid = (lo + hi) >> 1;
-      let mt = (savedPrevToks + ((mid * tokSz) as usize)) as Token;
+      unsafe { let mt = (savedPrevToks + ((mid * tokSz) as usize)) as Token;
       if (mt.end < edit.startByte) {
         keepCount = mid + 1;
         lo = mid + 1;
       } else {
         hi = mid;
-      }
+      } }
     }
 
     // Keep safety margin against raw string prefix `r"..."`.
     while (keepCount > 0) {
-      let kt = (savedPrevToks + (((keepCount - 1) * tokSz) as usize)) as Token;
+      unsafe { let kt = (savedPrevToks + (((keepCount - 1) * tokSz) as usize)) as Token;
       if (kt.kind == LEX_IDENT && kt.end - kt.start == 1 && ((prevSrc as u8*)[kt.start] as i32) == 'r') {
         keepCount -= 1;
       } else {
         break;
-      }
+      } }
     }
 
     if (keepCount <= 0) {
@@ -651,7 +651,7 @@ export class DslLexer {
       return this.tokenize();
     }
 
-    let relexPos = ((savedPrevToks + (((keepCount - 1) * tokSz) as usize)) as Token).end;
+    unsafe { let relexPos = ((savedPrevToks + (((keepCount - 1) * tokSz) as usize)) as Token).end;
     if (relexPos < 0 || relexPos >= edit.startByte || relexPos > newLen) {
       this.resetForSource(newSrc, newLen);
       return this.tokenize();
@@ -662,7 +662,7 @@ export class DslLexer {
     copyBytes(this.toksPtr, savedPrevToks, (keepCount * tokSz) as usize);
     this.tokCount = keepCount;
 
-    return this.tokenizeRange(relexPos, savedPrevToks, prevTokCount, delta, edit.oldEndByte, false);
+    return this.tokenizeRange(relexPos, savedPrevToks, prevTokCount, delta, edit.oldEndByte, false); }
   }
 
   tokenAt(idx: i32): usize {
@@ -679,10 +679,10 @@ export class DslLexer {
       this.tokCap = nc;
     }
     let tp = this.toksPtr + ((this.tokCount * sizeof(Token)) as usize);
-    let t = tp as Token;
+    unsafe { let t = tp as Token;
     t.kind = kind;
     t.start = start;
-    t.end = end;
+    t.end = end; }
     this.tokCount += 1;
     if (this.recordModeSnapshots) {
       this.pushModeSnapshot();
@@ -694,7 +694,7 @@ export class DslLexer {
     if (this.kwBuckets == 0 || len <= 0) return LEX_IDENT;
     let startPtr = this.srcPtr + (start as usize);
     let b = kwHashBucket(startPtr, len, this.caseInsensitive);
-    let kPtr = (this.kwBuckets as usize*)[b];
+    unsafe { let kPtr = (this.kwBuckets as usize*)[b];
     while (kPtr != 0) {
       let k = kPtr as KeywordEntry;
       if ((k.langMask & this.activeLangMask) != 0 && k.len == len) {
@@ -714,7 +714,7 @@ export class DslLexer {
         if (ok) return k.kind;
       }
       kPtr = k.bucketNext;
-    }
+    } }
     return LEX_IDENT;
   }
 
@@ -723,20 +723,20 @@ export class DslLexer {
     let bestKind = 0;
     let tail = src.slice(pos as isize, src.len);
     for (r in this.regexTokens) {
-      let m = dfaMatch(r.dfaPtr as DfaTable, tail, 0) as i32;
+      unsafe { let m = dfaMatch(r.dfaPtr as DfaTable, tail, 0) as i32;
       if (m > bestLen) {
         bestLen = m;
         bestKind = r.kind;
-      }
+      } }
     }
-    outKindPtr[0] = bestKind;
+    unsafe { outKindPtr[0] = bestKind; }
     return bestLen;
   }
 
   private scanLangDirective(src: String): void {
     // Only recognize `@lang("es,fr")` at top of file outside comments/strings.
     let limit = this.srcLen if this.srcLen < 512 else 512;
-    let b = this.srcPtr as u8*;
+    unsafe { let b = this.srcPtr as u8*;
     let i = 0;
     while (i < limit) {
       let c = b[i] as i32;
@@ -773,11 +773,11 @@ export class DslLexer {
           j += 1;
         }
       }
-    }
+    } }
   }
 
   private scanTemplateEnd(start: i32): i32 {
-    let b = this.srcPtr as u8*;
+    unsafe { let b = this.srcPtr as u8*;
     let i = start + 1;
     while (i < this.srcLen) {
       let tc = b[i] as i32;
@@ -835,7 +835,7 @@ export class DslLexer {
         continue;
       }
       i += 1;
-    }
+    } }
     return -1;
   }
 
@@ -845,7 +845,7 @@ export class DslLexer {
   // Pushes a new brace-depth frame (depth = 1) BEFORE emitting TOK_TMPL_HEAD/MID so post-token
   // mode snapshots accurately capture the entered interpolation state.
   private scanModalTemplate(start: i32, openIsBacktick: bool): i32 {
-    let b = this.srcPtr as u8*;
+    unsafe { let b = this.srcPtr as u8*;
     let j = start + 1;
     while (j < this.srcLen) {
       let tc = b[j] as i32;
@@ -867,7 +867,7 @@ export class DslLexer {
         return endPos;
       }
       j += 1;
-    }
+    } }
     // Unterminated template literal at EOF
     this.pushTok(LEX_PUNCT, start, this.srcLen);
     return this.srcLen;
@@ -888,8 +888,8 @@ export class DslLexer {
     let indStack = 0 as i32*;
     let indDepth = 1;
     if (this.indentEnabled != 0) {
-      indStack = alloc(128 * 4) as i32*;
-      indStack[0] = 0;
+      unsafe { indStack = alloc(128 * 4) as i32*;
+      indStack[0] = 0; }
     }
     let rxKindBox = this.rxKindBox;
     let cpLenBox = this.cpLenBox;
@@ -909,11 +909,11 @@ export class DslLexer {
       let closed = false;
       if (bcIdx == 0) {
         while (i + 1 < this.srcLen) {
-          if (((this.srcPtr as u8*)[i] as i32) == '*' && ((this.srcPtr as u8*)[i + 1] as i32) == '/') {
+          unsafe { if (((this.srcPtr as u8*)[i] as i32) == '*' && ((this.srcPtr as u8*)[i + 1] as i32) == '/') {
             i += 2;
             closed = true;
             break;
-          }
+          } }
           i += 1;
         }
         if (!closed) i = this.srcLen;
@@ -957,16 +957,16 @@ export class DslLexer {
       let hi = resyncPrevCount - 1;
       while (lo < hi) {
         let mid = (lo + hi) >> 1;
-        let mt = (resyncPrevToks + ((mid * tokSz) as usize)) as Token;
+        unsafe { let mt = (resyncPrevToks + ((mid * tokSz) as usize)) as Token;
         if (mt.start <= resyncOldEnd) lo = mid + 1;
-        else hi = mid;
+        else hi = mid; }
       }
       sufIdx = lo;
     }
 
     while (i < this.srcLen) {
       if (resyncPrevToks != 0 && this.tokCount > resyncPrefixCount) {
-        let lastTok = (this.toksPtr + (((this.tokCount - 1) * tokSz) as usize)) as Token;
+        unsafe { let lastTok = (this.toksPtr + (((this.tokCount - 1) * tokSz) as usize)) as Token;
         if (lastTok.start > resyncNewEnd && lastTok.start != resyncLastStart && lastTok.end == i) {
           resyncLastStart = lastTok.start;
           while (sufIdx < resyncPrevCount - 1) {
@@ -997,20 +997,20 @@ export class DslLexer {
               }
             }
           }
-        }
+        } }
       }
 
       if (this.indentEnabled != 0 && atLineStart) {
         let lineStart = i;
         let col = 0;
         while (i < this.srcLen) {
-          let wc = (this.srcPtr as u8*)[i] as i32;
+          unsafe { let wc = (this.srcPtr as u8*)[i] as i32;
           if (wc == ' ') { col += 1; i += 1; }
           else if (wc == '\t') { col += 4; i += 1; }
-          else break;
+          else break; }
         }
         if (i >= this.srcLen) break;
-        let nc = (this.srcPtr as u8*)[i] as i32;
+        unsafe { let nc = (this.srcPtr as u8*)[i] as i32;
         if (nc == '\r') { i += 1; if (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) == '\n') i += 1; continue; }
         if (nc == '\n') { i += 1; continue; }
 
@@ -1041,10 +1041,10 @@ export class DslLexer {
             }
           }
           atLineStart = false;
-        }
+        } }
       }
 
-      let c = (this.srcPtr as u8*)[i] as i32;
+      unsafe { let c = (this.srcPtr as u8*)[i] as i32;
       if (c == '\n' || c == '\r') {
         let nlStart = i;
         if (this.indentEnabled != 0 && !atLineStart) {
@@ -1204,78 +1204,9 @@ export class DslLexer {
         this.pushTok(kwKind, start, i);
         continue;
       }
-      if (c == '.' && i + 1 < this.srcLen && isDigit((this.srcPtr as u8*)[i + 1] as i32)) {
-        let isTupleIdx = false;
-        if (this.tokCount > 0) {
-          let prevTok = (this.toksPtr + (((this.tokCount - 1) * sizeof(Token)) as usize)) as Token;
-          let prevKind = prevTok.kind;
-          switch (prevKind) {
-            case LEX_IDENT:
-            case LEX_INT:
-            case LEX_FLOAT:
-              isTupleIdx = true;
-              break;
-            default: {
-              let pk = prevKind - LEX_PUNCT_BASE;
-              if (
-                pk == ')' || pk == ']' || pk == '>' ||
-                (prevTok.end - prevTok.start == 1 && ((this.srcPtr as u8*)[prevTok.start] as i32) == '>') ||
-                (prevKind >= LEX_KW_BASE && prevKind < LEX_OP_BASE && this.isContextualTok(prevKind))
-              ) {
-                isTupleIdx = true;
-              }
-              break;
-            }
-          }
-        }
-        if (!isTupleIdx) {
-          let start = i;
-          let j = i + 2;
-          while (j < this.srcLen) {
-            if (digitStepVal(src, j, cpLenBox) >= 0) {
-              j += cpLenBox[0];
-            } else if (
-              ((this.srcPtr as u8*)[j] as i32) == '_' &&
-              j + 1 < this.srcLen &&
-              digitStepVal(src, j + 1, cpLenBox) >= 0
-            ) {
-              j += 1;
-            } else {
-              break;
-            }
-          }
-          if (j < this.srcLen && (((this.srcPtr as u8*)[j] as i32) == 'e' || ((this.srcPtr as u8*)[j] as i32) == 'E')) {
-            let expPos = j + 1;
-            if (expPos < this.srcLen && (((this.srcPtr as u8*)[expPos] as i32) == '-' || ((this.srcPtr as u8*)[expPos] as i32) == '+')) {
-              expPos += 1;
-            }
-            if (expPos < this.srcLen && digitStepVal(src, expPos, cpLenBox) >= 0) {
-              j = expPos + cpLenBox[0];
-              while (j < this.srcLen) {
-                if (digitStepVal(src, j, cpLenBox) >= 0) {
-                  j += cpLenBox[0];
-                } else if (
-                  ((this.srcPtr as u8*)[j] as i32) == '_' &&
-                  j + 1 < this.srcLen &&
-                  digitStepVal(src, j + 1, cpLenBox) >= 0
-                ) {
-                  j += 1;
-                } else {
-                  break;
-                }
-              }
-            }
-          }
-          if (rxLen > j - start) {
-            this.pushTok(rxKind, start, start + rxLen);
-            i = start + rxLen;
-          } else {
-            i = j;
-            this.pushTok(LEX_FLOAT, start, i);
-          }
-          continue;
-        }
-      }
+      // `.` followed by digits is tokenized cleanly as `.` + `int_lit`/`float_lit`
+      // so the GLR grammar disambiguates leading-dot floats (`.5_0e2`) from tuple indexing (`t.0`, `t.0.1`)
+      // without brittle `prevKind` lookbehind.
       let firstDigStep = 1;
       let isNumStart = isDigit(c);
       if (!isNumStart && c >= 0x80) {
@@ -1322,7 +1253,12 @@ export class DslLexer {
             break;
           }
         }
+        let afterDot = (
+          this.tokCount > 0 &&
+          ((this.toksPtr + (((this.tokCount - 1) * sizeof(Token)) as usize)) as Token).kind == (LEX_PUNCT_BASE + '.')
+        );
         if (
+          !afterDot &&
           j + 1 < this.srcLen &&
           ((this.srcPtr as u8*)[j] as i32) == '.' &&
           digitStepVal(src, j + 1, cpLenBox) >= 0
@@ -1474,7 +1410,7 @@ export class DslLexer {
       let step = 1 if c < 0x80 else utf8SeqLen(c);
       if (i + step > this.srcLen) step = this.srcLen - i;
       this.pushTok(LEX_PUNCT_BASE + c, i, i + step);
-      i += step;
+      i += step; }
     }
     if (this.indentEnabled != 0) {
       while (indDepth > 1) {
@@ -1518,7 +1454,7 @@ function utf8SeqLen(b: i32): i32 {
 
 function decodeUtf8At(src: String, pos: i32, outLenPtr: i32*): i32 {
   let srcLen = src.len as i32;
-  let b0 = src.data[pos as isize] as i32;
+  unsafe { let b0 = src.data[pos as isize] as i32;
   if (b0 < 0x80) {
     outLenPtr[0] = 1;
     return b0;
@@ -1554,7 +1490,7 @@ function decodeUtf8At(src: String, pos: i32, outLenPtr: i32*): i32 {
       }
     }
   }
-  outLenPtr[0] = 1;
+  outLenPtr[0] = 1; }
   return -1;
 }
 
@@ -1608,7 +1544,7 @@ function isDigit(c: i32): bool {
 function digitStepVal(src: String, pos: i32, outStepPtr: i32*): i32 {
   let srcLen = src.len as i32;
   if (pos >= srcLen) return -1;
-  let b0 = src.data[pos as isize] as i32;
+  unsafe { let b0 = src.data[pos as isize] as i32;
   if (b0 >= '0' && b0 <= '9') {
     outStepPtr[0] = 1;
     return b0 - '0';
@@ -1623,7 +1559,7 @@ function digitStepVal(src: String, pos: i32, outStepPtr: i32*): i32 {
       outStepPtr[0] = 2;
       return b1 - 0xB0;
     }
-  }
+  } }
   return -1;
 }
 
@@ -1638,18 +1574,18 @@ function foldAsciiLower(b: i32): i32 {
 
 function matchRawAt(srcPtr: usize, srcLen: i32, pos: i32, patPtr: usize, patLen: i32): bool {
   if (pos < 0 || pos + patLen > srcLen) return false;
-  let sb = srcPtr as u8*;
+  unsafe { let sb = srcPtr as u8*;
   let pb = patPtr as u8*;
   for (let i = 0; i < patLen; i += 1) {
     if (sb[pos + i] != pb[i]) return false;
-  }
+  } }
   return true;
 }
 
 function matchSliceAt(src: String, pos: i32, pat: String): bool {
   if (pos < 0 || ((pos as isize) + pat.len) > src.len) return false;
   for (i in 0..pat.len) {
-    if (src.data[(pos as isize) + i] != pat.data[i]) return false;
+    unsafe { if (src.data[(pos as isize) + i] != pat.data[i]) return false; }
   }
   return true;
 }

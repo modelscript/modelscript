@@ -131,7 +131,7 @@ export function recSetActiveRecvTable(rtPtr: usize): void {
 
 @inline
 function recReadU32(p: usize, idx: i32): i32 {
-  return ((p + (idx as usize) * 4) as i32*)[0];
+  unsafe { return ((p + (idx as usize) * 4) as i32*)[0]; }
 }
 
 function recLookupActionComb(tbl: RecCombView, state: i32, term: i32): i32 {
@@ -142,8 +142,8 @@ function recLookupActionComb(tbl: RecCombView, state: i32, term: i32): i32 {
     let grp = 0;
     let chk = 0;
     if (tbl.wideIds == 0) {
-      grp = ((tbl.actGroupPtr + (state as usize) * 2) as u16*)[0] as i32;
-      chk = ((tbl.actCheckPtr + (slot as usize) * 2) as u16*)[0] as i32;
+      unsafe { grp = ((tbl.actGroupPtr + (state as usize) * 2) as u16*)[0] as i32;
+      chk = ((tbl.actCheckPtr + (slot as usize) * 2) as u16*)[0] as i32; }
     } else {
       grp = recReadU32(tbl.actGroupPtr, state);
       chk = recReadU32(tbl.actCheckPtr, slot);
@@ -172,10 +172,10 @@ function recLookupGotoComb(tbl: RecCombView, state: i32, nt: i32): i32 {
     let grp = 0;
     let chk = 0;
     if (tbl.wideIds == 0) {
-      grp = ((tbl.gotoGroupPtr + (state as usize) * 2) as u16*)[0] as i32;
-      chk = ((tbl.gotoCheckPtr + (slot as usize) * 2) as u16*)[0] as i32;
+      unsafe { grp = ((tbl.gotoGroupPtr + (state as usize) * 2) as u16*)[0] as i32;
+      chk = ((tbl.gotoCheckPtr + (slot as usize) * 2) as u16*)[0] as i32; }
       if (grp != 0 && chk == grp) {
-        return ((tbl.gotoValPtr + (slot as usize) * 2) as u16*)[0] as i32;
+        unsafe { return ((tbl.gotoValPtr + (slot as usize) * 2) as u16*)[0] as i32; }
       }
     } else {
       grp = recReadU32(tbl.gotoGroupPtr, state);
@@ -191,7 +191,7 @@ function recLookupGotoComb(tbl: RecCombView, state: i32, nt: i32): i32 {
 @inline
 function recLookupAction(tbl: GlrTableView, state: i32, termIdx: i32): i32 {
   if (gRecCombTblPtr != 0) {
-    return recLookupActionComb(gRecCombTblPtr as RecCombView, state, termIdx);
+    unsafe { return recLookupActionComb(gRecCombTblPtr as RecCombView, state, termIdx); }
   }
   if (tbl.actionPtr == 0) return 0;
   return recReadU32(tbl.actionPtr, state * tbl.numTerms + termIdx);
@@ -200,7 +200,7 @@ function recLookupAction(tbl: GlrTableView, state: i32, termIdx: i32): i32 {
 @inline
 function recLookupGoto(tbl: GlrTableView, state: i32, lhs: i32): i32 {
   if (gRecCombTblPtr != 0) {
-    return recLookupGotoComb(gRecCombTblPtr as RecCombView, state, lhs);
+    unsafe { return recLookupGotoComb(gRecCombTblPtr as RecCombView, state, lhs); }
   }
   if (tbl.gotoPtr == 0) return 0;
   return recReadU32(tbl.gotoPtr, state * tbl.numNonTerms + lhs);
@@ -240,13 +240,13 @@ export class GlrStack {
       this.nodesPtr = nn;
       this.cap = newCap;
     }
-    (this.statesPtr as i32*)[idx] = state;
-    (this.nodesPtr as i32*)[idx] = nodeId;
+    unsafe { (this.statesPtr as i32*)[idx] = state;
+    (this.nodesPtr as i32*)[idx] = nodeId; }
     this.depth = idx + 1;
   }
 
   topState(): i32 {
-    return (this.statesPtr as i32*)[this.depth - 1];
+    unsafe { return (this.statesPtr as i32*)[this.depth - 1]; }
   }
 
   @alloc(ManualScratch)
@@ -267,14 +267,14 @@ export class GlrStack {
   }
 
   clone(): GlrStack {
-    let dst = newStack(this.cap) as GlrStack;
+    unsafe { let dst = newStack(this.cap) as GlrStack;
     dst.depth = this.depth;
     dst.reduceCount = this.reduceCount;
     if (this.depth > 0) {
       copyI32s(dst.statesPtr, this.statesPtr, this.depth);
       copyI32s(dst.nodesPtr, this.nodesPtr, this.depth);
     }
-    return dst;
+    return dst; }
   }
 }
 
@@ -297,29 +297,29 @@ export class GlrRecoveryResult {
 
 @inline
 export function copyI32s(dst: usize, src: usize, count: i32): void {
-  let d = dst as i32*;
+  unsafe { let d = dst as i32*;
   let s = src as i32*;
   for (let i = 0; i < count; i++) {
     d[i] = s[i];
-  }
+  } }
 }
 
 @alloc(ManualScratch)
 export function newStack(cap: i32): usize {
   let c = cap if cap > 16 else 64;
   let p = scratchAlloc(sizeof(GlrStack));
-  let s = p as GlrStack;
+  unsafe { let s = p as GlrStack;
   s.statesPtr = scratchAlloc(c * 4);
   s.nodesPtr = scratchAlloc(c * 4);
   s.depth = 0;
   s.cap = c;
   s.next = 0;
-  s.reduceCount = 0;
+  s.reduceCount = 0; }
   return p;
 }
 
 export function cloneStack(srcPtr: usize): usize {
-  return ((srcPtr as GlrStack).clone()) as usize;
+  unsafe { return ((srcPtr as GlrStack).clone()) as usize; }
 }
 
 export function cloneStackList(head: usize, limit: i32): usize {
@@ -327,31 +327,31 @@ export function cloneStackList(head: usize, limit: i32): usize {
   let cur = head;
   let cnt = 0;
   while (cur != 0 && cnt < limit) {
-    let cl = (cur as GlrStack).clone();
+    unsafe { let cl = (cur as GlrStack).clone();
     cl.next = out;
     out = cl as usize;
-    cur = (cur as GlrStack).next;
+    cur = (cur as GlrStack).next; }
     cnt += 1;
   }
   return out;
 }
 
 export function copyStackInto(srcPtr: usize, dstPtr: usize): void {
-  (srcPtr as GlrStack).copyInto(dstPtr as GlrStack);
+  unsafe { (srcPtr as GlrStack).copyInto(dstPtr as GlrStack); }
 }
 
 export function pushFrame(sPtr: usize, state: i32, nodeId: i32): void {
-  (sPtr as GlrStack).pushFrame(state, nodeId);
+  unsafe { (sPtr as GlrStack).pushFrame(state, nodeId); }
 }
 
 function topState(sPtr: usize): i32 {
-  return (sPtr as GlrStack).topState();
+  unsafe { return (sPtr as GlrStack).topState(); }
 }
 
 export function mapTokToTerm(tokKind: i32, termMapPtr: usize, termMapCount: i32): i32 {
   let i = 0;
   while (i < termMapCount) {
-    if ((termMapPtr as i32*)[i ] == tokKind) return i;
+    unsafe { if ((termMapPtr as i32*)[i ] == tokKind) return i; }
     i += 1;
   }
   return -1;
@@ -365,7 +365,7 @@ function glrReduceOne(
   tokStart: i32,
   singleStack: bool
 ): void {
-  let lhs = (tbl.ruleLhsPtr as i32*)[prodId ];
+  unsafe { let lhs = (tbl.ruleLhsPtr as i32*)[prodId ];
   let rlen = (tbl.ruleLenPtr as i32*)[prodId ];
   let rawKind = (tbl.ruleKindPtr as i32*)[prodId ];
   let isAnon = (rawKind & 0x40000000) != 0;
@@ -385,7 +385,7 @@ function glrReduceOne(
       if (cid >= 0) {
         if (fieldId > 0) {
           outNode = arenaPtr.detachCopy(cid) if copyChildren else cid;
-          if ((arenaPtr.nodePtr(outNode) as CstNode).fieldId < 0) {
+          if (arenaPtr.fieldOf(outNode) < 0) {
             arenaPtr.setField(outNode, fieldId);
           }
         } else {
@@ -407,7 +407,7 @@ function glrReduceOne(
       if (nonEmpty == 1) {
         if (fieldId > 0) {
           outNode = arenaPtr.detachCopy(onlyId) if copyChildren else onlyId;
-          if ((arenaPtr.nodePtr(outNode) as CstNode).fieldId < 0) {
+          if (arenaPtr.fieldOf(outNode) < 0) {
             arenaPtr.setField(outNode, fieldId);
           }
         } else {
@@ -434,9 +434,9 @@ function glrReduceOne(
       i += 1;
     }
     let pn = arenaPtr.nodePtr(outNode) as CstNode;
-    if (pn.start < 0) {
-      pn.start = tokStart;
-      pn.end = tokStart;
+    if (pn.byteLen < 0) {
+      pn.padLen = tokStart;
+      pn.byteLen = 0;
     }
   }
 
@@ -444,7 +444,7 @@ function glrReduceOne(
   s.reduceCount += 1;
   let st = topState(sPtr);
   let nextSt = recLookupGoto(tbl, st, lhs);
-  pushFrame(sPtr, nextSt, outNode);
+  pushFrame(sPtr, nextSt, outNode); }
 }
 
 function stepAction(
@@ -460,11 +460,11 @@ function stepAction(
   let arg = action & 0xffffff;
 
   if (op == GlrAction.Accept) {
-    let s = sPtr as GlrStack;
-    return (s.nodesPtr as i32*)[s.depth - 1];
+    unsafe { let s = sPtr as GlrStack;
+    return (s.nodesPtr as i32*)[s.depth - 1]; }
   }
   if (op == GlrAction.Shift) {
-    let cur = nextHeadPtr[0];
+    unsafe { let cur = nextHeadPtr[0];
     let cnt = 0;
     let sNew = sPtr as GlrStack;
     let newDepth = sNew.depth + 1;
@@ -497,19 +497,19 @@ function stepAction(
       cnt += 1;
       if (cnt >= 256) return -2;
       cur = cSt.next;
-    }
+    } }
     let leaf = arenaPtr.newNode(tok.kind, tok.start, tok.end);
     pushFrame(sPtr, arg, leaf);
-    let s = sPtr as GlrStack;
+    unsafe { let s = sPtr as GlrStack;
     s.next = nextHeadPtr[0];
-    nextHeadPtr[0] = sPtr;
+    nextHeadPtr[0] = sPtr; }
     return -2;
   }
   if (op == GlrAction.Reduce) {
     glrReduceOne(tbl, arenaPtr, sPtr, arg, tok.start, false);
-    let s = sPtr as GlrStack;
+    unsafe { let s = sPtr as GlrStack;
     s.next = reduceQueuePtr[0];
-    reduceQueuePtr[0] = sPtr;
+    reduceQueuePtr[0] = sPtr; }
     return -2;
   }
   return -1;
@@ -524,7 +524,7 @@ export function glrStepToken(
   tok: Token,
   acceptedOut: i32*
 ): usize {
-  let tbl = tblPtr as GlrTableView;
+  unsafe { let tbl = tblPtr as GlrTableView;
   acceptedOut[0] = -1;
   let reduceSteps = 0;
 
@@ -596,17 +596,17 @@ export function glrStepToken(
   }
   let nh = nextHeadPtr[0];
   if (nh == 0 || (nh as GlrStack).next == 0) return nh;
-  return glrPruneStacksByPrec(arenaPtr, nh, 64, glrActivePrecTable());
+  return glrPruneStacksByPrec(arenaPtr, nh, 64, glrActivePrecTable()); }
 }
 
 function recIsCloserKind(kind: i32): bool {
   if (gRecRecvTblPtr != 0) {
-    let rt = gRecRecvTblPtr as RecRecvView;
+    unsafe { let rt = gRecRecvTblPtr as RecRecvView;
     let pSz = sizeof(RecRecvPair) as usize;
     for (let i = 0; i < rt.pairCount; i++) {
       let pe = (rt.pairsPtr + (i as usize) * pSz) as RecRecvPair;
       if (pe.closeTokId == kind) return true;
-    }
+    } }
     return false;
   }
   return kind == 1000 + ')' || kind == 1000 + ']' || kind == 1000 + '}';
@@ -614,12 +614,12 @@ function recIsCloserKind(kind: i32): bool {
 
 function recIsOpenerKind(kind: i32): bool {
   if (gRecRecvTblPtr != 0) {
-    let rt = gRecRecvTblPtr as RecRecvView;
+    unsafe { let rt = gRecRecvTblPtr as RecRecvView;
     let pSz = sizeof(RecRecvPair) as usize;
     for (let i = 0; i < rt.pairCount; i++) {
       let pe = (rt.pairsPtr + (i as usize) * pSz) as RecRecvPair;
       if (pe.openTokId == kind) return true;
-    }
+    } }
     return false;
   }
   return kind == 1000 + '(' || kind == 1000 + '[' || kind == 1000 + '{';
@@ -631,12 +631,12 @@ function recIsBracketKind(kind: i32): bool {
 
 function recBracketDeletePenalty(kind: i32): i32 {
   if (gRecRecvTblPtr != 0) {
-    let rt = gRecRecvTblPtr as RecRecvView;
+    unsafe { let rt = gRecRecvTblPtr as RecRecvView;
     let pSz = sizeof(RecRecvPair) as usize;
     for (let i = 0; i < rt.pairCount; i++) {
       let pe = (rt.pairsPtr + (i as usize) * pSz) as RecRecvPair;
       if (pe.openTokId == kind || pe.closeTokId == kind) return pe.bracketDeletePenalty;
-    }
+    } }
     return 0;
   }
   return COST_DELETE_BRACKET_PENALTY if recIsBracketKind(kind) else 0;
@@ -644,12 +644,12 @@ function recBracketDeletePenalty(kind: i32): i32 {
 
 function recIsPanicSyncKind(kind: i32): bool {
   if (gRecRecvTblPtr != 0) {
-    let rt = gRecRecvTblPtr as RecRecvView;
+    unsafe { let rt = gRecRecvTblPtr as RecRecvView;
     let sSz = sizeof(RecRecvSync) as usize;
     for (let i = 0; i < rt.syncCount; i++) {
       let se = (rt.syncsPtr + (i as usize) * sSz) as RecRecvSync;
       if (se.tokId == kind && (se.flags & 1) != 0) return true;
-    }
+    } }
     return false;
   }
   return kind == 1000 + ';' || kind == 1000 + '}';
@@ -657,12 +657,12 @@ function recIsPanicSyncKind(kind: i32): bool {
 
 function recEofCloserPriority(kind: i32): i32 {
   if (gRecRecvTblPtr != 0) {
-    let rt = gRecRecvTblPtr as RecRecvView;
+    unsafe { let rt = gRecRecvTblPtr as RecRecvView;
     let sSz = sizeof(RecRecvSync) as usize;
     for (let i = 0; i < rt.syncCount; i++) {
       let se = (rt.syncsPtr + (i as usize) * sSz) as RecRecvSync;
       if (se.tokId == kind && (se.flags & 2) != 0) return se.eofPriority;
-    }
+    } }
     return 100;
   }
   return 10 if kind == (1000 + '}') else (20 if kind == (1000 + ')') else (30 if kind == (1000 + ';') else (40 if kind == (1000 + ']') else 100)));
@@ -670,15 +670,15 @@ function recEofCloserPriority(kind: i32): i32 {
 
 function recEofMaxCompletions(): i32 {
   if (gRecRecvTblPtr != 0) {
-    let v = (gRecRecvTblPtr as RecRecvView).eofMaxCompletions;
-    if (v > 0) return v;
+    unsafe { let v = (gRecRecvTblPtr as RecRecvView).eofMaxCompletions;
+    if (v > 0) return v; }
   }
   return MAX_EOF_COMPLETIONS;
 }
 
 function recInsertCost(kind: i32): i32 {
   if (gRecRecvTblPtr != 0) {
-    let rt = gRecRecvTblPtr as RecRecvView;
+    unsafe { let rt = gRecRecvTblPtr as RecRecvView;
     let pSz = sizeof(RecRecvPair) as usize;
     for (let i = 0; i < rt.pairCount; i++) {
       let pe = (rt.pairsPtr + (i as usize) * pSz) as RecRecvPair;
@@ -691,7 +691,7 @@ function recInsertCost(kind: i32): i32 {
     }
     if (kind == LEX_IDENT) return rt.costIdentInsert;
     if (recIsOpenerKind(kind)) return rt.costOpenerInsert;
-    return rt.costBaseInsert;
+    return rt.costBaseInsert; }
   }
   if (recIsCloserKind(kind)) return COST_INSERT_CLOSER;
   if (kind == LEX_IDENT) return COST_INSERT_IDENT;
@@ -701,7 +701,7 @@ function recInsertCost(kind: i32): i32 {
 }
 
 function recSubstituteBaseCost(): i32 {
-  if (gRecRecvTblPtr != 0) return (gRecRecvTblPtr as RecRecvView).costSubstituteBase;
+  unsafe { if (gRecRecvTblPtr != 0) return (gRecRecvTblPtr as RecRecvView).costSubstituteBase; }
   return COST_SUBSTITUTE_BASE;
 }
 
@@ -723,7 +723,7 @@ function recCollectExpectedToks(
   outToks: i32*
 ): i32 {
   let limit = tbl.numTerms if tbl.numTerms < termMapCount else termMapCount;
-  let bestPrio = alloc(16) as i32*;
+  unsafe { let bestPrio = alloc(16) as i32*;
   for (let k = 0; k < 4; k++) {
     outToks[k] = -1;
     bestPrio[k] = 99;
@@ -755,30 +755,30 @@ function recCollectExpectedToks(
       bestPrio[ins] = prio;
     }
   }
-  return count;
+  return count; }
 }
 
 function recHasNewlineBetween(a: CstArena, startPos: i32, endPos: i32): bool {
   let s = startPos if startPos > 0 else 0;
   let e = endPos if endPos < a.srcLen else a.srcLen;
   for (let i = s; i < e; i++) {
-    if (((a.srcPtr as u8*)[i] as i32) == '\n') return true;
+    unsafe { if (((a.srcPtr as u8*)[i] as i32) == '\n') return true; }
   }
   return false;
 }
 
 function recLineIndentAt(srcPtr: usize, pos: i32): i32 {
   let ls = pos;
-  while (ls > 0 && ((srcPtr as u8*)[ls - 1] as i32) != '\n') {
+  unsafe { while (ls > 0 && ((srcPtr as u8*)[ls - 1] as i32) != '\n') {
     ls -= 1;
-  }
+  } }
   let ind = 0;
   let i = ls;
   while (i < pos) {
-    let ch = (srcPtr as u8*)[i] as i32;
+    unsafe { let ch = (srcPtr as u8*)[i] as i32;
     if (ch == ' ') ind += 1;
     else if (ch == '\t') ind += 4;
-    else break;
+    else break; }
     i += 1;
   }
   return ind;
@@ -794,17 +794,17 @@ function recIsDamerauDist1(a: String, b: String): bool {
     let firstDiff = -1;
     let secondDiff = -1;
     for (let i = 0; i < aLen; i++) {
-      if (a.data[i as isize] != b.data[i as isize]) {
+      unsafe { if (a.data[i as isize] != b.data[i as isize]) {
         if (firstDiff < 0) firstDiff = i;
         else if (secondDiff < 0) secondDiff = i;
         else return false;
-      }
+      } }
     }
     if (firstDiff < 0) return false;
     if (secondDiff < 0) return true; // 1 substitution
-    return secondDiff == firstDiff + 1 &&
+    unsafe { return secondDiff == firstDiff + 1 &&
       a.data[firstDiff as isize] == b.data[secondDiff as isize] &&
-      a.data[secondDiff as isize] == b.data[firstDiff as isize];
+      a.data[secondDiff as isize] == b.data[firstDiff as isize]; }
   }
   let s = a;
   let l = b;
@@ -818,7 +818,7 @@ function recIsDamerauDist1(a: String, b: String): bool {
   let li = 0;
   let skipped = false;
   while (si < sLen && li < lLen) {
-    if (s.data[si as isize] == l.data[li as isize]) {
+    unsafe { if (s.data[si as isize] == l.data[li as isize]) {
       si += 1;
       li += 1;
     } else if (!skipped) {
@@ -826,7 +826,7 @@ function recIsDamerauDist1(a: String, b: String): bool {
       li += 1;
     } else {
       return false;
-    }
+    } }
   }
   return true;
 }
@@ -837,20 +837,20 @@ function recKeywordTypoBonus(lex: DslLexer, tok: Token, candKind: i32): i32 {
   let tokView = lex.tokenView(tok);
   let kwPtr = lex.firstKw;
   while (kwPtr != 0) {
-    let kw = kwPtr as KeywordEntry;
+    unsafe { let kw = kwPtr as KeywordEntry;
     if (kw.kind == candKind && (kw.langMask == 0 || (kw.langMask & lex.activeLangMask) != 0)) {
       if (recIsDamerauDist1(tokView, kw.view())) {
         return 120;
       }
     }
-    kwPtr = kw.next;
+    kwPtr = kw.next; }
   }
   return 0;
 }
 
 function recDeleteCost(arenaPtr: CstArena, lexPtr: DslLexer, tok: Token, nextTok: Token): i32 {
   let a = arenaPtr;
-  let baseDel = (gRecRecvTblPtr as RecRecvView).costBaseDelete if gRecRecvTblPtr != 0 else COST_DELETE_BASE;
+  unsafe { let baseDel = (gRecRecvTblPtr as RecRecvView).costBaseDelete if gRecRecvTblPtr != 0 else COST_DELETE_BASE;
   let nlPen = (gRecRecvTblPtr as RecRecvView).penaltyNewlineCross if gRecRecvTblPtr != 0 else PENALTY_DELETE_NEWLINE_CROSS;
   let cost = baseDel + recBracketDeletePenalty(tok.kind);
   if (recHasNewlineBetween(arenaPtr, tok.end, nextTok.start)) {
@@ -859,7 +859,7 @@ function recDeleteCost(arenaPtr: CstArena, lexPtr: DslLexer, tok: Token, nextTok
     let nextInd = recLineIndentAt(a.srcPtr, nextTok.start);
     if (nextInd <= curInd) cost += 60;
   }
-  return cost;
+  return cost; }
 }
 
 function recHeadAllowsTerm(tbl: GlrTableView, head: usize, termIdx: i32): bool {
@@ -869,7 +869,7 @@ function recHeadAllowsTerm(tbl: GlrTableView, head: usize, termIdx: i32): bool {
     let st = topState(sc);
     let act = recLookupAction(tbl, st, termIdx);
     if (((act >> 24) & 0xff) != GlrAction.Err) return true;
-    sc = (sc as GlrStack).next;
+    unsafe { sc = (sc as GlrStack).next; }
   }
   return false;
 }
@@ -888,7 +888,7 @@ function recStepToken(
   let isCtx = (lexPtr as usize) != 0 && identTermIdx >= 0 && lexPtr.hasContextualKeywords() && lexPtr.isContextualTok(tok.kind);
   if (!isCtx) {
     if (tIdx < 0) {
-      acc[0] = -1;
+      unsafe { acc[0] = -1; }
       return 0;
     }
     return glrStepToken(tblPtr, arenaPtr, head, tIdx, tok, acc);
@@ -898,26 +898,26 @@ function recStepToken(
   if (tIdx >= 0) {
     let kwIn = cloneStackList(head, 4);
     kwHead = glrStepToken(tblPtr, arenaPtr, kwIn, tIdx, tok, acc);
-    kwAcc = acc[0];
+    unsafe { kwAcc = acc[0]; }
   }
   synIdentTok.kind = LEX_IDENT;
   synIdentTok.start = tok.start;
   synIdentTok.end = tok.end;
   let idIn = cloneStackList(head, 4);
   let idHead = glrStepToken(tblPtr, arenaPtr, idIn, identTermIdx, synIdentTok, acc);
-  let idAcc = acc[0];
+  unsafe { let idAcc = acc[0];
   if (kwAcc >= 0) {
     acc[0] = kwAcc;
   } else {
     acc[0] = idAcc;
-  }
+  } }
   if (kwHead == 0) return idHead;
   if (idHead == 0) return kwHead;
   let tail = kwHead;
-  while ((tail as GlrStack).next != 0) {
+  unsafe { while ((tail as GlrStack).next != 0) {
     tail = (tail as GlrStack).next;
   }
-  (tail as GlrStack).next = idHead;
+  (tail as GlrStack).next = idHead; }
   return glrPruneStacksByPrec(arenaPtr, kwHead, 4, glrActivePrecTable());
 }
 
@@ -932,10 +932,10 @@ function glrConfirmLookahead(
   termMapCount: i32,
   maxShifts: i32
 ): i32 {
-  let tbl = tblPtr as GlrTableView;
+  unsafe { let tbl = tblPtr as GlrTableView; }
   let a = arenaPtr;
   let savedNodes = a.nodeCount;
-  let acc = alloc(4) as i32*;
+  unsafe { let acc = alloc(4) as i32*;
   let hasCtx = (lexPtr as usize) != 0 && lexPtr.hasContextualKeywords();
   let identTermIdx = mapTokToTerm(LEX_IDENT, termMapPtr, termMapCount) if hasCtx else -1;
   let synIdTok = alloc(sizeof(Token)) as Token;
@@ -959,7 +959,7 @@ function glrConfirmLookahead(
   }
 
   a.nodeCount = savedNodes;
-  return shifts;
+  return shifts; }
 }
 
 export function glrRecoverLocal(
@@ -979,7 +979,7 @@ export function glrRecoverLocal(
   out.cost = 0x3fffffff;
   out.kind = RecoveryKind.None;
 
-  let tbl = tblPtr as GlrTableView;
+  unsafe { let tbl = tblPtr as GlrTableView;
   let a = arenaPtr;
   let savedNodeCount = a.nodeCount;
 
@@ -1206,7 +1206,7 @@ export function glrRecoverLocal(
   synTok.end = tok.end if bestKind == RecoveryKind.Substitute else tok.start;
   let winHead = glrStepToken(tblPtr, arenaPtr, cloneStackList(savedHead, 4), bestTerm, synTok, insAcc);
   out.nextHead = winHead;
-  out.nextTokIdx = tokIdx + 1 if bestKind == RecoveryKind.Substitute else tokIdx;
+  out.nextTokIdx = tokIdx + 1 if bestKind == RecoveryKind.Substitute else tokIdx; }
 }
 
 // EOF completion: close unclosed delimiters/blocks at LEX_EOF (ported from recovery-repair.ts)
@@ -1218,7 +1218,7 @@ export function glrCompleteAtEof(
   termMapCount: i32,
   eofTok: Token
 ): i32 {
-  let tbl = tblPtr as GlrTableView;
+  unsafe { let tbl = tblPtr as GlrTableView;
   let eofTermIdx = mapTokToTerm(LEX_EOF, termMapPtr, termMapCount);
   if (savedHead == 0 || eofTermIdx < 0) return -1;
 
@@ -1265,7 +1265,7 @@ export function glrCompleteAtEof(
       glrStepToken(tblPtr, arenaPtr, afterEof1, eofTermIdx, eofTok, accOut);
       if (accOut[0] >= 0) return accOut[0];
     }
-  }
+  } }
   return -1;
 }
 
@@ -1282,7 +1282,7 @@ export function glrRecoverUnwind(
   out: GlrRecoveryResult
 ): bool {
   if (savedHead == 0) return false;
-  let tbl = tblPtr as GlrTableView;
+  unsafe { let tbl = tblPtr as GlrTableView;
   let st = savedHead as GlrStack;
   let hasCtx = (lexPtr as usize) != 0 && lexPtr.hasContextualKeywords();
   let identTermIdx = mapTokToTerm(LEX_IDENT, termMapPtr, termMapCount) if hasCtx else -1;
@@ -1326,6 +1326,6 @@ export function glrRecoverUnwind(
       }
     }
     if (t.kind == LEX_EOF) break;
-  }
+  } }
   return false;
 }
