@@ -7,6 +7,7 @@
 //   - Replaces matching `Call(Ident(fnName), args...)` sites in-place with a `NodeKind.Block`
 //     binding each argument once (`let __inl_N_<param>: <type> = arg;`) and alpha-renaming locals.
 //   - Recurses up to `MAX_INLINE_DEPTH = 4` to support nested `@inline` calls.
+import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
@@ -42,6 +43,51 @@ const AUTO_INLINE_MAX_PARAMS: i32 = 3;
 const AUTO_INLINE_MAX_CALLS: i32 = 3;
 const AUTO_INLINE_TRIVIAL_MAX_CALLS: i32 = 16;
 
+function inlNextPow2(n: i32, minCap: i32): i32 {
+  let cap = minCap;
+  while (cap < n) {
+    cap = cap * 2;
+  }
+  return cap;
+}
+
+function fnv1a32Inl(ptr: usize, len: i32): u32 {
+  unsafe { let b = ptr as u8*;
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  while (i < len) {
+    h = (h ^ (b[i] as u32)) * (16777619 as u32);
+    i += 1;
+  }
+  return h; }
+}
+
+function inlZeroBuckets(cap: i32): usize {
+  let mem = alloc((cap * 8) as usize);
+  unsafe { let arr = mem as usize*;
+  let i = 0;
+  while (i < cap) {
+    arr[i] = 0;
+    i += 1;
+  } }
+  return mem;
+}
+
+class InlFnCountEntry {
+  ptr: usize;
+  len: i32;
+  count: i32;
+  hash: u32;
+  hashNext: InlFnCountEntry?;
+}
+
+class InlNameSetEntry {
+  ptr: usize;
+  len: i32;
+  hash: u32;
+  hashNext: InlNameSetEntry?;
+}
+
 class InlineEntry {
   name: String;
   fnNode: AstNode;
@@ -55,6 +101,8 @@ class InlineEntry {
   alive: bool;
   visitState: i32;
   next: InlineEntry?;
+  hash: u32;
+  hashNext: InlineEntry?;
 }
 
 class InlineBinding {
@@ -477,7 +525,16 @@ class InlinePass {
   private prog: AstNode;
   private inlineCounter: i32;
   private entries: InlineEntry?;
-  private addrTaken: ShadowName?;
+  private entryBuckets: usize;
+  private entryCap: i32;
+  private entryMask: i32;
+  private entryCount: i32;
+  private fnCountBuckets: usize;
+  private fnCountMask: i32;
+  private addrTakenBuckets: usize;
+  private addrTakenCap: i32;
+  private addrTakenMask: i32;
+  private addrTakenCount: i32;
   private scanNodes: i32;
   private scanStmts: i32;
 
@@ -485,7 +542,16 @@ class InlinePass {
     this.prog = prog;
     this.inlineCounter = 0;
     this.entries = null;
-    this.addrTaken = null;
+    this.entryBuckets = 0;
+    this.entryCap = 0;
+    this.entryMask = 0;
+    this.entryCount = 0;
+    this.fnCountBuckets = 0;
+    this.fnCountMask = 0;
+    this.addrTakenBuckets = 0;
+    this.addrTakenCap = 0;
+    this.addrTakenMask = 0;
+    this.addrTakenCount = 0;
     this.scanNodes = 0;
     this.scanStmts = 0;
   }
@@ -566,23 +632,182 @@ class InlinePass {
     return true;
   }
 
-  private isDuplicateFnName(name: String): bool {
-    let count = 0;
+  private buildFnCountIndex(): void {
+    let fnTotal = 0;
     let cur = this.prog.firstChild;
     while (cur != null) {
-      if (cur.kind == NodeKind.Fn && cur.hasName(name)) {
-        count += 1;
-        if (count > 1) return true;
+      if (cur.kind == NodeKind.Fn && cur.nameLen > 0) fnTotal += 1;
+      cur = cur.next;
+    }
+    let cap = inlNextPow2(fnTotal * 2, 16);
+    this.fnCountBuckets = inlZeroBuckets(cap);
+    this.fnCountMask = cap - 1;
+    cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Fn && cur.nameLen > 0) {
+        let ptr = cur.namePtr;
+        let len = cur.nameLen;
+        let h = fnv1a32Inl(ptr, len);
+        let b = (h as i32) & this.fnCountMask;
+        unsafe { let arr = this.fnCountBuckets as usize*;
+        let slot = arr[b];
+        let found: InlFnCountEntry? = null;
+        if (slot != 0) {
+          let ec: InlFnCountEntry? = slot as InlFnCountEntry;
+          while (ec != null) {
+            if (ec.hash == h && ec.len == len && bytesSliceEqual(ec.ptr, len, ptr, len)) {
+              found = ec;
+              break;
+            }
+            ec = ec.hashNext;
+          }
+        }
+        if (found != null) {
+          found.count += 1;
+        } else {
+          let ne = InlFnCountEntry { ptr: ptr, len: len, count: 1, hash: h, hashNext: null };
+          if (slot != 0) ne.hashNext = slot as InlFnCountEntry;
+          arr[b] = ne as usize;
+        } }
       }
       cur = cur.next;
     }
+  }
+
+  private isDuplicateFnName(name: String): bool {
+    let nLen = name.len as i32;
+    if (nLen <= 0 || this.fnCountBuckets == 0) return false;
+    let nPtr = name.data as usize;
+    let h = fnv1a32Inl(nPtr, nLen);
+    let b = (h as i32) & this.fnCountMask;
+    unsafe { let slot = (this.fnCountBuckets as usize*)[b];
+    if (slot == 0) return false;
+    let ec: InlFnCountEntry? = slot as InlFnCountEntry;
+    while (ec != null) {
+      if (ec.hash == h && ec.len == nLen && bytesSliceEqual(ec.ptr, nLen, nPtr, nLen)) {
+        return ec.count > 1;
+      }
+      ec = ec.hashNext;
+    } }
+    return false;
+  }
+
+  private isAddrTaken(ptr: usize, len: i32): bool {
+    if (ptr == 0 || len <= 0 || this.addrTakenBuckets == 0) return false;
+    let h = fnv1a32Inl(ptr, len);
+    let b = (h as i32) & this.addrTakenMask;
+    unsafe { let slot = (this.addrTakenBuckets as usize*)[b];
+    if (slot == 0) return false;
+    let cur: InlNameSetEntry? = slot as InlNameSetEntry;
+    while (cur != null) {
+      if (cur.hash == h && cur.len == len && bytesSliceEqual(cur.ptr, len, ptr, len)) {
+        return true;
+      }
+      cur = cur.hashNext;
+    } }
     return false;
   }
 
   private markAddrTaken(ptr: usize, len: i32): void {
     if (ptr == 0 || len <= 0) return;
-    if (isNameShadowed(this.addrTaken, ptr, len)) return;
-    this.addrTaken = pushShadow(this.addrTaken, ptr, len);
+    let h = fnv1a32Inl(ptr, len);
+    let b = (h as i32) & this.addrTakenMask;
+    unsafe { let arr = this.addrTakenBuckets as usize*;
+    let slot = arr[b];
+    if (slot != 0) {
+      let cur: InlNameSetEntry? = slot as InlNameSetEntry;
+      while (cur != null) {
+        if (cur.hash == h && cur.len == len && bytesSliceEqual(cur.ptr, len, ptr, len)) {
+          return;
+        }
+        cur = cur.hashNext;
+      }
+    }
+    if (this.addrTakenCount * 4 >= this.addrTakenCap * 3) {
+      let newCap = this.addrTakenCap * 2;
+      let newMem = inlZeroBuckets(newCap);
+      let newMask = newCap - 1;
+      let dstArr = newMem as usize*;
+      let bi = 0;
+      while (bi < this.addrTakenCap) {
+        let s = arr[bi];
+        if (s != 0) {
+          let ec: InlNameSetEntry? = s as InlNameSetEntry;
+          while (ec != null) {
+            let nxt = ec.hashNext;
+            let nb = (ec.hash as i32) & newMask;
+            let dst = dstArr[nb];
+            if (dst != 0) ec.hashNext = dst as InlNameSetEntry;
+            else ec.hashNext = null;
+            dstArr[nb] = ec as usize;
+            ec = nxt;
+          }
+        }
+        bi += 1;
+      }
+      this.addrTakenBuckets = newMem;
+      this.addrTakenCap = newCap;
+      this.addrTakenMask = newMask;
+      arr = dstArr;
+      b = (h as i32) & newMask;
+      slot = arr[b];
+    }
+    let ne = InlNameSetEntry { ptr: ptr, len: len, hash: h, hashNext: null };
+    if (slot != 0) ne.hashNext = slot as InlNameSetEntry;
+    arr[b] = ne as usize;
+    this.addrTakenCount += 1; }
+  }
+
+  private addEntry(e: InlineEntry): void {
+    e.next = this.entries;
+    this.entries = e;
+    let nLen = e.name.len as i32;
+    if (nLen <= 0) return;
+    let h = fnv1a32Inl(e.name.data as usize, nLen);
+    e.hash = h;
+    if (this.entryCount * 4 >= this.entryCap * 3) {
+      let newCap = this.entryCap * 2;
+      let newMem = inlZeroBuckets(newCap);
+      let newMask = newCap - 1;
+      unsafe { let oldArr = this.entryBuckets as usize*;
+      let dstArr = newMem as usize*;
+      // Preserve head-first order when rehashing by walking `this.entries` tail? Even easier:
+      // push to bucket tails when migrating each old bucket chain!
+      let newTails = inlZeroBuckets(newCap);
+      let tailArr = newTails as usize*;
+      let bi = 0;
+      while (bi < this.entryCap) {
+        let s = oldArr[bi];
+        if (s != 0) {
+          let ec: InlineEntry? = s as InlineEntry;
+          while (ec != null) {
+            let nxt = ec.hashNext;
+            ec.hashNext = null;
+            let nb = (ec.hash as i32) & newMask;
+            let t = tailArr[nb];
+            if (t == 0) {
+              dstArr[nb] = ec as usize;
+              tailArr[nb] = ec as usize;
+            } else {
+              (t as InlineEntry).hashNext = ec;
+              tailArr[nb] = ec as usize;
+            }
+            ec = nxt;
+          }
+        }
+        bi += 1;
+      } }
+      this.entryBuckets = newMem;
+      this.entryCap = newCap;
+      this.entryMask = newMask;
+    }
+    let b = (h as i32) & this.entryMask;
+    unsafe { let arr = this.entryBuckets as usize*;
+    let slot = arr[b];
+    if (slot != 0) e.hashNext = slot as InlineEntry;
+    else e.hashNext = null;
+    arr[b] = e as usize; }
+    this.entryCount += 1;
   }
 
   private scanAddrTakenNode(node: AstNode?, depth: i32): void {
@@ -898,11 +1123,20 @@ class InlinePass {
   }
 
   private findInline(name: String): InlineEntry? {
-    let cur = this.entries;
+    let nLen = name.len as i32;
+    if (nLen <= 0 || this.entryBuckets == 0) return null;
+    let nPtr = name.data as usize;
+    let h = fnv1a32Inl(nPtr, nLen);
+    let b = (h as i32) & this.entryMask;
+    unsafe { let slot = (this.entryBuckets as usize*)[b];
+    if (slot == 0) return null;
+    let cur: InlineEntry? = slot as InlineEntry;
     while (cur != null) {
-      if (cur.alive && cur.name.equals(name)) return cur;
-      cur = cur.next;
-    }
+      if (cur.alive && cur.hash == h && cur.name.len as i32 == nLen && bytesSliceEqual(cur.name.data as usize, nLen, nPtr, nLen)) {
+        return cur;
+      }
+      cur = cur.hashNext;
+    } }
     return null;
   }
 
@@ -1064,6 +1298,15 @@ class InlinePass {
   }
 
   private collectCandidates(): void {
+    this.addrTakenCap = 256;
+    this.addrTakenBuckets = inlZeroBuckets(this.addrTakenCap);
+    this.addrTakenMask = this.addrTakenCap - 1;
+    this.addrTakenCount = 0;
+    this.entryCap = 256;
+    this.entryBuckets = inlZeroBuckets(this.entryCap);
+    this.entryMask = this.entryCap - 1;
+    this.entryCount = 0;
+    this.buildFnCountIndex();
     this.collectAddrTaken();
     let cur = this.prog.firstChild;
     while (cur != null) {
@@ -1073,7 +1316,7 @@ class InlinePass {
         if (isEligibleInlineFn(cur, paramCount, isVoid)) {
           let bodyClone = this.cloneAst(cur.right, null, 0);
           if (bodyClone != null) {
-            this.entries = InlineEntry {
+            this.addEntry(InlineEntry {
               name: cur.nameView(),
               fnNode: cur,
               tmplBody: bodyClone,
@@ -1085,13 +1328,15 @@ class InlinePass {
               callCount: 0,
               alive: true,
               visitState: 0,
-              next: this.entries,
-            };
+              next: null,
+              hash: 0,
+              hashNext: null,
+            });
           }
         } else if (isEligibleAutoInlineFn(cur, paramCount, isVoid)) {
           let fnName = cur.nameView();
           if (
-            !isNameShadowed(this.addrTaken, cur.namePtr, cur.nameLen) &&
+            !this.isAddrTaken(cur.namePtr, cur.nameLen) &&
             !this.isDuplicateFnName(fnName)
           ) {
             this.scanNodes = 0;
@@ -1099,7 +1344,7 @@ class InlinePass {
             if (this.checkAutoNodePure(cur.right, cur.extra, 0)) {
               let bodyClone = this.cloneAst(cur.right, null, 0);
               if (bodyClone != null) {
-                this.entries = InlineEntry {
+                this.addEntry(InlineEntry {
                   name: fnName,
                   fnNode: cur,
                   tmplBody: bodyClone,
@@ -1111,8 +1356,10 @@ class InlinePass {
                   callCount: 0,
                   alive: true,
                   visitState: 0,
-                  next: this.entries,
-                };
+                  next: null,
+                  hash: 0,
+                  hashNext: null,
+                });
               }
             }
           }

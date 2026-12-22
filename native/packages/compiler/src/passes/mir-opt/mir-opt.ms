@@ -10,7 +10,7 @@ import { mirRunFuncDce } from "./mir-dce";
 import { mirRunEgraph } from "./mir-egraph";
 import { mirRunGvn } from "./mir-gvn";
 import { mirRunInline, mirRunTailRecToLoop } from "./mir-inline";
-import { mirRunLicm } from "./mir-licm";
+import { mirRunLicm, mirRunUnroll } from "./mir-licm";
 import { mirRunMem2Reg } from "./mir-mem2reg";
 import { mirRunSccp } from "./mir-sccp";
 import { mirRunSroa } from "./mir-sroa";
@@ -132,6 +132,10 @@ export function optimizeMir(
     if (level >= 2 && gEgraphOptEnabled) {
       mirRunEgraph(mod, fn, isFastMath());
       if (verifyEachPass && !verifyPass(mod, "egraph" as u8*, errOut)) return 1;
+    }
+    if (level >= 2 && fn.cc != CC_KERNEL) {
+      mirRunUnroll(mod, fn);
+      if (verifyEachPass && !verifyPass(mod, "unroll" as u8*, errOut)) return 1;
     }
     mirRunFuncDce(mod, fn);
     mirAnalyzeFunc(fn);

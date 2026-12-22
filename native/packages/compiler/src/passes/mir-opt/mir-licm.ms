@@ -16,19 +16,33 @@ import {
   CC_KERNEL,
   instIsVolatile,
   instOvfMode,
+  MIR_CC_SLT,
+  MIR_CC_UGE,
+  MIR_CC_ULT,
   MIR_OP_ADD,
+  MIR_OP_AND,
+  MIR_OP_ASHR,
   MIR_OP_CONST_INT,
+  MIR_OP_ICMP,
   MIR_OP_INDEX_ADDR,
+  MIR_OP_LOAD,
+  MIR_OP_LSHR,
   MIR_OP_MUL,
+  MIR_OP_NOP,
+  MIR_OP_OR,
+  MIR_OP_SHL,
   MIR_OP_STACK_LOAD,
   MIR_OP_STACK_SLOT,
   MIR_OP_STACK_STORE,
+  MIR_OP_SUB,
+  MIR_OP_XOR,
   MIR_TY_INT,
   OVF_TRAP,
   TERM_BR,
   TERM_JMP,
   TERM_RET,
   TERM_SWITCH,
+  TY_MIR_BOOL,
 } from "../../ir/mir-types";
 import { mirInitValMap, mirInsertInstBeforeEnd, mirIsPureHoistable, mirReplaceAllUses, mirUnlinkInst } from "./mir-opt-util";
 
@@ -848,4 +862,481 @@ export function mirRunLicm(mod: MirModule, fn: MirFunc): i32 {
   scratchReset(scMark);
   if (mod.tyCount < 0) return 0;
   return hoisted;
+}
+
+function valUsedOutside3(fn: MirFunc, b0: i32, b1: i32, b2: i32, val: i32): bool {
+  if (val < 0 || val >= fn.valCount) return false;
+  unsafe {
+    for (let bi = 0; bi < fn.blkCount; bi += 1) {
+      if (bi == b0 || bi == b1 || bi == b2) continue;
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        let ac = fn.instArgCount[ii] as i32;
+        let as0 = fn.instArgStart[ii];
+        for (let ai = 0; ai < ac; ai += 1) {
+          if (fn.argPool[as0 + ai] == val) return true;
+        }
+        ii = fn.instNext[ii];
+      }
+      let term = fn.blkTermOp[bi];
+      if ((term == TERM_BR || term == TERM_SWITCH) && fn.blkCondVal[bi] == val) return true;
+      if (term == TERM_RET && fn.blkRetVal[bi] == val) return true;
+      let a0s = fn.blkArg0Start[bi];
+      for (let i = 0; i < fn.blkArg0Count[bi]; i += 1) {
+        if (fn.argPool[a0s + i] == val) return true;
+      }
+      let a1s = fn.blkArg1Start[bi];
+      for (let i = 0; i < fn.blkArg1Count[bi]; i += 1) {
+        if (fn.argPool[a1s + i] == val) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function valUseCountInBlk(fn: MirFunc, blk: i32, val: i32): i32 {
+  let cnt = 0;
+  unsafe {
+    let ii = fn.blkFirstInst[blk];
+    while (ii >= 0) {
+      let ac = fn.instArgCount[ii] as i32;
+      let as0 = fn.instArgStart[ii];
+      for (let ai = 0; ai < ac; ai += 1) {
+        if (fn.argPool[as0 + ai] == val) cnt += 1;
+      }
+      ii = fn.instNext[ii];
+    }
+    let term = fn.blkTermOp[blk];
+    if ((term == TERM_BR || term == TERM_SWITCH) && fn.blkCondVal[blk] == val) cnt += 1;
+    if (term == TERM_RET && fn.blkRetVal[blk] == val) cnt += 1;
+    let a0s = fn.blkArg0Start[blk];
+    for (let i = 0; i < fn.blkArg0Count[blk]; i += 1) {
+      if (fn.argPool[a0s + i] == val) cnt += 1;
+    }
+    let a1s = fn.blkArg1Start[blk];
+    for (let i = 0; i < fn.blkArg1Count[blk]; i += 1) {
+      if (fn.argPool[a1s + i] == val) cnt += 1;
+    }
+  }
+  return cnt;
+}
+
+function isUnrollAllowedOp(op: i32, flags: i32): bool {
+  if (op == MIR_OP_NOP) return true;
+  if (op == MIR_OP_LOAD) return !instIsVolatile(flags);
+  if (op == MIR_OP_INDEX_ADDR) return true;
+  if (op == MIR_OP_CONST_INT) return true;
+  if (op == MIR_OP_ADD || op == MIR_OP_SUB || op == MIR_OP_MUL ||
+      op == MIR_OP_AND || op == MIR_OP_OR || op == MIR_OP_XOR ||
+      op == MIR_OP_SHL || op == MIR_OP_LSHR || op == MIR_OP_ASHR) {
+    return instOvfMode(flags) != OVF_TRAP;
+  }
+  return false;
+}
+
+// 4x scalar unrolling for tight single-block inner counted loops with unit counter step,
+// invariant-stride pointer/index IVs, and at most one wrapping integer-add reduction
+// accumulator (split into dual accumulators to break the loop-carried add dependency chain).
+@alloc(ManualScratch)
+export function mirRunUnroll(mod: MirModule, fn: MirFunc): i32 {
+  if (fn.blkCount <= 2 || fn.valCount <= 0 || fn.cc == CC_KERNEL) return 0;
+  let unrolled = 0;
+  let maxUnrolls = 4;
+
+  for (let pass = 0; pass < maxUnrolls; pass += 1) {
+    if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
+    let didOne = false;
+    let scUnr = scratchMark();
+    unsafe {
+      let maxParams = 8;
+      let maxBody = 16;
+      let origParam = scratchAlloc((maxParams as usize) * 4) as i32*;
+      let initVal = scratchAlloc((maxParams as usize) * 4) as i32*;
+      let nextVal = scratchAlloc((maxParams as usize) * 4) as i32*;
+      let paramKind = scratchAlloc(maxParams as usize) as u8*; // 1=counter, 2=ptrIV, 3=acc
+      let ptrStep = scratchAlloc((maxParams as usize) * 4) as i32*;
+      let ptrElemSz = scratchAlloc((maxParams as usize) * 4) as i32*;
+      let ptrTy = scratchAlloc((maxParams as usize) * 4) as i32*;
+      let ptrNextInst = scratchAlloc((maxParams as usize) * 4) as i32*;
+      let isConstStep = scratchAlloc(maxParams as usize) as u8*;
+      let constStep = scratchAlloc((maxParams as usize) * 8) as i64*;
+      let bodyInsts = scratchAlloc((maxBody as usize) * 4) as i32*;
+      let uParam = scratchAlloc((maxParams as usize) * 4) as i32*;
+      let curPtr = scratchAlloc((maxParams as usize) * 4) as i32*;
+      let nextPtr = scratchAlloc((maxParams as usize) * 4) as i32*;
+
+      for (let hi = 0; hi < fn.rpoCount && !didOne; hi += 1) {
+        let h = fn.rpo[hi];
+        let depth = fn.blkLoopDepth[h];
+        if (depth <= 0) continue;
+        let pc = fn.blkPredCount[h];
+        if (pc != 2) continue;
+        let pCount = fn.blkParamCount[h];
+        if (pCount < 2 || pCount > maxParams) continue;
+
+        let ps = fn.blkPredStart[h];
+        let pre = -1;
+        let latch = -1;
+        for (let pi = 0; pi < pc; pi += 1) {
+          let p = fn.preds[ps + pi];
+          if (mirDominates(fn, h, p)) latch = p;
+          else pre = p;
+        }
+        if (pre < 0 || latch < 0 || pre == latch || pre == h) continue;
+        let regId = fn.blkRegionId[h];
+        if (fn.blkRegionId[pre] != regId || fn.blkRegionId[latch] != regId) continue;
+        if (fn.blkTermOp[pre] != TERM_JMP || fn.blkSucc0[pre] != h || fn.blkArg0Count[pre] != pCount) continue;
+        if (fn.blkTermOp[latch] != TERM_JMP || fn.blkSucc0[latch] != h || fn.blkArg0Count[latch] != pCount) continue;
+        if (fn.blkTermOp[h] != TERM_BR || fn.blkArg0Count[h] != 0 || fn.blkArg1Count[h] != 0) continue;
+
+        let body = fn.blkSucc0[h];
+        let exitBlk = fn.blkSucc1[h];
+        if (body == h || body == pre || body == exitBlk) continue;
+        if (exitBlk == h || exitBlk == body || exitBlk == latch || exitBlk == pre) continue;
+        if (fn.blkPredCount[body] != 1 || fn.blkRegionId[body] != regId) continue;
+        if (fn.blkLoopDepth[body] != depth || fn.blkLoopDepth[exitBlk] >= depth) continue;
+
+        if (body != latch) {
+          if (fn.blkTermOp[body] != TERM_JMP || fn.blkSucc0[body] != latch || fn.blkArg0Count[body] != 0) continue;
+          if (fn.blkFirstInst[latch] >= 0 || fn.blkPredCount[latch] != 1) continue;
+          if (fn.blkLoopDepth[latch] != depth) continue;
+        }
+
+        // Header must contain exactly one instruction: `icmp slt/ult (ivParam, bound)`.
+        let cmpInst = fn.blkFirstInst[h];
+        if (cmpInst < 0 || fn.instNext[cmpInst] >= 0) continue;
+        if ((fn.instOp[cmpInst] as i32) != MIR_OP_ICMP) continue;
+        let cmpCc = fn.instExtra[cmpInst];
+        if (cmpCc != MIR_CC_SLT && cmpCc != MIR_CC_ULT) continue;
+        let cmpDst = fn.instDstVal[cmpInst];
+        if (cmpDst != fn.blkCondVal[h]) continue;
+        if (valUsedOutside3(fn, h, body, latch, cmpDst) ||
+            valUseCountInBlk(fn, h, cmpDst) != 1 ||
+            valUseCountInBlk(fn, body, cmpDst) != 0 ||
+            valUseCountInBlk(fn, latch, cmpDst) != 0) continue;
+
+        let ivParam = fn.argPool[fn.instArgStart[cmpInst]];
+        let bound = fn.argPool[fn.instArgStart[cmpInst] + 1];
+        if (ivParam < 0 || ivParam >= fn.valCount || bound < 0 || bound >= fn.valCount) continue;
+        let ivTy = fn.valTy[ivParam];
+        if (!isInt32Or64(mod, ivTy) || fn.valTy[bound] != ivTy) continue;
+        if (fn.valDefBlock[bound] < 0 || !mirDominates(fn, fn.valDefBlock[bound], pre)) continue;
+
+        // Gather body instructions and check allowlist.
+        let bCnt = 0;
+        let okBody = true;
+        let bi = fn.blkFirstInst[body];
+        while (bi >= 0) {
+          if (bCnt >= maxBody) { okBody = false; break; }
+          let op = fn.instOp[bi] as i32;
+          let fl = fn.instFlags[bi] as i32;
+          if (!isUnrollAllowedOp(op, fl)) { okBody = false; break; }
+          if (op == MIR_OP_INDEX_ADDR && ((fn.instArgCount[bi] as i32) != 2 || fn.instExtra[bi] <= 0)) {
+            okBody = false; break;
+          }
+          if ((fn.instArgCount[bi] as i32) > 2) {
+            okBody = false; break;
+          }
+          bodyInsts[bCnt] = bi;
+          bCnt += 1;
+          bi = fn.instNext[bi];
+        }
+        if (!okBody || bCnt == 0) continue;
+
+        let hpStart = fn.blkParamStart[h];
+        let prStart = fn.blkArg0Start[pre];
+        let ltStart = fn.blkArg0Start[latch];
+        let ivIdx = -1;
+        let ivNextInst = -1;
+        let accIdx = -1;
+        let accTerm = -1;
+        let accAddInst = -1;
+        let accTy = -1;
+        let okParams = true;
+
+        for (let pi = 0; pi < pCount; pi += 1) {
+          let pv = fn.argPool[hpStart + pi];
+          let iv0 = fn.argPool[prStart + pi];
+          let nv = fn.argPool[ltStart + pi];
+          origParam[pi] = pv;
+          initVal[pi] = iv0;
+          nextVal[pi] = nv;
+          paramKind[pi] = 0u8;
+          ptrStep[pi] = -1;
+          ptrElemSz[pi] = 0;
+          ptrTy[pi] = -1;
+          ptrNextInst[pi] = -1;
+          isConstStep[pi] = 0u8;
+          constStep[pi] = 0 as i64;
+
+          if (pv < 0 || pv >= fn.valCount || iv0 < 0 || iv0 >= fn.valCount || nv < 0 || nv >= fn.valCount) {
+            okParams = false; break;
+          }
+          if (fn.valDefBlock[iv0] < 0 || !mirDominates(fn, fn.valDefBlock[iv0], pre)) {
+            okParams = false; break;
+          }
+          let ndi = fn.valDefInst[nv];
+          if (ndi < 0 || fn.instBlockId[ndi] != body) {
+            okParams = false; break;
+          }
+          let nop = fn.instOp[ndi] as i32;
+          let nfl = fn.instFlags[ndi] as i32;
+
+          if (pv == ivParam) {
+            // Primary unit-step counter IV.
+            if (nop != MIR_OP_ADD || instOvfMode(nfl) == OVF_TRAP || (fn.instArgCount[ndi] as i32) != 2) {
+              okParams = false; break;
+            }
+            let a0 = fn.argPool[fn.instArgStart[ndi]];
+            let a1 = fn.argPool[fn.instArgStart[ndi] + 1];
+            let stepV = -1;
+            if (a0 == pv) stepV = a1;
+            else if (a1 == pv) stepV = a0;
+            if (stepV < 0 || stepV >= fn.valCount) { okParams = false; break; }
+            let sdi = fn.valDefInst[stepV];
+            if (sdi < 0 || (fn.instOp[sdi] as i32) != MIR_OP_CONST_INT || fn.instImm64[sdi] != (1 as i64)) {
+              okParams = false; break;
+            }
+            if (valUsedOutside3(fn, h, body, latch, pv)) { okParams = false; break; }
+            if (valUsedOutside3(fn, h, body, latch, nv)) { okParams = false; break; }
+            if (valUseCountInBlk(fn, body, nv) != (1 if body == latch else 0)) { okParams = false; break; }
+            paramKind[pi] = 1u8;
+            ivIdx = pi;
+            ivNextInst = ndi;
+          } else if (nop == MIR_OP_INDEX_ADDR) {
+            // Affine pointer/index IV stepped by a loop-invariant value.
+            if ((fn.instArgCount[ndi] as i32) != 2 || fn.instExtra[ndi] <= 0) {
+              okParams = false; break;
+            }
+            let base = fn.argPool[fn.instArgStart[ndi]];
+            let stepV = fn.argPool[fn.instArgStart[ndi] + 1];
+            if (base != pv || stepV < 0 || stepV >= fn.valCount) { okParams = false; break; }
+            if (fn.valDefBlock[stepV] < 0 || !mirDominates(fn, fn.valDefBlock[stepV], pre)) {
+              okParams = false; break;
+            }
+            if (valUsedOutside3(fn, h, body, latch, pv)) { okParams = false; break; }
+            if (valUseCountInBlk(fn, h, pv) != 0) { okParams = false; break; }
+            if (valUsedOutside3(fn, h, body, latch, nv)) { okParams = false; break; }
+            if (valUseCountInBlk(fn, body, nv) != (1 if body == latch else 0)) { okParams = false; break; }
+            if (valUseCountInBlk(fn, latch, nv) != 1) { okParams = false; break; }
+            let sdi = fn.valDefInst[stepV];
+            if (sdi >= 0 && (fn.instOp[sdi] as i32) == MIR_OP_CONST_INT) {
+              let sv64 = fn.instImm64[sdi];
+              if (sv64 >= (-268435456 as i64) && sv64 <= (268435455 as i64)) {
+                isConstStep[pi] = 1u8;
+                constStep[pi] = sv64;
+              }
+            }
+            paramKind[pi] = 2u8;
+            ptrStep[pi] = stepV;
+            ptrElemSz[pi] = fn.instExtra[ndi];
+            ptrTy[pi] = fn.instTy[ndi];
+            ptrNextInst[pi] = ndi;
+          } else if (nop == MIR_OP_ADD && accIdx < 0 && instOvfMode(nfl) != OVF_TRAP &&
+                     isInt32Or64(mod, fn.valTy[pv]) && (fn.instArgCount[ndi] as i32) == 2) {
+            // Single scalar wrapping-add reduction accumulator.
+            let a0 = fn.argPool[fn.instArgStart[ndi]];
+            let a1 = fn.argPool[fn.instArgStart[ndi] + 1];
+            let tv = -1;
+            if (a0 == pv && a1 != pv) tv = a1;
+            else if (a1 == pv && a0 != pv) tv = a0;
+            if (tv < 0 || tv >= fn.valCount) { okParams = false; break; }
+            // Ensure accumulator param is only read by `accAddInst` inside the loop.
+            if (valUseCountInBlk(fn, h, pv) != 0 ||
+                valUseCountInBlk(fn, body, pv) != 1 ||
+                (latch != body && valUseCountInBlk(fn, latch, pv) != 0)) {
+              okParams = false; break;
+            }
+            if (valUsedOutside3(fn, h, body, latch, nv)) { okParams = false; break; }
+            if (valUseCountInBlk(fn, body, nv) != (1 if body == latch else 0)) { okParams = false; break; }
+            if (valUseCountInBlk(fn, latch, nv) != 1) { okParams = false; break; }
+            paramKind[pi] = 3u8;
+            accIdx = pi;
+            accTerm = tv;
+            accAddInst = ndi;
+            accTy = fn.valTy[pv];
+          } else {
+            okParams = false; break;
+          }
+        }
+        if (!okParams || ivIdx < 0) continue;
+
+        // Verify no non-next instruction defined in `body` escapes the loop.
+        let escapeOk = true;
+        for (let k = 0; k < bCnt && escapeOk; k += 1) {
+          let dst = fn.instDstVal[bodyInsts[k]];
+          if (dst < 0) continue;
+          if (valUsedOutside3(fn, h, body, latch, dst)) escapeOk = false;
+        }
+        if (!escapeOk) continue;
+
+        let ivUsedInBody = valUseCountInBlk(fn, body, origParam[ivIdx]) > 1;
+        let origValCount = fn.valCount;
+        let valMap = mirInitValMap(origValCount + 4);
+        let bld = new MirBuilder(mod, fn);
+
+        // Create blocks in the same region as `h`.
+        let guardBlk = bld.addBlock(regId);
+        let guard2Blk = bld.addBlock(regId);
+        let preUnr = bld.addBlock(regId);
+        let ubody = bld.addBlock(regId);
+        let uExit = bld.addBlock(regId);
+
+        // Rewrite `pre` -> `guardBlk()`.
+        bld.setTermJmp(pre, guardBlk, fn.argCount, 0);
+
+        // `guardBlk`: if init_iv < bound goto guard2Blk else goto h(initVal...)
+        bld.positionAtBlock(guardBlk);
+        let ltCond = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, cmpCc, 0 as i64, 0, initVal[ivIdx], bound);
+        let g1FStart = fn.argCount;
+        for (let pi = 0; pi < pCount; pi += 1) fn.pushArg(initVal[pi]);
+        bld.setTermBr(guardBlk, ltCond, guard2Blk, g1FStart, 0, h, g1FStart, pCount);
+
+        // `guard2Blk`: trip = bound - init_iv; has4 = uge(trip, 4); br has4, preUnr, h(initVal...)
+        bld.positionAtBlock(guard2Blk);
+        let c4 = bld.appendInst0(MIR_OP_CONST_INT, ivTy, 0, 0, 4 as i64, 0);
+        let trip = bld.appendInst2(MIR_OP_SUB, ivTy, 0, 0, 0 as i64, 0, bound, initVal[ivIdx]);
+        let has4 = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_UGE, 0 as i64, 0, trip, c4);
+        let g2FStart = fn.argCount;
+        for (let pi = 0; pi < pCount; pi += 1) fn.pushArg(initVal[pi]);
+        bld.setTermBr(guard2Blk, has4, preUnr, g2FStart, 0, h, g2FStart, pCount);
+
+        // `preUnr`: lim = init_iv + (trip & -4); jmp ubody(initVal..., [0])
+        // Bottom-tested loop: `has4` guarantees `trip >= 4`, so `ubody` executes at least once.
+        bld.positionAtBlock(preUnr);
+        let cm4 = bld.appendInst0(MIR_OP_CONST_INT, ivTy, 0, 0, (-4 as i64), 0);
+        let aligned = bld.appendInst2(MIR_OP_AND, ivTy, 0, 0, 0 as i64, 0, trip, cm4);
+        let lim = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, initVal[ivIdx], aligned);
+        let c0Acc = bld.appendInst0(MIR_OP_CONST_INT, accTy, 0, 0, 0 as i64, 0) if (accIdx >= 0) else -1;
+        let ubInStart = fn.argCount;
+        for (let pi = 0; pi < pCount; pi += 1) fn.pushArg(initVal[pi]);
+        if (accIdx >= 0) fn.pushArg(c0Acc);
+        let ubParamCnt = pCount + (1 if accIdx >= 0 else 0);
+        bld.setTermJmp(preUnr, ubody, ubInStart, ubParamCnt);
+
+        // `ubody`: params uParam[0..pCount-1], [uAcc1]
+        for (let pi = 0; pi < pCount; pi += 1) {
+          uParam[pi] = bld.addBlockParam(ubody, fn.valTy[origParam[pi]]);
+        }
+        let uAcc1 = bld.addBlockParam(ubody, accTy) if (accIdx >= 0) else -1;
+        bld.positionAtBlock(ubody);
+        for (let pi = 0; pi < pCount; pi += 1) {
+          curPtr[pi] = uParam[pi];
+          nextPtr[pi] = uParam[pi];
+        }
+        let curA0 = uParam[accIdx] if (accIdx >= 0) else -1;
+        let curA1 = uAcc1;
+
+        for (let u = 0; u < 4; u += 1) {
+          for (let v = 0; v < origValCount; v += 1) valMap[v] = -1;
+          for (let pi = 0; pi < pCount; pi += 1) {
+            if (paramKind[pi] == 2u8) {
+              if (u > 0 && isConstStep[pi] != 0u8) {
+                let cOff = bld.appendInst0(MIR_OP_CONST_INT, ivTy, 0, 0, constStep[pi] * (u as i64), 0);
+                curPtr[pi] = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy[pi], 0, ptrElemSz[pi], 0 as i64, 0, uParam[pi], cOff);
+              }
+              valMap[origParam[pi]] = curPtr[pi];
+            }
+          }
+          if (u == 0) {
+            valMap[origParam[ivIdx]] = uParam[ivIdx];
+          } else if (ivUsedInBody) {
+            let cu = bld.appendInst0(MIR_OP_CONST_INT, ivTy, 0, 0, u as i64, 0);
+            valMap[origParam[ivIdx]] = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, uParam[ivIdx], cu);
+          }
+
+          for (let k = 0; k < bCnt; k += 1) {
+            let oi = bodyInsts[k];
+            let op = fn.instOp[oi] as i32;
+            if (op == MIR_OP_NOP || oi == ivNextInst || oi == accAddInst) continue;
+            let isPtrStep = false;
+            for (let pi = 0; pi < pCount; pi += 1) {
+              if (paramKind[pi] == 2u8 && oi == ptrNextInst[pi]) { isPtrStep = true; break; }
+            }
+            if (isPtrStep) continue;
+
+            let ty = fn.instTy[oi];
+            let fl = fn.instFlags[oi] as i32;
+            let ex = fn.instExtra[oi];
+            let im = fn.instImm64[oi];
+            let loc = fn.instLocId[oi];
+            let ac = fn.instArgCount[oi] as i32;
+            let as0 = fn.instArgStart[oi];
+            let dst = -1;
+            if (ac == 0) {
+              dst = bld.appendInst0(op, ty, fl, ex, im, loc);
+            } else if (ac == 1) {
+              let a0 = fn.argPool[as0];
+              if (a0 >= 0 && a0 < origValCount && valMap[a0] >= 0) a0 = valMap[a0];
+              dst = bld.appendInst1(op, ty, fl, ex, im, loc, a0);
+            } else {
+              let a0 = fn.argPool[as0];
+              let a1 = fn.argPool[as0 + 1];
+              if (a0 >= 0 && a0 < origValCount && valMap[a0] >= 0) a0 = valMap[a0];
+              if (a1 >= 0 && a1 < origValCount && valMap[a1] >= 0) a1 = valMap[a1];
+              dst = bld.appendInst2(op, ty, fl, ex, im, loc, a0, a1);
+            }
+            let od = fn.instDstVal[oi];
+            if (od >= 0 && od < origValCount && dst >= 0) valMap[od] = dst;
+          }
+
+          if (accIdx >= 0) {
+            let termU = accTerm;
+            if (termU >= 0 && termU < origValCount && valMap[termU] >= 0) termU = valMap[termU];
+            if ((u & 1) == 0) curA0 = bld.appendInst2(MIR_OP_ADD, accTy, 0, 0, 0 as i64, 0, curA0, termU);
+            else curA1 = bld.appendInst2(MIR_OP_ADD, accTy, 0, 0, 0 as i64, 0, curA1, termU);
+          }
+
+          // Advance non-const-stride pointer IVs right after their load so the old reg dies immediately.
+          for (let pi = 0; pi < pCount; pi += 1) {
+            if (paramKind[pi] == 2u8 && isConstStep[pi] == 0u8) {
+              curPtr[pi] = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy[pi], 0, ptrElemSz[pi], 0 as i64, 0, curPtr[pi], ptrStep[pi]);
+            }
+          }
+        }
+
+        // Advance counter and const-stride pointer IVs for the next unrolled iteration.
+        let nextIv = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, uParam[ivIdx], c4);
+        for (let pi = 0; pi < pCount; pi += 1) {
+          if (paramKind[pi] == 2u8) {
+            if (isConstStep[pi] != 0u8) {
+              let cOff4 = bld.appendInst0(MIR_OP_CONST_INT, ivTy, 0, 0, constStep[pi] * (4 as i64), 0);
+              nextPtr[pi] = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy[pi], 0, ptrElemSz[pi], 0 as i64, 0, uParam[pi], cOff4);
+            } else {
+              nextPtr[pi] = curPtr[pi];
+            }
+          }
+        }
+
+        let uCond = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, cmpCc, 0 as i64, 0, nextIv, lim);
+        let backStart = fn.argCount;
+        for (let pi = 0; pi < pCount; pi += 1) {
+          if (paramKind[pi] == 1u8) fn.pushArg(nextIv);
+          else if (paramKind[pi] == 2u8) fn.pushArg(nextPtr[pi]);
+          else fn.pushArg(curA0);
+        }
+        if (accIdx >= 0) fn.pushArg(curA1);
+        bld.setTermBr(ubody, uCond, ubody, backStart, ubParamCnt, uExit, fn.argCount, 0);
+
+        // `uExit`: uniquely dominated by `ubody`; merge dual accumulators and jump to scalar `h`.
+        bld.positionAtBlock(uExit);
+        let merged = bld.appendInst2(MIR_OP_ADD, accTy, 0, 0, 0 as i64, 0, curA0, curA1) if (accIdx >= 0) else -1;
+        let exStart = fn.argCount;
+        for (let pi = 0; pi < pCount; pi += 1) {
+          if (paramKind[pi] == 1u8) fn.pushArg(nextIv);
+          else if (paramKind[pi] == 2u8) fn.pushArg(nextPtr[pi]);
+          else fn.pushArg(merged);
+        }
+        bld.setTermJmp(uExit, h, exStart, pCount);
+
+        fn.cfgDirty = 1;
+        unrolled += 1;
+        didOne = true;
+      }
+    }
+    scratchReset(scUnr);
+    if (!didOne) break;
+  }
+  if (unrolled > 0) mirAnalyzeFunc(fn);
+  return unrolled;
 }

@@ -4,6 +4,7 @@
 // Starts from exported functions (`export`, `main`, `_start`) and global initializers, then transitively marks
 // functions referenced by `Ident` (exact name) or `Member` (hoisted method suffix `_<name>`). Runs before
 // checking (so wasm function indices are assigned densely with zero remapping).
+import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "../ir/ast";
@@ -30,11 +31,62 @@ function isRootFn(d: AstNode): bool {
   return false;
 }
 
+function dceNextPow2(n: i32, minCap: i32): i32 {
+  let cap = minCap;
+  while (cap < n) {
+    cap = cap * 2;
+  }
+  return cap;
+}
+
+function fnv1a32Dce(ptr: usize, len: i32): u32 {
+  unsafe { let b = ptr as u8*;
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  while (i < len) {
+    h = (h ^ (b[i] as u32)) * (16777619 as u32);
+    i += 1;
+  }
+  return h; }
+}
+
+function fnv1a32DceJoined(p1: usize, l1: i32, p2: usize, l2: i32): u32 {
+  unsafe { let b1 = p1 as u8*;
+  let b2 = p2 as u8*;
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  while (i < l1) {
+    h = (h ^ (b1[i] as u32)) * (16777619 as u32);
+    i += 1;
+  }
+  h = (h ^ (95 as u32)) * (16777619 as u32);
+  let j = 0;
+  while (j < l2) {
+    h = (h ^ (b2[j] as u32)) * (16777619 as u32);
+    j += 1;
+  }
+  return h; }
+}
+
+function dceZeroBuckets(cap: i32): usize {
+  let mem = alloc((cap * 8) as usize);
+  unsafe { let arr = mem as usize*;
+  let i = 0;
+  while (i < cap) {
+    arr[i] = 0;
+    i += 1;
+  } }
+  return mem;
+}
+
 class DceTypeEntry {
   node: AstNode;
   used: bool;
   next: DceTypeEntry?;
   qNext: DceTypeEntry?;
+  hashNext: DceTypeEntry?;
+  ownedFnsHead: DceFnEntry?;
+  ownedFnsTail: DceFnEntry?;
 }
 
 class DceFnEntry {
@@ -43,11 +95,21 @@ class DceFnEntry {
   ownerType: DceTypeEntry?;
   next: DceFnEntry?;
   qNext: DceFnEntry?;
+  exactHashNext: DceFnEntry?;
+  ownerFnNext: DceFnEntry?;
+}
+
+class DceSuffixEntry {
+  entry: DceFnEntry;
+  ptr: usize;
+  len: i32;
+  hashNext: DceSuffixEntry?;
 }
 
 class DceMethodNameEntry {
   name: String;
-  next: DceMethodNameEntry?;
+  hash: u32;
+  hashNext: DceMethodNameEntry?;
 }
 
 class DcePass {
@@ -56,11 +118,22 @@ class DcePass {
   private typesTail: DceTypeEntry?;
   private typeQHead: DceTypeEntry?;
   private typeQTail: DceTypeEntry?;
+  private typeBuckets: usize;
+  private typeMask: i32;
   private fnsHead: DceFnEntry?;
   private fnsTail: DceFnEntry?;
   private qHead: DceFnEntry?;
   private qTail: DceFnEntry?;
-  private seenMethods: DceMethodNameEntry?;
+  private fnExactBuckets: usize;
+  private fnExactMask: i32;
+  private suffixBuckets: usize;
+  private suffixCap: i32;
+  private suffixMask: i32;
+  private suffixCount: i32;
+  private seenMethodBuckets: usize;
+  private seenMethodCap: i32;
+  private seenMethodMask: i32;
+  private seenMethodCount: i32;
   private seenAlloc: bool;
   private seenOpAdd: bool;
   private seenOpSub: bool;
@@ -73,11 +146,22 @@ class DcePass {
     this.typesTail = null;
     this.typeQHead = null;
     this.typeQTail = null;
+    this.typeBuckets = 0;
+    this.typeMask = 0;
     this.fnsHead = null;
     this.fnsTail = null;
     this.qHead = null;
     this.qTail = null;
-    this.seenMethods = null;
+    this.fnExactBuckets = 0;
+    this.fnExactMask = 0;
+    this.suffixBuckets = 0;
+    this.suffixCap = 0;
+    this.suffixMask = 0;
+    this.suffixCount = 0;
+    this.seenMethodBuckets = 0;
+    this.seenMethodCap = 0;
+    this.seenMethodMask = 0;
+    this.seenMethodCount = 0;
     this.seenAlloc = false;
     this.seenOpAdd = false;
     this.seenOpSub = false;
@@ -86,12 +170,167 @@ class DcePass {
   }
 
   private findType(name: String): DceTypeEntry? {
-    let t = this.typesHead;
+    let nLen = name.len as i32;
+    if (nLen <= 0 || this.typeBuckets == 0) return null;
+    let nPtr = name.data as usize;
+    let bucket = (fnv1a32Dce(nPtr, nLen) as i32) & this.typeMask;
+    unsafe { let slot = (this.typeBuckets as usize*)[bucket];
+    if (slot == 0) return null;
+    let t: DceTypeEntry? = slot as DceTypeEntry;
     while (t != null) {
-      if (t.node.hasName(name)) return t;
-      t = t.next;
-    }
+      let d = t.node;
+      if (d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) return t;
+      t = t.hashNext;
+    } }
     return null;
+  }
+
+  private insertTypeIndex(te: DceTypeEntry): void {
+    let d = te.node;
+    let nLen = d.nameLen;
+    if (nLen <= 0) return;
+    let nPtr = d.namePtr;
+    let bucket = (fnv1a32Dce(nPtr, nLen) as i32) & this.typeMask;
+    unsafe { let arr = this.typeBuckets as usize*;
+    let slot = arr[bucket];
+    if (slot != 0) {
+      let cur: DceTypeEntry? = slot as DceTypeEntry;
+      while (cur != null) {
+        let cd = cur.node;
+        if (cd.nameLen == nLen && bytesSliceEqual(cd.namePtr, nLen, nPtr, nLen)) {
+          return; // preserve first-match semantics
+        }
+        cur = cur.hashNext;
+      }
+      te.hashNext = slot as DceTypeEntry;
+    } else {
+      te.hashNext = null;
+    }
+    arr[bucket] = te as usize; }
+  }
+
+  private insertFnExactIndex(e: DceFnEntry): void {
+    let d = e.node;
+    let nLen = d.nameLen;
+    if (nLen <= 0) return;
+    let bucket = (fnv1a32Dce(d.namePtr, nLen) as i32) & this.fnExactMask;
+    unsafe { let arr = this.fnExactBuckets as usize*;
+    let slot = arr[bucket];
+    if (slot != 0) {
+      e.exactHashNext = slot as DceFnEntry;
+    } else {
+      e.exactHashNext = null;
+    }
+    arr[bucket] = e as usize; }
+  }
+
+  private rehashSuffixBuckets(newCap: i32): void {
+    let newMem = dceZeroBuckets(newCap);
+    let newMask = newCap - 1;
+    unsafe { let arr = newMem as usize*;
+    let oldCap = this.suffixCap;
+    let oldArr = this.suffixBuckets as usize*;
+    let bi = 0;
+    while (bi < oldCap) {
+      let slot = oldArr[bi];
+      if (slot != 0) {
+        let lk: DceSuffixEntry? = slot as DceSuffixEntry;
+        while (lk != null) {
+          let nxt = lk.hashNext;
+          let nb = (fnv1a32Dce(lk.ptr, lk.len) as i32) & newMask;
+          let dst = arr[nb];
+          if (dst != 0) lk.hashNext = dst as DceSuffixEntry;
+          else lk.hashNext = null;
+          arr[nb] = lk as usize;
+          lk = nxt;
+        }
+      }
+      bi += 1;
+    } }
+    this.suffixBuckets = newMem;
+    this.suffixCap = newCap;
+    this.suffixMask = newMask;
+  }
+
+  private addSuffixIndex(e: DceFnEntry, ptr: usize, len: i32): void {
+    if (len <= 0) return;
+    if (this.suffixCount * 4 >= this.suffixCap * 3) {
+      this.rehashSuffixBuckets(this.suffixCap * 2);
+    }
+    let lk = DceSuffixEntry { entry: e, ptr: ptr, len: len, hashNext: null };
+    let bucket = (fnv1a32Dce(ptr, len) as i32) & this.suffixMask;
+    unsafe { let arr = this.suffixBuckets as usize*;
+    let slot = arr[bucket];
+    if (slot != 0) lk.hashNext = slot as DceSuffixEntry;
+    arr[bucket] = lk as usize; }
+    this.suffixCount += 1;
+  }
+
+  private indexFnSuffixes(e: DceFnEntry): void {
+    let d = e.node;
+    let dPtr = d.namePtr;
+    let dLen = d.nameLen;
+    let owner = e.ownerType;
+    if (owner != null) {
+      let tLen = owner.node.nameLen;
+      unsafe { if (dLen > tLen + 1 && (dPtr as u8*)[tLen] == ('_' as u8) && bytesSliceEqual(dPtr, tLen, owner.node.namePtr, tLen)) {
+        if (owner.ownedFnsTail == null) {
+          owner.ownedFnsHead = e;
+          owner.ownedFnsTail = e;
+        } else {
+          let ot = owner.ownedFnsTail;
+          if (ot != null) ot.ownerFnNext = e;
+          owner.ownedFnsTail = e;
+        }
+        let rawPtr = dPtr + ((tLen + 1) as usize);
+        let rawLen = dLen - (tLen + 1);
+        this.addSuffixIndex(e, rawPtr, rawLen);
+        let rawBytes = rawPtr as u8*;
+        let ov = 1;
+        while (ov + 6 < rawLen) {
+          if (
+            rawBytes[ov] == ('_' as u8) &&
+            rawBytes[ov + 1] == ('_' as u8) &&
+            rawBytes[ov + 2] == ('o' as u8) &&
+            rawBytes[ov + 3] == ('v' as u8) &&
+            rawBytes[ov + 4] == ('_' as u8) &&
+            rawBytes[ov + 5] == ('_' as u8)
+          ) {
+            this.addSuffixIndex(e, rawPtr, ov);
+          }
+          ov += 1;
+        }
+      } }
+    } else if (dLen > 2) {
+      unsafe { let b = dPtr as u8*;
+      let i = 1;
+      while (i < dLen - 1) {
+        if (b[i] == ('_' as u8)) {
+          this.addSuffixIndex(e, dPtr + ((i + 1) as usize), dLen - i - 1);
+        }
+        i += 1;
+      }
+      let ov = 2;
+      while (ov + 6 < dLen) {
+        if (
+          b[ov] == ('_' as u8) &&
+          b[ov + 1] == ('_' as u8) &&
+          b[ov + 2] == ('o' as u8) &&
+          b[ov + 3] == ('v' as u8) &&
+          b[ov + 4] == ('_' as u8) &&
+          b[ov + 5] == ('_' as u8)
+        ) {
+          let j = 0;
+          while (j < ov - 1) {
+            if (b[j] == ('_' as u8)) {
+              this.addSuffixIndex(e, dPtr + ((j + 1) as usize), ov - j - 1);
+            }
+            j += 1;
+          }
+        }
+        ov += 1;
+      } }
+    }
   }
 
   private markTypeEntryUsed(t: DceTypeEntry): void {
@@ -114,13 +353,79 @@ class DcePass {
     if (t != null) this.markTypeEntryUsed(t);
   }
 
+  private rehashSeenMethods(newCap: i32): void {
+    let newMem = dceZeroBuckets(newCap);
+    let newMask = newCap - 1;
+    unsafe { let arr = newMem as usize*;
+    let oldCap = this.seenMethodCap;
+    let oldArr = this.seenMethodBuckets as usize*;
+    let bi = 0;
+    while (bi < oldCap) {
+      let slot = oldArr[bi];
+      if (slot != 0) {
+        let cur: DceMethodNameEntry? = slot as DceMethodNameEntry;
+        while (cur != null) {
+          let nxt = cur.hashNext;
+          let nb = (cur.hash as i32) & newMask;
+          let dst = arr[nb];
+          if (dst != 0) cur.hashNext = dst as DceMethodNameEntry;
+          else cur.hashNext = null;
+          arr[nb] = cur as usize;
+          cur = nxt;
+        }
+      }
+      bi += 1;
+    } }
+    this.seenMethodBuckets = newMem;
+    this.seenMethodCap = newCap;
+    this.seenMethodMask = newMask;
+  }
+
   private hasSeenMethod(name: String): bool {
-    let cur = this.seenMethods;
+    if (this.seenMethodBuckets == 0) return false;
+    let nLen = name.len as i32;
+    let nPtr = name.data as usize;
+    let h = fnv1a32Dce(nPtr, nLen);
+    let bucket = (h as i32) & this.seenMethodMask;
+    unsafe { let slot = (this.seenMethodBuckets as usize*)[bucket];
+    if (slot == 0) return false;
+    let cur: DceMethodNameEntry? = slot as DceMethodNameEntry;
     while (cur != null) {
-      if (cur.name.equals(name)) return true;
-      cur = cur.next;
-    }
+      if (cur.hash == h && cur.name.len as i32 == nLen && bytesSliceEqual(cur.name.data as usize, nLen, nPtr, nLen)) {
+        return true;
+      }
+      cur = cur.hashNext;
+    } }
     return false;
+  }
+
+  private addSeenMethod(name: String): bool {
+    let nLen = name.len as i32;
+    let nPtr = name.data as usize;
+    let h = fnv1a32Dce(nPtr, nLen);
+    let bucket = (h as i32) & this.seenMethodMask;
+    unsafe { let arr = this.seenMethodBuckets as usize*;
+    let slot = arr[bucket];
+    if (slot != 0) {
+      let cur: DceMethodNameEntry? = slot as DceMethodNameEntry;
+      while (cur != null) {
+        if (cur.hash == h && cur.name.len as i32 == nLen && bytesSliceEqual(cur.name.data as usize, nLen, nPtr, nLen)) {
+          return false;
+        }
+        cur = cur.hashNext;
+      }
+    }
+    if (this.seenMethodCount * 4 >= this.seenMethodCap * 3) {
+      this.rehashSeenMethods(this.seenMethodCap * 2);
+      arr = this.seenMethodBuckets as usize*;
+      bucket = (h as i32) & this.seenMethodMask;
+      slot = arr[bucket];
+    }
+    let entry = DceMethodNameEntry { name: name, hash: h, hashNext: null };
+    if (slot != 0) entry.hashNext = slot as DceMethodNameEntry;
+    arr[bucket] = entry as usize;
+    this.seenMethodCount += 1;
+    return true; }
   }
 
   private markFn(e: DceFnEntry): void {
@@ -144,73 +449,46 @@ class DcePass {
   }
 
   private markByExactName(name: String): void {
-    let e = this.fnsHead;
+    let nLen = name.len as i32;
+    if (nLen <= 0 || this.fnExactBuckets == 0) return;
+    let nPtr = name.data as usize;
+    let bucket = (fnv1a32Dce(nPtr, nLen) as i32) & this.fnExactMask;
+    unsafe { let slot = (this.fnExactBuckets as usize*)[bucket];
+    if (slot == 0) return;
+    let e: DceFnEntry? = slot as DceFnEntry;
     while (e != null) {
       if (!e.used) {
-        if (e.node.hasName(name)) {
+        let d = e.node;
+        if (d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) {
           this.markFn(e);
         }
       }
-      e = e.next;
-    }
+      e = e.exactHashNext;
+    } }
   }
 
   // Type-aware match for hoisted methods `<Type>_<member>` (only when `<Type>` is used) and
   // conservative match for unowned/impl methods (`extLen == 0`, `<Trait>__<Type>__<member>`).
   private markByMethodSuffix(name: String): void {
-    if (this.hasSeenMethod(name)) return;
-    this.seenMethods = DceMethodNameEntry { name: name, next: this.seenMethods };
-
     let nameLen = name.len as i32;
-    let e = this.fnsHead;
-    while (e != null) {
-      if (!e.used) {
-        let d = e.node;
+    if (nameLen <= 0 || !this.addSeenMethod(name)) return;
+    if (this.suffixBuckets == 0) return;
+
+    let namePtr = name.data as usize;
+    let bucket = (fnv1a32Dce(namePtr, nameLen) as i32) & this.suffixMask;
+    unsafe { let slot = (this.suffixBuckets as usize*)[bucket];
+    if (slot == 0) return;
+    let lk: DceSuffixEntry? = slot as DceSuffixEntry;
+    while (lk != null) {
+      let e = lk.entry;
+      if (!e.used && lk.len == nameLen && bytesSliceEqual(lk.ptr, nameLen, namePtr, nameLen)) {
         let owner = e.ownerType;
-        if (owner != null) {
-          if (owner.used) {
-            let tLen = owner.node.nameLen;
-            unsafe { if (
-              d.nameLen == tLen + 1 + nameLen &&
-              (d.namePtr as u8*)[tLen] == ('_' as u8) &&
-              d.nameView().startsWith(owner.node.nameView()) &&
-              d.nameView().endsWith(name)
-            ) {
-              this.markFn(e);
-            } else if (
-              d.nameLen > tLen + 1 + nameLen + 6 &&
-              (d.namePtr as u8*)[tLen] == ('_' as u8) &&
-              bytesSliceEqual(d.namePtr, tLen, owner.node.namePtr, tLen) &&
-              bytesSliceEqual(d.namePtr + ((tLen + 1) as usize), nameLen, name.data as usize, nameLen) &&
-              bytesSliceEqual(d.namePtr + ((tLen + 1 + nameLen) as usize), 6, "__ov__" as usize, 6)
-            ) {
-              // Keep overloaded operator methods (`<Owner>_<op>__ov__<Rhs>`) alive.
-              this.markFn(e);
-            } }
-          }
-        } else if (d.nameLen > nameLen + 1) {
-          let sepPos = d.nameLen - nameLen - 1;
-          unsafe { if ((d.namePtr as u8*)[sepPos] == ('_' as u8) && d.nameView().endsWith(name)) {
-            this.markFn(e);
-          } else {
-            let ovNeed = nameLen + 7; // `_<name>__ov__`
-            let i = 0;
-            while (i + ovNeed < d.nameLen) {
-              if (
-                (d.namePtr as u8*)[i] == ('_' as u8) &&
-                bytesSliceEqual(d.namePtr + ((i + 1) as usize), nameLen, name.data as usize, nameLen) &&
-                bytesSliceEqual(d.namePtr + ((i + 1 + nameLen) as usize), 6, "__ov__" as usize, 6)
-              ) {
-                this.markFn(e);
-                break;
-              }
-              i += 1;
-            }
-          } }
+        if (owner == null || owner.used) {
+          this.markFn(e);
         }
       }
-      e = e.next;
-    }
+      lk = lk.hashNext;
+    } }
   }
 
   private markByOpKind(opKind: i32): void {
@@ -261,23 +539,28 @@ class DcePass {
       if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.nameLen <= 0) break;
       let anc = this.findType(baseTy.nameView());
       if (anc == null || anc == curType) break;
-      let ancName = anc.node.nameView();
+      let ancPtr = anc.node.namePtr;
       let ancLen = anc.node.nameLen;
+      let mPtr = mName.data as usize;
       let needLen = ancLen + 1 + mLen;
-      let f = this.fnsHead;
-      while (f != null) {
-        let fd = f.node;
-        unsafe { if (
-          fd.nameLen == needLen &&
-          (fd.namePtr as u8*)[ancLen] == ('_' as u8) &&
-          fd.nameView().startsWith(ancName) &&
-          fd.nameView().endsWith(mName)
-        ) {
-          this.markFn(f);
-          return;
-        } }
-        f = f.next;
-      }
+      let bucket = (fnv1a32DceJoined(ancPtr, ancLen, mPtr, mLen) as i32) & this.fnExactMask;
+      unsafe { let slot = (this.fnExactBuckets as usize*)[bucket];
+      if (slot != 0) {
+        let f: DceFnEntry? = slot as DceFnEntry;
+        while (f != null) {
+          let fd = f.node;
+          if (
+            fd.nameLen == needLen &&
+            (fd.namePtr as u8*)[ancLen] == ('_' as u8) &&
+            bytesSliceEqual(fd.namePtr, ancLen, ancPtr, ancLen) &&
+            bytesSliceEqual(fd.namePtr + ((ancLen + 1) as usize), mLen, mPtr, mLen)
+          ) {
+            this.markFn(f);
+            return;
+          }
+          f = f.exactHashNext;
+        }
+      } }
       curType = anc;
       steps += 1;
     }
@@ -323,20 +606,17 @@ class DcePass {
       default: {}
     }
 
-    let tName = td.nameView();
     let tLen = td.nameLen;
-    let e = this.fnsHead;
+    let e = t.ownedFnsHead;
     while (e != null) {
-      if (!e.used && e.ownerType == t) {
+      if (!e.used) {
         let d = e.node;
-        unsafe { if (d.nameLen > tLen + 1 && (d.namePtr as u8*)[tLen] == ('_' as u8) && d.nameView().startsWith(tName)) {
-          let suffix = d.nameView().slice(tLen + 1, d.nameLen);
-          if (this.hasSeenMethod(suffix)) {
-            this.markFn(e);
-          }
-        } }
+        let suffix = d.nameView().slice(tLen + 1, d.nameLen);
+        if (this.hasSeenMethod(suffix)) {
+          this.markFn(e);
+        }
       }
-      e = e.next;
+      e = e.ownerFnNext;
     }
   }
 
@@ -446,24 +726,36 @@ class DcePass {
     this.fnsTail = null;
     this.qHead = null;
     this.qTail = null;
-    this.seenMethods = null;
     this.seenAlloc = false;
     this.seenOpAdd = false;
     this.seenOpSub = false;
     this.seenOpMul = false;
     this.seenOpDiv = false;
 
-    // Pass 1a: Register concrete types (`Struct`, `Class`, `Entity`, `Metaclass`, `Newtype`).
+    // Pass 1a: Count types and functions for exact power-of-2 bucket sizing, and register concrete types.
+    let typeCount = 0;
+    let fnCount = 0;
     let cur = prog.firstChild;
     while (cur != null) {
       let d = cur;
       let dk = d.kind;
-      if (
+      if (dk == NodeKind.Fn) {
+        fnCount += 1;
+      } else if (
         d.nameLen > 0 &&
         (dk == NodeKind.Struct || dk == NodeKind.Class || dk == NodeKind.Entity || dk == NodeKind.Metaclass || dk == NodeKind.Newtype)
       ) {
         if (dk == NodeKind.Entity || dk == NodeKind.Metaclass || dk == NodeKind.Newtype || d.left == null) {
-          let te = DceTypeEntry { node: d, used: false, next: null, qNext: null };
+          typeCount += 1;
+          let te = DceTypeEntry {
+            node: d,
+            used: false,
+            next: null,
+            qNext: null,
+            hashNext: null,
+            ownedFnsHead: null,
+            ownedFnsTail: null,
+          };
           let tt = this.typesTail;
           if (tt == null) {
             this.typesHead = te;
@@ -476,8 +768,32 @@ class DcePass {
       }
       cur = d.next;
     }
+    if (fnCount == 0) return;
 
-    // Pass 1b: Register all top-level functions and seed root entrypoints.
+    let typeCap = dceNextPow2(typeCount * 2, 16);
+    this.typeBuckets = dceZeroBuckets(typeCap);
+    this.typeMask = typeCap - 1;
+    let teCur = this.typesHead;
+    while (teCur != null) {
+      this.insertTypeIndex(teCur);
+      teCur = teCur.next;
+    }
+
+    let fnExactCap = dceNextPow2(fnCount * 2, 16);
+    this.fnExactBuckets = dceZeroBuckets(fnExactCap);
+    this.fnExactMask = fnExactCap - 1;
+
+    this.suffixCap = dceNextPow2(fnCount * 4, 32);
+    this.suffixBuckets = dceZeroBuckets(this.suffixCap);
+    this.suffixMask = this.suffixCap - 1;
+    this.suffixCount = 0;
+
+    this.seenMethodCap = 256;
+    this.seenMethodBuckets = dceZeroBuckets(this.seenMethodCap);
+    this.seenMethodMask = this.seenMethodCap - 1;
+    this.seenMethodCount = 0;
+
+    // Pass 1b: Register all top-level functions, index exact/suffix tables, and seed root entrypoints.
     cur = prog.firstChild;
     while (cur != null) {
       let d = cur;
@@ -486,7 +802,15 @@ class DcePass {
         if (!d.isDeclare() && d.extLen > 0) {
           ownerTy = this.findType(d.extView());
         }
-        let e = DceFnEntry { node: d, used: false, ownerType: ownerTy, next: null, qNext: null };
+        let e = DceFnEntry {
+          node: d,
+          used: false,
+          ownerType: ownerTy,
+          next: null,
+          qNext: null,
+          exactHashNext: null,
+          ownerFnNext: null,
+        };
         let ft = this.fnsTail;
         if (ft == null) {
           this.fnsHead = e;
@@ -495,6 +819,8 @@ class DcePass {
           ft.next = e;
           this.fnsTail = e;
         }
+        this.insertFnExactIndex(e);
+        this.indexFnSuffixes(e);
         if (isRootFn(d)) this.markFn(e);
       }
       cur = d.next;

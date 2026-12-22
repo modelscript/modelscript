@@ -11,6 +11,8 @@
 // so ownership transfers cleanly while error/early exits run the destructor.
 // Callees never destroy borrowed parameters; escaping locals (`LET_FLAG_ESCAPES` without Heap/RC ownership)
 // skip scope-exit destruction to prevent use-after-free.
+import { alloc } from "@modelscript/std/mem/arena";
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { TK_ANDAND, TK_EQ, TK_NEQ } from "../parse/tokens";
@@ -35,12 +37,66 @@ import {
 } from "../ir/ast";
 import { getRcReuse } from "./alloc-config";
 import { inferExprTypeNodeRef } from "./monomorph";
-import { findTypeCleanupFn, isClosesMethodOnType } from "./resources";
+import { isClosesMethodOnType } from "./resources";
+
+function raiiNextPow2(n: i32, minCap: i32): i32 {
+  let cap = minCap;
+  while (cap < n) {
+    cap = cap * 2;
+  }
+  return cap;
+}
+
+function fnv1a32Raii(ptr: usize, len: i32): u32 {
+  unsafe { let b = ptr as u8*;
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  while (i < len) {
+    h = (h ^ (b[i] as u32)) * (16777619 as u32);
+    i += 1;
+  }
+  return h; }
+}
+
+function raiiZeroBuckets(cap: i32): usize {
+  let mem = alloc((cap * 8) as usize);
+  unsafe { let arr = mem as usize*;
+  let i = 0;
+  while (i < cap) {
+    arr[i] = 0;
+    i += 1;
+  } }
+  return mem;
+}
+
+function raiiIsDefaultClosesAnn(ann: AstNode): bool {
+  let defSv = String.fromCString("default" as usize);
+  let arg = ann.firstChild;
+  if (arg != null && (arg.kind == NodeKind.Ident || arg.kind == NodeKind.Str) && arg.hasName(defSv)) return true;
+  if (ann.extLen > 0 && ann.extView().equals(defSv)) return true;
+  return false;
+}
+
+class RaiiDeclNode {
+  node: AstNode;
+  next: RaiiDeclNode?;
+  listNext: RaiiDeclNode?;
+}
+
+class RaiiCleanupInfo {
+  ownerPtr: usize;
+  ownerLen: i32;
+  fnName: String;
+  isDefault: bool;
+  next: RaiiCleanupInfo?;
+}
 
 class DestructorEntry {
   typeName: String;
   fnName: String;
   next: DestructorEntry?;
+  typeHashNext: DestructorEntry?;
+  fnHashNext: DestructorEntry?;
 }
 
 class RaiiPass {
@@ -48,12 +104,364 @@ class RaiiPass {
   private dtors: DestructorEntry?;
   private ownCounter: i32;
   private hasRcReuseOrAlloc: bool;
+  private hasRcRelease: bool;
+  private indexed: bool;
+  private typesHead: RaiiDeclNode?;
+  private typesTail: RaiiDeclNode?;
+  private typeBuckets: usize;
+  private typeTails: usize;
+  private typeMask: i32;
+  private fnBuckets: usize;
+  private fnTails: usize;
+  private fnCap: i32;
+  private fnMask: i32;
+  private fnCount: i32;
+  private globalBuckets: usize;
+  private globalMask: i32;
+  private cleanupBuckets: usize;
+  private cleanupTails: usize;
+  private cleanupMask: i32;
+  private dtorByTypeBuckets: usize;
+  private dtorByTypeCap: i32;
+  private dtorByTypeMask: i32;
+  private dtorByTypeCount: i32;
+  private dtorByFnBuckets: usize;
+  private dtorByFnCap: i32;
+  private dtorByFnMask: i32;
+  private dtorByFnCount: i32;
 
   constructor(prog: AstNode) {
     this.prog = prog;
     this.dtors = null;
     this.ownCounter = 0;
     this.hasRcReuseOrAlloc = false;
+    this.hasRcRelease = false;
+    this.indexed = false;
+    this.typesHead = null;
+    this.typesTail = null;
+    this.typeBuckets = 0;
+    this.typeTails = 0;
+    this.typeMask = 0;
+    this.fnBuckets = 0;
+    this.fnTails = 0;
+    this.fnCap = 0;
+    this.fnMask = 0;
+    this.fnCount = 0;
+    this.globalBuckets = 0;
+    this.globalMask = 0;
+    this.cleanupBuckets = 0;
+    this.cleanupTails = 0;
+    this.cleanupMask = 0;
+    this.dtorByTypeBuckets = 0;
+    this.dtorByTypeCap = 0;
+    this.dtorByTypeMask = 0;
+    this.dtorByTypeCount = 0;
+    this.dtorByFnBuckets = 0;
+    this.dtorByFnCap = 0;
+    this.dtorByFnMask = 0;
+    this.dtorByFnCount = 0;
+  }
+
+  private rehashFnBuckets(newCap: i32): void {
+    let newB = raiiZeroBuckets(newCap);
+    let newT = raiiZeroBuckets(newCap);
+    let newMask = newCap - 1;
+    unsafe { let oldB = this.fnBuckets as usize*;
+    let dstB = newB as usize*;
+    let dstT = newT as usize*;
+    let bi = 0;
+    while (bi < this.fnCap) {
+      let slot = oldB[bi];
+      if (slot != 0) {
+        let cur: RaiiDeclNode? = slot as RaiiDeclNode;
+        while (cur != null) {
+          let nxt = cur.next;
+          cur.next = null;
+          let nb = (fnv1a32Raii(cur.node.namePtr, cur.node.nameLen) as i32) & newMask;
+          let dt = dstT[nb];
+          if (dt == 0) {
+            dstB[nb] = cur as usize;
+            dstT[nb] = cur as usize;
+          } else {
+            (dt as RaiiDeclNode).next = cur;
+            dstT[nb] = cur as usize;
+          }
+          cur = nxt;
+        }
+      }
+      bi += 1;
+    } }
+    this.fnBuckets = newB;
+    this.fnTails = newT;
+    this.fnCap = newCap;
+    this.fnMask = newMask;
+  }
+
+  private indexFnDecl(d: AstNode): void {
+    if (d.nameLen <= 0 || this.fnBuckets == 0) return;
+    if (this.fnCount * 4 >= this.fnCap * 3) {
+      this.rehashFnBuckets(this.fnCap * 2);
+    }
+    let node = RaiiDeclNode { node: d, next: null, listNext: null };
+    let b = (fnv1a32Raii(d.namePtr, d.nameLen) as i32) & this.fnMask;
+    unsafe { let arrB = this.fnBuckets as usize*;
+    let arrT = this.fnTails as usize*;
+    let tail = arrT[b];
+    if (tail == 0) {
+      arrB[b] = node as usize;
+      arrT[b] = node as usize;
+    } else {
+      (tail as RaiiDeclNode).next = node;
+      arrT[b] = node as usize;
+    } }
+    this.fnCount += 1;
+  }
+
+  private indexDtorEntry(e: DestructorEntry): void {
+    // 1. By type name
+    if (e.typeName.len > 0) {
+      if (this.dtorByTypeCount * 4 >= this.dtorByTypeCap * 3) {
+        let newCap = this.dtorByTypeCap * 2;
+        let newMem = raiiZeroBuckets(newCap);
+        let newMask = newCap - 1;
+        unsafe { let oldArr = this.dtorByTypeBuckets as usize*;
+        let dstArr = newMem as usize*;
+        let bi = 0;
+        while (bi < this.dtorByTypeCap) {
+          let s = oldArr[bi];
+          if (s != 0) {
+            let cur: DestructorEntry? = s as DestructorEntry;
+            while (cur != null) {
+              let nxt = cur.typeHashNext;
+              let nb = (fnv1a32Raii(cur.typeName.data as usize, cur.typeName.len as i32) as i32) & newMask;
+              let dst = dstArr[nb];
+              if (dst != 0) cur.typeHashNext = dst as DestructorEntry;
+              else cur.typeHashNext = null;
+              dstArr[nb] = cur as usize;
+              cur = nxt;
+            }
+          }
+          bi += 1;
+        } }
+        this.dtorByTypeBuckets = newMem;
+        this.dtorByTypeCap = newCap;
+        this.dtorByTypeMask = newMask;
+      }
+      let bt = (fnv1a32Raii(e.typeName.data as usize, e.typeName.len as i32) as i32) & this.dtorByTypeMask;
+      unsafe { let arr = this.dtorByTypeBuckets as usize*;
+      let slot = arr[bt];
+      if (slot != 0) e.typeHashNext = slot as DestructorEntry;
+      else e.typeHashNext = null;
+      arr[bt] = e as usize; }
+      this.dtorByTypeCount += 1;
+    }
+    // 2. By fn name
+    if (e.fnName.len > 0) {
+      if (this.dtorByFnCount * 4 >= this.dtorByFnCap * 3) {
+        let newCap = this.dtorByFnCap * 2;
+        let newMem = raiiZeroBuckets(newCap);
+        let newMask = newCap - 1;
+        unsafe { let oldArr = this.dtorByFnBuckets as usize*;
+        let dstArr = newMem as usize*;
+        let bi = 0;
+        while (bi < this.dtorByFnCap) {
+          let s = oldArr[bi];
+          if (s != 0) {
+            let cur: DestructorEntry? = s as DestructorEntry;
+            while (cur != null) {
+              let nxt = cur.fnHashNext;
+              let nb = (fnv1a32Raii(cur.fnName.data as usize, cur.fnName.len as i32) as i32) & newMask;
+              let dst = dstArr[nb];
+              if (dst != 0) cur.fnHashNext = dst as DestructorEntry;
+              else cur.fnHashNext = null;
+              dstArr[nb] = cur as usize;
+              cur = nxt;
+            }
+          }
+          bi += 1;
+        } }
+        this.dtorByFnBuckets = newMem;
+        this.dtorByFnCap = newCap;
+        this.dtorByFnMask = newMask;
+      }
+      let bf = (fnv1a32Raii(e.fnName.data as usize, e.fnName.len as i32) as i32) & this.dtorByFnMask;
+      unsafe { let arr = this.dtorByFnBuckets as usize*;
+      let slot = arr[bf];
+      if (slot != 0) e.fnHashNext = slot as DestructorEntry;
+      else e.fnHashNext = null;
+      arr[bf] = e as usize; }
+      this.dtorByFnCount += 1;
+    }
+  }
+
+  private addDtorEntry(typeName: String, fnName: String): void {
+    let e = DestructorEntry {
+      typeName: typeName,
+      fnName: fnName,
+      next: this.dtors,
+      typeHashNext: null,
+      fnHashNext: null,
+    };
+    this.dtors = e;
+    this.indexDtorEntry(e);
+  }
+
+  private buildDeclIndex(): void {
+    if (this.indexed) return;
+    this.indexed = true;
+    let typeCount = 0;
+    let fnCount = 0;
+    let globalCount = 0;
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let k = cur.kind;
+      if (k == NodeKind.Class || k == NodeKind.Struct) typeCount += 1;
+      else if (k == NodeKind.Fn) fnCount += 1;
+      else if (k == NodeKind.GlobalLet) globalCount += 1;
+      cur = cur.next;
+    }
+
+    let typeCap = raiiNextPow2(typeCount * 2, 16);
+    this.typeBuckets = raiiZeroBuckets(typeCap);
+    this.typeTails = raiiZeroBuckets(typeCap);
+    this.typeMask = typeCap - 1;
+
+    this.fnCap = raiiNextPow2(fnCount * 2, 16);
+    this.fnBuckets = raiiZeroBuckets(this.fnCap);
+    this.fnTails = raiiZeroBuckets(this.fnCap);
+    this.fnMask = this.fnCap - 1;
+    this.fnCount = 0;
+
+    let globalCap = raiiNextPow2(globalCount * 2, 16);
+    this.globalBuckets = raiiZeroBuckets(globalCap);
+    this.globalMask = globalCap - 1;
+
+    let cleanupCap = raiiNextPow2(typeCount * 2, 32);
+    this.cleanupBuckets = raiiZeroBuckets(cleanupCap);
+    this.cleanupTails = raiiZeroBuckets(cleanupCap);
+    this.cleanupMask = cleanupCap - 1;
+
+    this.dtorByTypeCap = raiiNextPow2(typeCount * 2, 16);
+    this.dtorByTypeBuckets = raiiZeroBuckets(this.dtorByTypeCap);
+    this.dtorByTypeMask = this.dtorByTypeCap - 1;
+    this.dtorByTypeCount = 0;
+
+    this.dtorByFnCap = raiiNextPow2(typeCount * 2, 16);
+    this.dtorByFnBuckets = raiiZeroBuckets(this.dtorByFnCap);
+    this.dtorByFnMask = this.dtorByFnCap - 1;
+    this.dtorByFnCount = 0;
+
+    let closesSv = String.fromCString("closes" as usize);
+    cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      let k = d.kind;
+      if (k == NodeKind.Class || k == NodeKind.Struct) {
+        let tn = RaiiDeclNode { node: d, next: null, listNext: null };
+        let tt = this.typesTail;
+        if (tt == null) {
+          this.typesHead = tn;
+          this.typesTail = tn;
+        } else {
+          tt.listNext = tn;
+          this.typesTail = tn;
+        }
+        if (d.nameLen > 0) {
+          let b = (fnv1a32Raii(d.namePtr, d.nameLen) as i32) & this.typeMask;
+          unsafe { let arrB = this.typeBuckets as usize*;
+          let arrT = this.typeTails as usize*;
+          let tail = arrT[b];
+          if (tail == 0) {
+            arrB[b] = tn as usize;
+            arrT[b] = tn as usize;
+          } else {
+            (tail as RaiiDeclNode).next = tn;
+            arrT[b] = tn as usize;
+          } }
+        }
+      } else if (k == NodeKind.Fn) {
+        this.indexFnDecl(d);
+        if (d.typeNode != null && d.throwsType == null) {
+          let p0 = d.firstChild;
+          let ownerPtr: usize = 0;
+          let ownerLen: i32 = 0;
+          if (p0 != null && p0.kind == NodeKind.Param && p0.next == null) {
+            let p0Ty = p0.typeNode;
+            if (p0Ty != null && p0Ty.kind == NodeKind.TypeNamed && p0Ty.nameLen > 0) {
+              ownerPtr = p0Ty.namePtr;
+              ownerLen = p0Ty.nameLen;
+            }
+          } else if (p0 == null && d.extLen > 0) {
+            ownerPtr = d.extPtr;
+            ownerLen = d.extLen;
+          }
+          if (ownerLen > 0 && d.nameLen > ownerLen + 1) {
+            unsafe { if (
+              (d.namePtr as u8*)[ownerLen] == ('_' as u8) &&
+              bytesSliceEqual(d.namePtr, ownerLen, ownerPtr, ownerLen)
+            ) {
+              let ann = d.typeNode;
+              while (ann != null) {
+                if (ann.kind == NodeKind.Annotation && ann.hasName(closesSv)) {
+                  let info = RaiiCleanupInfo {
+                    ownerPtr: ownerPtr,
+                    ownerLen: ownerLen,
+                    fnName: d.nameView(),
+                    isDefault: raiiIsDefaultClosesAnn(ann),
+                    next: null,
+                  };
+                  let cb = (fnv1a32Raii(ownerPtr, ownerLen) as i32) & this.cleanupMask;
+                  let arrB = this.cleanupBuckets as usize*;
+                  let arrT = this.cleanupTails as usize*;
+                  let tail = arrT[cb];
+                  if (tail == 0) {
+                    arrB[cb] = info as usize;
+                    arrT[cb] = info as usize;
+                  } else {
+                    (tail as RaiiCleanupInfo).next = info;
+                    arrT[cb] = info as usize;
+                  }
+                  break;
+                }
+                ann = ann.next;
+              }
+            } }
+          }
+        }
+      } else if (k == NodeKind.GlobalLet && d.nameLen > 0) {
+        let gn = RaiiDeclNode { node: d, next: null, listNext: null };
+        let b = (fnv1a32Raii(d.namePtr, d.nameLen) as i32) & this.globalMask;
+        unsafe { let arr = this.globalBuckets as usize*;
+        let slot = arr[b];
+        if (slot != 0) gn.next = slot as RaiiDeclNode;
+        arr[b] = gn as usize; }
+      }
+      cur = d.next;
+    }
+
+    this.hasRcRelease = this.hasFnNamed(String.fromCString("rcRelease" as usize));
+  }
+
+  private findIndexedCleanupFn(typeName: String): String {
+    let tLen = typeName.len as i32;
+    if (tLen <= 0 || this.cleanupBuckets == 0) return String.new(0, 0);
+    let tPtr = typeName.data as usize;
+    let cb = (fnv1a32Raii(tPtr, tLen) as i32) & this.cleanupMask;
+    let singleCloses = String.new(0, 0);
+    let closesCount = 0;
+    unsafe { let slot = (this.cleanupBuckets as usize*)[cb];
+    if (slot == 0) return singleCloses;
+    let cur: RaiiCleanupInfo? = slot as RaiiCleanupInfo;
+    while (cur != null) {
+      if (cur.ownerLen == tLen && bytesSliceEqual(cur.ownerPtr, tLen, tPtr, tLen)) {
+        if (cur.isDefault) return cur.fnName;
+        singleCloses = cur.fnName;
+        closesCount += 1;
+      }
+      cur = cur.next;
+    } }
+    if (closesCount == 1) return singleCloses;
+    return String.new(0, 0);
   }
 
   private hasSuffix(name: String, suffix: String): bool {
@@ -61,18 +469,13 @@ class RaiiPass {
   }
 
   private isClosesFnName(fnName: String): bool {
-    let cur = this.prog.firstChild;
+    let fn = this.findFnNamed(fnName);
+    if (fn == null) return false;
     let closesSv = String.fromCString("closes" as usize);
-    while (cur != null) {
-      if (cur.kind == NodeKind.Fn && cur.hasName(fnName)) {
-        let ann = cur.typeNode;
-        while (ann != null) {
-          if (ann.kind == NodeKind.Annotation && ann.hasName(closesSv)) return true;
-          ann = ann.next;
-        }
-        return false;
-      }
-      cur = cur.next;
+    let ann = fn.typeNode;
+    while (ann != null) {
+      if (ann.kind == NodeKind.Annotation && ann.hasName(closesSv)) return true;
+      ann = ann.next;
     }
     return false;
   }
@@ -754,60 +1157,93 @@ class RaiiPass {
   }
 
   private isDeclaredType(name: String): bool {
-    let cur = this.prog.firstChild;
+    this.buildDeclIndex();
+    let nLen = name.len as i32;
+    if (nLen <= 0) return false;
+    let nPtr = name.data as usize;
+    let b = (fnv1a32Raii(nPtr, nLen) as i32) & this.typeMask;
+    unsafe { let slot = (this.typeBuckets as usize*)[b];
+    if (slot == 0) return false;
+    let cur: RaiiDeclNode? = slot as RaiiDeclNode;
     while (cur != null) {
-      let d = cur;
-      if ((d.kind == NodeKind.Class || d.kind == NodeKind.Struct) && d.hasName(name)) {
+      let d = cur.node;
+      if (d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) {
         return true;
       }
-      cur = d.next;
-    }
+      cur = cur.next;
+    } }
     return false;
   }
 
   private isDtorFn(name: String): bool {
-    let cur = this.dtors;
+    let nLen = name.len as i32;
+    if (nLen <= 0 || this.dtorByFnBuckets == 0) return false;
+    let nPtr = name.data as usize;
+    let b = (fnv1a32Raii(nPtr, nLen) as i32) & this.dtorByFnMask;
+    unsafe { let slot = (this.dtorByFnBuckets as usize*)[b];
+    if (slot == 0) return false;
+    let cur: DestructorEntry? = slot as DestructorEntry;
     while (cur != null) {
-      let e = cur;
-      if (e.fnName.equals(name)) return true;
-      cur = e.next;
-    }
+      if (cur.fnName.len as i32 == nLen && bytesSliceEqual(cur.fnName.data as usize, nLen, nPtr, nLen)) {
+        return true;
+      }
+      cur = cur.fnHashNext;
+    } }
     return false;
   }
 
   public collectDestructors(): void {
-    let cur = this.prog.firstChild;
-    while (cur != null) {
-      let d = cur;
-      if (d.kind == NodeKind.Class || d.kind == NodeKind.Struct) {
-        let tname = d.nameView();
-        let cleanupFn = findTypeCleanupFn(this.prog, tname);
-        if (cleanupFn.len > 0) {
-          this.dtors = DestructorEntry {
-            typeName: tname,
-            fnName: cleanupFn,
-            next: this.dtors,
-          };
-        }
+    this.buildDeclIndex();
+    let tc = this.typesHead;
+    while (tc != null) {
+      let d = tc.node;
+      let tname = d.nameView();
+      let cleanupFn = this.findIndexedCleanupFn(tname);
+      if (cleanupFn.len > 0) {
+        this.addDtorEntry(tname, cleanupFn);
       }
-      cur = d.next;
+      tc = tc.listNext;
     }
   }
 
   private findClassBaseName(name: String): String {
-    let cur = this.prog.firstChild;
+    this.buildDeclIndex();
+    let nLen = name.len as i32;
+    if (nLen <= 0) return String.new(0, 0);
+    let nPtr = name.data as usize;
+    let b = (fnv1a32Raii(nPtr, nLen) as i32) & this.typeMask;
+    unsafe { let slot = (this.typeBuckets as usize*)[b];
+    if (slot == 0) return String.new(0, 0);
+    let cur: RaiiDeclNode? = slot as RaiiDeclNode;
     while (cur != null) {
-      let d = cur;
-      if (d.kind == NodeKind.Class && d.hasName(name)) {
+      let d = cur.node;
+      if (d.kind == NodeKind.Class && d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) {
         let baseTy = d.right;
         if (baseTy != null && baseTy.kind == NodeKind.TypeNamed && baseTy.nameLen > 0) {
           return baseTy.nameView();
         }
         return String.new(0, 0);
       }
-      cur = d.next;
-    }
+      cur = cur.next;
+    } }
     return String.new(0, 0);
+  }
+
+  private lookupDtorExact(typeName: String): DestructorEntry? {
+    let nLen = typeName.len as i32;
+    if (nLen <= 0 || this.dtorByTypeBuckets == 0) return null;
+    let nPtr = typeName.data as usize;
+    let b = (fnv1a32Raii(nPtr, nLen) as i32) & this.dtorByTypeMask;
+    unsafe { let slot = (this.dtorByTypeBuckets as usize*)[b];
+    if (slot == 0) return null;
+    let cur: DestructorEntry? = slot as DestructorEntry;
+    while (cur != null) {
+      if (cur.typeName.len as i32 == nLen && bytesSliceEqual(cur.typeName.data as usize, nLen, nPtr, nLen)) {
+        return cur;
+      }
+      cur = cur.typeHashNext;
+    } }
+    return null;
   }
 
   private findDtorForType(ty: AstNode?): DestructorEntry? {
@@ -822,12 +1258,8 @@ class RaiiPass {
     let curName = curTy.nameView();
     let hops = 0;
     while (curName.len > 0 && hops < 8) {
-      let cur = this.dtors;
-      while (cur != null) {
-        let e = cur;
-        if (e.typeName.equals(curName)) return e;
-        cur = e.next;
-      }
+      let e = this.lookupDtorExact(curName);
+      if (e != null) return e;
       curName = this.findClassBaseName(curName);
       hops += 1;
     }
@@ -1051,29 +1483,40 @@ class RaiiPass {
   }
 
   private hasFnNamed(name: String): bool {
-    let cur = this.prog.firstChild;
-    while (cur != null) {
-      if (cur.kind == NodeKind.Fn && cur.hasName(name)) return true;
-      cur = cur.next;
-    }
-    return false;
+    return this.findFnNamed(name) != null;
   }
 
   private findFnNamed(name: String): AstNode? {
-    let cur = this.prog.firstChild;
+    this.buildDeclIndex();
+    let nLen = name.len as i32;
+    if (nLen <= 0) return null;
+    let nPtr = name.data as usize;
+    let b = (fnv1a32Raii(nPtr, nLen) as i32) & this.fnMask;
+    unsafe { let slot = (this.fnBuckets as usize*)[b];
+    if (slot == 0) return null;
+    let cur: RaiiDeclNode? = slot as RaiiDeclNode;
     while (cur != null) {
-      if (cur.kind == NodeKind.Fn && cur.hasName(name)) return cur;
+      let d = cur.node;
+      if (d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) return d;
       cur = cur.next;
-    }
+    } }
     return null;
   }
 
   private isGlobalLetName(name: String): bool {
-    let cur = this.prog.firstChild;
+    this.buildDeclIndex();
+    let nLen = name.len as i32;
+    if (nLen <= 0) return false;
+    let nPtr = name.data as usize;
+    let b = (fnv1a32Raii(nPtr, nLen) as i32) & this.globalMask;
+    unsafe { let slot = (this.globalBuckets as usize*)[b];
+    if (slot == 0) return false;
+    let cur: RaiiDeclNode? = slot as RaiiDeclNode;
     while (cur != null) {
-      if (cur.kind == NodeKind.GlobalLet && cur.hasName(name)) return true;
+      let d = cur.node;
+      if (d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) return true;
       cur = cur.next;
-    }
+    } }
     return false;
   }
 
@@ -1237,25 +1680,41 @@ class RaiiPass {
   }
 
   private isInlineValueStructName(name: String): bool {
-    let cur = this.prog.firstChild;
+    this.buildDeclIndex();
+    let nLen = name.len as i32;
+    if (nLen <= 0) return false;
+    let nPtr = name.data as usize;
+    let b = (fnv1a32Raii(nPtr, nLen) as i32) & this.typeMask;
+    unsafe { let slot = (this.typeBuckets as usize*)[b];
+    if (slot == 0) return false;
+    let cur: RaiiDeclNode? = slot as RaiiDeclNode;
     while (cur != null) {
-      if (cur.kind == NodeKind.Struct && cur.hasName(name)) {
-        return !this.hasDeclAnn(cur, String.fromCString("reference" as usize));
+      let d = cur.node;
+      if (d.kind == NodeKind.Struct && d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) {
+        return !this.hasDeclAnn(d, String.fromCString("reference" as usize));
       }
       cur = cur.next;
-    }
+    } }
     return false;
   }
 
   private isRcManagedTypeName(name: String): bool {
-    if (!this.hasFnNamed(String.fromCString("rcRelease" as usize))) return false;
-    let cur = this.prog.firstChild;
+    this.buildDeclIndex();
+    if (!this.hasRcRelease) return false;
+    let nLen = name.len as i32;
+    if (nLen <= 0) return false;
+    let nPtr = name.data as usize;
+    let b = (fnv1a32Raii(nPtr, nLen) as i32) & this.typeMask;
+    unsafe { let slot = (this.typeBuckets as usize*)[b];
+    if (slot == 0) return false;
+    let cur: RaiiDeclNode? = slot as RaiiDeclNode;
     while (cur != null) {
-      if (cur.kind == NodeKind.Class && cur.hasName(name)) {
-        return (cur.op & DECL_FLAG_RC_MANAGED) != 0;
+      let d = cur.node;
+      if (d.kind == NodeKind.Class && d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) {
+        return (d.op & DECL_FLAG_RC_MANAGED) != 0;
       }
       cur = cur.next;
-    }
+    } }
     return false;
   }
 
@@ -1263,11 +1722,8 @@ class RaiiPass {
     let curName = name;
     let hops = 0;
     while (curName.len > 0 && hops < 8) {
-      let cur = this.dtors;
-      while (cur != null) {
-        if (cur.typeName.equals(curName)) return cur;
-        cur = cur.next;
-      }
+      let e = this.lookupDtorExact(curName);
+      if (e != null) return e;
       curName = this.findClassBaseName(curName);
       hops += 1;
     }
@@ -1560,9 +2016,10 @@ class RaiiPass {
     while (changed && iter < 16) {
       changed = false;
       iter += 1;
-      let d = this.prog.firstChild;
-      while (d != null) {
-        if ((d.kind == NodeKind.Class || d.kind == NodeKind.Struct) && !this.shouldSkipFieldDropType(d)) {
+      let tc = this.typesHead;
+      while (tc != null) {
+        let d = tc.node;
+        if (!this.shouldSkipFieldDropType(d)) {
           let tName = d.nameView();
           let dtorFnName = this.joinTypeFnName(tName, dtorSuffix);
           let existingEntry = this.findDtorByName(tName);
@@ -1688,21 +2145,19 @@ class RaiiPass {
               }
               fnNode.right = body;
               appendChild(this.prog, fnNode);
-              this.dtors = DestructorEntry {
-                typeName: tName,
-                fnName: dtorFnName,
-                next: this.dtors,
-              };
+              this.indexFnDecl(fnNode);
+              this.addDtorEntry(tName, dtorFnName);
               changed = true;
             }
           }
         }
-        d = d.next;
+        tc = tc.listNext;
       }
     }
   }
 
   public run(): void {
+    this.buildDeclIndex();
     this.hasRcReuseOrAlloc = this.hasFnNamed(String.fromCString("rcReuseOrAlloc" as usize));
     this.collectDestructors();
     this.synthesizeFieldDestructors();

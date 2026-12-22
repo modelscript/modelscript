@@ -4,6 +4,8 @@
 //
 // Runs in `Elaborator.run()` right after `validateAndInheritContracts(prog)` and right before
 // `lowerAsyncFunctions(prog)` / `lowerStmtNode` (so `NodeKind.Await` and `LET_FLAG_USING` are visible).
+import { alloc } from "@modelscript/std/mem/arena";
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { diagErrorAtFileId } from "../diag";
@@ -70,6 +72,43 @@ export class ResourceTypeInfo {
 }
 
 let gResTypesHead: ResourceTypeInfo? = null;
+let gResTypeBuckets: usize = 0;
+let gResTypeMask: i32 = 0;
+
+function fnv1a32Res(ptr: usize, len: i32): u32 {
+  unsafe { let b = ptr as u8*;
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  while (i < len) {
+    h = (h ^ (b[i] as u32)) * (16777619 as u32);
+    i += 1;
+  }
+  return h; }
+}
+
+function resZeroBuckets(cap: i32): usize {
+  let mem = alloc((cap * 8) as usize);
+  unsafe { let arr = mem as usize*;
+  let i = 0;
+  while (i < cap) {
+    arr[i] = 0;
+    i += 1;
+  } }
+  return mem;
+}
+
+class ResTypeHashNode {
+  info: ResourceTypeInfo;
+  hashNext: ResTypeHashNode?;
+}
+
+class ResDefClosesFn {
+  fnNode: AstNode;
+  ownerPtr: usize;
+  ownerLen: i32;
+  extraParams: bool;
+  next: ResDefClosesFn?;
+}
 
 function hasAnn(head: AstNode?, target: String): bool {
   let cur = head;
@@ -89,20 +128,44 @@ function isDefaultClosesAnn(ann: AstNode): bool {
 }
 
 function findResType(name: String): ResourceTypeInfo? {
-  let cur = gResTypesHead;
+  let nLen = name.len as i32;
+  if (nLen <= 0 || gResTypeBuckets == 0) return null;
+  let nPtr = name.data as usize;
+  let bucket = (fnv1a32Res(nPtr, nLen) as i32) & gResTypeMask;
+  unsafe { let slot = (gResTypeBuckets as usize*)[bucket];
+  if (slot == 0) return null;
+  let cur: ResTypeHashNode? = slot as ResTypeHashNode;
   while (cur != null) {
-    if (cur.name.equals(name)) return cur;
-    cur = cur.next;
-  }
+    let info = cur.info;
+    if (info.name.len as i32 == nLen && bytesSliceEqual(info.name.data as usize, nLen, nPtr, nLen)) {
+      return info;
+    }
+    cur = cur.hashNext;
+  } }
   return null;
+}
+
+function insertResTypeHash(info: ResourceTypeInfo): void {
+  let nLen = info.name.len as i32;
+  if (nLen <= 0 || gResTypeBuckets == 0) return;
+  let nPtr = info.name.data as usize;
+  let bucket = (fnv1a32Res(nPtr, nLen) as i32) & gResTypeMask;
+  unsafe { let arr = gResTypeBuckets as usize*;
+  let slot = arr[bucket];
+  let node = ResTypeHashNode { info: info, hashNext: null };
+  if (slot != 0) node.hashNext = slot as ResTypeHashNode;
+  arr[bucket] = node as usize; }
 }
 
 function collectResourceTypes(prog: AstNode): void {
   gResTypesHead = null;
+  gResTypeBuckets = 0;
+  gResTypeMask = 0;
   let localSv = String.fromCString("local" as usize);
   let resourceSv = String.fromCString("resource" as usize);
   let closesSv = String.fromCString("closes" as usize);
   let dtorSv = String.fromCString("destructor" as usize);
+  let resCount = 0;
 
   let cur = prog.firstChild;
   while (cur != null) {
@@ -135,31 +198,94 @@ function collectResourceTypes(prog: AstNode): void {
         }
         info.next = gResTypesHead;
         gResTypesHead = info;
+        resCount += 1;
       }
     }
     cur = cur.next;
   }
 
+  if (resCount == 0) return;
+  let cap = 16;
+  while (cap < resCount * 2) {
+    cap = cap * 2;
+  }
+  gResTypeBuckets = resZeroBuckets(cap);
+  gResTypeMask = cap - 1;
+  // Insert in reverse order (walking gResTypesHead tail-to-head isn't needed if we note
+  // prepend reverses: we want findResType to match the first node in gResTypesHead).
+  // Wait: walking gResTypesHead and checking duplicates preserves exact first-match!
+  let tiCur = gResTypesHead;
+  while (tiCur != null) {
+    if (findResType(tiCur.name) == null) {
+      insertResTypeHash(tiCur);
+    }
+    tiCur = tiCur.next;
+  }
+
   // Attach hoisted `@closes` / `@closes(default)` methods onto their owner `ResourceTypeInfo`.
   cur = prog.firstChild;
   while (cur != null) {
-    if (cur.kind == NodeKind.Fn) {
-      let fnName = cur.nameView();
-      let ann = cur.typeNode;
+    if (cur.kind == NodeKind.Fn && cur.typeNode != null) {
+      let ann: AstNode? = cur.typeNode;
       while (ann != null) {
         if (ann.kind == NodeKind.Annotation && ann.hasName(closesSv)) {
           let isDef = isDefaultClosesAnn(ann);
-          let ti = gResTypesHead;
-          while (ti != null) {
-            let tn = ti.name;
-            unsafe { if (fnName.len > tn.len + 1 && fnName.startsWith(tn) && fnName.data[tn.len] == ('_' as u8)) {
-              let mName = fnName.slice(tn.len + 1, fnName.len);
-              if (!ti.hasClosesMethod(mName)) {
-                ti.closesHead = new ClosesMethodNode(mName, isDef, ti.closesHead);
+          let fnName = cur.nameView();
+          // Try direct owner lookup first (O(1)) via `p0.typeNode` or `extView`,
+          // preserving exact match semantics of the prefix scan.
+          let matched: ResourceTypeInfo? = null;
+          let p0 = cur.firstChild;
+          if (p0 != null && p0.kind == NodeKind.Param && p0.typeNode != null && p0.typeNode.kind == NodeKind.TypeNamed) {
+            let cand = findResType(p0.typeNode.nameView());
+            if (cand != null) {
+              let cn = cand.name;
+              unsafe { if (fnName.len > cn.len + 1 && fnName.startsWith(cn) && fnName.data[cn.len] == ('_' as u8)) {
+                matched = cand;
+              } }
+            }
+          } else if (cur.extLen > 0) {
+            let cand = findResType(cur.extView());
+            if (cand != null) {
+              let cn = cand.name;
+              unsafe { if (fnName.len > cn.len + 1 && fnName.startsWith(cn) && fnName.data[cn.len] == ('_' as u8)) {
+                matched = cand;
+              } }
+            }
+          }
+          if (matched == null) {
+            // Fallback: check each `_` prefix against the hash table (only hits for unusual `@closes` fns).
+            let best: ResourceTypeInfo? = null;
+            let bestIsFirst = false;
+            unsafe { let i = 1;
+            let fLen = fnName.len as i32;
+            while (i < fLen - 1) {
+              if (fnName.data[i] == ('_' as u8)) {
+                let pfx = fnName.slice(0, i);
+                let cand = findResType(pfx);
+                if (cand != null) {
+                  if (best == null) {
+                    best = cand;
+                  } else if (best != cand && !bestIsFirst) {
+                    // Disambiguate rare multi-prefix match using gResTypesHead order.
+                    let scan = gResTypesHead;
+                    while (scan != null) {
+                      if (scan == best) { bestIsFirst = true; break; }
+                      if (scan == cand) { best = cand; break; }
+                      scan = scan.next;
+                    }
+                  }
+                }
               }
-              break;
+              i += 1;
             } }
-            ti = ti.next;
+            matched = best;
+          }
+          if (matched != null) {
+            let tn = matched.name;
+            let mName = fnName.slice(tn.len + 1, fnName.len);
+            if (!matched.hasClosesMethod(mName)) {
+              matched.closesHead = new ClosesMethodNode(mName, isDef, matched.closesHead);
+            }
           }
           break;
         }
@@ -204,9 +330,9 @@ export function findTypeCleanupFn(prog: AstNode, typeName: String): String {
 
   let cur = prog.firstChild;
   while (cur != null) {
-    if (cur.kind == NodeKind.Fn) {
+    if (cur.kind == NodeKind.Fn && cur.typeNode != null && cur.throwsType == null && cur.nameLen > typeName.len + 1) {
       let fnName = cur.nameView();
-      unsafe { if (fnName.len > typeName.len + 1 && fnName.startsWith(typeName) && fnName.data[typeName.len] == ('_' as u8)) {
+      unsafe { if (fnName.data[typeName.len] == ('_' as u8) && fnName.startsWith(typeName)) {
         // Verify this hoisted method belongs to `typeName` and takes 0 user arguments (only `this: T`).
         let p0 = cur.firstChild;
         let isOwner0Arg = false;
@@ -218,7 +344,7 @@ export function findTypeCleanupFn(prog: AstNode, typeName: String): String {
         } else if (p0 == null && cur.extLen > 0 && cur.extView().equals(typeName)) {
           isOwner0Arg = true;
         }
-        if (isOwner0Arg && cur.throwsType == null) {
+        if (isOwner0Arg) {
           let ann = cur.typeNode;
           while (ann != null) {
             if (ann.kind == NodeKind.Annotation && ann.hasName(closesSv)) {
@@ -541,10 +667,110 @@ function checkStmtResources(stmt: AstNode?, st: ResourceState, blockDepth: i32, 
 
 function validateDefaultCloses(prog: AstNode): void {
   let closesSv = String.fromCString("closes" as usize);
+  // Pre-index all hoisted `@closes("default")` functions once by owner type name.
+  let defCap = 64;
+  let defBuckets = resZeroBuckets(defCap);
+  let defTails = resZeroBuckets(defCap);
+  let defMask = defCap - 1;
+  let defCount = 0;
+
+  let fnScan = prog.firstChild;
+  while (fnScan != null) {
+    if (fnScan.kind == NodeKind.Fn && fnScan.typeNode != null) {
+      let ann: AstNode? = fnScan.typeNode;
+      let isDef = false;
+      while (ann != null) {
+        if (ann.kind == NodeKind.Annotation && ann.hasName(closesSv) && isDefaultClosesAnn(ann)) {
+          isDef = true;
+          break;
+        }
+        ann = ann.next;
+      }
+      if (isDef) {
+        let p0 = fnScan.firstChild;
+        let ownerPtr: usize = 0;
+        let ownerLen: i32 = 0;
+        let extraParams = false;
+        if (p0 != null && p0.kind == NodeKind.Param) {
+          let p0Ty = p0.typeNode;
+          if (p0Ty != null && p0Ty.kind == NodeKind.TypeNamed && p0Ty.nameLen > 0) {
+            ownerPtr = p0Ty.namePtr;
+            ownerLen = p0Ty.nameLen;
+            if (p0.next != null) extraParams = true;
+          }
+        } else if (p0 == null && fnScan.extLen > 0) {
+          ownerPtr = fnScan.extPtr;
+          ownerLen = fnScan.extLen;
+        }
+        if (ownerLen > 0) {
+          let fnName = fnScan.nameView();
+          unsafe { if (
+            fnName.len > ownerLen + 1 &&
+            (fnName.data as u8*)[ownerLen] == ('_' as u8) &&
+            bytesSliceEqual(fnName.data as usize, ownerLen, ownerPtr, ownerLen)
+          ) {
+            if (defCount * 4 >= defCap * 3) {
+              let newCap = defCap * 2;
+              let newBuckets = resZeroBuckets(newCap);
+              let newTails = resZeroBuckets(newCap);
+              let newMask = newCap - 1;
+              let bi = 0;
+              while (bi < defCap) {
+                let s = (defBuckets as usize*)[bi];
+                if (s != 0) {
+                  let node: ResDefClosesFn? = s as ResDefClosesFn;
+                  while (node != null) {
+                    let nxt = node.next;
+                    node.next = null;
+                    let nb = (fnv1a32Res(node.ownerPtr, node.ownerLen) as i32) & newMask;
+                    let dt = (newTails as usize*)[nb];
+                    if (dt == 0) {
+                      (newBuckets as usize*)[nb] = node as usize;
+                      (newTails as usize*)[nb] = node as usize;
+                    } else {
+                      (dt as ResDefClosesFn).next = node;
+                      (newTails as usize*)[nb] = node as usize;
+                    }
+                    node = nxt;
+                  }
+                }
+                bi += 1;
+              }
+              defBuckets = newBuckets;
+              defTails = newTails;
+              defCap = newCap;
+              defMask = newMask;
+            }
+            let entry = ResDefClosesFn {
+              fnNode: fnScan,
+              ownerPtr: ownerPtr,
+              ownerLen: ownerLen,
+              extraParams: extraParams,
+              next: null,
+            };
+            let b = (fnv1a32Res(ownerPtr, ownerLen) as i32) & defMask;
+            let tail = (defTails as usize*)[b];
+            if (tail == 0) {
+              (defBuckets as usize*)[b] = entry as usize;
+              (defTails as usize*)[b] = entry as usize;
+            } else {
+              (tail as ResDefClosesFn).next = entry;
+              (defTails as usize*)[b] = entry as usize;
+            }
+            defCount += 1;
+          } }
+        }
+      }
+    }
+    fnScan = fnScan.next;
+  }
+
   let cur = prog.firstChild;
   while (cur != null) {
     if (cur.kind == NodeKind.Class || cur.kind == NodeKind.Struct) {
       let tName = cur.nameView();
+      let tLen = cur.nameLen;
+      let tPtr = cur.namePtr;
       let defaultCount = 0;
       // 1. Check unhoisted methods (generic classes/structs)
       let ch = cur.firstChild;
@@ -575,51 +801,35 @@ function validateDefaultCloses(prog: AstNode): void {
         }
         ch = ch.next;
       }
-      // 2. Check hoisted methods on concrete classes/structs
-      let fn = prog.firstChild;
-      while (fn != null) {
-        if (fn.kind == NodeKind.Fn) {
-          let fnName = fn.nameView();
-          unsafe { if (fnName.len > tName.len + 1 && fnName.startsWith(tName) && fnName.data[tName.len] == ('_' as u8)) {
-            let p0 = fn.firstChild;
-            let belongsToType = false;
-            let extraParams = false;
-            if (p0 != null && p0.kind == NodeKind.Param) {
-              let p0Ty = p0.typeNode;
-              if (p0Ty != null && p0Ty.kind == NodeKind.TypeNamed && p0Ty.hasName(tName)) {
-                belongsToType = true;
-                if (p0.next != null) extraParams = true;
+      // 2. Check hoisted methods on concrete classes/structs (O(1) bucket lookup)
+      if (defCount > 0 && tLen > 0) {
+        let b = (fnv1a32Res(tPtr, tLen) as i32) & defMask;
+        unsafe { let slot = (defBuckets as usize*)[b];
+        if (slot != 0) {
+          let dc: ResDefClosesFn? = slot as ResDefClosesFn;
+          while (dc != null) {
+            if (dc.ownerLen == tLen && bytesSliceEqual(dc.ownerPtr, tLen, tPtr, tLen)) {
+              let fn = dc.fnNode;
+              if (dc.extraParams) {
+                let fnName = fn.nameView();
+                let mb = new ByteBuffer(128);
+                mb.writeString("@closes(\"default\") method '" as u8*);
+                mb.writeView(fnName.slice(tLen + 1, fnName.len));
+                mb.writeString("' must take no parameters" as u8*);
+                diagErrorAtFileId(fn.fileId, fn.line, fn.col, mb.toView());
               }
-            } else if (p0 == null && fn.extLen > 0 && fn.extView().equals(tName)) {
-              belongsToType = true;
-            }
-            if (belongsToType) {
-              let ann = fn.typeNode;
-              while (ann != null) {
-                if (ann.kind == NodeKind.Annotation && ann.hasName(closesSv) && isDefaultClosesAnn(ann)) {
-                  if (extraParams) {
-                    let mb = new ByteBuffer(128);
-                    mb.writeString("@closes(\"default\") method '" as u8*);
-                    mb.writeView(fnName.slice(tName.len + 1, fnName.len));
-                    mb.writeString("' must take no parameters" as u8*);
-                    diagErrorAtFileId(fn.fileId, fn.line, fn.col, mb.toView());
-                  }
-                  defaultCount += 1;
-                  if (defaultCount > 1) {
-                    let mb = new ByteBuffer(128);
-                    mb.writeString("type '" as u8*);
-                    mb.writeView(tName);
-                    mb.writeString("' cannot have multiple @closes(\"default\") methods" as u8*);
-                    diagErrorAtFileId(fn.fileId, fn.line, fn.col, mb.toView());
-                  }
-                  break;
-                }
-                ann = ann.next;
+              defaultCount += 1;
+              if (defaultCount > 1) {
+                let mb = new ByteBuffer(128);
+                mb.writeString("type '" as u8*);
+                mb.writeView(tName);
+                mb.writeString("' cannot have multiple @closes(\"default\") methods" as u8*);
+                diagErrorAtFileId(fn.fileId, fn.line, fn.col, mb.toView());
               }
             }
-          } }
-        }
-        fn = fn.next;
+            dc = dc.next;
+          }
+        } }
       }
     }
     cur = cur.next;

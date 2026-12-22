@@ -36,6 +36,8 @@ import {
   BUILTIN_THREAD_SPAWN,
 } from "../ir/types";
 import {
+  instIsVolatile,
+  instOvfMode,
   MIR_OP_ADD,
   MIR_OP_AND,
   MIR_OP_ASHR,
@@ -59,6 +61,7 @@ import {
   MIR_OP_MEM_FILL,
   MIR_OP_MEM_GROW,
   MIR_OP_MEM_ZEROIZE,
+  MIR_OP_MUL,
   MIR_OP_ND_LOAD,
   MIR_OP_ND_STORE,
   MIR_OP_OR,
@@ -81,6 +84,7 @@ import {
   MIR_TY_INT,
   MIR_TY_VEC,
   MIR_TY_VOID,
+  OVF_TRAP,
   TERM_BR,
   TERM_JMP,
   TERM_RET,
@@ -281,6 +285,7 @@ export class X64FuncAlloc {
   valIsFloat: u8*;     // 1 if scalar f32/f64 OR vector (uses XMM/YMM reg file)
   valIsVec: u8*;       // 1 if 128-bit or 256-bit SIMD vector (needs 16B/32B spill)
   valIsVec256: u8*;    // 1 if 256-bit AVX2 SIMD vector (needs 32B spill & vmovdqu ymm)
+  valFusedMac: u8*;    // 1=loadA, 2=loadB, 3=mul, 4=add in fused 32-bit MAC sequence
   usesYmm: bool;       // true if function touches any 256-bit YMM register (emit vzeroupper)
 
   // Promoted scalar STACK_SLOTs:
@@ -324,7 +329,8 @@ export class X64FuncAlloc {
     this.valLocIdx = alloc((n as usize) * 4) as i32*;
     this.valIsFloat = alloc(n as usize) as u8*;
     this.valIsVec = alloc(n as usize) as u8*;
-    this.valIsVec256 = alloc(n as usize) as u8*; }
+    this.valIsVec256 = alloc(n as usize) as u8*;
+    this.valFusedMac = alloc(n as usize) as u8*; }
     this.usesYmm = false;
     unsafe { this.slotPromoted = alloc(n as usize) as u8*;
     this.slotIsReg = alloc(n as usize) as u8*;
@@ -341,6 +347,7 @@ export class X64FuncAlloc {
       this.valIsFloat[i] = 0u8;
       this.valIsVec[i] = 0u8;
       this.valIsVec256[i] = 0u8;
+      this.valFusedMac[i] = 0u8;
       this.slotPromoted[i] = 0u8;
       this.slotIsReg[i] = 0u8;
       this.slotFrameOff[i] = 0;
@@ -1022,6 +1029,109 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     }
   }
 
+  // 3b. Detect exact 4-instruction 32-bit integer MAC sequences:
+  //   a = load(pA); b = load(pB); m = mul(a, b); s = add(acc, m)
+  // Skipping GPR allocation for `a`, `b`, `m` frees 2-3 registers inside tight inner loops
+  // while `x64-mir` emits `mov r11d, [r15+offA]; imul r11d, [r15+offB]; add acc, r11d`.
+  unsafe {
+  let macUseCnt = alloc(((vc + 1) as usize) * 4) as i32*;
+  for (let i = 0; i <= vc; i += 1) macUseCnt[i] = 0;
+  for (let bi = 0; bi < bc; bi += 1) {
+    let ii = fn.blkFirstInst[bi];
+    while (ii >= 0) {
+      let ac = fn.instArgCount[ii] as i32;
+      let ast = fn.instArgStart[ii];
+      for (let k = 0; k < ac; k += 1) {
+        let av = fn.argPool[ast + k];
+        if (av >= 0 && av < vc) macUseCnt[av] = macUseCnt[av] + 1;
+      }
+      ii = fn.instNext[ii];
+    }
+    let top = fn.blkTermOp[bi];
+    if (top == TERM_BR || top == TERM_SWITCH) {
+      let cv = fn.blkCondVal[bi];
+      if (cv >= 0 && cv < vc) macUseCnt[cv] = macUseCnt[cv] + 1;
+    } else if (top == TERM_RET) {
+      let rv = fn.blkRetVal[bi];
+      if (rv >= 0 && rv < vc) macUseCnt[rv] = macUseCnt[rv] + 1;
+    }
+    let a0s = fn.blkArg0Start[bi];
+    for (let k = 0; k < fn.blkArg0Count[bi]; k += 1) {
+      let av = fn.argPool[a0s + k];
+      if (av >= 0 && av < vc) macUseCnt[av] = macUseCnt[av] + 1;
+    }
+    let a1s = fn.blkArg1Start[bi];
+    for (let k = 0; k < fn.blkArg1Count[bi]; k += 1) {
+      let av = fn.argPool[a1s + k];
+      if (av >= 0 && av < vc) macUseCnt[av] = macUseCnt[av] + 1;
+    }
+  }
+  for (let bi = 0; bi < bc; bi += 1) {
+    let i0 = fn.blkFirstInst[bi];
+    while (i0 >= 0) {
+      let i1 = fn.instNext[i0];
+      let i2 = fn.instNext[i1] if i1 >= 0 else -1;
+      let i3 = fn.instNext[i2] if i2 >= 0 else -1;
+      let matchedMac = false;
+      if (i1 >= 0 && i2 >= 0 && i3 >= 0 &&
+          (fn.instOp[i0] as i32) == MIR_OP_LOAD &&
+          (fn.instOp[i1] as i32) == MIR_OP_LOAD &&
+          (fn.instOp[i2] as i32) == MIR_OP_MUL &&
+          (fn.instOp[i3] as i32) == MIR_OP_ADD) {
+        let i4 = fn.instNext[i3];
+        if (i4 >= 0 && (fn.instOp[i4] as i32) != MIR_OP_STACK_STORE &&
+            !instIsVolatile(fn.instFlags[i0] as i32) &&
+            !instIsVolatile(fn.instFlags[i1] as i32) &&
+            instOvfMode(fn.instFlags[i2] as i32) != OVF_TRAP &&
+            instOvfMode(fn.instFlags[i3] as i32) != OVF_TRAP) {
+          let t0 = fn.instTy[i0];
+          let t1 = fn.instTy[i1];
+          let t2 = fn.instTy[i2];
+          let t3 = fn.instTy[i3];
+          if (t0 >= 0 && t0 < mod.tyCount && mod.tyKind[t0] == MIR_TY_INT && mod.tyBits[t0] == 32 &&
+              t1 >= 0 && t1 < mod.tyCount && mod.tyKind[t1] == MIR_TY_INT && mod.tyBits[t1] == 32 &&
+              t2 >= 0 && t2 < mod.tyCount && mod.tyKind[t2] == MIR_TY_INT && mod.tyBits[t2] == 32 &&
+              t3 >= 0 && t3 < mod.tyCount && mod.tyKind[t3] == MIR_TY_INT && mod.tyBits[t3] == 32) {
+            let va = fn.instDstVal[i0];
+            let vb = fn.instDstVal[i1];
+            let vm = fn.instDstVal[i2];
+            let vs = fn.instDstVal[i3];
+            if (va >= 0 && va < vc && vb >= 0 && vb < vc && vm >= 0 && vm < vc && vs >= 0 && vs < vc &&
+                va != vb && macUseCnt[va] == 1 && macUseCnt[vb] == 1 && macUseCnt[vm] == 1 &&
+                ra.valFusedMac[va] == 0u8 && ra.valFusedMac[vb] == 0u8 &&
+                ra.valFusedMac[vm] == 0u8 && ra.valFusedMac[vs] == 0u8 &&
+                (fn.instArgCount[i2] as i32) == 2 && (fn.instArgCount[i3] as i32) == 2) {
+              let m0 = fn.argPool[fn.instArgStart[i2]];
+              let m1 = fn.argPool[fn.instArgStart[i2] + 1];
+              let mulOk = (m0 == va && m1 == vb) || (m0 == vb && m1 == va);
+              if (mulOk) {
+                let s0 = fn.argPool[fn.instArgStart[i3]];
+                let s1 = fn.argPool[fn.instArgStart[i3] + 1];
+                let accV = -1;
+                if (s0 == vm && s1 != vm) accV = s1;
+                else if (s1 == vm && s0 != vm) accV = s0;
+                if (accV >= 0 && accV < vc && accV != va && accV != vb &&
+                    ra.slotPromoted[accV] == 0u8 && ra.slotPromoted[vs] == 0u8) {
+                  let accDi = fn.valDefInst[accV];
+                  if (accDi < 0 || (fn.instOp[accDi] as i32) != MIR_OP_STACK_SLOT) {
+                    ra.valFusedMac[va] = 1u8;
+                    ra.valFusedMac[vb] = 2u8;
+                    ra.valFusedMac[vm] = 3u8;
+                    ra.valFusedMac[vs] = 4u8;
+                    matchedMac = true;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      if (matchedMac) i0 = fn.instNext[i3];
+      else i0 = i1;
+    }
+  }
+  }
+
   // 4. Assign positions, compute per-block def/use bitsets & loop-depth spill costs
   let words = (vc + 31) >> 5;
   if (words < 1) words = 1;
@@ -1075,28 +1185,78 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       }
     }
 
+    let macPtrA = -1;
+    let macPtrB = -1;
+    let macM = -1;
     let ii = fn.blkFirstInst[bi];
     while (ii >= 0) {
       curPos += 2;
       let op = fn.instOp[ii] as i32;
       let ac = fn.instArgCount[ii] as i32;
       let ast = fn.instArgStart[ii];
+      let dst = fn.instDstVal[ii];
+      let macTag = ra.valFusedMac[dst] if (dst >= 0 && dst < vc) else 0u8;
+      if (macTag == 1u8 && op == MIR_OP_LOAD) {
+        macPtrA = fn.argPool[ast] if ac >= 1 else -1;
+        if (macPtrA >= 0 && macPtrA < vc && ra.slotPromoted[macPtrA] == 0u8) {
+          if (!bitsetTest(blkDef, row, macPtrA)) bitsetSet(blkUse, row, macPtrA);
+          extendInterval(ra, macPtrA, curPos);
+          ra.spillCost[macPtrA] = ra.spillCost[macPtrA] + wLoop * 2.0;
+        }
+        ii = fn.instNext[ii];
+        continue;
+      }
+      if (macTag == 2u8 && op == MIR_OP_LOAD) {
+        macPtrB = fn.argPool[ast] if ac >= 1 else -1;
+        if (macPtrB >= 0 && macPtrB < vc && ra.slotPromoted[macPtrB] == 0u8) {
+          if (!bitsetTest(blkDef, row, macPtrB)) bitsetSet(blkUse, row, macPtrB);
+          extendInterval(ra, macPtrB, curPos);
+          ra.spillCost[macPtrB] = ra.spillCost[macPtrB] + wLoop * 2.0;
+        }
+        ii = fn.instNext[ii];
+        continue;
+      }
+      if (macTag == 3u8 && op == MIR_OP_MUL) {
+        macM = dst;
+        ii = fn.instNext[ii];
+        continue;
+      }
       let isAddrBase = op == MIR_OP_LOAD || op == MIR_OP_STORE ||
         op == MIR_OP_INDEX_ADDR || op == MIR_OP_FIELD_ADDR ||
         op == MIR_OP_ND_LOAD || op == MIR_OP_ND_STORE || op == MIR_OP_VEC_OP;
-      for (let k = 0; k < ac; k += 1) {
-        let av = fn.argPool[ast + k];
-        if (av >= 0 && av < vc) {
-          if (ra.slotPromoted[av] != 0u8) continue;
-          if (!bitsetTest(blkDef, row, av)) {
-            bitsetSet(blkUse, row, av);
+      if (macTag == 4u8 && op == MIR_OP_ADD) {
+        if (macPtrA >= 0 && macPtrA < vc && ra.slotPromoted[macPtrA] == 0u8) {
+          extendInterval(ra, macPtrA, curPos);
+        }
+        if (macPtrB >= 0 && macPtrB < vc && ra.slotPromoted[macPtrB] == 0u8) {
+          extendInterval(ra, macPtrB, curPos);
+        }
+        for (let k = 0; k < ac; k += 1) {
+          let av = fn.argPool[ast + k];
+          if (av == macM) continue;
+          if (av >= 0 && av < vc && ra.slotPromoted[av] == 0u8) {
+            if (!bitsetTest(blkDef, row, av)) bitsetSet(blkUse, row, av);
+            extendInterval(ra, av, curPos);
+            ra.spillCost[av] = ra.spillCost[av] + wLoop;
           }
-          extendInterval(ra, av, curPos);
-          let bonus = 2.0 if (isAddrBase && k == 0) else 1.0;
-          ra.spillCost[av] = ra.spillCost[av] + wLoop * bonus;
+        }
+        macPtrA = -1;
+        macPtrB = -1;
+        macM = -1;
+      } else {
+        for (let k = 0; k < ac; k += 1) {
+          let av = fn.argPool[ast + k];
+          if (av >= 0 && av < vc) {
+            if (ra.slotPromoted[av] != 0u8) continue;
+            if (!bitsetTest(blkDef, row, av)) {
+              bitsetSet(blkUse, row, av);
+            }
+            extendInterval(ra, av, curPos);
+            let bonus = 2.0 if (isAddrBase && k == 0) else 1.0;
+            ra.spillCost[av] = ra.spillCost[av] + wLoop * bonus;
+          }
         }
       }
-      let dst = fn.instDstVal[ii];
       let nonPromSlot = op == MIR_OP_STACK_SLOT &&
         (dst < 0 || dst >= ra.valCount || ra.slotPromoted[dst] == 0u8);
       if (nonPromSlot || isInstCallClobber(op, fn.instExtra[ii])) {

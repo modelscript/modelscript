@@ -33,7 +33,7 @@ import {
   TK_SLASH,
   TK_STAR,
 } from "../parse/tokens";
-import { EnumVariantInfo, countFnsByName, evalComptimeExpr, findFnByName, findMethodFnByName, findTypeDeclByName, joinMethodName } from "./decls";
+import { EnumVariantInfo, countFnsByName, evalComptimeExpr, findDeclByKindAndName, findFnByName, findMethodFnByName, findTypeDeclByName, joinMethodName } from "./decls";
 import {} from "./exprs";
 
 function writeElabTempDigits(buf: usize, startPos: i32, id: i32): String {
@@ -694,18 +694,16 @@ export class Elaborator {
       return pt;
     }
     if (expr.kind == NodeKind.Ident) {
-      let lp = this.findElabLocal(expr.nameView());
+      let nv = expr.nameView();
+      let lp = this.findElabLocal(nv);
       if (lp != null) {
         let ltn = lp.typeNode;
         if (ltn != null) return ltn;
       }
-      let cur = this.prog.firstChild;
-      while (cur != null) {
-        if (cur.kind == NodeKind.GlobalLet && cur.hasName(expr.nameView())) {
-          let gtn = cur.typeNode;
-          if (gtn != null) return gtn;
-        }
-        cur = cur.next;
+      let gl = findDeclByKindAndName(this.prog, NodeKind.GlobalLet, nv);
+      if (gl != null) {
+        let gtn = gl.typeNode;
+        if (gtn != null) return gtn;
       }
       return null;
     }
