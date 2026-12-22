@@ -168,10 +168,14 @@ bench-incr:
 	cmp "$$TMPDIR_INCR/nocache.wasm" "$$TMPDIR_INCR/warm.wasm"; \
 	$(MSC) --cache-dir="$$CACHE" "$$SRC" -o "$$TMPDIR_INCR/edit_base.wasm"; \
 	printf '\n// 1-line body edit comment\n' >> "$$SRC"; \
-	t6=$$(date +%s%3N); $(MSC) --cache-dir="$$CACHE" "$$SRC" -o "$$TMPDIR_INCR/edit.wasm"; t7=$$(date +%s%3N); \
-	$(MSC) --no-cache "$$SRC" -o "$$TMPDIR_INCR/edit_nocache.wasm"; \
-	cmp "$$TMPDIR_INCR/edit_nocache.wasm" "$$TMPDIR_INCR/edit.wasm"; \
-	echo "bench-incr: no-cache=$$((t1-t0))ms cold=$$((t3-t2))ms warm=$$((t5-t4))ms edit=$$((t7-t6))ms (bit-for-bit identical)"
+	t6=$$(date +%s%3N); $(MSC) --cache-dir="$$CACHE" "$$SRC" -o "$$TMPDIR_INCR/edit_comment.wasm"; t7=$$(date +%s%3N); \
+	$(MSC) --no-cache "$$SRC" -o "$$TMPDIR_INCR/edit_comment_nocache.wasm"; \
+	cmp "$$TMPDIR_INCR/edit_comment_nocache.wasm" "$$TMPDIR_INCR/edit_comment.wasm"; \
+	printf '\nfunction _bench_body_edit(): i32 { return 1; }\n' >> "$$SRC"; \
+	t8=$$(date +%s%3N); $(MSC) --cache-dir="$$CACHE" "$$SRC" -o "$$TMPDIR_INCR/edit_body.wasm"; t9=$$(date +%s%3N); \
+	$(MSC) --no-cache "$$SRC" -o "$$TMPDIR_INCR/edit_body_nocache.wasm"; \
+	cmp "$$TMPDIR_INCR/edit_body_nocache.wasm" "$$TMPDIR_INCR/edit_body.wasm"; \
+	echo "bench-incr: no-cache=$$((t1-t0))ms cold=$$((t3-t2))ms warm=$$((t5-t4))ms edit-comment=$$((t7-t6))ms edit-body=$$((t9-t8))ms (bit-for-bit identical)"
 
 clean-tmp:
 	rm -rf dist/.c23-tmp-* dist/.gpu-tmp-* dist/.mir-backends-tmp-* dist/.track1-flags-* dist/.posix-e2e-tmp dist/.lsp-test-* dist/.msc-test-tmp* dist/.w* dist/.bench-incr-tmp

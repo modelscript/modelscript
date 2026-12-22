@@ -92,16 +92,36 @@ import {
   CERT_DIRECT,
   CERT_EUF,
   CERT_FARKAS,
+  CERT_HORN,
   CERT_INTERVAL,
   CERT_LRA,
+  EUF_STEP_CONG,
+  EUF_STEP_HYP,
+  EUF_STEP_REFL,
+  EUF_STEP_SYMM,
+  EUF_STEP_TRANS,
+  EUF_TERM_APP,
+  EUF_TERM_VAR,
+  EufCertData,
   FarkasTerm,
+  HornCertData,
   LraCertData,
   ProofCert,
   recordProofCert,
   resetProofCerts,
+  verifyEufCert,
+  verifyHornFarkasCert,
   verifyIntervalCmpCert,
 } from "../verify/cert";
-import { EufContext } from "../verify/euf";
+import {
+  EUF_PROOF_CONG,
+  EUF_PROOF_HYP,
+  EUF_PROOF_REFL,
+  EUF_PROOF_SYMM,
+  EUF_PROOF_TRANS,
+  EufContext,
+  EufProofStep,
+} from "../verify/euf";
 import { EXACT_LRA_UNSAT, ExactLraSimplex } from "../verify/exact-lra";
 import { synthesizeChcLoopInvariants } from "../verify/chc";
 import {
@@ -143,6 +163,7 @@ let gLastIvLHi: f64 = 0.0;
 let gLastIvRLo: f64 = 0.0;
 let gLastIvRHi: f64 = 0.0;
 let gLastLraCert: LraCertData? = null;
+let gLastEufCert: EufCertData? = null;
 let gCurrentCheckFnNamePtr: usize = 0;
 let gCurrentCheckFnNameLen: isize = 0;
 let gLastCounterexamplePtr: usize = 0;
@@ -2599,8 +2620,249 @@ function recordDischargedCert(expr: AstNode?, kind: i32): void {
     cert.ivRHi = gLastIvRHi;
   } else if (kind == CERT_LRA) {
     cert.lraCert = gLastLraCert;
+  } else if (kind == CERT_EUF) {
+    cert.eufCert = gLastEufCert;
   }
   recordProofCert(cert);
+}
+
+function buildEufCertFromContext(ctx: EufContext, lhsExpr: AstNode?, rhsExpr: AstNode?): EufCertData? {
+  let lhsId = ctx.internExpr(lhsExpr, 0);
+  let rhsId = ctx.internExpr(rhsExpr, 0);
+  if (lhsId < 0 || rhsId < 0 || ctx.count <= 0) return null;
+  let chain = ctx.proveEquality(lhsId, rhsId);
+  if (chain == null) return null;
+
+  let tc = ctx.count;
+  let rawCount: i32 = 0;
+  let maxId: i32 = 0;
+  let scan: EufProofStep? = chain;
+  while (scan != null) {
+    if (scan.id < 0 || rawCount >= 512) return null;
+    if (scan.id > maxId) maxId = scan.id;
+    rawCount += 1;
+    scan = scan.next;
+  }
+  if (rawCount <= 0) return null;
+
+  unsafe {
+    let tKind = alloc((tc * 4) as usize) as i32*;
+    let tSym = alloc((tc * 4) as usize) as i32*;
+    let tArgOff = alloc(((tc + 1) * 4) as usize) as i32*;
+    let tArgsCap = tc * 2 + 1;
+    let tArgs = alloc((tArgsCap * 4) as usize) as i32*;
+    let argCur: i32 = 0;
+    let nextFnSym: i32 = 0;
+    tArgOff[0] = 0;
+
+    let ti: i32 = 0;
+    while (ti < tc) {
+      let ck = ctx.kind[ti];
+      // EufContext: 1=TERM_IDENT, 2=TERM_INT, 3=TERM_MEMBER, 4=TERM_INDEX, 5=TERM_CALL
+      if (ck == 1 || ck == 2) {
+        tKind[ti] = EUF_TERM_VAR;
+        tSym[ti] = ti;
+      } else {
+        tKind[ti] = EUF_TERM_APP;
+        let hasA0 = ctx.arg0[ti] >= 0;
+        let hasA1 = ctx.arg1[ti] >= 0;
+        let foundSym: i32 = -1;
+        let ui: i32 = 0;
+        while (ui < ti) {
+          if (
+            ctx.kind[ui] == ck &&
+            (ctx.arg0[ui] >= 0) == hasA0 &&
+            (ctx.arg1[ui] >= 0) == hasA1 &&
+            ctx.sameName(ui, ctx.namePtr[ti], ctx.nameLen[ti])
+          ) {
+            foundSym = tSym[ui];
+            break;
+          }
+          ui += 1;
+        }
+        if (foundSym >= 0) {
+          tSym[ti] = foundSym;
+        } else {
+          tSym[ti] = nextFnSym;
+          nextFnSym += 1;
+        }
+        if (hasA0) {
+          tArgs[argCur] = ctx.arg0[ti];
+          argCur += 1;
+        }
+        if (hasA1) {
+          tArgs[argCur] = ctx.arg1[ti];
+          argCur += 1;
+        }
+      }
+      tArgOff[ti + 1] = argCur;
+      ti += 1;
+    }
+
+    let hc = ctx.hypCount;
+    let hAlloc = hc if hc > 0 else 1;
+    let hLhs = alloc((hAlloc * 4) as usize) as i32*;
+    let hRhs = alloc((hAlloc * 4) as usize) as i32*;
+    let hi: i32 = 0;
+    while (hi < hc) {
+      hLhs[hi] = ctx.hypA[hi];
+      hRhs[hi] = ctx.hypB[hi];
+      hi += 1;
+    }
+
+    let maxOutSteps = rawCount * 3 + 4;
+    let maxCongPrems = rawCount * 2 + 4;
+    let sRule = alloc((maxOutSteps * 4) as usize) as i32*;
+    let sA = alloc((maxOutSteps * 4) as usize) as i32*;
+    let sB = alloc((maxOutSteps * 4) as usize) as i32*;
+    let sP1 = alloc((maxOutSteps * 4) as usize) as i32*;
+    let sP2 = alloc((maxOutSteps * 4) as usize) as i32*;
+    let sCongOff = alloc(((maxOutSteps + 1) * 4) as usize) as i32*;
+    let sCongPrems = alloc((maxCongPrems * 4) as usize) as i32*;
+    let idToOut = alloc(((maxId + 1) * 4) as usize) as i32*;
+    let ii: i32 = 0;
+    while (ii <= maxId) {
+      idToOut[ii] = -1;
+      ii += 1;
+    }
+
+    let outCount: i32 = 0;
+    let congCur: i32 = 0;
+    sCongOff[0] = 0;
+
+    let cur: EufProofStep? = chain;
+    while (cur != null) {
+      let sk = cur.kind;
+      let sl = cur.lhs;
+      let sr = cur.rhs;
+      let p0 = cur.prem0;
+      let p1 = cur.prem1;
+      if (sl < 0 || sl >= tc || sr < 0 || sr >= tc) return null;
+      if (outCount >= maxOutSteps) return null;
+
+      if (sk == EUF_PROOF_REFL) {
+        sRule[outCount] = EUF_STEP_REFL;
+        sA[outCount] = sl;
+        sB[outCount] = sr;
+        sP1[outCount] = -1;
+        sP2[outCount] = -1;
+        idToOut[cur.id] = outCount;
+        outCount += 1;
+        sCongOff[outCount] = congCur;
+      } else if (sk == EUF_PROOF_HYP) {
+        let hid: i32 = -1;
+        let hk: i32 = 0;
+        while (hk < hc) {
+          if (hLhs[hk] == sl && hRhs[hk] == sr) {
+            hid = hk;
+            break;
+          }
+          hk += 1;
+        }
+        if (hid < 0) return null;
+        sRule[outCount] = EUF_STEP_HYP;
+        sA[outCount] = sl;
+        sB[outCount] = sr;
+        sP1[outCount] = hid;
+        sP2[outCount] = -1;
+        idToOut[cur.id] = outCount;
+        outCount += 1;
+        sCongOff[outCount] = congCur;
+      } else if (sk == EUF_PROOF_SYMM) {
+        if (p0 < 0 || p0 > maxId || idToOut[p0] < 0) return null;
+        sRule[outCount] = EUF_STEP_SYMM;
+        sA[outCount] = sl;
+        sB[outCount] = sr;
+        sP1[outCount] = idToOut[p0];
+        sP2[outCount] = -1;
+        idToOut[cur.id] = outCount;
+        outCount += 1;
+        sCongOff[outCount] = congCur;
+      } else if (sk == EUF_PROOF_TRANS) {
+        if (p0 < 0 || p0 > maxId || p1 < 0 || p1 > maxId || idToOut[p0] < 0 || idToOut[p1] < 0) return null;
+        sRule[outCount] = EUF_STEP_TRANS;
+        sA[outCount] = sl;
+        sB[outCount] = sr;
+        sP1[outCount] = idToOut[p0];
+        sP2[outCount] = idToOut[p1];
+        idToOut[cur.id] = outCount;
+        outCount += 1;
+        sCongOff[outCount] = congCur;
+      } else if (sk == EUF_PROOF_CONG) {
+        let la0 = ctx.arg0[sl];
+        let ra0 = ctx.arg0[sr];
+        let la1 = ctx.arg1[sl];
+        let ra1 = ctx.arg1[sr];
+        let cp0: i32 = -1;
+        let cp1: i32 = -1;
+        if (la0 >= 0 || ra0 >= 0) {
+          if (la0 < 0 || ra0 < 0) return null;
+          if (la0 == ra0) {
+            if (outCount >= maxOutSteps) return null;
+            sRule[outCount] = EUF_STEP_REFL;
+            sA[outCount] = la0;
+            sB[outCount] = la0;
+            sP1[outCount] = -1;
+            sP2[outCount] = -1;
+            cp0 = outCount;
+            outCount += 1;
+            sCongOff[outCount] = congCur;
+          } else {
+            if (p0 < 0 || p0 > maxId || idToOut[p0] < 0) return null;
+            cp0 = idToOut[p0];
+          }
+        }
+        if (la1 >= 0 || ra1 >= 0) {
+          if (la1 < 0 || ra1 < 0) return null;
+          if (la1 == ra1) {
+            if (outCount >= maxOutSteps) return null;
+            sRule[outCount] = EUF_STEP_REFL;
+            sA[outCount] = la1;
+            sB[outCount] = la1;
+            sP1[outCount] = -1;
+            sP2[outCount] = -1;
+            cp1 = outCount;
+            outCount += 1;
+            sCongOff[outCount] = congCur;
+          } else {
+            if (p1 < 0 || p1 > maxId || idToOut[p1] < 0) return null;
+            cp1 = idToOut[p1];
+          }
+        }
+        if (outCount >= maxOutSteps) return null;
+        if (cp0 >= 0) {
+          if (congCur >= maxCongPrems) return null;
+          sCongPrems[congCur] = cp0;
+          congCur += 1;
+        }
+        if (cp1 >= 0) {
+          if (congCur >= maxCongPrems) return null;
+          sCongPrems[congCur] = cp1;
+          congCur += 1;
+        }
+        sRule[outCount] = EUF_STEP_CONG;
+        sA[outCount] = sl;
+        sB[outCount] = sr;
+        sP1[outCount] = -1;
+        sP2[outCount] = -1;
+        idToOut[cur.id] = outCount;
+        outCount += 1;
+        sCongOff[outCount] = congCur;
+      } else {
+        return null;
+      }
+      cur = cur.next;
+    }
+
+    let ed = new EufCertData(
+      tc, tKind, tSym, tArgOff, tArgs,
+      hc, hLhs, hRhs,
+      outCount, sRule, sA, sB, sP1, sP2, sCongOff, sCongPrems,
+      lhsId, rhsId
+    );
+    if (!verifyEufCert(ed)) return null;
+    return ed;
+  }
 }
 
 function evalPredInEnv(expr: AstNode?, env: CheckEnv): i32 {
@@ -2636,8 +2898,12 @@ function evalPredInEnv(expr: AstNode?, env: CheckEnv): i32 {
   if (st != PRED_UNKNOWN) return st;
 
   if (expr != null && expr.kind == NodeKind.Binary && (expr.op == TK_EQEQ || expr.op == TK_NEQ)) {
+    gLastEufCert = null;
     let eufSt = env.euf.evalCmpExpr(expr.op, expr.left, expr.right);
     if (eufSt == 1) {
+      if (expr.op == TK_EQEQ) {
+        gLastEufCert = buildEufCertFromContext(env.euf, expr.left, expr.right);
+      }
       recordDischargedCert(expr, CERT_EUF);
       return PRED_TRUE;
     }
@@ -3414,6 +3680,144 @@ function updateEnvOnAssignExpr(env: CheckEnv, expr: AstNode?): void {
   }
 }
 
+function mergeChcDir(a: i32, b: i32): i32 {
+  if (a == 0) return b;
+  if (b == 0) return a;
+  if (a == b) return a;
+  return 3;
+}
+
+function classifyChcLoopDir(st: AstNode?, varName: String, depth: i32): i32 {
+  if (st == null || depth > 32) return 0;
+  let k = st.kind;
+  if (k == NodeKind.Block) {
+    let dir: i32 = 0;
+    let c = st.firstChild;
+    while (c != null) {
+      dir = mergeChcDir(dir, classifyChcLoopDir(c, varName, depth + 1));
+      c = c.next;
+    }
+    return dir;
+  }
+  if (k == NodeKind.ExprStmt && st.left != null) {
+    let ex = st.left;
+    let exL = ex.left;
+    let exR = ex.right;
+    if (ex.kind == NodeKind.Unary && exL != null && exL.kind == NodeKind.Ident && exL.hasName(varName)) {
+      if (ex.op == TK_PLUSPLUS) return 1;
+      if (ex.op == TK_MINUSMINUS) return 2;
+    }
+    if (ex.kind == NodeKind.Assign && exL != null && exL.kind == NodeKind.Ident && exL.hasName(varName)) {
+      if (ex.op == TK_PLUSEQ && exR != null && exR.kind == NodeKind.Int) {
+        return 1 if exR.intVal >= 0 else 2;
+      }
+      if (ex.op == TK_MINUSEQ && exR != null && exR.kind == NodeKind.Int) {
+        return 2 if exR.intVal >= 0 else 1;
+      }
+      if (exR != null && exR.kind == NodeKind.Binary) {
+        let rl = exR.left;
+        let rr = exR.right;
+        if (rl != null && rl.kind == NodeKind.Ident && rl.hasName(varName) && rr != null && rr.kind == NodeKind.Int) {
+          if (exR.op == TK_PLUS) return 1 if rr.intVal >= 0 else 2;
+          if (exR.op == TK_MINUS) return 2 if rr.intVal >= 0 else 1;
+        }
+      }
+      return 3;
+    }
+  }
+  let stL = st.left;
+  let stR = st.right;
+  if (k == NodeKind.Assign && stL != null && stL.kind == NodeKind.Ident && stL.hasName(varName)) {
+    if (st.op == TK_PLUSEQ && stR != null && stR.kind == NodeKind.Int) {
+      return 1 if stR.intVal >= 0 else 2;
+    }
+    if (st.op == TK_MINUSEQ && stR != null && stR.kind == NodeKind.Int) {
+      return 2 if stR.intVal >= 0 else 1;
+    }
+    return 3;
+  }
+  if (k == NodeKind.If) {
+    return mergeChcDir(
+      classifyChcLoopDir(st.right, varName, depth + 1),
+      classifyChcLoopDir(st.extra, varName, depth + 1)
+    );
+  }
+  return 0;
+}
+
+function recordChcHornCerts(
+  caller: AstNode,
+  loopStmt: AstNode,
+  preLoopOct: Octagon,
+  mutated: StrList
+): void {
+  let halfInf = OCT_INF / 2;
+  let fnSv = caller.nameView();
+  let v: i32 = 0;
+  while (v < preLoopOct.varCount) {
+    unsafe {
+      let nm = String.new(preLoopOct.varPtrs[v], preLoopOct.varLens[v] as isize);
+      if (mutated.contains(nm)) {
+        let dir = classifyChcLoopDir(loopStmt.right, nm, 0);
+        let isInc = dir == 1;
+        let isDec = dir == 2;
+        if (isInc || isDec) {
+          let bound = preLoopOct.lowerBound(v) if isInc else preLoopOct.upperBound(v);
+          let inRange = (bound > -halfInf && bound > -1000000000 && bound < 1000000000) if isInc
+            else (bound < halfInf && bound > -1000000000 && bound < 1000000000);
+          if (inRange) {
+            let initC = alloc(4 as usize) as i32*;
+            let initR = alloc(4 as usize) as i32*;
+            let transC = alloc(8 as usize) as i32*;
+            let transR = alloc(4 as usize) as i32*;
+            let badC = alloc(4 as usize) as i32*;
+            let badR = alloc(4 as usize) as i32*;
+            let invC = alloc(4 as usize) as i32*;
+            let invR = alloc(4 as usize) as i32*;
+            let initW = alloc(4 as usize) as i32*;
+            let stepW = alloc(8 as usize) as i32*;
+            let badW = alloc(8 as usize) as i32*;
+            if (isInc) {
+              // Init: -x <= -lb; Trans: x - x' <= 0; Inv: -x <= -lb; Bad: x <= lb - 1
+              initC[0] = -1; initR[0] = -bound;
+              transC[0] = 1; transC[1] = -1; transR[0] = 0;
+              invC[0] = -1; invR[0] = -bound;
+              badC[0] = 1; badR[0] = bound - 1;
+            } else {
+              // Init: x <= ub; Trans: x' - x <= 0; Inv: x <= ub; Bad: -x <= -(ub + 1)
+              initC[0] = 1; initR[0] = bound;
+              transC[0] = -1; transC[1] = 1; transR[0] = 0;
+              invC[0] = 1; invR[0] = bound;
+              badC[0] = -1; badR[0] = -(bound + 1);
+            }
+            initW[0] = 1;
+            stepW[0] = 1; stepW[1] = 1;
+            badW[0] = 1; badW[1] = 1;
+            let hd = new HornCertData(
+              1,
+              1, initC, initR,
+              1, transC, transR,
+              1, badC, badR,
+              1, invC, invR,
+              initW, stepW, badW
+            );
+            if (verifyHornFarkasCert(hd)) {
+              let gb = new ByteBuffer(64);
+              gb.writeView(nm);
+              gb.writeString(" >= " as u8* if isInc else " <= " as u8*);
+              gb.writeDecimalI32(bound);
+              let cert = new ProofCert(CERT_HORN, fnSv, gb.toView(), loopStmt.fileId, loopStmt.line, loopStmt.col, true);
+              cert.hornCert = hd;
+              recordProofCert(cert);
+            }
+          }
+        }
+      }
+    }
+    v += 1;
+  }
+}
+
 function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: CheckEnv, depth: i32): void {
   if (stmt == null || depth > 64) return;
   let k = stmt.kind;
@@ -3553,7 +3957,10 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
     let bodyEnv = cloneCheckEnv(env);
     bodyEnv.inLoop = true;
     forgetVarsInEnv(bodyEnv, mutated);
-    synthesizeChcLoopInvariants(preLoopOct, bodyEnv.oct, stmt.right, null);
+    let chcSynthCount = synthesizeChcLoopInvariants(preLoopOct, bodyEnv.oct, stmt.right, null);
+    if (chcSynthCount > 0) {
+      recordChcHornCerts(caller, stmt, preLoopOct, mutated);
+    }
     ic = invs.head;
     while (ic != null) {
       assertIntoEnv(bodyEnv, ic.left, false);

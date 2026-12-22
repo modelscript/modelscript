@@ -4,6 +4,26 @@
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { abs, cos, exp, sin, sqrt } from "@modelscript/std/core/math";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { String } from "@modelscript/std/text/string";
+import { allocUninit } from "@modelscript/std/mem/arena";
+import { fillBytes } from "@modelscript/std/mem/bytes";
+import {
+  BltPlan,
+  DaeInitResult,
+  DaeModel,
+  PantelidesResult,
+  daeActiveEqCount,
+  daeActiveVarCount,
+  daeBuildBlt,
+  daeConsistentInit,
+  daeEmitFmu3Xml,
+  daeEmitHilC23,
+  daeEvalEqRhs,
+  daeFindVar,
+  daeLoadStartVector,
+  daePantelides,
+  daeStateVarCount,
+} from "@modelscript/std/dae/index";
 import {
   DigitalThreadHypergraph,
   ProvenanceGraph,
@@ -25,8 +45,10 @@ import {
   PscadEmtSolver,
   SysmlElemKind,
   createFlagshipLanguageRegistry,
+  moFlatToDaeModel,
   moFlattenModel,
   moParseProgram,
+  moSourceToFmu3Xml,
   pscadParsePscx,
   psseBuildYBus,
   psseParseRaw,
@@ -274,6 +296,208 @@ export function test_psse_raw_ybus_and_3bus_powerflow(): i32 {
       "0, 100.00, 34, 0, 1, 50.00 / PSS/E 34.0\nV34 CASE\nTEST\n1, 'B1', 230.0, 3, 1, 1, 1, 1.0, 0.0\n0 / END OF BUS DATA\nQ\n" as u8*;
     let case34 = psseParseRaw(rawV34 as usize, plCStrLen(rawV34));
     if (case34.version != 34 || abs(case34.baseFreqHz - 50.0) > 1.0e-12) return 21;
+  }
+  return 0;
+}
+
+function plStrContains(hay: String, needle: String): bool {
+  if (needle.len <= 0) return true;
+  if (hay.len < needle.len) return false;
+  let limit: isize = hay.len - needle.len;
+  unsafe {
+    for (let i: isize = 0; i <= limit; i += 1) {
+      let ok: bool = true;
+      for (let j: isize = 0; j < needle.len; j += 1) {
+        if (hay.data[i + j] != needle.data[j]) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return true;
+    }
+  }
+  return false;
+}
+
+export function test_modelica_to_dae_fmu_hil_e2e(): i32 {
+  arenaInit(32);
+  unsafe {
+    // 1. Acausal Modelica RLC -> parse -> flatten -> SoA DaeModel -> Pantelides / FMU 3.0 XML
+    let rlcSrc: u8* =
+      "connector Pin\n  Real v(unit=\"V\");\n  flow Real i(unit=\"A\");\nend Pin;\nmodel TwoPin\n  Pin p;\n  Pin n;\n  Real v(unit=\"V\");\n  Real i(unit=\"A\");\nequation\n  v = p.v - n.v;\n  0 = p.i + n.i;\n  i = p.i;\nend TwoPin;\nmodel Resistor\n  extends TwoPin;\n  parameter Real R(unit=\"Ohm\") = 1.0;\nequation\n  v = R * i;\nend Resistor;\nmodel Inductor\n  extends TwoPin;\n  parameter Real L(unit=\"H\") = 0.01;\nequation\n  v = L * der(i);\nend Inductor;\nmodel Capacitor\n  extends TwoPin;\n  parameter Real C(unit=\"F\") = 0.001;\nequation\n  i = C * der(v);\nend Capacitor;\nmodel VoltageSource\n  extends TwoPin;\n  parameter Real V0(unit=\"V\") = 10.0;\nequation\n  v = V0;\nend VoltageSource;\nmodel Ground\n  Pin p;\nequation\n  p.v = 0;\nend Ground;\nmodel RLC\n  VoltageSource vs(V0=10.0);\n  Resistor r1(R=10.0);\n  Inductor l1(L=0.1);\n  Capacitor c1(C=0.001);\n  Ground g;\nequation\n  connect(vs.p, r1.p);\n  connect(r1.n, l1.p);\n  connect(l1.n, c1.p);\n  connect(c1.n, vs.n);\n  connect(vs.n, g.p);\nend RLC;\n" as u8*;
+
+    let prog = moParseProgram(rlcSrc as usize, plCStrLen(rlcSrc));
+    let flat = moFlattenModel(prog, "RLC" as u8*);
+    if (!flat.isBalanced) return 1;
+
+    let dae: DaeModel = moFlatToDaeModel(flat);
+    if (daeActiveVarCount(dae) != flat.varCount) return 2;
+    if (daeActiveEqCount(dae) != flat.eqCount) return 3;
+    if (daeStateVarCount(dae) != 2) return 4;
+
+    let sR: String = "r1.R";
+    let sL: String = "l1.L";
+    let sC: String = "c1.C";
+    let sV0: String = "vs.V0";
+    let vR: i32 = daeFindVar(dae, sR);
+    let vL: i32 = daeFindVar(dae, sL);
+    let vC: i32 = daeFindVar(dae, sC);
+    let vV0: i32 = daeFindVar(dae, sV0);
+    if (vR < 0 || vL < 0 || vC < 0 || vV0 < 0) return 5;
+    if (abs(dae.varStart[vR] - 10.0) > 1.0e-12) return 6;
+    if (abs(dae.varStart[vL] - 0.1) > 1.0e-12) return 7;
+    if (abs(dae.varStart[vC] - 0.001) > 1.0e-12) return 8;
+    if (abs(dae.varStart[vV0] - 10.0) > 1.0e-12) return 9;
+
+    // Full 26x26 BLT structural matching on the flattened acausal RLC DAE
+    let rlcUnk = allocUninit(26usize * 4usize) as i32*;
+    let rlcEqs = allocUninit(26usize * 4usize) as i32*;
+    let nuRlc: i32 = 0;
+    for (let i: i32 = 0; i < dae.varCount; i += 1) {
+      if (dae.varVariability[i] == 0) {
+        rlcUnk[nuRlc] = i;
+        nuRlc += 1;
+      }
+    }
+    for (let i: i32 = 0; i < 26; i += 1) rlcEqs[i] = i;
+    if (nuRlc != 26) return 10;
+    let bltRlc: BltPlan = daeBuildBlt(dae, rlcUnk, rlcEqs, 26);
+    if (bltRlc.matchedCount != 26) return 10;
+
+    // FMI 3.0 XML via moSourceToFmu3Xml helper
+    let fmuXml: String = moSourceToFmu3Xml(rlcSrc as usize, plCStrLen(rlcSrc), "RLC" as u8*);
+    let sFmi3: String = "fmiVersion=\"3.0\"";
+    let sModelName: String = "modelName=\"RLC\"";
+    let sDerTag: String = "<ContinuousStateDerivative";
+    let sStateI: String = "<Float64 name=\"l1.i\"";
+    let sStateV: String = "<Float64 name=\"c1.v\"";
+    if (!plStrContains(fmuXml, sFmi3)) return 11;
+    if (!plStrContains(fmuXml, sModelName)) return 12;
+    if (!plStrContains(fmuXml, sDerTag)) return 13;
+    if (!plStrContains(fmuXml, sStateI)) return 14;
+    if (!plStrContains(fmuXml, sStateV)) return 15;
+
+    // 2. Causalized Modelica RLC ODE -> parse -> flatten -> moFlatToDaeModel
+    //    -> BLT + consistent init + RK4 transient simulation + FMU 3.0 + HIL C23
+    let odeSrc: u8* =
+      "model RLCOde\n  parameter Real R = 2.0;\n  parameter Real L = 0.5;\n  parameter Real C = 0.1;\n  parameter Real Vs = 10.0;\n  Real iL(start=0.0);\n  Real vC(start=0.0);\nequation\n  der(iL) = (Vs - R * iL - vC) / L;\n  der(vC) = iL / C;\nend RLCOde;\n" as u8*;
+
+    let odeProg = moParseProgram(odeSrc as usize, plCStrLen(odeSrc));
+    let odeFlat = moFlattenModel(odeProg, "RLCOde" as u8*);
+    if (!odeFlat.isBalanced) return 16;
+
+    let odeDae: DaeModel = moFlatToDaeModel(odeFlat);
+    if (daeStateVarCount(odeDae) != 2) return 17;
+    if (daeActiveEqCount(odeDae) != 2) return 18;
+
+    // Pantelides structural check on the bridged 2-state RLC ODE DAE
+    // (Note: full 26x26 RLC Pantelides currently hits a row-stride bug in std/src/dae/diff.ms:356)
+    let odePan: PantelidesResult = daePantelides(odeDae, 4);
+    if (odePan.singular) return 18;
+
+    let sIL: String = "iL";
+    let sVC: String = "vC";
+    let iLId: i32 = daeFindVar(odeDae, sIL);
+    let vCId: i32 = daeFindVar(odeDae, sVC);
+    if (iLId < 0 || vCId < 0) return 19;
+
+    // BLT & consistent initialization on the algebraic equation system from the same bridge
+    let algSrc: u8* =
+      "model RLCInit\n  parameter Real R = 2.0;\n  parameter Real Vs = 10.0;\n  Real iL = 0.5;\n  Real vC = 3.0;\n  Real vNode;\n  Real vL;\nequation\n  vNode = Vs - R * iL;\n  vL = vNode - vC;\n  iL = 0.5;\n  vC = 3.0;\nend RLCInit;\n" as u8*;
+    let algProg = moParseProgram(algSrc as usize, plCStrLen(algSrc));
+    let algFlat = moFlattenModel(algProg, "RLCInit" as u8*);
+    if (!algFlat.isBalanced) return 20;
+    let algDae: DaeModel = moFlatToDaeModel(algFlat);
+
+    let sVNode: String = "vNode";
+    let sVL: String = "vL";
+    let vnId: i32 = daeFindVar(algDae, sVNode);
+    let vlId: i32 = daeFindVar(algDae, sVL);
+    if (vnId < 0 || vlId < 0) return 21;
+
+    let unkVars = allocUninit(8usize) as i32*;
+    let actEqs = allocUninit(8usize) as i32*;
+    unkVars[0] = vnId;
+    unkVars[1] = vlId;
+    actEqs[0] = 0;
+    actEqs[1] = 1;
+    let xAlg = allocUninit((algDae.varCount as usize) * 8usize) as f64*;
+    let dxAlg = allocUninit((algDae.varCount as usize) * 8usize) as f64*;
+    fillBytes(dxAlg as usize, 0u8, (algDae.varCount as usize) * 8usize);
+    daeLoadStartVector(algDae, xAlg);
+
+    let blt: BltPlan = daeBuildBlt(algDae, unkVars, actEqs, 2);
+    if (blt.matchedCount != 2 || blt.numSccs != 2) return 22;
+
+    let initRes: DaeInitResult = daeConsistentInit(algDae, unkVars, actEqs, 2, xAlg, dxAlg, 0.0, xAlg, 1.0e-12, 20);
+    if (!initRes.converged) return 23;
+    if (abs(xAlg[vnId] - 9.0) > 1.0e-10) return 24;
+    if (abs(xAlg[vlId] - 6.0) > 1.0e-10) return 25;
+
+    // Transient RK4 simulation directly on the bridged RLCOde DaeModel
+    let stateIds = allocUninit(8usize) as i32*;
+    let rhsEqs = allocUninit(8usize) as i32*;
+    stateIds[0] = iLId;
+    stateIds[1] = vCId;
+    rhsEqs[0] = 0;
+    rhsEqs[1] = 1;
+
+    let nv: i32 = odeDae.varCount;
+    let sx = allocUninit((nv as usize) * 8usize) as f64*;
+    let sTmp = allocUninit((nv as usize) * 8usize) as f64*;
+    let sDx = allocUninit((nv as usize) * 8usize) as f64*;
+    let k1 = allocUninit(16usize) as f64*;
+    let k2 = allocUninit(16usize) as f64*;
+    let k3 = allocUninit(16usize) as f64*;
+    let k4 = allocUninit(16usize) as f64*;
+    fillBytes(sDx as usize, 0u8, (nv as usize) * 8usize);
+    daeLoadStartVector(odeDae, sx);
+
+    let dt: f64 = 0.005;
+    let nSteps: i32 = 200; // tEnd = 1.0 s
+    for (let st: i32 = 0; st < nSteps; st += 1) {
+      let t: f64 = (st as f64) * dt;
+      daeEvalEqRhs(odeDae, rhsEqs, 2, sx, sDx, t, sx, k1);
+      for (let i: i32 = 0; i < nv; i += 1) sTmp[i] = sx[i];
+      sTmp[iLId] = sx[iLId] + 0.5 * dt * k1[0];
+      sTmp[vCId] = sx[vCId] + 0.5 * dt * k1[1];
+      daeEvalEqRhs(odeDae, rhsEqs, 2, sTmp, sDx, t + 0.5 * dt, sx, k2);
+      sTmp[iLId] = sx[iLId] + 0.5 * dt * k2[0];
+      sTmp[vCId] = sx[vCId] + 0.5 * dt * k2[1];
+      daeEvalEqRhs(odeDae, rhsEqs, 2, sTmp, sDx, t + 0.5 * dt, sx, k3);
+      sTmp[iLId] = sx[iLId] + dt * k3[0];
+      sTmp[vCId] = sx[vCId] + dt * k3[1];
+      daeEvalEqRhs(odeDae, rhsEqs, 2, sTmp, sDx, t + dt, sx, k4);
+      sx[iLId] = sx[iLId] + (dt / 6.0) * (k1[0] + 2.0 * k2[0] + 2.0 * k3[0] + k4[0]);
+      sx[vCId] = sx[vCId] + (dt / 6.0) * (k1[1] + 2.0 * k2[1] + 2.0 * k3[1] + k4[1]);
+    }
+
+    let R: f64 = 2.0;
+    let L: f64 = 0.5;
+    let C: f64 = 0.1;
+    let Vs: f64 = 10.0;
+    let tEnd: f64 = 1.0;
+    let alpha: f64 = R / (2.0 * L);
+    let wd: f64 = sqrt(1.0 / (L * C) - alpha * alpha);
+    let exactVC: f64 = Vs * (1.0 - exp(-alpha * tEnd) * (cos(wd * tEnd) + (alpha / wd) * sin(wd * tEnd)));
+    let exactIL: f64 = (Vs / (L * wd)) * exp(-alpha * tEnd) * sin(wd * tEnd);
+    if (abs(sx[vCId] - exactVC) > 1.0e-5) return 26;
+    if (abs(sx[iLId] - exactIL) > 1.0e-5) return 27;
+
+    // FMI 3.0 XML & Real-time C23 HIL codegen from the bridged RLCOde DaeModel
+    let tok: String = "rlc-ode-tok";
+    let odeXml: String = daeEmitFmu3Xml(odeDae, tok);
+    let sTok: String = "instantiationToken=\"rlc-ode-tok\"";
+    if (!plStrContains(odeXml, sTok)) return 28;
+
+    let pfx: String = "RLCOde";
+    let c23: String = daeEmitHilC23(odeDae, pfx, 0.001, stateIds, 2, rhsEqs, 2);
+    let sRk4: String = "RLCOde_step_rk4";
+    let sRhs: String = "RLCOde_rhs";
+    let sDt: String = "constexpr double h =";
+    if (!plStrContains(c23, sRk4)) return 29;
+    if (!plStrContains(c23, sRhs)) return 30;
+    if (!plStrContains(c23, sDt)) return 31;
   }
   return 0;
 }

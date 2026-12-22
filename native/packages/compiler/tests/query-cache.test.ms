@@ -4,6 +4,7 @@
 // QDB2 snapshot persistence, reverse-importer dirty classification,
 // and content-addressed MIRB2 module caching.
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";
+import { writeFile } from "@modelscript/std/sys/bootstrap/fs";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import {
@@ -60,9 +61,11 @@ import {
   CC_DEFAULT,
   EFF_ALL,
   LINK_EXPORT,
+  MIR_OP_CALL,
   MIR_OP_CONST_INT,
   REG_SEQ,
   TY_MIR_I32,
+  TY_MIR_I64,
   TY_MIR_VOID,
   UNIF_WORKGROUP,
 } from "../src/ir/mir-types";
@@ -74,6 +77,7 @@ import {
   DIRTY_SIG_CHANGED,
   classifyPathDurability,
   cleanCacheDir,
+  clearMirFnBodyHashes,
   compilerDbClassifyDirtyModules,
   compilerDbLoadQdb2,
   compilerDbLoadSnapshot,
@@ -87,12 +91,23 @@ import {
   compilerDbRecordSignature,
   compilerDbSaveQdb2,
   compilerDbSaveSnapshot,
+  computeContentHash64,
   computeExportedSignatureHash,
   computeFileExportedSignatureHash,
   computeFnBodyHash,
+  computeNormalizedContentHash64,
+  ensureDirRecursive,
   formatHash64Hex,
   saveCachedMir,
+  saveCachedMirWithHashes,
+  saveDepsManifest,
+  saveDepsManifestWithNorm,
+  setDepsUseNormalized,
+  spliceUnchangedMirFuncs,
   tryLoadCachedMir,
+  tryLoadPreviousMirForSplice,
+  verifyDepsManifest,
+  verifyDepsManifestNormalized,
 } from "../src/module/query-driver";
 
 function makeExportedProg(retTypeName: String, bodyIntVal: i32, structFieldName: String): AstNode {
@@ -450,6 +465,264 @@ export function test_qsh1_cycle_detection_and_prewarm(): i32 {
   return 0;
 }
 
+function writeTestFile(path: String, content: String): bool {
+  return writeFile(path.data as usize, path.len as usize, content.data as usize, content.len as usize) == 0;
+}
+
+export function test_normalized_hash_comments_and_quotes(): i32 {
+  arenaInit(8);
+  let base: String = "export function f(): i32 { return 1; }";
+  let withLineComment: String = "// header\nexport function f(): i32 { return 1; } // 1-line body edit comment\n";
+  let withBlockComment: String = "/* lead */ export /* mid */ function   f():\ti32\n{ return 1; }";
+  let bodyEdit: String = "export function f(): i32 { return 2; }";
+
+  let hBase = computeNormalizedContentHash64(base.data as usize, base.len as i32);
+  let hLine = computeNormalizedContentHash64(withLineComment.data as usize, withLineComment.len as i32);
+  let hBlock = computeNormalizedContentHash64(withBlockComment.data as usize, withBlockComment.len as i32);
+  let hBody = computeNormalizedContentHash64(bodyEdit.data as usize, bodyEdit.len as i32);
+
+  if (hBase != hLine) return 1;
+  if (hBase != hBlock) return 2;
+  if (hBase == hBody) return 3;
+
+  // Quoted literals containing // and /* */ MUST NOT be stripped.
+  let urlA: String = "let u = \"http://a\";";
+  let urlB: String = "let u = \"http://b\";";
+  let urlComment: String = "let u = \"http://a\"; // trailing";
+  let hUrlA = computeNormalizedContentHash64(urlA.data as usize, urlA.len as i32);
+  let hUrlB = computeNormalizedContentHash64(urlB.data as usize, urlB.len as i32);
+  let hUrlC = computeNormalizedContentHash64(urlComment.data as usize, urlComment.len as i32);
+  if (hUrlA == hUrlB) return 4;
+  if (hUrlA != hUrlC) return 5;
+
+  let blkA: String = "let s = \"/* alpha */\";";
+  let blkB: String = "let s = \"/* beta */\";";
+  if (computeNormalizedContentHash64(blkA.data as usize, blkA.len as i32) ==
+      computeNormalizedContentHash64(blkB.data as usize, blkB.len as i32)) return 6;
+
+  // Escaped quote inside double-quoted literal must keep following // inside the string.
+  let escA: String = "let s = \"a\\\"//one\";";
+  let escB: String = "let s = \"a\\\"//two\";";
+  if (computeNormalizedContentHash64(escA.data as usize, escA.len as i32) ==
+      computeNormalizedContentHash64(escB.data as usize, escB.len as i32)) return 7;
+
+  // Single-quoted and backtick literals preserved verbatim (including internal spaces/comments).
+  let sqA: String = "let c = '//x';";
+  let sqB: String = "let c = '//y';";
+  if (computeNormalizedContentHash64(sqA.data as usize, sqA.len as i32) ==
+      computeNormalizedContentHash64(sqB.data as usize, sqB.len as i32)) return 8;
+
+  let btA: String = "let t = `a  /* 1 */  b`;";
+  let btB: String = "let t = `a /* 1 */ b`;";
+  let btC: String = "let t = `a  /* 2 */  b`;";
+  let hBtA = computeNormalizedContentHash64(btA.data as usize, btA.len as i32);
+  if (hBtA == computeNormalizedContentHash64(btB.data as usize, btB.len as i32)) return 9;
+  if (hBtA == computeNormalizedContentHash64(btC.data as usize, btC.len as i32)) return 10;
+
+  // Identifiers separated by a block comment must NOT collapse into one identifier.
+  let sepComment: String = "a/*c*/b";
+  let sepSpace: String = "a b";
+  let merged: String = "ab";
+  if (computeNormalizedContentHash64(sepComment.data as usize, sepComment.len as i32) !=
+      computeNormalizedContentHash64(sepSpace.data as usize, sepSpace.len as i32)) return 11;
+  if (computeNormalizedContentHash64(sepComment.data as usize, sepComment.len as i32) ==
+      computeNormalizedContentHash64(merged.data as usize, merged.len as i32)) return 12;
+
+  return 0;
+}
+
+export function test_deps_manifest_normalized_and_legacy(): i32 {
+  arenaInit(16);
+  let tmpDir: String = "dist/.query-cache-deps-tmp";
+  cleanCacheDir(tmpDir);
+  if (!ensureDirRecursive(tmpDir)) return 0; // Skip silently if cwd is read-only
+
+  let srcPath: String = "dist/.query-cache-deps-tmp/sample.ms";
+  let v1: String = "export function main(): i32 { return 7; }\n";
+  let vComment: String = "export function main(): i32 { return 7; } // comment-only edit\n";
+  let vBody: String = "export function main(): i32 { return 8; }\n";
+  if (!writeTestFile(srcPath, v1)) { cleanCacheDir(tmpDir); return 1; }
+
+  let entryKey: String = "1111111111111111";
+  let mirKey: String = "2222222222222222";
+  let sigKey: String = "3333333333333333";
+
+  unsafe {
+    let pPtrs = alloc(sizeof(usize)) as usize*;
+    let pLens = alloc(4) as i32*;
+    let rawArr = alloc(8) as u64*;
+    let normArr = alloc(8) as u64*;
+    pPtrs[0] = srcPath.data as usize;
+    pLens[0] = srcPath.len as i32;
+    rawArr[0] = computeContentHash64(v1.data as usize, v1.len as i32);
+    normArr[0] = computeNormalizedContentHash64(v1.data as usize, v1.len as i32);
+
+    if (!saveDepsManifestWithNorm(tmpDir, entryKey, mirKey, sigKey, 1, pPtrs, pLens, rawArr, normArr)) {
+      cleanCacheDir(tmpDir);
+      return 2;
+    }
+
+    // Exact match hits both normalized and raw checks.
+    if (!verifyDepsManifestNormalized(tmpDir, entryKey, false).equals(mirKey)) { cleanCacheDir(tmpDir); return 3; }
+    if (!verifyDepsManifestNormalized(tmpDir, entryKey, true).equals(mirKey)) { cleanCacheDir(tmpDir); return 4; }
+
+    // Comment-only edit hits normalized manifest, misses raw-only manifest.
+    if (!writeTestFile(srcPath, vComment)) { cleanCacheDir(tmpDir); return 5; }
+    if (verifyDepsManifestNormalized(tmpDir, entryKey, false).len != 0) { cleanCacheDir(tmpDir); return 6; }
+    if (!verifyDepsManifestNormalized(tmpDir, entryKey, true).equals(mirKey)) { cleanCacheDir(tmpDir); return 7; }
+    setDepsUseNormalized(true);
+    if (!verifyDepsManifest(tmpDir, entryKey).equals(mirKey)) { cleanCacheDir(tmpDir); return 8; }
+    setDepsUseNormalized(false);
+    if (verifyDepsManifest(tmpDir, entryKey).len != 0) { cleanCacheDir(tmpDir); return 9; }
+    setDepsUseNormalized(true);
+
+    // Real 1-line body edit misses even with normalized checking enabled.
+    if (!writeTestFile(srcPath, vBody)) { cleanCacheDir(tmpDir); return 10; }
+    if (verifyDepsManifestNormalized(tmpDir, entryKey, true).len != 0) { cleanCacheDir(tmpDir); return 11; }
+
+    // Legacy 2-column `<rawHex> <path>` manifest remains backward compatible.
+    if (!writeTestFile(srcPath, v1)) { cleanCacheDir(tmpDir); return 12; }
+    let depsDir = "dist/.query-cache-deps-tmp/deps";
+    ensureDirRecursive(depsDir);
+    let legacyKey: String = "4444444444444444";
+    let legacyPath: String = "dist/.query-cache-deps-tmp/deps/4444444444444444.deps";
+    let rawHex = formatHash64Hex(rawArr[0]);
+    let legacyBuf = new ByteBuffer(256);
+    legacyBuf.writeView(mirKey);
+    legacyBuf.writeByte(10);
+    legacyBuf.writeView(sigKey);
+    legacyBuf.writeByte(10);
+    legacyBuf.writeView(rawHex);
+    legacyBuf.writeByte(32);
+    legacyBuf.writeView(srcPath);
+    legacyBuf.writeByte(10);
+    if (!writeTestFile(legacyPath, legacyBuf.toView())) { cleanCacheDir(tmpDir); return 13; }
+    if (!verifyDepsManifestNormalized(tmpDir, legacyKey, true).equals(mirKey)) { cleanCacheDir(tmpDir); return 14; }
+    if (!writeTestFile(srcPath, vComment)) { cleanCacheDir(tmpDir); return 15; }
+    if (verifyDepsManifestNormalized(tmpDir, legacyKey, true).len != 0) { cleanCacheDir(tmpDir); return 16; }
+
+    // saveDepsManifest auto-computes normalized hash when file is readable on disk.
+    if (!writeTestFile(srcPath, v1)) { cleanCacheDir(tmpDir); return 17; }
+    let autoKey: String = "5555555555555555";
+    if (!saveDepsManifest(tmpDir, autoKey, mirKey, sigKey, 1, pPtrs, pLens, rawArr)) { cleanCacheDir(tmpDir); return 18; }
+    if (!writeTestFile(srcPath, vComment)) { cleanCacheDir(tmpDir); return 19; }
+    if (!verifyDepsManifestNormalized(tmpDir, autoKey, true).equals(mirKey)) { cleanCacheDir(tmpDir); return 20; }
+  }
+  cleanCacheDir(tmpDir);
+  return 0;
+}
+
+function makeConstRetMirFunc(id: i32, mod: MirModule, name: String, retTy: i32, val: i64): MirFunc {
+  let fn = new MirFunc(id, name.data as usize, name.len as i32, retTy, retTy, LINK_EXPORT, CC_DEFAULT, EFF_ALL);
+  mod.addFunc(fn);
+  let bld = new MirBuilder(mod, fn);
+  let r0 = bld.addRegion(REG_SEQ, -1, EFF_ALL, UNIF_WORKGROUP, 0);
+  let b0 = bld.addBlock(r0);
+  bld.positionAtBlock(b0);
+  let v0 = bld.appendInst0(MIR_OP_CONST_INT, retTy, 0, 0, val, 0);
+  bld.setTermRet(b0, v0);
+  return fn;
+}
+
+function makeCallMirFunc(id: i32, mod: MirModule, name: String, retTy: i32, calleeId: i32): MirFunc {
+  let fn = new MirFunc(id, name.data as usize, name.len as i32, retTy, retTy, LINK_EXPORT, CC_DEFAULT, EFF_ALL);
+  mod.addFunc(fn);
+  let bld = new MirBuilder(mod, fn);
+  let r0 = bld.addRegion(REG_SEQ, -1, EFF_ALL, UNIF_WORKGROUP, 0);
+  let b0 = bld.addBlock(r0);
+  bld.positionAtBlock(b0);
+  let v0 = bld.appendInst0(MIR_OP_CALL, retTy, 0, calleeId, 0 as i64, 0);
+  bld.setTermRet(b0, v0);
+  return fn;
+}
+
+export function test_mir_splice_unchanged_funcs(): i32 {
+  arenaInit(16);
+  clearMirFnBodyHashes();
+  let tmpDir: String = "dist/.query-cache-splice-tmp";
+  cleanCacheDir(tmpDir);
+  if (!ensureDirRecursive(tmpDir)) return 0; // Skip silently if cwd is read-only
+
+  let prevMod = new MirModule();
+  makeConstRetMirFunc(0, prevMod, "helper", TY_MIR_I32, 100 as i64);
+  makeConstRetMirFunc(1, prevMod, "edited", TY_MIR_I32, 1 as i64);
+  makeCallMirFunc(2, prevMod, "caller_ok", TY_MIR_I32, 0);
+  makeConstRetMirFunc(3, prevMod, "sig_changed", TY_MIR_I32, 7 as i64);
+  makeCallMirFunc(4, prevMod, "caller_bad", TY_MIR_I32, 3);
+
+  unsafe {
+    let prevHashes = alloc(5 * 8) as u64*;
+    prevHashes[0] = 0x101 as u64;
+    prevHashes[1] = 0x202 as u64;
+    prevHashes[2] = 0x303 as u64;
+    prevHashes[3] = 0x404 as u64;
+    prevHashes[4] = 0x505 as u64;
+
+    let entryKey: String = "aaaaaaaaaaaaaaaa";
+    let mirKey: String = "bbbbbbbbbbbbbbbb";
+    let sigKey: String = "cccccccccccccccc";
+    if (!saveCachedMirWithHashes(tmpDir, mirKey, prevMod, prevHashes, 5)) {
+      cleanCacheDir(tmpDir);
+      return 1;
+    }
+
+    // Write a .deps manifest pointing at a modified file so verifyDepsManifest misses,
+    // while tryLoadPreviousMirForSplice still loads the old MIRB2 + hashes.
+    let srcPath: String = "dist/.query-cache-splice-tmp/app.ms";
+    let oldSrc: String = "export function edited(): i32 { return 1; }";
+    let newSrc: String = "export function edited(): i32 { return 2; }";
+    if (!writeTestFile(srcPath, oldSrc)) { cleanCacheDir(tmpDir); return 2; }
+    let pPtrs = alloc(sizeof(usize)) as usize*;
+    let pLens = alloc(4) as i32*;
+    let rawArr = alloc(8) as u64*;
+    pPtrs[0] = srcPath.data as usize;
+    pLens[0] = srcPath.len as i32;
+    rawArr[0] = computeContentHash64(oldSrc.data as usize, oldSrc.len as i32);
+    if (!saveDepsManifest(tmpDir, entryKey, mirKey, sigKey, 1, pPtrs, pLens, rawArr)) {
+      cleanCacheDir(tmpDir);
+      return 3;
+    }
+    if (!writeTestFile(srcPath, newSrc)) { cleanCacheDir(tmpDir); return 4; }
+    if (verifyDepsManifestNormalized(tmpDir, entryKey, true).len != 0) {
+      cleanCacheDir(tmpDir);
+      return 5;
+    }
+
+    let loadedPrevOpt = tryLoadPreviousMirForSplice(tmpDir, entryKey);
+    if (loadedPrevOpt == null) { cleanCacheDir(tmpDir); return 6; }
+    let loadedPrev = loadedPrevOpt;
+
+    let newMod = new MirModule();
+    makeConstRetMirFunc(0, newMod, "helper", TY_MIR_I32, 999 as i64);      // unchanged -> splice!
+    makeConstRetMirFunc(1, newMod, "edited", TY_MIR_I32, 2 as i64);        // bodyHash changed -> skip
+    makeCallMirFunc(2, newMod, "caller_ok", TY_MIR_I32, 0);                // calls unchanged helper -> splice!
+    makeConstRetMirFunc(3, newMod, "sig_changed", TY_MIR_I64, 7 as i64);   // sig changed -> skip
+    makeCallMirFunc(4, newMod, "caller_bad", TY_MIR_I32, 3);               // calls sig_changed -> skip!
+
+    let newHashes = alloc(5 * 8) as u64*;
+    newHashes[0] = 0x101 as u64;
+    newHashes[1] = 0x999 as u64;
+    newHashes[2] = 0x303 as u64;
+    newHashes[3] = 0x404 as u64;
+    newHashes[4] = 0x505 as u64;
+
+    let mask = alloc(5) as u8*;
+    let splicedCount = spliceUnchangedMirFuncs(loadedPrev, newMod, newHashes, 5, mask);
+    if (splicedCount != 2) { cleanCacheDir(tmpDir); return 7; }
+    if (mask[0] != 1u8 || mask[1] != 0u8 || mask[2] != 1u8 || mask[3] != 0u8 || mask[4] != 0u8) {
+      cleanCacheDir(tmpDir);
+      return 8;
+    }
+    // Verify fn 0 now carries the spliced pre-optimized body (100, not 999).
+    if (newMod.getFunc(0).instImm64[0] != (100 as i64)) { cleanCacheDir(tmpDir); return 9; }
+    // Verify fn 1 kept its freshly lowered body (2).
+    if (newMod.getFunc(1).instImm64[0] != (2 as i64)) { cleanCacheDir(tmpDir); return 10; }
+  }
+  clearMirFnBodyHashes();
+  cleanCacheDir(tmpDir);
+  return 0;
+}
+
 export function main(): i32 {
   let r1 = test_durability_classification();
   if (r1 != 0) return 10 + r1;
@@ -465,5 +738,11 @@ export function main(): i32 {
   if (r6 != 0) return 90 + r6;
   let r7 = test_qsh1_cycle_detection_and_prewarm();
   if (r7 != 0) return 120 + r7;
+  let r8 = test_normalized_hash_comments_and_quotes();
+  if (r8 != 0) return 140 + r8;
+  let r9 = test_deps_manifest_normalized_and_legacy();
+  if (r9 != 0) return 160 + r9;
+  let r10 = test_mir_splice_unchanged_funcs();
+  if (r10 != 0) return 190 + r10;
   return 0;
 }

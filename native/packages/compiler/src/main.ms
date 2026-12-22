@@ -55,6 +55,7 @@ import {
   computeModuleGraphHash,
   getLoadedModuleCount,
   getLoadedModuleHashes,
+  getLoadedModuleNormHashes,
   getLoadedModulePathLens,
   getLoadedModulePathPtrs,
   loadEntryProgram,
@@ -76,6 +77,8 @@ import {
   saveCachedMir,
   saveCachedMirWithHashes,
   saveDepsManifest,
+  saveDepsManifestWithNorm,
+  setDepsUseNormalized,
   tryLoadCachedMir,
   tryLoadCachedMirIndex,
   verifyDepsManifest,
@@ -134,6 +137,8 @@ import { lowerValueStructs } from "./passes/value-structs";
 import { inlineAnnotatedFunctions } from "./passes/inline";
 import { runLintWarnings, setLintRuleFilter, setLintStrict } from "./passes/lint";
 import { runLintCli } from "./passes/lint-fix";
+import { runCliSemanticAudit } from "./verify/audit/semantic-audit";
+import { runCliPolyglotCheck } from "./module/polyglot-dispatch";
 import { optimizeProgram } from "./passes/opt";
 import { getVerifyOpt, setVerifyOpt, snapshotBeforeOpt, verifyAfterOpt } from "./passes/verify-opt";
 import { verifyPostOptProgram } from "./passes/verify-post-opt";
@@ -409,6 +414,21 @@ export function main(): i32 {
     }
     return runLintCli(lintInPath, lintFix, lintDryRun, lintRule, lintDisable, lintStrict);
   }
+  if (firstArg.equals("audit")) {
+    let auditJson = false;
+    let auditInPath: String = "";
+    let dashP: String = "-";
+    for (let ai = 1; ai < argc; ai += 1) {
+      let aarg = readArgStr(ai, 512);
+      if (aarg.equals("--json")) auditJson = true;
+      else if (!aarg.startsWith(dashP) && auditInPath.len == 0) auditInPath = aarg;
+    }
+    if (auditInPath.len <= 0) {
+      diagError("usage: msc audit [--json] <input.ms>");
+      return 1;
+    }
+    return runCliSemanticAudit(auditInPath, auditJson);
+  }
   if (firstArg.equals("clean")) {
     let cleanDir: String = ".msc-cache";
     let cleanDirPrefix: String = "--cache-dir=";
@@ -450,6 +470,8 @@ export function main(): i32 {
   let optMirPrefix: String = "--opt-mir=";
   let staticMemPrefix: String = "--static-mem-pages=";
   let emitHeaderPrefix: String = "--emit-header=";
+  let langPrefix: String = "--lang=";
+  let polyglotLangFlag: String = "";
   let checkProofLockPrefix: String = "--check-proof-lock=";
   let cacheDirPrefix: String = "--cache-dir=";
   let tablesPrefix: String = "--tables=";
@@ -922,6 +944,8 @@ export function main(): i32 {
         } else if (arg.startsWith(emitHeaderPrefix)) {
           emitHeaderMode = true;
           emitHeaderPath = arg.slice(emitHeaderPrefix.len, arg.len);
+        } else if (arg.startsWith(langPrefix)) {
+          polyglotLangFlag = arg.slice(langPrefix.len, arg.len);
         } else if (arg.startsWith(checkProofLockPrefix)) {
           checkProofLockPath = arg.slice(checkProofLockPrefix.len, arg.len);
         } else if (arg.startsWith(cacheDirPrefix)) {
@@ -957,6 +981,9 @@ export function main(): i32 {
   if (!hasInPath || inPath.len <= 0) {
     diagError("usage: msc [check] [options] <input.ms> [-o <out.wasm>]");
     return 1;
+  }
+  if (polyglotLangFlag.len > 0) {
+    return runCliPolyglotCheck(inPath, polyglotLangFlag);
   }
   if (emitC23SplitMode && !outPathExplicit) {
     outPath = "out_c23_split";
@@ -1030,6 +1057,7 @@ export function main(): i32 {
 
   // Fast path: warm incremental cache hit skips parsing, lowering, checking, and optimization.
   if (cacheReadEligible) {
+    setDepsUseNormalized(!emitNamesFlag);
     let hitMirKey = verifyDepsManifest(cacheDir, entryKeyHex);
     if (hitMirKey.len == 16) {
       let cachedMod = tryLoadCachedMir(cacheDir, hitMirKey);
@@ -1245,6 +1273,9 @@ export function main(): i32 {
           diagFlushStructured();
           return 2;
         }
+        if (getEmitCertsJson()) {
+          emitCertsJson();
+        }
       }
     }
     if (verifyMirRoundtripMode || emitMirMode) {
@@ -1292,7 +1323,7 @@ export function main(): i32 {
         let mirKeyHex = formatHash64Hex(computeModuleGraphHash(flagHash));
         compilerDbRecordSignature(cdb, 0, sigHash);
         if (saveCachedMirWithHashes(cacheDir, mirKeyHex, mirMod, getLoweredFnBodyHashes(), getLoweredFnBodyHashCount())) {
-          saveDepsManifest(
+          saveDepsManifestWithNorm(
             cacheDir,
             entryKeyHex,
             mirKeyHex,
@@ -1300,7 +1331,8 @@ export function main(): i32 {
             getLoadedModuleCount(),
             getLoadedModulePathPtrs(),
             getLoadedModulePathLens(),
-            getLoadedModuleHashes()
+            getLoadedModuleHashes(),
+            getLoadedModuleNormHashes()
           );
           compilerDbSaveSnapshot(cdb, cacheDir);
         }

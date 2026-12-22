@@ -157,8 +157,10 @@ export {
   MoUnitDim,
   MoVariability,
   moFlattenModel,
+  moFlatToDaeModel,
   moLookupUnitDim,
   moParseProgram,
+  moSourceToFmu3Xml,
 } from "./modelica/index";
 
 export {

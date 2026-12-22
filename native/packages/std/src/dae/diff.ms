@@ -341,6 +341,7 @@ function panCollectExprVars(m: DaeModel, exprId: i32, flagsOut: i32*, derFlagsOu
 function panAugment(
   eq: i32,
   nVar: i32,
+  rowStride: i32,
   inc: i32*,
   assign: i32*,
   varVisited: i32*,
@@ -353,7 +354,7 @@ function panAugment(
     let del: i32 = 0;
     let asg: i32 = -1;
     unsafe {
-      hasEdge = inc[eq * nVar + v];
+      hasEdge = inc[eq * rowStride + v];
       del = varDeleted[v];
       asg = assign[v];
     }
@@ -368,14 +369,14 @@ function panAugment(
     let seen: i32 = 0;
     let asg: i32 = -1;
     unsafe {
-      hasEdge = inc[eq * nVar + v];
+      hasEdge = inc[eq * rowStride + v];
       del = varDeleted[v];
       seen = varVisited[v];
       asg = assign[v];
     }
     if (hasEdge != 0 && del == 0 && seen == 0) {
       unsafe { varVisited[v] = 1; }
-      if (asg >= 0 && panAugment(asg, nVar, inc, assign, varVisited, eqVisited, varDeleted)) {
+      if (asg >= 0 && panAugment(asg, nVar, rowStride, inc, assign, varVisited, eqVisited, varDeleted)) {
         unsafe { assign[v] = eq; }
         return true;
       }
@@ -525,7 +526,7 @@ export function daePantelides(m: DaeModel, maxIndex: i32): PantelidesResult {
         fillBytes(varVisited as usize, 0u8, (maxV as usize) * 4usize);
         fillBytes(eqVisited as usize, 0u8, (maxE as usize) * 4usize);
       }
-      if (panAugment(k, totalV, inc, assign, varVisited, eqVisited, varDeleted)) {
+      if (panAugment(k, totalV, maxV, inc, assign, varVisited, eqVisited, varDeleted)) {
         matched = true;
       } else {
         // Need to differentiate every visited equation without a newly introduced variable

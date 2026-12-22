@@ -860,6 +860,161 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
   // 3. Natural loop detection & loop nesting depth
   computeLoopDepths(fn, ra);
 
+  // 3b. First-class GPR pre-reservation for hot scalar integer STACK_SLOTs in leaf functions.
+  // Eliminates stack loads/stores from inner loops (e.g., i/j/k/sum in imatmul, i/p/m/count/h in sieve)
+  // before SSA coloring so short-lived temporaries cannot starve loop-carried slot variables.
+  if (anyPromoted && !ra.hasAnyCall && ra.allowRcx && ra.allowRdx) {
+    let mayUseShadow = false;
+    unsafe {
+      for (let bi = 0; bi < bc && !mayUseShadow; bi += 1) {
+        let ii = fn.blkFirstInst[bi];
+        while (ii >= 0) {
+          let op = fn.instOp[ii] as i32;
+          if (op == MIR_OP_STACK_SLOT) {
+            let dst = fn.instDstVal[ii];
+            let isProm = dst >= 0 && dst < vc && ra.slotPromoted[dst] != 0u8;
+            let im = fn.instImm64[ii];
+            if (!isProm && im != (2 as i64) && im != (3 as i64) && im != (4 as i64)) {
+              mayUseShadow = true;
+              break;
+            }
+          } else if (
+            op == MIR_OP_CALL_INDIRECT ||
+            op == MIR_OP_ATOMIC_CAS ||
+            op == MIR_OP_ATOMIC_RMW ||
+            op == MIR_OP_MEM_COPY ||
+            op == MIR_OP_MEM_FILL ||
+            op == MIR_OP_MEM_ZEROIZE ||
+            op == MIR_OP_MEM_GROW ||
+            (op == MIR_OP_BUILTIN &&
+              (fn.instExtra[ii] == BUILTIN_STACK_ALLOC ||
+                fn.instExtra[ii] == BUILTIN_CALL_INDIRECT1 ||
+                fn.instExtra[ii] == BUILTIN_CALL_INDIRECT_RANGE))
+          ) {
+            mayUseShadow = true;
+            break;
+          }
+          ii = fn.instNext[ii];
+        }
+      }
+      if (!mayUseShadow && !hasStackArgs) {
+        let sOk = alloc((vc + 1) as usize) as u8*;
+        let sSz = alloc(((vc + 1) as usize) * 4) as i32*;
+        let sSg = alloc(((vc + 1) as usize) * 4) as i32*;
+        let sLdCnt = alloc(((vc + 1) as usize) * 4) as i32*;
+        let sCost = alloc(((vc + 1) as usize) * 8) as f64*;
+        for (let v = 0; v <= vc; v += 1) {
+          sOk[v] = (1 if (v < vc && ra.slotPromoted[v] != 0u8) else 0) as u8;
+          sSz[v] = 0;
+          sSg[v] = -1;
+          sLdCnt[v] = 0;
+          sCost[v] = 0.0;
+        }
+        for (let bi = 0; bi < bc; bi += 1) {
+          let w = pow10Weight(ra.blkLoopDepth[bi]);
+          let ii = fn.blkFirstInst[bi];
+          while (ii >= 0) {
+            let op = fn.instOp[ii] as i32;
+            let ac = fn.instArgCount[ii] as i32;
+            let ast = fn.instArgStart[ii];
+            if (op == MIR_OP_STACK_LOAD && ac >= 1) {
+              let sv = fn.argPool[ast];
+              if (sv >= 0 && sv < vc && sOk[sv] != 0u8) {
+                let lty = fn.instTy[ii];
+                let lbits = mod.tyBits[lty] if (lty >= 0 && lty < mod.tyCount) else 32;
+                let lsz = 8 if lbits == 64 else (4 if lbits == 32 else 0);
+                let lsg = 1 if (lty >= 0 && lty < mod.tyCount && mod.tyKind[lty] == MIR_TY_INT && mod.tyLenOrRank[lty] != 0) else 0;
+                if (mirTypeIsFloat(mod, lty) || mirTypeIsVec(mod, lty) || (lsz != 4 && lsz != 8)) {
+                  sOk[sv] = 0u8;
+                } else if (sSz[sv] == 0) {
+                  sSz[sv] = lsz;
+                  sSg[sv] = lsg;
+                } else if (sSz[sv] != lsz || sSg[sv] != lsg) {
+                  sOk[sv] = 0u8;
+                }
+                sLdCnt[sv] = sLdCnt[sv] + 1;
+                sCost[sv] = sCost[sv] + w;
+              }
+            } else if (op == MIR_OP_STACK_STORE && ac >= 2) {
+              let sv = fn.argPool[ast];
+              let vv = fn.argPool[ast + 1];
+              if (sv >= 0 && sv < vc && sOk[sv] != 0u8) {
+                let vty = fn.valTy[vv];
+                let vbits = mod.tyBits[vty] if (vty >= 0 && vty < mod.tyCount) else 32;
+                let vsz = 8 if vbits == 64 else (4 if vbits == 32 else 0);
+                let vsg = 1 if (vty >= 0 && vty < mod.tyCount && mod.tyKind[vty] == MIR_TY_INT && mod.tyLenOrRank[vty] != 0) else 0;
+                if (mirTypeIsFloat(mod, vty) || mirTypeIsVec(mod, vty) || (vsz != 4 && vsz != 8)) {
+                  sOk[sv] = 0u8;
+                } else if (sSz[sv] == 0) {
+                  sSz[sv] = vsz;
+                  sSg[sv] = vsg;
+                } else if (sSz[sv] != vsz) {
+                  sOk[sv] = 0u8;
+                }
+                sCost[sv] = sCost[sv] + w;
+              }
+            }
+            ii = fn.instNext[ii];
+          }
+        }
+        let cands = alloc(((vc + 1) as usize) * 4) as i32*;
+        let candCnt = 0;
+        for (let v = 0; v < vc; v += 1) {
+          if (sOk[v] != 0u8 && sSz[v] > 0 && sLdCnt[v] > 0 && sCost[v] >= 10.0) {
+            cands[candCnt] = v;
+            candCnt += 1;
+          }
+        }
+        for (let i = 1; i < candCnt; i += 1) {
+          let key = cands[i];
+          let kc = sCost[key];
+          let j = i - 1;
+          while (j >= 0 && sCost[cands[j]] < kc) {
+            cands[j + 1] = cands[j];
+            j -= 1;
+          }
+          cands[j + 1] = key;
+        }
+        // Keep at least 5 GPRs in the SSA pool so loop bounds, bases, & pointers stay in regs.
+        let maxReserve = numGprAvail - 5;
+        if (maxReserve < 0) maxReserve = 0;
+        if (candCnt > maxReserve) candCnt = maxReserve;
+        // Prefer caller-saved pool indices (0,1,2,3,8,9) before callee-saved (4,5,6,7).
+        let reservedMask = 0;
+        for (let ci = 0; ci < candCnt; ci += 1) {
+          let sv = cands[ci];
+          let pIdx = -1;
+          for (let k = 0; k < 6; k += 1) {
+            let candP = k if k < 4 else (k + 4);
+            if ((gprAvailMask & (1 << candP)) != 0 && (reservedMask & (1 << candP)) == 0) {
+              pIdx = candP;
+              break;
+            }
+          }
+          if (pIdx < 0) {
+            for (let candP = 4; candP < 8; candP += 1) {
+              if ((gprAvailMask & (1 << candP)) != 0 && (reservedMask & (1 << candP)) == 0) {
+                pIdx = candP;
+                break;
+              }
+            }
+          }
+          if (pIdx >= 0) {
+            reservedMask = reservedMask | (1 << pIdx);
+            let reg = gprPoolReg(pIdx);
+            ra.slotIsReg[sv] = 1u8;
+            ra.slotFrameOff[sv] = reg;
+            ra.calleeMask = ra.calleeMask | gprCalleeBit(reg);
+          }
+        }
+        if (reservedMask != 0) {
+          gprAvailMask = gprAvailMask & (reservedMask ^ -1);
+          gprCallerMask = gprCallerMask & (reservedMask ^ -1);
+        }
+      }
+    }
+  }
+
   // 4. Assign positions, compute per-block def/use bitsets & loop-depth spill costs
   let words = (vc + 31) >> 5;
   if (words < 1) words = 1;
@@ -1283,10 +1438,18 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     for (let v = 0; v < vc; v += 1) {
       let ni = gprValToNode[v];
       if (ni < 0) continue;
-      gCosts[ni] = ra.spillCost[v] if ra.spillCost[v] > 0.0 else 1.0;
+      let cost = ra.spillCost[v] if ra.spillCost[v] > 0.0 else 1.0;
+      let di = fn.valDefInst[v];
+      if (di >= 0 && (fn.instOp[di] as i32) == MIR_OP_CONST_INT) {
+        let im = fn.instImm64[di];
+        if (im >= (-2147483648 as i64) && im <= (2147483647 as i64)) {
+          cost = cost * 0.05;
+        }
+      }
+      gCosts[ni] = cost;
       if (ra.crossesCall[v] != 0u8) {
-        gAllow[ni] = GPR_CALLEE_MASK;
-        gPref[ni] = GPR_CALLEE_MASK;
+        gAllow[ni] = GPR_CALLEE_MASK & gprAvailMask;
+        gPref[ni] = GPR_CALLEE_MASK & gprAvailMask;
       } else {
         gAllow[ni] = gprAvailMask;
         gPref[ni] = gprCallerMask;
@@ -1533,7 +1696,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     }
   }
   for (let v = 0; v < vc; v += 1) {
-    if (ra.slotPromoted[v] != 0u8) {
+    if (ra.slotPromoted[v] != 0u8 && ra.slotIsReg[v] == 0u8) {
       spillOff += 8;
       ra.slotFrameOff[v] = calleeSaveBytes + spillOff;
     } else if (slotAssigned[v] >= 0) {
@@ -1569,8 +1732,15 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     }
   }
 
+  let anyStackPromoted = false;
+  for (let v = 0; v < vc; v += 1) {
+    if (ra.slotPromoted[v] != 0u8 && ra.slotIsReg[v] == 0u8) {
+      anyStackPromoted = true;
+      break;
+    }
+  }
   ra.spillBytes = spillOff;
-  ra.needsFramePtr = (spillOff > 0) || anyPromoted || hasStackArgs || needTmp; }
+  ra.needsFramePtr = (spillOff > 0) || anyStackPromoted || hasStackArgs || needTmp; }
   ra.finalizeFrame();
   return ra;
 }
@@ -1586,11 +1756,15 @@ export class X64ParCopy {
   srcKind: i32*;
   srcIdx: i32*;
   isFloat: u8*;
+  doneBuf: u8*;
+  doneCap: i32;
 
   constructor(cap: i32) {
     let c = cap if cap > 8 else 8;
     this.cap = c;
     this.count = 0;
+    this.doneBuf = 0 as u8*;
+    this.doneCap = 0;
     unsafe { this.dstKind = alloc((c as usize) * 4) as i32*;
     this.dstIdx = alloc((c as usize) * 4) as i32*;
     this.srcKind = alloc((c as usize) * 4) as i32*;
@@ -1691,7 +1865,13 @@ export class X64ParCopy {
   emit(enc: X64Encoder, _tmpOff: i32): void {
     let n = this.count;
     if (n <= 0) return;
-    unsafe { let done = alloc(n as usize) as u8*;
+    unsafe {
+    if (n > this.doneCap) {
+      let nc = n if n >= 32 else 32;
+      this.doneBuf = alloc(nc as usize) as u8*;
+      this.doneCap = nc;
+    }
+    let done = this.doneBuf;
     for (let i = 0; i < n; i += 1) done[i] = 0u8;
     let remaining = n;
 

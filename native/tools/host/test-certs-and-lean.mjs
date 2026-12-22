@@ -349,6 +349,150 @@ try {
     fs.rmSync(tmpCgWasm, { force: true });
     fs.rmSync(tmpCgElf, { force: true });
   }
+  // 14. JSON cert bundle Lean 4 replay through check-cert-lean.mjs for lrat, euf, horn, sos, egraph
+  const tmpAllKindsJson = path.join(nativeRoot, "dist/.test-all-kinds-certs.json");
+  try {
+    const allKindsBundle = [
+      {
+        fn: "sat_unsat",
+        file: "synthetic.ms",
+        line: 1,
+        kind: "lrat",
+        goal: "unsat",
+        verified: true,
+        lrat: {
+          numVars: 2,
+          clauses: [
+            { id: 1, lits: [1] },
+            { id: 2, lits: [-1, 2] },
+            { id: 3, lits: [-2] },
+          ],
+          steps: [{ id: 4, lits: [], hints: [1, 2, 3] }],
+        },
+      },
+      {
+        fn: "euf_cong",
+        file: "synthetic.ms",
+        line: 2,
+        kind: "euf",
+        goal: "f(a) == f(c)",
+        verified: true,
+        euf: {
+          terms: [
+            { kind: 0, sym: 0, args: [] },
+            { kind: 0, sym: 1, args: [] },
+            { kind: 0, sym: 2, args: [] },
+            { kind: 1, sym: 0, args: [0] },
+            { kind: 1, sym: 0, args: [2] },
+          ],
+          hyps: [
+            { lhs: 0, rhs: 1 },
+            { lhs: 1, rhs: 2 },
+          ],
+          steps: [
+            { rule: 4, a: 0, b: 1, p1: 0, p2: -1, prems: [] },
+            { rule: 4, a: 1, b: 2, p1: 1, p2: -1, prems: [] },
+            { rule: 2, a: 0, b: 2, p1: 0, p2: 1, prems: [] },
+            { rule: 3, a: 3, b: 4, p1: -1, p2: -1, prems: [2] },
+          ],
+          goalLhs: 3,
+          goalRhs: 4,
+        },
+      },
+      {
+        fn: "horn_inc",
+        file: "synthetic.ms",
+        line: 3,
+        kind: "horn",
+        goal: "i >= 0",
+        verified: true,
+        horn: {
+          numVars: 1,
+          initCount: 1,
+          initCoeffs: [-1],
+          initRhs: [0],
+          transCount: 1,
+          transCoeffs: [1, -1],
+          transRhs: [0],
+          badCount: 1,
+          badCoeffs: [1],
+          badRhs: [-1],
+          invCount: 1,
+          invCoeffs: [-1],
+          invRhs: [0],
+          initWeights: [1],
+          stepWeights: [1, 1],
+          badWeights: [1, 1],
+        },
+      },
+      {
+        fn: "sos_psd",
+        file: "synthetic.ms",
+        line: 4,
+        kind: "sos",
+        goal: "x^T Q x >= 0",
+        verified: true,
+        sos: {
+          dim: 2,
+          scaleDenom: 2,
+          qMat: [2, 1, 1, 1],
+          lMat: [2, 0, 1, 1],
+        },
+      },
+      {
+        fn: "egraph_mul2",
+        file: "synthetic.ms",
+        line: 5,
+        kind: "egraph",
+        goal: "(x + 0) * 2 == x << 1",
+        verified: true,
+        egraph: {
+          exprs: [
+            { kind: 1, val: 0, l: -1, r: -1 },
+            { kind: 0, val: 0, l: -1, r: -1 },
+            { kind: 0, val: 2, l: -1, r: -1 },
+            { kind: 0, val: 1, l: -1, r: -1 },
+            { kind: 2, val: 0, l: 0, r: 1 },
+            { kind: 4, val: 0, l: 4, r: 2 },
+            { kind: 4, val: 0, l: 0, r: 2 },
+            { kind: 9, val: 0, l: 0, r: 3 },
+          ],
+          steps: [
+            { rule: 1, from: 4, to: 0, p1: -1, p2: -1 },
+            { rule: 0, from: 2, to: 2, p1: -1, p2: -1 },
+            { rule: 102, from: 5, to: 6, p1: 0, p2: 1 },
+            { rule: 19, from: 6, to: 7, p1: -1, p2: -1 },
+            { rule: 101, from: 5, to: 7, p1: 2, p2: 3 },
+          ],
+          goalFrom: 5,
+          goalTo: 7,
+        },
+      },
+    ];
+    fs.writeFileSync(tmpAllKindsJson, JSON.stringify(allKindsBundle), "utf8");
+    const allKindsOut = execFileSync(
+      "node",
+      [path.join(nativeRoot, "tools/host/check-cert-lean.mjs"), `--certs-json=${tmpAllKindsJson}`],
+      { cwd: nativeRoot, encoding: "utf8" },
+    );
+    console.log(allKindsOut.trim());
+    if (hasLean) {
+      assert.ok(/lrat=1\b/.test(allKindsOut), `expected lrat=1 replayed, got: ${allKindsOut}`);
+      assert.ok(/euf=1\b/.test(allKindsOut), `expected euf=1 replayed, got: ${allKindsOut}`);
+      assert.ok(/horn=1\b/.test(allKindsOut), `expected horn=1 replayed, got: ${allKindsOut}`);
+      assert.ok(/sos=1\b/.test(allKindsOut), `expected sos=1 replayed, got: ${allKindsOut}`);
+      assert.ok(/egraph=1\b/.test(allKindsOut), `expected egraph=1 replayed, got: ${allKindsOut}`);
+    }
+    const leanSegMatch = replayOut.match(/lean=\d+\s+theorem\(s\)\s+replayed\s+\(([^)]+)\)/);
+    const leanSeg = leanSegMatch ? leanSegMatch[1] : "";
+    const liveEuf = /\beuf=[1-9]\d*/.test(leanSeg);
+    const liveHorn = /\bhorn=[1-9]\d*/.test(leanSeg);
+    console.log(
+      `[msc] Wave 7C cert replay check passed (bundle lrat/euf/horn/sos/egraph; live Lean euf=${liveEuf ? "yes" : "pending rebuild"}, horn=${liveHorn ? "yes" : "pending rebuild"})`,
+    );
+  } finally {
+    fs.rmSync(tmpAllKindsJson, { force: true });
+  }
 } finally {
   for (const f of [tmpLean, tmpBvLean, tmpLoopLean, tmpLock, tmpOptWasm, tmpCtWasm]) {
     if (fs.existsSync(f)) fs.unlinkSync(f);
@@ -356,5 +500,5 @@ try {
 }
 
 console.log(
-  "[msc] certs, lean replay, audit-safety, sha256 proof-lock, verify-opt, security, w4d checkers, w5 cli & lean emit passed (13/13 checks)",
+  "[msc] certs, lean replay, audit-safety, sha256 proof-lock, verify-opt, security, w4d checkers, w5 cli, w7c replay & lean emit passed (14/14 checks)",
 );

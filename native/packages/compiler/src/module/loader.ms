@@ -38,6 +38,7 @@ import {
   compilerDbRecordModule,
   computeContentHash64,
   computeFileExportedSignatureHash,
+  computeNormalizedContentHash64,
   formatHash64Hex,
   hashMixBytes,
   hashMixU64,
@@ -51,28 +52,36 @@ let gModCap: i32 = 0;
 let gModPathPtrs: usize* = 0 as usize*;
 let gModPathLens: i32* = 0 as i32*;
 let gModHashes: u64* = 0 as u64*;
+let gModNormHashes: u64* = 0 as u64*;
 let gModSigHashes: u64* = 0 as u64*;
+let gAstCacheHits: i32 = 0;
+let gAstCacheMisses: i32 = 0;
 
 function resetLoadedModules(): void {
   gModCount = 0;
+  gAstCacheHits = 0;
+  gAstCacheMisses = 0;
 }
 
-function recordLoadedModule(modId: i32, path: String, srcHash: u64, sigHash: u64): void {
+function recordLoadedModule(modId: i32, path: String, srcHash: u64, srcNormHash: u64, sigHash: u64): void {
   if (gModCount >= gModCap) {
     let newCap = (gModCap * 2) if gModCap > 0 else 64;
     unsafe { let newPtrs = alloc((newCap as usize) * sizeof(usize)) as usize*;
     let newLens = alloc((newCap as usize) * 4) as i32*;
     let newHashes = alloc((newCap as usize) * 8) as u64*;
+    let newNormHashes = alloc((newCap as usize) * 8) as u64*;
     let newSigHashes = alloc((newCap as usize) * 8) as u64*;
     for (let i: i32 = 0; i < gModCount; i += 1) {
       newPtrs[i] = gModPathPtrs[i];
       newLens[i] = gModPathLens[i];
       newHashes[i] = gModHashes[i];
+      newNormHashes[i] = gModNormHashes[i];
       newSigHashes[i] = gModSigHashes[i];
     }
     gModPathPtrs = newPtrs;
     gModPathLens = newLens;
     gModHashes = newHashes;
+    gModNormHashes = newNormHashes;
     gModSigHashes = newSigHashes; }
     gModCap = newCap;
   }
@@ -80,6 +89,7 @@ function recordLoadedModule(modId: i32, path: String, srcHash: u64, sigHash: u64
   unsafe { gModPathPtrs[idx] = path.data as usize;
   gModPathLens[idx] = path.len as i32;
   gModHashes[idx] = srcHash;
+  gModNormHashes[idx] = srcNormHash;
   gModSigHashes[idx] = sigHash; }
   gModCount = idx + 1;
   if (gLoaderQueryDb != 0) {
@@ -117,8 +127,20 @@ export function getLoadedModuleHashes(): u64* {
   return gModHashes;
 }
 
+export function getLoadedModuleNormHashes(): u64* {
+  return gModNormHashes;
+}
+
 export function getLoadedModuleSigHashes(): u64* {
   return gModSigHashes;
+}
+
+export function getLoaderAstCacheHits(): i32 {
+  return gAstCacheHits;
+}
+
+export function getLoaderAstCacheMisses(): i32 {
+  return gAstCacheMisses;
 }
 
 export function getLoadedModulePaths(outPtrs: usize*, outLens: i32*, maxCount: i32): i32 {
@@ -576,6 +598,7 @@ class ModuleLoader {
     }
 
     let srcHash = computeContentHash64(src.data as usize, src.len as i32);
+    let srcNormHash = computeNormalizedContentHash64(src.data as usize, src.len as i32);
     let fid = diagRegisterFile(path);
     diagRegisterFileSource(fid, src.data as usize, src.len as i32);
 
@@ -600,6 +623,9 @@ class ModuleLoader {
         prog = cachedProg;
         sigHash = sigBox[0];
         astCacheHit = true;
+        gAstCacheHits += 1;
+      } else {
+        gAstCacheMisses += 1;
       } }
     }
 
@@ -661,7 +687,7 @@ class ModuleLoader {
     let modId = this.nextModuleId;
     this.nextModuleId += 1;
     lp.modId = modId;
-    recordLoadedModule(modId, path, srcHash, sigHash);
+    recordLoadedModule(modId, path, srcHash, srcNormHash, sigHash);
     if (modId == 0) {
       if (synthesizeMainFromTopStmts(prog) < 0) {
         emitSimpleLoaderError(path, ":1:1: error: cannot define both top-level statements and 'main()'\n");

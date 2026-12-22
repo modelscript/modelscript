@@ -26,3 +26,4 @@ export {
 } from "./ast";
 export { moParseProgram } from "./parser";
 export { moFlattenModel, moLookupUnitDim } from "./flattener";
+export { moFlatToDaeModel, moSourceToFmu3Xml } from "./dae-bridge";

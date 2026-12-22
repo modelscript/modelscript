@@ -5,8 +5,9 @@
 import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { String } from "@modelscript/std/text/string";
 import { readFile } from "@modelscript/std/sys/bootstrap/fs";
-import { printError } from "@modelscript/std/sys/bootstrap/io";
+import { print, printError } from "@modelscript/std/sys/bootstrap/io";
 import {
   LANG_MODELICA,
   LANG_PSCAD,
@@ -20,7 +21,21 @@ import {
   langKindName,
   langStemName,
 } from "@modelscript/std/interop/polyglot-types";
-import { msImportPsseSources, msImportSource } from "@modelscript/std/interop/lang-import";
+import { PolyglotLangAdapter, msImportPsseSources, msImportSource } from "@modelscript/std/interop/lang-import";
+
+// Keep `PolyglotLangAdapter` interface live for standalone compiler builds that import this module.
+class NoopPolyglotAdapter implements PolyglotLangAdapter {
+  importSource(
+    srcPtr: usize,
+    srcLen: i32,
+    dyrPtr: usize,
+    dyrLen: i32,
+    targetPtr: usize,
+    targetLen: i32
+  ): usize {
+    return 0;
+  }
+}
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
 
 export function detectPolyglotImportLang(pathPtr: usize, pathLen: i32, srcPtr: usize, srcLen: i32): i32 {
@@ -480,5 +495,121 @@ export function expandPolyglotImports(prog: AstNode?): i32 {
     cur = nextDecl;
   }
 
+  return 0;
+}
+
+function pdEqAsciiCI(sv: String, lit: u8*, litLen: i32): bool {
+  if ((sv.len as i32) != litLen) return false;
+  unsafe {
+    for (let i: i32 = 0; i < litLen; i += 1) {
+      let a = sv.data[i] as i32;
+      let b = lit[i] as i32;
+      if (a >= 65 && a <= 90) a += 32;
+      if (b >= 65 && b <= 90) b += 32;
+      if (a != b) return false;
+    }
+  }
+  return true;
+}
+
+function pdParseLangFlag(langFlag: String): i32 {
+  if (langFlag.len == 0) return LANG_UNKNOWN;
+  unsafe {
+    if (pdEqAsciiCI(langFlag, "modelica" as u8*, 8) || pdEqAsciiCI(langFlag, "mo" as u8*, 2)) return LANG_MODELICA;
+    if (
+      pdEqAsciiCI(langFlag, "sysml2" as u8*, 6) ||
+      pdEqAsciiCI(langFlag, "sysml" as u8*, 5) ||
+      pdEqAsciiCI(langFlag, "kerml" as u8*, 5)
+    ) return LANG_SYSML2;
+    if (pdEqAsciiCI(langFlag, "pscad" as u8*, 5) || pdEqAsciiCI(langFlag, "pscx" as u8*, 4)) return LANG_PSCAD;
+    if (
+      pdEqAsciiCI(langFlag, "psse" as u8*, 4) ||
+      pdEqAsciiCI(langFlag, "raw" as u8*, 3) ||
+      pdEqAsciiCI(langFlag, "dyr" as u8*, 3)
+    ) return LANG_PSSE;
+  }
+  return -1;
+}
+
+// Compact CLI helper for `msc check <file> --lang=modelica|sysml2|pscad|psse`.
+// Auto-detects language by extension/shebang when `langFlag` is empty.
+// Prints a concise parse/check summary and returns 0 on ok or 2 on error.
+export function runCliPolyglotCheck(inPath: String, langFlag: String): i32 {
+  let pathPtr: usize = inPath.data as usize;
+  let pathLen: i32 = inPath.len as i32;
+  let forcedLang: i32 = pdParseLangFlag(langFlag);
+  if (forcedLang < 0) {
+    unsafe { pdReportErr(pathPtr, pathLen, "unknown --lang flag (expected modelica|sysml2|pscad|psse)" as u8*, 0); }
+    return 2;
+  }
+
+  let lenOut: usize = alloc(4);
+  let srcPtr: usize = pdReadPolyglotFile(pathPtr, pathLen, lenOut);
+  let srcLen: i32 = 0;
+  unsafe { srcLen = (lenOut as i32*)[0]; }
+  if (srcLen < 0) {
+    unsafe { pdReportErr(pathPtr, pathLen, "failed to read polyglot source file" as u8*, 0); }
+    return 2;
+  }
+
+  let langKind: i32 = forcedLang if forcedLang > 0 else langDetect(pathPtr, pathLen, srcPtr, srcLen);
+  if (langKind == LANG_UNKNOWN) {
+    unsafe { pdReportErr(pathPtr, pathLen, "unrecognized polyglot language extension or shebang" as u8*, 0); }
+    return 2;
+  }
+
+  let dyrLen: i32 = 0;
+  let resPtr: usize = 0;
+  if (langKind == LANG_PSSE) {
+    if (langIsDyrPath(pathPtr, pathLen)) {
+      resPtr = msImportPsseSources(0, 0, srcPtr, srcLen, 0, 0);
+    } else {
+      let dyrPtr: usize = 0;
+      unsafe { (lenOut as i32*)[0] = 0; }
+      let sibPathPtr: usize = langHasSiblingDyrPath(pathPtr, pathLen, lenOut);
+      let sibPathLen: i32 = 0;
+      unsafe { sibPathLen = (lenOut as i32*)[0]; }
+      if (sibPathPtr != 0 && sibPathLen > 0) {
+        let sibPtr: usize = pdReadPolyglotFile(sibPathPtr, sibPathLen, lenOut);
+        let sibLen: i32 = 0;
+        unsafe { sibLen = (lenOut as i32*)[0]; }
+        if (sibLen >= 0 && sibPtr != 0) {
+          dyrPtr = sibPtr;
+          dyrLen = sibLen;
+        }
+      }
+      resPtr = msImportPsseSources(srcPtr, srcLen, dyrPtr, dyrLen, 0, 0);
+    }
+  } else {
+    resPtr = msImportSource(langKind, srcPtr, srcLen, 0, 0);
+  }
+
+  if (resPtr == 0) {
+    unsafe { pdReportErr(pathPtr, pathLen, "polyglot adapter returned null" as u8*, 0); }
+    return 2;
+  }
+  unsafe {
+    let res = resPtr as PolyglotImportResult;
+    if (res.errCount > 0) {
+      pdReportErr(pathPtr, pathLen, "polyglot check failed with errors" as u8*, res.errCount);
+      return 2;
+    }
+  }
+
+  let ob = new ByteBuffer(256);
+  unsafe {
+    ob.writeString("polyglot ok: lang=" as u8*);
+    ob.writeString(langKindName(langKind));
+    ob.writeString(" file=" as u8*);
+    ob.writeView(inPath);
+    ob.writeString(" bytes=" as u8*);
+    ob.writeDecimalI32(srcLen);
+    if (langKind == LANG_PSSE && dyrLen > 0) {
+      ob.writeString(" dyr_bytes=" as u8*);
+      ob.writeDecimalI32(dyrLen);
+    }
+    ob.writeString("\n" as u8*);
+  }
+  print(ob.data as usize, ob.len as usize);
   return 0;
 }

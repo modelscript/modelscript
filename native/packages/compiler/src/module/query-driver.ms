@@ -58,8 +58,9 @@ import {
   NodeKind,
   newNode,
 } from "../ir/ast";
-import { MirModule } from "../ir/mir";
-import { MirModuleIndex, decodeMirModule, decodeMirModuleIndex, encodeMirModule, encodeMirModuleWithHashes } from "../ir/mir-codec";
+import { MirFunc, MirModule } from "../ir/mir";
+import { MIR_OP_CALL } from "../ir/mir-types";
+import { MirModuleIndex, decodeMirFuncByIndex, decodeMirModule, decodeMirModuleIndex, encodeMirModule, encodeMirModuleWithHashes } from "../ir/mir-codec";
 
 export const QUERY_KIND_EXPORTED_SIG: i32 = 1;
 export const QUERY_KIND_MIR_KEY: i32 = 2;
@@ -174,6 +175,83 @@ export function computeContentHash64(dataPtr: usize, dataLen: i32): u64 {
   let lo = (queryHashLo(dataPtr, dataLen) as u32) as u64;
   let hi = (queryHashHi(dataPtr, dataLen) as u32) as u64;
   return lo | (hi << (32 as u64));
+}
+
+function fnvMixByte64(h: u64, b: i32): u64 {
+  let x = h ^ ((b & 255) as u64);
+  return x * FNV_PRIME_64;
+}
+
+// FNV-1a 64-bit hash over normalized source bytes:
+// - skips `//...\n` line comments and `/*...*/` block comments (treating them as separator whitespace),
+// - collapses unquoted ASCII whitespace runs to a single space (trimming leading/trailing),
+// - preserves "...", '...', and `...` literals including backslash escapes verbatim so
+//   sequences like "http://a" or "//" inside quotes are never stripped.
+export function computeNormalizedContentHash64(ptr: usize, len: i32): u64 {
+  if (ptr == 0 || len <= 0) return FNV_OFFSET_64;
+  unsafe { let data = ptr as u8*;
+  let h: u64 = FNV_OFFSET_64;
+  let i: i32 = 0;
+  let emittedAny: bool = false;
+  let pendingSpace: bool = false;
+  while (i < len) {
+    let ch = data[i] as i32;
+    // Line comment: //...\n
+    if (ch == 47 && i + 1 < len && (data[i + 1] as i32) == 47) {
+      i += 2;
+      while (i < len && (data[i] as i32) != 10) i += 1;
+      if (emittedAny) pendingSpace = true;
+      continue;
+    }
+    // Block comment: /*...*/
+    if (ch == 47 && i + 1 < len && (data[i + 1] as i32) == 42) {
+      i += 2;
+      while (i < len) {
+        if ((data[i] as i32) == 42 && i + 1 < len && (data[i + 1] as i32) == 47) {
+          i += 2;
+          break;
+        }
+        i += 1;
+      }
+      if (emittedAny) pendingSpace = true;
+      continue;
+    }
+    // Unquoted ASCII whitespace
+    if (ch == 32 || ch == 9 || ch == 10 || ch == 13 || ch == 11 || ch == 12) {
+      if (emittedAny) pendingSpace = true;
+      i += 1;
+      continue;
+    }
+    if (pendingSpace) {
+      h = fnvMixByte64(h, 32);
+      pendingSpace = false;
+    }
+    // Quoted literals preserved verbatim with backslash escapes
+    if (ch == 34 || ch == 39 || ch == 96) {
+      let delim = ch;
+      h = fnvMixByte64(h, ch);
+      emittedAny = true;
+      i += 1;
+      while (i < len) {
+        let sc = data[i] as i32;
+        h = fnvMixByte64(h, sc);
+        i += 1;
+        if (sc == 92) {
+          if (i < len) {
+            h = fnvMixByte64(h, data[i] as i32);
+            i += 1;
+          }
+        } else if (sc == delim) {
+          break;
+        }
+      }
+      continue;
+    }
+    h = fnvMixByte64(h, ch);
+    emittedAny = true;
+    i += 1;
+  }
+  return h; }
 }
 
 export function hashMixU64(h: u64, v: u64): u64 {
@@ -1102,6 +1180,347 @@ export function readDepsManifestMirKey(cacheDir: String, entryKeyHex: String): S
   return String.fromBytes(data, 16); }
 }
 
+// Controls whether `verifyDepsManifest` accepts normalized (comment/whitespace-insensitive)
+// source hash matches when the 3-column `<rawHex> <normHex> <path>` manifest format is present.
+// Defaults to `true` (call `setDepsUseNormalized(false)` when debug line info is emitted).
+let gDepsUseNormalized: bool = true;
+
+export function setDepsUseNormalized(enabled: bool): void {
+  gDepsUseNormalized = enabled;
+}
+
+export function getDepsUseNormalized(): bool {
+  return gDepsUseNormalized;
+}
+
+// Scalar 4-slot table mapping loaded `prevMod` pointers to their MIRB2 `fnBodyHashes`.
+// Stored as scalar globals (zero arena allocation for the table itself) so it stays
+// safe across `arenaInit()` boundaries in tests.
+let gPmMod0: usize = 0;
+let gPmHashes0: usize = 0;
+let gPmCount0: i32 = 0;
+let gPmMod1: usize = 0;
+let gPmHashes1: usize = 0;
+let gPmCount1: i32 = 0;
+let gPmMod2: usize = 0;
+let gPmHashes2: usize = 0;
+let gPmCount2: i32 = 0;
+let gPmMod3: usize = 0;
+let gPmHashes3: usize = 0;
+let gPmCount3: i32 = 0;
+let gPmNextSlot: i32 = 0;
+
+export function registerMirFnBodyHashes(mod: MirModule, fnBodyHashes: u64*, fnHashCount: i32): void {
+  if ((mod as usize) == 0 || (fnBodyHashes as usize) == 0 || fnHashCount <= 0) return;
+  let mp = mod as usize;
+  let hp = fnBodyHashes as usize;
+  if (gPmMod0 == mp) { gPmHashes0 = hp; gPmCount0 = fnHashCount; return; }
+  if (gPmMod1 == mp) { gPmHashes1 = hp; gPmCount1 = fnHashCount; return; }
+  if (gPmMod2 == mp) { gPmHashes2 = hp; gPmCount2 = fnHashCount; return; }
+  if (gPmMod3 == mp) { gPmHashes3 = hp; gPmCount3 = fnHashCount; return; }
+  let slot = gPmNextSlot & 3;
+  gPmNextSlot = (slot + 1) & 3;
+  if (slot == 0) { gPmMod0 = mp; gPmHashes0 = hp; gPmCount0 = fnHashCount; }
+  else if (slot == 1) { gPmMod1 = mp; gPmHashes1 = hp; gPmCount1 = fnHashCount; }
+  else if (slot == 2) { gPmMod2 = mp; gPmHashes2 = hp; gPmCount2 = fnHashCount; }
+  else { gPmMod3 = mp; gPmHashes3 = hp; gPmCount3 = fnHashCount; }
+}
+
+export function clearMirFnBodyHashes(): void {
+  gPmMod0 = 0; gPmHashes0 = 0; gPmCount0 = 0;
+  gPmMod1 = 0; gPmHashes1 = 0; gPmCount1 = 0;
+  gPmMod2 = 0; gPmHashes2 = 0; gPmCount2 = 0;
+  gPmMod3 = 0; gPmHashes3 = 0; gPmCount3 = 0;
+  gPmNextSlot = 0;
+}
+
+function lookupMirFnBodyHashes(mod: MirModule, outCount: i32*): u64* {
+  let mp = mod as usize;
+  unsafe { if (gPmMod0 == mp) { outCount[0] = gPmCount0; return gPmHashes0 as u64*; }
+  if (gPmMod1 == mp) { outCount[0] = gPmCount1; return gPmHashes1 as u64*; }
+  if (gPmMod2 == mp) { outCount[0] = gPmCount2; return gPmHashes2 as u64*; }
+  if (gPmMod3 == mp) { outCount[0] = gPmCount3; return gPmHashes3 as u64*; }
+  outCount[0] = 0;
+  return 0 as u64*; }
+}
+
+function isLowerHex16(data: u8*, start: i32): bool {
+  unsafe { for (let i: i32 = 0; i < 16; i += 1) {
+    let c = data[start + i] as i32;
+    let isDigit = c >= 48 && c <= 57;
+    let isHex = c >= 97 && c <= 102;
+    if (!isDigit && !isHex) return false;
+  } }
+  return true;
+}
+
+function mirModuleTablesCompatForSplice(newMod: MirModule, prevMod: MirModule): bool {
+  if (prevMod.tyCount < newMod.tyCount || prevMod.tyExtraUsed < newMod.tyExtraUsed) return false;
+  for (let i: i32 = 0; i < newMod.tyCount; i += 1) {
+    unsafe { if (
+      newMod.tyKind[i] != prevMod.tyKind[i] ||
+      newMod.tyBits[i] != prevMod.tyBits[i] ||
+      newMod.tyElem[i] != prevMod.tyElem[i] ||
+      newMod.tyLenOrRank[i] != prevMod.tyLenOrRank[i] ||
+      newMod.tyAddrSpace[i] != prevMod.tyAddrSpace[i] ||
+      newMod.tyExtraStart[i] != prevMod.tyExtraStart[i] ||
+      newMod.tyExtraCount[i] != prevMod.tyExtraCount[i]
+    ) {
+      return false;
+    } }
+  }
+  for (let i: i32 = 0; i < newMod.tyExtraUsed; i += 1) {
+    unsafe { if (newMod.tyExtra[i] != prevMod.tyExtra[i]) return false; }
+  }
+  if (newMod.structCount != prevMod.structCount || newMod.fieldCount != prevMod.fieldCount) {
+    return false;
+  }
+  for (let i: i32 = 0; i < newMod.structCount; i += 1) {
+    unsafe { if (
+      newMod.structSize[i] != prevMod.structSize[i] ||
+      newMod.structAlign[i] != prevMod.structAlign[i] ||
+      newMod.structRepr[i] != prevMod.structRepr[i] ||
+      newMod.structIsValue[i] != prevMod.structIsValue[i] ||
+      newMod.structIsManaged[i] != prevMod.structIsManaged[i] ||
+      newMod.structFieldStart[i] != prevMod.structFieldStart[i] ||
+      newMod.structFieldCount[i] != prevMod.structFieldCount[i] ||
+      newMod.structNameLen[i] != prevMod.structNameLen[i] ||
+      (newMod.structNameLen[i] > 0 && !bytesSliceEqual(newMod.structNamePtr[i], newMod.structNameLen[i], prevMod.structNamePtr[i], prevMod.structNameLen[i]))
+    ) {
+      return false;
+    } }
+  }
+  for (let i: i32 = 0; i < newMod.fieldCount; i += 1) {
+    unsafe { if (
+      newMod.fieldTy[i] != prevMod.fieldTy[i] ||
+      newMod.fieldOffset[i] != prevMod.fieldOffset[i] ||
+      newMod.fieldSize[i] != prevMod.fieldSize[i]
+    ) {
+      return false;
+    } }
+  }
+  if (newMod.globalCount != prevMod.globalCount) return false;
+  for (let i: i32 = 0; i < newMod.globalCount; i += 1) {
+    unsafe { if (
+      newMod.globalTy[i] != prevMod.globalTy[i] ||
+      newMod.globalInitKind[i] != prevMod.globalInitKind[i] ||
+      newMod.globalInitBits[i] != prevMod.globalInitBits[i] ||
+      newMod.globalIsConst[i] != prevMod.globalIsConst[i] ||
+      newMod.globalNameLen[i] != prevMod.globalNameLen[i] ||
+      (newMod.globalNameLen[i] > 0 && !bytesSliceEqual(newMod.globalNamePtr[i], newMod.globalNameLen[i], prevMod.globalNamePtr[i], prevMod.globalNameLen[i]))
+    ) {
+      return false;
+    } }
+  }
+  if (newMod.strCount != prevMod.strCount || newMod.dataLen != prevMod.dataLen) return false;
+  for (let i: i32 = 0; i < newMod.strCount; i += 1) {
+    unsafe { if (
+      newMod.strOffset[i] != prevMod.strOffset[i] ||
+      newMod.strLen[i] != prevMod.strLen[i] ||
+      (newMod.strLen[i] > 0 && !bytesSliceEqual(newMod.strPtr[i], newMod.strLen[i], prevMod.strPtr[i], prevMod.strLen[i]))
+    ) {
+      return false;
+    } }
+  }
+  return true;
+}
+
+function mirFuncSigMatchesForSplice(a: MirFunc, b: MirFunc): bool {
+  if (
+    a.sigTy != b.sigTy ||
+    a.retTy != b.retTy ||
+    a.linkage != b.linkage ||
+    a.cc != b.cc ||
+    a.paramCount != b.paramCount ||
+    a.nameLen != b.nameLen
+  ) {
+    return false;
+  }
+  if (a.nameLen <= 0) return true;
+  if (computeContentHash64(a.namePtr, a.nameLen) != computeContentHash64(b.namePtr, b.nameLen)) {
+    return false;
+  }
+  return bytesSliceEqual(a.namePtr, a.nameLen, b.namePtr, b.nameLen);
+}
+
+function mirFuncCallsCompatForSplice(prevFn: MirFunc, prevMod: MirModule, newMod: MirModule): bool {
+  for (let ii: i32 = 0; ii < prevFn.instCount; ii += 1) {
+    unsafe { if ((prevFn.instOp[ii] as i32) == MIR_OP_CALL) {
+      let calleeIdx = prevFn.instExtra[ii];
+      if (calleeIdx < 0 || calleeIdx >= prevMod.fnCount || calleeIdx >= newMod.fnCount) {
+        return false;
+      }
+      if (!mirFuncSigMatchesForSplice(prevMod.getFunc(calleeIdx), newMod.getFunc(calleeIdx))) {
+        return false;
+      }
+    } }
+  }
+  return true;
+}
+
+// Loads the last cached `.mirb` referenced by `entryKeyHex.deps` without verifying
+// source hashes, registering its MIRB2 per-function body hashes for `spliceUnchangedMirFuncs`.
+export function tryLoadPreviousMirForSplice(cacheDir: String, entryKeyHex: String): MirModule? {
+  let prevKey = readDepsManifestMirKey(cacheDir, entryKeyHex);
+  if (prevKey.len != 16) return null;
+  let idxOpt = tryLoadCachedMirIndex(cacheDir, prevKey);
+  if (idxOpt == null) return null;
+  let idx = idxOpt;
+  let mod = idx.mod;
+  let fnc = idx.fnCount;
+  for (let fi: i32 = 0; fi < fnc; fi += 1) {
+    let fnOpt = decodeMirFuncByIndex(idx, fi, null);
+    if (fnOpt == null) return null;
+    mod.addFunc(fnOpt);
+  }
+  registerMirFnBodyHashes(mod, idx.fnBodyHashes, fnc);
+  return mod;
+}
+
+// Splices unchanged pre-optimized `MirFunc` bodies from `prevMod` into `newMod` when
+// module layout tables, function nameHash/name, signature, bodyHash, loc bounds, and
+// direct call targets all match safely. Writes `outSplicedMask[i] = 1` for reused
+// functions and returns the total number of functions spliced.
+export function spliceUnchangedMirFuncsWithPrevHashes(
+  prevMod: MirModule,
+  prevFnHashes: u64*,
+  prevFnCount: i32,
+  newMod: MirModule,
+  newFnHashes: u64*,
+  newFnCount: i32,
+  outSplicedMask: u8*
+): i32 {
+  if ((newMod as usize) == 0) return 0;
+  if ((outSplicedMask as usize) != 0) {
+    for (let i: i32 = 0; i < newMod.fnCount; i += 1) {
+      unsafe { outSplicedMask[i] = 0u8; }
+    }
+  }
+  if ((prevMod as usize) == 0 || (prevFnHashes as usize) == 0 || (newFnHashes as usize) == 0) return 0;
+  if (prevFnCount <= 0 || newFnCount <= 0 || prevMod.fnCount <= 0 || newMod.fnCount <= 0) return 0;
+  if (!mirModuleTablesCompatForSplice(newMod, prevMod)) return 0;
+
+  let spliced: i32 = 0;
+  let limit = newMod.fnCount;
+  if (prevMod.fnCount < limit) limit = prevMod.fnCount;
+  if (prevFnCount < limit) limit = prevFnCount;
+  if (newFnCount < limit) limit = newFnCount;
+
+  for (let i: i32 = 0; i < limit; i += 1) {
+    unsafe { let prevHash = prevFnHashes[i];
+    let newHash = newFnHashes[i];
+    if (prevHash == (0 as u64) || newHash == (0 as u64) || prevHash != newHash) continue; }
+    let prevFn = prevMod.getFunc(i);
+    let newFn = newMod.getFunc(i);
+    if (prevFn.blkCount <= 0) continue;
+    if (prevFn.hasInstLocs != 0 && prevMod.locCount > newMod.locCount) continue;
+    if (!mirFuncSigMatchesForSplice(prevFn, newFn)) continue;
+    if (!mirFuncCallsCompatForSplice(prevFn, prevMod, newMod)) continue;
+
+    prevFn.id = i;
+    unsafe { newMod.fnPtrs[i] = prevFn as usize;
+    if ((outSplicedMask as usize) != 0) outSplicedMask[i] = 1u8; }
+    spliced += 1;
+  }
+
+  if (spliced > 0 && prevMod.tyCount > newMod.tyCount) {
+    newMod.tyKind = prevMod.tyKind;
+    newMod.tyBits = prevMod.tyBits;
+    newMod.tyElem = prevMod.tyElem;
+    newMod.tyLenOrRank = prevMod.tyLenOrRank;
+    newMod.tyAddrSpace = prevMod.tyAddrSpace;
+    newMod.tyExtraStart = prevMod.tyExtraStart;
+    newMod.tyExtraCount = prevMod.tyExtraCount;
+    newMod.tyCount = prevMod.tyCount;
+    newMod.tyCap = prevMod.tyCap;
+    newMod.tyExtra = prevMod.tyExtra;
+    newMod.tyExtraUsed = prevMod.tyExtraUsed;
+    newMod.tyExtraCap = prevMod.tyExtraCap;
+  }
+  return spliced;
+}
+
+export function spliceUnchangedMirFuncs(
+  prevMod: MirModule,
+  newMod: MirModule,
+  newFnHashes: u64*,
+  newFnCount: i32,
+  outSplicedMask: u8*
+): i32 {
+  if ((prevMod as usize) == 0 || (newMod as usize) == 0) {
+    if ((newMod as usize) != 0 && (outSplicedMask as usize) != 0) {
+      for (let i: i32 = 0; i < newMod.fnCount; i += 1) {
+        unsafe { outSplicedMask[i] = 0u8; }
+      }
+    }
+    return 0;
+  }
+  unsafe { let countBox = alloc(4) as i32*;
+  let prevHashes = lookupMirFnBodyHashes(prevMod, countBox);
+  return spliceUnchangedMirFuncsWithPrevHashes(
+    prevMod,
+    prevHashes,
+    countBox[0],
+    newMod,
+    newFnHashes,
+    newFnCount,
+    outSplicedMask
+  ); }
+}
+
+// Writes a dependency manifest for `entryKeyHex` with optional precomputed normalized
+// source hashes (3-column `<rawHex> <normHex> <path>`). When `modNormHashes` is null,
+// computes normalized hashes by reading readable regular files on disk and falls back
+// to legacy 2-column `<rawHex> <path>` for unreadable paths.
+export function saveDepsManifestWithNorm(
+  cacheDir: String,
+  entryKeyHex: String,
+  mirKeyHex: String,
+  sigHashHex: String,
+  modCount: i32,
+  modPathPtrs: usize*,
+  modPathLens: i32*,
+  modHashes: u64*,
+  modNormHashes: u64*
+): bool {
+  if (!cacheDir.isValid() || cacheDir.len <= 0 || entryKeyHex.len <= 0) return false;
+  let depsDir = joinCachePath(cacheDir, "deps");
+  if (!ensureDirRecursive(depsDir)) return false;
+  let out = new ByteBuffer(1024);
+  out.writeView(mirKeyHex);
+  out.writeByte(10);
+  out.writeView(sigHashHex);
+  out.writeByte(10);
+  let hasNormArr = (modNormHashes as usize) != 0;
+  unsafe { let fileLenBox = alloc(4) as i32*;
+  for (let i: i32 = 0; i < modCount; i += 1) {
+    let hHex = formatHash64Hex(modHashes[i]);
+    out.writeView(hHex);
+    out.writeByte(32);
+    if (hasNormArr) {
+      let nHex = formatHash64Hex(modNormHashes[i]);
+      out.writeView(nHex);
+      out.writeByte(32);
+    } else {
+      let modPath = String.new(modPathPtrs[i], modPathLens[i] as isize);
+      let fPtr = readWholeFileBytes(modPath, fileLenBox);
+      if (fPtr != 0 || (fileLenBox[0] == 0 && pathKind(modPath.data as usize, modPath.len as usize) == FileKind.Regular)) {
+        let normHash = computeNormalizedContentHash64(fPtr, fileLenBox[0]);
+        let nHex = formatHash64Hex(normHash);
+        out.writeView(nHex);
+        out.writeByte(32);
+      }
+    }
+    out.writeBytes(modPathPtrs[i] as u8*, modPathLens[i] as isize);
+    out.writeByte(10);
+  } }
+  let nameBuf = new ByteBuffer(entryKeyHex.len + 8);
+  nameBuf.writeView(entryKeyHex);
+  nameBuf.writeString(".deps" as u8*);
+  let depsPath = joinCachePath(depsDir, nameBuf.toView());
+  return writeFile(depsPath.data as usize, depsPath.len as usize, out.data as usize, out.len as usize) == 0;
+}
+
 // Writes a dependency manifest for `entryKeyHex` so subsequent warm runs can
 // verify all loaded module source hashes before loading the cached `.mirb`.
 export function saveDepsManifest(
@@ -1114,32 +1533,30 @@ export function saveDepsManifest(
   modPathLens: i32*,
   modHashes: u64*
 ): bool {
-  if (!cacheDir.isValid() || cacheDir.len <= 0 || entryKeyHex.len <= 0) return false;
-  let depsDir = joinCachePath(cacheDir, "deps");
-  if (!ensureDirRecursive(depsDir)) return false;
-  let out = new ByteBuffer(1024);
-  out.writeView(mirKeyHex);
-  out.writeByte(10);
-  out.writeView(sigHashHex);
-  out.writeByte(10);
-  for (let i: i32 = 0; i < modCount; i += 1) {
-    unsafe { let hHex = formatHash64Hex(modHashes[i]);
-    out.writeView(hHex); }
-    out.writeByte(32);
-    unsafe { out.writeBytes(modPathPtrs[i] as u8*, modPathLens[i] as isize); }
-    out.writeByte(10);
-  }
-  let nameBuf = new ByteBuffer(entryKeyHex.len + 8);
-  nameBuf.writeView(entryKeyHex);
-  nameBuf.writeString(".deps" as u8*);
-  let depsPath = joinCachePath(depsDir, nameBuf.toView());
-  return writeFile(depsPath.data as usize, depsPath.len as usize, out.data as usize, out.len as usize) == 0;
+  return saveDepsManifestWithNorm(
+    cacheDir,
+    entryKeyHex,
+    mirKeyHex,
+    sigHashHex,
+    modCount,
+    modPathPtrs,
+    modPathLens,
+    modHashes,
+    0 as u64*
+  );
 }
 
 // Checks whether the dependency manifest for `entryKeyHex` exists and every
-// referenced source file still matches its recorded 64-bit content hash.
+// referenced source file still matches its recorded 64-bit raw hash — or, when
+// `useNormalized` is true and the manifest entry includes a normalized hash column
+// (`<rawHex> <normHex> <path>`), matches the comment/whitespace-normalized hash.
+// Backward-compatible with legacy 2-column `<rawHex> <path>` manifests.
 // Returns the matching `mirKeyHex` on hit, or empty `String` on miss.
-export function verifyDepsManifest(cacheDir: String, entryKeyHex: String): String {
+export function verifyDepsManifestNormalized(
+  cacheDir: String,
+  entryKeyHex: String,
+  useNormalized: bool
+): String {
   let empty = String.new(0, 0);
   if (!cacheDir.isValid() || cacheDir.len <= 0 || entryKeyHex.len <= 0) return empty;
   let depsDir = joinCachePath(cacheDir, "deps");
@@ -1176,13 +1593,20 @@ export function verifyDepsManifest(cacheDir: String, entryKeyHex: String): Strin
     let lineLen = pos - lineStart;
     pos += 1;
     if (lineLen <= 0) continue;
-    // Expect: <16 hex chars> <path>
+    // Expect: <16 hex> <path>  OR  <16 hex> <16 hex> <path>
     if (lineLen < 18 || (data[lineStart + 16] as i32) != 32) return empty;
-    let expectedHex = String.fromBytes((ptr + (lineStart as usize)) as u8*, 16);
-    let pathLen = lineLen - 17;
+    let expectedRawHex = String.fromBytes((ptr + (lineStart as usize)) as u8*, 16);
+    let hasNorm = lineLen >= 35 && (data[lineStart + 33] as i32) == 32 && isLowerHex16(data, lineStart + 17);
+    let expectedNormHex = empty;
+    let pathRel: i32 = 17;
+    if (hasNorm) {
+      expectedNormHex = String.fromBytes((ptr + ((lineStart + 17) as usize)) as u8*, 16);
+      pathRel = 34;
+    }
+    let pathLen = lineLen - pathRel;
     let pathBuf = alloc((pathLen + 1) as usize) as u8*;
     for (let k: i32 = 0; k < pathLen; k += 1) {
-      pathBuf[k] = data[lineStart + 17 + k];
+      pathBuf[k] = data[lineStart + pathRel + k];
     }
     pathBuf[pathLen] = 0 as u8;
     let modPath = String.fromBytes(pathBuf, pathLen as isize);
@@ -1190,13 +1614,25 @@ export function verifyDepsManifest(cacheDir: String, entryKeyHex: String): Strin
     if (fPtr == 0 && fileLenBox[0] == 0) {
       if (pathKind(modPath.data as usize, modPath.len as usize) != FileKind.Regular) return empty;
     }
-    let actualHash = computeContentHash64(fPtr, fileLenBox[0]);
-    let actualHex = formatHash64Hex(actualHash);
-    if (!actualHex.equals(expectedHex)) return empty;
+    let actualRawHash = computeContentHash64(fPtr, fileLenBox[0]);
+    let actualRawHex = formatHash64Hex(actualRawHash);
+    if (!actualRawHex.equals(expectedRawHex)) {
+      if (!useNormalized || !hasNorm) return empty;
+      let actualNormHash = computeNormalizedContentHash64(fPtr, fileLenBox[0]);
+      let actualNormHex = formatHash64Hex(actualNormHash);
+      if (!actualNormHex.equals(expectedNormHex)) return empty;
+    }
     fileCount += 1;
   }
   if (fileCount <= 0) return empty;
   return mirKeyHex; }
+}
+
+// Checks whether the dependency manifest for `entryKeyHex` exists and matches
+// (using normalized hash early cutoff when `gDepsUseNormalized` is enabled).
+// Returns the matching `mirKeyHex` on hit, or empty `String` on miss.
+export function verifyDepsManifest(cacheDir: String, entryKeyHex: String): String {
+  return verifyDepsManifestNormalized(cacheDir, entryKeyHex, gDepsUseNormalized);
 }
 
 // Sanity helper exported for unit tests.

@@ -24,8 +24,18 @@ const thisDir = path.dirname(fileURLToPath(import.meta.url));
 const nativeRoot = path.resolve(thisDir, "..", "..");
 const mscBin = path.join(nativeRoot, "packages", "compiler", "bin", "msc");
 
-const targets = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-if (targets.length === 0) {
+const rawArgs = process.argv.slice(2);
+const verifyOptCert = rawArgs.includes("--verify-opt=cert");
+const extraCertJsonFiles = [];
+const targets = [];
+for (const a of rawArgs) {
+  if (a.startsWith("--certs-json=")) {
+    extraCertJsonFiles.push(a.slice("--certs-json=".length));
+  } else if (!a.startsWith("--")) {
+    targets.push(a);
+  }
+}
+if (targets.length === 0 && extraCertJsonFiles.length === 0) {
   targets.push("testsuite/modelscript/contracts");
 }
 
@@ -38,7 +48,7 @@ function discoverFiles(entryPaths) {
       for (const e of fs.readdirSync(p, { withFileTypes: true })) {
         walk(path.join(p, e.name));
       }
-    } else if (p.endsWith(".test.ms") || p.endsWith(".ms")) {
+    } else if (p.endsWith(".test.ms") || p.endsWith(".ms") || p.endsWith(".json")) {
       files.push(p);
     }
   };
@@ -64,9 +74,11 @@ function fmtLeanLit(dimacsLit) {
 function fmtEufTerm(terms, idx) {
   const t = terms[idx];
   if (!t) throw new Error(`Invalid EUF term index ${idx}`);
-  if (t.kind === 0) return `EufCheck.EufTerm.var ${Math.trunc(t.sym)}`;
+  const sym = Math.trunc(t.sym);
+  if (!Number.isFinite(sym) || sym < 0) throw new Error(`Invalid EUF term sym ${t.sym} at index ${idx}`);
+  if (t.kind === 0) return `EufCheck.EufTerm.var ${sym}`;
   const args = (t.args || []).map((a) => fmtEufTerm(terms, a)).join(", ");
-  return `EufCheck.EufTerm.app ${Math.trunc(t.sym)} [${args}]`;
+  return `EufCheck.EufTerm.app ${sym} [${args}]`;
 }
 
 function fmtEufStep(st) {
@@ -76,10 +88,13 @@ function fmtEufStep(st) {
   if (st.rule === 3) {
     const la = st._terms[st.a];
     const lb = st._terms[st.b];
+    if (!la || !lb) throw new Error(`Invalid EUF cong step term indices a=${st.a}, b=${st.b}`);
+    const sym = Math.trunc(la.sym);
+    if (!Number.isFinite(sym) || sym < 0) throw new Error(`Invalid EUF cong sym ${la.sym}`);
     const lArgs = (la.args || []).map((i) => fmtEufTerm(st._terms, i)).join(", ");
     const rArgs = (lb.args || []).map((i) => fmtEufTerm(st._terms, i)).join(", ");
     const prems = (st.prems || []).map((p) => Math.trunc(p)).join(", ");
-    return `EufCheck.EufStep.cong ${Math.trunc(la.sym)} [${lArgs}] [${rArgs}] [${prems}]`;
+    return `EufCheck.EufStep.cong ${sym} [${lArgs}] [${rArgs}] [${prems}]`;
   }
   return `EufCheck.EufStep.hyp ${Math.trunc(st.p1)}`;
 }
@@ -227,37 +242,11 @@ let failures = 0;
 const byKind = new Map();
 const leanTheorems = [];
 
-for (const file of discoverFiles(targets)) {
-  const src = fs.readFileSync(file, "utf8");
-  if (/^\s*\/\/\s*expect-error\b/m.test(src)) continue;
-
-  filesChecked++;
-  const res = spawnSync(mscBin, ["check", file, "--emit-certs-json"], {
-    cwd: nativeRoot,
-    encoding: "utf8",
-    timeout: 10000,
-    maxBuffer: 4 * 1024 * 1024,
-  });
-  if (res.status !== 0) {
-    console.error(`FAIL [msc] ${path.relative(nativeRoot, file)} (exit=${res.status})\n${res.stderr || ""}`);
-    failures++;
-    continue;
-  }
-  const stdout = (res.stdout || "").trim();
-  if (!stdout) continue;
-
-  let certs;
-  try {
-    certs = JSON.parse(stdout);
-  } catch (err) {
-    console.error(`FAIL [json] ${path.relative(nativeRoot, file)}: ${err.message}`);
-    failures++;
-    continue;
-  }
+function processCertArray(certs, rel) {
   if (!Array.isArray(certs)) {
-    console.error(`FAIL [json] ${path.relative(nativeRoot, file)}: expected array`);
+    console.error(`FAIL [json] ${rel}: expected array`);
     failures++;
-    continue;
+    return;
   }
 
   for (const c of certs) {
@@ -265,12 +254,11 @@ for (const file of discoverFiles(targets)) {
     const kind = String(c.kind || "none");
     byKind.set(kind, (byKind.get(kind) || 0) + 1);
     if (!c.verified) {
-      console.error(`FAIL [unverified] ${path.relative(nativeRoot, file)}:${c.line} (${kind}): ${c.goal}`);
+      console.error(`FAIL [unverified] ${rel}:${c.line} (${kind}): ${c.goal}`);
       failures++;
       continue;
     }
 
-    const rel = path.relative(nativeRoot, file);
     if (kind === "farkas") {
       if (!Array.isArray(c.terms) || c.terms.length === 0) {
         console.error(`FAIL [farkas] ${rel}:${c.line}: missing terms`);
@@ -335,7 +323,12 @@ for (const file of discoverFiles(targets)) {
         );
         ivReplayed++;
       }
-    } else if (kind === "lrat" && c.lrat && Array.isArray(c.lrat.clauses) && Array.isArray(c.lrat.steps)) {
+    } else if (kind === "lrat" && c.lrat) {
+      if (!Array.isArray(c.lrat.clauses) || !Array.isArray(c.lrat.steps) || c.lrat.steps.length === 0) {
+        console.error(`FAIL [lrat] ${rel}:${c.line}: invalid lrat payload`);
+        failures++;
+        continue;
+      }
       const idx = leanTheorems.length;
       const cnfLit = `[${c.lrat.clauses.map((cl) => `(${Math.trunc(cl.id)}, [${cl.lits.map(fmtLeanLit).join(", ")}])`).join(", ")}]`;
       const stepsLit = `[${c.lrat.steps.map((st) => `{ id := ${Math.trunc(st.id)}, clause := [${st.lits.map(fmtLeanLit).join(", ")}], hints := [${st.hints.map(Math.trunc).join(", ")}] }`).join(", ")}]`;
@@ -345,7 +338,18 @@ for (const file of discoverFiles(targets)) {
           `  LratCheck.checkLrat_unsat ${cnfLit} ${stepsLit} (by decide)`,
       );
       lratReplayed++;
-    } else if (kind === "euf" && c.euf && Array.isArray(c.euf.terms) && Array.isArray(c.euf.steps)) {
+    } else if (kind === "euf" && c.euf) {
+      if (
+        !Array.isArray(c.euf.terms) ||
+        !Array.isArray(c.euf.steps) ||
+        c.euf.steps.length === 0 ||
+        typeof c.euf.goalLhs !== "number" ||
+        typeof c.euf.goalRhs !== "number"
+      ) {
+        console.error(`FAIL [euf] ${rel}:${c.line}: invalid euf payload`);
+        failures++;
+        continue;
+      }
       const idx = leanTheorems.length;
       const hypsLit = `[${(c.euf.hyps || []).map((h) => `{ lhs := ${fmtEufTerm(c.euf.terms, h.lhs)}, rhs := ${fmtEufTerm(c.euf.terms, h.rhs)} }`).join(", ")}]`;
       const stepsLit = `[${c.euf.steps.map((st) => fmtEufStep({ ...st, _terms: c.euf.terms })).join(", ")}]`;
@@ -358,9 +362,27 @@ for (const file of discoverFiles(targets)) {
           `  EufCheck.checkEufProof_sound I ${hypsLit} ${stepsLit} ${goalLit} hHyps (by decide)`,
       );
       eufReplayed++;
-    } else if (kind === "horn" && c.horn && typeof c.horn.numVars === "number") {
-      const idx = leanTheorems.length;
+    } else if (kind === "horn" && c.horn) {
       const h = c.horn;
+      if (
+        typeof h.numVars !== "number" ||
+        !Array.isArray(h.initCoeffs) ||
+        !Array.isArray(h.initRhs) ||
+        !Array.isArray(h.transCoeffs) ||
+        !Array.isArray(h.transRhs) ||
+        !Array.isArray(h.badCoeffs) ||
+        !Array.isArray(h.badRhs) ||
+        !Array.isArray(h.invCoeffs) ||
+        !Array.isArray(h.invRhs) ||
+        !Array.isArray(h.initWeights) ||
+        !Array.isArray(h.stepWeights) ||
+        !Array.isArray(h.badWeights)
+      ) {
+        console.error(`FAIL [horn] ${rel}:${c.line}: invalid horn payload`);
+        failures++;
+        continue;
+      }
+      const idx = leanTheorems.length;
       const n = Math.trunc(h.numVars);
       const sysLit =
         `{ numVars := ${n}` +
@@ -378,9 +400,19 @@ for (const file of discoverFiles(targets)) {
           `  HornCheck.checkHornCert_sound ${sysLit} ${certLit} (by decide)`,
       );
       hornReplayed++;
-    } else if (kind === "sos" && c.sos && typeof c.sos.dim === "number") {
-      const idx = leanTheorems.length;
+    } else if (kind === "sos" && c.sos) {
       const s = c.sos;
+      if (
+        typeof s.dim !== "number" ||
+        typeof s.scaleDenom !== "number" ||
+        !Array.isArray(s.qMat) ||
+        !Array.isArray(s.lMat)
+      ) {
+        console.error(`FAIL [sos] ${rel}:${c.line}: invalid sos payload`);
+        failures++;
+        continue;
+      }
+      const idx = leanTheorems.length;
       const n = Math.trunc(s.dim);
       const d = fmtLeanInt(s.scaleDenom);
       const qLit = fmtIntMat(s.qMat, n);
@@ -391,9 +423,14 @@ for (const file of discoverFiles(targets)) {
           `  SosCheck.checkCholeskyPsd_nonneg ${n} ${d} ${qLit} ${lLit} x (by decide)`,
       );
       sosReplayed++;
-    } else if (kind === "egraph" && c.egraph && Array.isArray(c.egraph.exprs) && Array.isArray(c.egraph.steps)) {
-      const idx = leanTheorems.length;
+    } else if (kind === "egraph" && c.egraph) {
       const g = c.egraph;
+      if (!Array.isArray(g.exprs) || !Array.isArray(g.steps) || g.steps.length === 0) {
+        console.error(`FAIL [egraph] ${rel}:${c.line}: invalid egraph payload`);
+        failures++;
+        continue;
+      }
+      const idx = leanTheorems.length;
       const e1 = fmtEgExpr(g.exprs, g.goalFrom);
       const e2 = fmtEgExpr(g.exprs, g.goalTo);
       const goalStep = g.steps.findIndex((st) => st.from === g.goalFrom && st.to === g.goalTo);
@@ -408,6 +445,60 @@ for (const file of discoverFiles(targets)) {
     }
     verifiedCerts++;
   }
+}
+
+const allInputs = [...discoverFiles(targets), ...extraCertJsonFiles.map((f) => path.resolve(nativeRoot, f))];
+const tmpOptWasm = path.join(nativeRoot, "dist", ".cert-lean-tmp.wasm");
+try {
+  for (const file of allInputs) {
+    const rel = path.relative(nativeRoot, file);
+    if (file.endsWith(".json")) {
+      filesChecked++;
+      let certs;
+      try {
+        certs = JSON.parse(fs.readFileSync(file, "utf8"));
+      } catch (err) {
+        console.error(`FAIL [json] ${rel}: ${err.message}`);
+        failures++;
+        continue;
+      }
+      processCertArray(certs, rel);
+      continue;
+    }
+
+    const src = fs.readFileSync(file, "utf8");
+    if (/^\s*\/\/\s*expect-error\b/m.test(src)) continue;
+
+    filesChecked++;
+    const mscArgs = verifyOptCert
+      ? [file, "--verify-opt=cert", "--emit=wasm-mir", "--opt-mir=2", "--emit-certs-json", "-o", tmpOptWasm]
+      : ["check", file, "--emit-certs-json"];
+    const res = spawnSync(mscBin, mscArgs, {
+      cwd: nativeRoot,
+      encoding: "utf8",
+      timeout: 15000,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    if (res.status !== 0) {
+      console.error(`FAIL [msc] ${rel} (exit=${res.status})\n${res.stderr || ""}`);
+      failures++;
+      continue;
+    }
+    const stdout = (res.stdout || "").trim();
+    if (!stdout) continue;
+
+    let certs;
+    try {
+      certs = JSON.parse(stdout);
+    } catch (err) {
+      console.error(`FAIL [json] ${rel}: ${err.message}`);
+      failures++;
+      continue;
+    }
+    processCertArray(certs, rel);
+  }
+} finally {
+  fs.rmSync(tmpOptWasm, { force: true });
 }
 
 const elanBin = path.join(process.env.HOME || "", ".elan", "bin");
