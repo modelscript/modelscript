@@ -7,6 +7,13 @@
 //   3. If `f(xSafe) > 0` strictly at the boundary, the barrier is violated.
 import { Interval, ivAdd, ivConst, ivIsEmpty, ivMul } from "./interval";
 import { Zonotope, zonoAdd, zonoConst, zonoFromInterval, zonoMul } from "./zonotope";
+import {
+  computeLinearFlowpipe,
+  FlowpipeResult,
+  PolyDynSystem,
+  SosBarrierResult,
+  synthesizeSosBarrier,
+} from "./barriers-flowpipe";
 
 export const BARRIER_PROVED: i32 = 1;
 export const BARRIER_VIOLATED: i32 = -1;
@@ -55,4 +62,27 @@ export function checkZonotopeFlowpipeUpper(
     k += 1;
   }
   return BARRIER_PROVED;
+}
+
+// Synthesize and Lean-check a quadratic SOS barrier certificate `B(x) = x^T P x`
+// separating `||x|| <= r0` from `||x|| >= ru` via `verify/barriers-flowpipe.ms`.
+export function checkQuadraticSosBarrier(sys: PolyDynSystem, r0: f64, ru: f64): SosBarrierResult {
+  return synthesizeSosBarrier(sys, r0, ru, 100.0);
+}
+
+// Compute a validated continuous-time linear ODE flowpipe via matrix-exponential zonotopes.
+export function checkLinearFlowpipeSafe(
+  dim: i32,
+  aMat: f64*,
+  bVec: f64*,
+  x0Lo: f64*,
+  x0Hi: f64*,
+  uLo: f64*,
+  uHi: f64*,
+  dt: f64,
+  steps: i32,
+  safeNormal: f64*,
+  safeRhs: f64
+): FlowpipeResult {
+  return computeLinearFlowpipe(dim, aMat, bVec, x0Lo, x0Hi, uLo, uHi, dt, steps, safeNormal, safeRhs, true);
 }

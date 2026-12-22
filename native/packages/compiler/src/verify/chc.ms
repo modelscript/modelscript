@@ -92,7 +92,7 @@ export function synthesizeChcLoopInvariants(
   let halfInf = OCT_INF / 2;
   let v: i32 = 0;
   while (v < entryOct.varCount) {
-    let nm = String.new(entryOct.varPtrs[v], entryOct.varLens[v] as isize);
+    unsafe { let nm = String.new(entryOct.varPtrs[v], entryOct.varLens[v] as isize);
     let dir = classifyVarUpdateInStmt(loopBody, nm, 0);
     if (stepNode != null) {
       dir = mergeDir(dir, classifyVarUpdateInStmt(stepNode, nm, 0));
@@ -117,7 +117,7 @@ export function synthesizeChcLoopInvariants(
           count += 1;
         }
       }
-    }
+    } }
     v += 1;
   }
   if (count > 0) {
@@ -125,3 +125,7 @@ export function synthesizeChcLoopInvariants(
   }
   return count;
 }
+
+// Full Spacer / IC3-PDR engine, Horn certificate validator, and Craig interpolator
+// live in `./chc-spacer` and `./craig-interp` (kept un-re-exported here so callers
+// such as `passes/contracts.ms` do not pull unused solver code into the compiler binary).

@@ -2,3 +2,8 @@ import ModelScriptProofs.OctFarkas
 import ModelScriptProofs.IntervalCmp
 import ModelScriptProofs.LraFarkas
 import ModelScriptProofs.MirSem
+import ModelScriptProofs.LratCheck
+import ModelScriptProofs.EufCheck
+import ModelScriptProofs.HornCheck
+import ModelScriptProofs.SosCheck
+import ModelScriptProofs.EgraphCheck

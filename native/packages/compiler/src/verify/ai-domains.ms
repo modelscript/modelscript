@@ -67,9 +67,9 @@ export function egcdI64(a: i64, b: i64, outG: i64*, outU: i64*, outV: i64*): voi
     oldS = -oldS;
     oldT = -oldT;
   }
-  outG[0] = oldR;
+  unsafe { outG[0] = oldR;
   outU[0] = oldS;
-  outV[0] = oldT;
+  outV[0] = oldT; }
 }
 
 function lcmSafeI64(aIn: i64, bIn: i64, maxVal: i64): i64 {
@@ -82,7 +82,7 @@ function lcmSafeI64(aIn: i64, bIn: i64, maxVal: i64): i64 {
   return qa * b;
 }
 
-function trailingZerosU64(x: u64, maxBits: i32): i32 {
+export function trailingZerosU64(x: u64, maxBits: i32): i32 {
   if (x == (0 as u64)) return maxBits;
   let tz: i32 = 0;
   let v = x;
@@ -93,14 +93,14 @@ function trailingZerosU64(x: u64, maxBits: i32): i32 {
   return tz;
 }
 
-function widthMinI64(width: i32, isSigned: bool): i64 {
+export function widthMinI64(width: i32, isSigned: bool): i64 {
   if (!isSigned) return 0 as i64;
   if (width >= 64) return -9223372036854775807 as i64 - (1 as i64);
   if (width <= 1) return -1 as i64;
   return -((1 as i64) << ((width - 1) as i64));
 }
 
-function widthMaxI64(width: i32, isSigned: bool): i64 {
+export function widthMaxI64(width: i32, isSigned: bool): i64 {
   if (width >= 64) {
     return 9223372036854775807 as i64;
   }
@@ -171,7 +171,7 @@ export function congMeet(a: Congruence, b: Congruence): Congruence {
   if (a.stride == (1 as i64)) return b;
   if (b.stride == (1 as i64)) return a;
   let diff = b.offset - a.offset;
-  let gBox = alloc(8 as usize) as i64*;
+  unsafe { let gBox = alloc(8 as usize) as i64*;
   let uBox = alloc(8 as usize) as i64*;
   let vBox = alloc(8 as usize) as i64*;
   egcdI64(a.stride, b.stride, gBox, uBox, vBox);
@@ -184,7 +184,7 @@ export function congMeet(a: Congruence, b: Congruence): Congruence {
   let k = modI64(uBox[0], bMod) * modI64(q, bMod);
   k = modI64(k, bMod);
   let off = modI64(a.offset + a.stride * k, lcm);
-  return congMake(lcm, off);
+  return congMake(lcm, off); }
 }
 
 export function congAdd(a: Congruence, b: Congruence): Congruence {
@@ -367,21 +367,10 @@ export function kbAshrConst(a: KnownBits, sh: i32): KnownBits {
   return kbMake(z, o, w);
 }
 
-export function kbAdd(a: KnownBits, b: KnownBits): KnownBits {
-  if (a.isBot || b.isBot) return kbBot(a.width);
+function kbAddWithCarry(a: KnownBits, b: KnownBits, initCarry: u64): KnownBits {
   let w = a.width;
-  let m = kbWidthMask(w);
-  let maxA = (~a.zeros) & m;
-  let maxB = (~b.zeros) & m;
-  let minSum = (a.ones + b.ones) & m;
-  let maxSum = (maxA + maxB) & m;
-  let possibleCarries = (minSum ^ maxSum) & m;
-  let knownA = (a.zeros | a.ones) & m;
-  let knownB = (b.zeros | b.ones) & m;
-  let knownBits = knownA & knownB & (~possibleCarries);
-  // Also refine bit-by-bit when carry is strictly determined.
-  let cLo: u64 = 0 as u64;
-  let cHi: u64 = 0 as u64;
+  let cLo: u64 = initCarry;
+  let cHi: u64 = initCarry;
   let outZ: u64 = 0 as u64;
   let outO: u64 = 0 as u64;
   for (let i = 0; i < w; i += 1) {
@@ -395,9 +384,15 @@ export function kbAdd(a: KnownBits, b: KnownBits): KnownBits {
     if (sMin == sMax) {
       if ((sMin & (1 as u64)) == (0 as u64)) outZ = outZ | bit;
       else outO = outO | bit;
-    } else if ((knownBits & bit) != (0 as u64)) {
-      if ((minSum & bit) == (0 as u64)) outZ = outZ | bit;
-      else outO = outO | bit;
+    } else if (cLo == cHi) {
+      // Exact carry into bit i: if a_i and b_i are both known, bit i is known.
+      let aKnown = ((a.zeros | a.ones) & bit) != (0 as u64);
+      let bKnown = ((b.zeros | b.ones) & bit) != (0 as u64);
+      if (aKnown && bKnown) {
+        let sumBit = (aMin + bMin + cLo) & (1 as u64);
+        if (sumBit == (0 as u64)) outZ = outZ | bit;
+        else outO = outO | bit;
+      }
     }
     cLo = sMin >> (1 as u64);
     cHi = sMax >> (1 as u64);
@@ -405,12 +400,90 @@ export function kbAdd(a: KnownBits, b: KnownBits): KnownBits {
   return kbMake(outZ, outO, w);
 }
 
+export function kbAdd(a: KnownBits, b: KnownBits): KnownBits {
+  if (a.isBot || b.isBot) return kbBot(a.width);
+  return kbAddWithCarry(a, b, 0 as u64);
+}
+
 export function kbSub(a: KnownBits, b: KnownBits): KnownBits {
   if (a.isBot || b.isBot) return kbBot(a.width);
-  // a - b == a + (~b) + 1
-  let notB = kbNot(b);
-  let one = kbConst(1 as u64, a.width);
-  return kbAdd(kbAdd(a, notB), one);
+  // Single-pass exact two's-complement ripple: a - b == a + (~b) + 1
+  return kbAddWithCarry(a, kbNot(b), 1 as u64);
+}
+
+export function kbMul(a: KnownBits, b: KnownBits): KnownBits {
+  if (a.isBot || b.isBot) return kbBot(a.width);
+  let w = a.width;
+  let m = kbWidthMask(w);
+  let aKnown = (a.zeros | a.ones) & m;
+  let bKnown = (b.zeros | b.ones) & m;
+  if (aKnown == m && bKnown == m) {
+    return kbConst((a.ones * b.ones) & m, w);
+  }
+  // Sound trailing-zero count: tz(a*b) >= min(w, tz(a) + tz(b)).
+  let tzA = trailingZerosU64(~a.zeros, w);
+  let tzB = trailingZerosU64(~b.zeros, w);
+  let tzSum = tzA + tzB;
+  if (tzSum >= w) return kbConst(0 as u64, w);
+  let outZ = kbWidthMask(tzSum);
+  let outO: u64 = 0 as u64;
+  // If both factors have bit tzA / tzB known to be 1, bit tzA + tzB of the product is known 1.
+  let aBit = (1 as u64) << (tzA as u64);
+  let bBit = (1 as u64) << (tzB as u64);
+  if ((a.ones & aBit) != (0 as u64) && (b.ones & bBit) != (0 as u64)) {
+    outO = (1 as u64) << (tzSum as u64);
+  }
+  // If one operand is exact and small, accumulate shifted partial products for tighter bits.
+  if (bKnown == m && b.ones != (0 as u64)) {
+    let acc = kbConst(0 as u64, w);
+    let tmp = b.ones;
+    let bit: i32 = 0;
+    let count: i32 = 0;
+    while (tmp != (0 as u64) && bit < w && count <= 8) {
+      if ((tmp & (1 as u64)) != (0 as u64)) {
+        acc = kbAdd(acc, kbShlConst(a, bit));
+        count += 1;
+      }
+      tmp = tmp >> (1 as u64);
+      bit += 1;
+    }
+    if (tmp == (0 as u64)) {
+      return kbMeet(acc, kbMake(outZ, outO, w));
+    }
+  }
+  if (aKnown == m && a.ones != (0 as u64)) {
+    let acc = kbConst(0 as u64, w);
+    let tmp = a.ones;
+    let bit: i32 = 0;
+    let count: i32 = 0;
+    while (tmp != (0 as u64) && bit < w && count <= 8) {
+      if ((tmp & (1 as u64)) != (0 as u64)) {
+        acc = kbAdd(acc, kbShlConst(b, bit));
+        count += 1;
+      }
+      tmp = tmp >> (1 as u64);
+      bit += 1;
+    }
+    if (tmp == (0 as u64)) {
+      return kbMeet(acc, kbMake(outZ, outO, w));
+    }
+  }
+  return kbMake(outZ, outO, w);
+}
+
+export function kbIsSubsumed(a: KnownBits, b: KnownBits): bool {
+  if (a.isBot) return true;
+  if (b.isBot) return false;
+  return ((a.zeros & b.zeros) == b.zeros) && ((a.ones & b.ones) == b.ones);
+}
+
+export function congIsSubsumed(a: Congruence, b: Congruence): bool {
+  if (a.isBot) return true;
+  if (b.isBot) return false;
+  if (b.stride == (1 as i64)) return true;
+  if (a.stride == (0 as i64)) return congContains(b, a.offset);
+  if (b.stride == (0 as i64)) return false;
+  return (a.stride % b.stride == (0 as i64)) && (modI64(a.offset, b.stride) == b.offset);
 }
 
 export function kbMinUnsigned(a: KnownBits): u64 {
@@ -658,6 +731,39 @@ function f64SqrtLocal(x: f64): f64 {
     i += 1;
   }
   return g;
+}
+
+export function feTotalLo(a: FloatError): f64 {
+  return nextDown(a.realLo + a.errLo);
+}
+
+export function feTotalHi(a: FloatError): f64 {
+  return nextUp(a.realHi + a.errHi);
+}
+
+export function feAbs(a: FloatError): FloatError {
+  if (a.isBot) return a;
+  if (a.realLo >= 0.0) return a;
+  if (a.realHi <= 0.0) return feNeg(a);
+  let maxR = -a.realLo if (-a.realLo) > a.realHi else a.realHi;
+  let e = feMaxAbsError(a);
+  return new FloatError(0.0, maxR, -e, e, a.mayBeNaN, a.mayBeInf, false, a.isF32);
+}
+
+export function feFma(a: FloatError, b: FloatError, c: FloatError): FloatError {
+  let prod = feMul(a, b);
+  return feAdd(prod, c);
+}
+
+export function feAccumulate(acc: FloatError, term: FloatError, steps: i32): FloatError {
+  let cur = acc;
+  let n = steps if steps > 0 else 0;
+  let i = 0;
+  while (i < n) {
+    cur = feAdd(cur, term);
+    i += 1;
+  }
+  return cur;
 }
 
 export function feSqrt(a: FloatError): FloatError {
@@ -916,7 +1022,7 @@ export function rpNarrow(prev: ReducedProduct, next: ReducedProduct): ReducedPro
 }
 
 export function rpAdd(a: ReducedProduct, b: ReducedProduct, ovfMode: i32, noOvfOut: i32*): ReducedProduct {
-  noOvfOut[0] = 0;
+  unsafe { noOvfOut[0] = 0; }
   if (a.isBot || b.isBot) return rpBot(a.width, a.isSigned);
   let w = a.width;
   let minW = widthMinI64(w, a.isSigned);
@@ -937,7 +1043,7 @@ export function rpAdd(a: ReducedProduct, b: ReducedProduct, ovfMode: i32, noOvfO
   let sHi = a.hi + b.hi;
   let noOvf = sLo >= minW && sHi <= maxW;
   if (noOvf) {
-    noOvfOut[0] = 1;
+    unsafe { noOvfOut[0] = 1; }
     return rpReduce(new ReducedProduct(sLo, sHi, w, a.isSigned, false, kbRes, congRes));
   }
   if (ovfMode == OVF_WRAP) {
@@ -949,7 +1055,7 @@ export function rpAdd(a: ReducedProduct, b: ReducedProduct, ovfMode: i32, noOvfO
 }
 
 export function rpSub(a: ReducedProduct, b: ReducedProduct, ovfMode: i32, noOvfOut: i32*): ReducedProduct {
-  noOvfOut[0] = 0;
+  unsafe { noOvfOut[0] = 0; }
   if (a.isBot || b.isBot) return rpBot(a.width, a.isSigned);
   let w = a.width;
   let minW = widthMinI64(w, a.isSigned);
@@ -967,7 +1073,7 @@ export function rpSub(a: ReducedProduct, b: ReducedProduct, ovfMode: i32, noOvfO
   let sHi = a.hi - b.lo;
   let noOvf = sLo >= minW && sHi <= maxW;
   if (noOvf) {
-    noOvfOut[0] = 1;
+    unsafe { noOvfOut[0] = 1; }
     return rpReduce(new ReducedProduct(sLo, sHi, w, a.isSigned, false, kbRes, congRes));
   }
   if (ovfMode == OVF_WRAP) {
@@ -982,20 +1088,93 @@ export function rpNeg(a: ReducedProduct, ovfMode: i32, noOvfOut: i32*): ReducedP
   return rpSub(rpConst(0 as i64, a.width, a.isSigned), a, ovfMode, noOvfOut);
 }
 
+export function rpMeet(a: ReducedProduct, b: ReducedProduct): ReducedProduct {
+  if (a.isBot || b.isBot) return rpBot(a.width, a.isSigned);
+  let w = a.width if a.width >= b.width else b.width;
+  let lo = a.lo if a.lo > b.lo else b.lo;
+  let hi = a.hi if a.hi < b.hi else b.hi;
+  if (lo > hi) return rpBot(w, a.isSigned);
+  return rpReduce(new ReducedProduct(lo, hi, w, a.isSigned, false, kbMeet(a.kb, b.kb), congMeet(a.cong, b.cong)));
+}
+
+export function rpIsSubsumed(a: ReducedProduct, b: ReducedProduct): bool {
+  if (a.isBot) return true;
+  if (b.isBot) return false;
+  return a.lo >= b.lo && a.hi <= b.hi && kbIsSubsumed(a.kb, b.kb) && congIsSubsumed(a.cong, b.cong);
+}
+
+export function rpFromParts(lo: i64, hi: i64, width: i32, isSigned: bool, kb: KnownBits, cong: Congruence): ReducedProduct {
+  return rpReduce(new ReducedProduct(lo, hi, width, isSigned, false, kb, cong));
+}
+
+export function rpZext(a: ReducedProduct, dstWidth: i32, dstSigned: bool): ReducedProduct {
+  if (a.isBot) return rpBot(dstWidth, dstSigned);
+  let dw = dstWidth if dstWidth > 0 else 32;
+  let srcMask = kbWidthMask(a.width);
+  let dstMask = kbWidthMask(dw);
+  let upperZeros = dstMask & (~srcMask);
+  let kb = kbMake((a.kb.zeros & srcMask) | upperZeros, a.kb.ones & srcMask, dw);
+  let lo: i64 = a.lo if a.lo >= (0 as i64) else (0 as i64);
+  let hi: i64 = a.hi if (a.lo >= (0 as i64) && a.hi <= (srcMask as i64)) else (srcMask as i64);
+  let cong = a.cong if a.lo >= (0 as i64) else congTop();
+  return rpReduce(new ReducedProduct(lo, hi, dw, dstSigned, false, kb, cong));
+}
+
+export function rpSext(a: ReducedProduct, dstWidth: i32, dstSigned: bool): ReducedProduct {
+  if (a.isBot) return rpBot(dstWidth, dstSigned);
+  let dw = dstWidth if dstWidth > 0 else 32;
+  let srcMask = kbWidthMask(a.width);
+  let dstMask = kbWidthMask(dw);
+  let signBit = (1 as u64) << ((a.width - 1) as u64);
+  let upperMask = dstMask & (~srcMask);
+  let z = a.kb.zeros & srcMask;
+  let o = a.kb.ones & srcMask;
+  if ((a.kb.zeros & signBit) != (0 as u64)) z = z | upperMask;
+  else if ((a.kb.ones & signBit) != (0 as u64)) o = o | upperMask;
+  let kb = kbMake(z, o, dw);
+  let minD = widthMinI64(dw, dstSigned);
+  let maxD = widthMaxI64(dw, dstSigned);
+  let lo = a.lo if a.lo >= minD else minD;
+  let hi = a.hi if a.hi <= maxD else maxD;
+  return rpReduce(new ReducedProduct(lo, hi, dw, dstSigned, false, kb, a.cong));
+}
+
+export function rpTrunc(a: ReducedProduct, dstWidth: i32, dstSigned: bool): ReducedProduct {
+  if (a.isBot) return rpBot(dstWidth, dstSigned);
+  let dw = dstWidth if dstWidth > 0 else 32;
+  let dstMask = kbWidthMask(dw);
+  let kb = kbMake(a.kb.zeros & dstMask, a.kb.ones & dstMask, dw);
+  let minD = widthMinI64(dw, dstSigned);
+  let maxD = widthMaxI64(dw, dstSigned);
+  let fits = a.lo >= minD && a.hi <= maxD;
+  let lo = a.lo if fits else minD;
+  let hi = a.hi if fits else maxD;
+  let cong = congTop();
+  if (fits) {
+    cong = a.cong;
+  } else if (dw < 63) {
+    let modulus = (1 as i64) << (dw as i64);
+    let g = gcdI64(a.cong.stride, modulus);
+    if (g > (1 as i64)) cong = congMake(g, modI64(a.cong.offset, g));
+  }
+  return rpReduce(new ReducedProduct(lo, hi, dw, dstSigned, false, kb, cong));
+}
+
 export function rpMul(a: ReducedProduct, b: ReducedProduct, ovfMode: i32, noOvfOut: i32*): ReducedProduct {
-  noOvfOut[0] = 0;
+  unsafe { noOvfOut[0] = 0; }
   if (a.isBot || b.isBot) return rpBot(a.width, a.isSigned);
   let w = a.width;
   let minW = widthMinI64(w, a.isSigned);
   let maxW = widthMaxI64(w, a.isSigned);
+  let kbRes = kbMul(a.kb, b.kb);
   let congRes = congMul(a.cong, b.cong);
 
   // Conservative overflow guard using magnitude bounds.
   let maxAbsA = absI64(a.lo) if absI64(a.lo) > absI64(a.hi) else absI64(a.hi);
   let maxAbsB = absI64(b.lo) if absI64(b.lo) > absI64(b.hi) else absI64(b.hi);
   if (maxAbsA > (0 as i64) && maxAbsB > (9223372036854775807 as i64) / maxAbsA) {
-    if (ovfMode == OVF_WRAP) return rpTop(w, a.isSigned);
-    return rpReduce(new ReducedProduct(minW, maxW, w, a.isSigned, false, kbTop(w), congRes));
+    if (ovfMode == OVF_WRAP) return rpReduce(new ReducedProduct(minW, maxW, w, a.isSigned, false, kbRes, congTop()));
+    return rpReduce(new ReducedProduct(minW, maxW, w, a.isSigned, false, kbRes, congRes));
   }
   let p1 = a.lo * b.lo;
   let p2 = a.lo * b.hi;
@@ -1010,17 +1189,23 @@ export function rpMul(a: ReducedProduct, b: ReducedProduct, ovfMode: i32, noOvfO
   if (p3 > sHi) sHi = p3;
   if (p4 > sHi) sHi = p4;
   if (sLo >= minW && sHi <= maxW) {
-    noOvfOut[0] = 1;
-    return rpReduce(new ReducedProduct(sLo, sHi, w, a.isSigned, false, kbTop(w), congRes));
+    unsafe { noOvfOut[0] = 1; }
+    return rpReduce(new ReducedProduct(sLo, sHi, w, a.isSigned, false, kbRes, congRes));
   }
-  if (ovfMode == OVF_WRAP) return rpTop(w, a.isSigned);
+  if (ovfMode == OVF_WRAP) return rpReduce(new ReducedProduct(minW, maxW, w, a.isSigned, false, kbRes, congTop()));
   let cl = sLo if sLo >= minW else minW;
   let ch = sHi if sHi <= maxW else maxW;
-  return rpReduce(new ReducedProduct(cl, ch, w, a.isSigned, false, kbTop(w), congRes));
+  return rpReduce(new ReducedProduct(cl, ch, w, a.isSigned, false, kbRes, congRes));
+}
+
+function isPow2PositiveI64(x: i64): i32 {
+  if (x <= (0 as i64)) return -1;
+  if ((x & (x - (1 as i64))) != (0 as i64)) return -1;
+  return trailingZerosU64(x as u64, 63);
 }
 
 export function rpDiv(a: ReducedProduct, b: ReducedProduct, isSigned: bool, noTrapOut: i32*): ReducedProduct {
-  noTrapOut[0] = 0;
+  unsafe { noTrapOut[0] = 0; }
   if (a.isBot || b.isBot) return rpBot(a.width, isSigned);
   let w = a.width;
   let minW = widthMinI64(w, isSigned);
@@ -1028,7 +1213,7 @@ export function rpDiv(a: ReducedProduct, b: ReducedProduct, isSigned: bool, noTr
   let zeroPoss = rpContains(b, 0 as i64);
   let ovfPoss = isSigned && rpContains(a, minW) && rpContains(b, -1 as i64);
   if (!zeroPoss && !ovfPoss) {
-    noTrapOut[0] = 1;
+    unsafe { noTrapOut[0] = 1; }
     if (b.lo > (0 as i64) || b.hi < (0 as i64)) {
       let q1 = a.lo / b.lo;
       let q2 = a.lo / b.hi;
@@ -1042,26 +1227,40 @@ export function rpDiv(a: ReducedProduct, b: ReducedProduct, isSigned: bool, noTr
       if (q2 > sHi) sHi = q2;
       if (q3 > sHi) sHi = q3;
       if (q4 > sHi) sHi = q4;
-      return rpRange(sLo, sHi, w, isSigned);
+      let kbRes = kbTop(w);
+      let cRes = congTop();
+      if (b.lo == b.hi && a.lo >= (0 as i64)) {
+        let p2 = isPow2PositiveI64(b.lo);
+        if (p2 >= 0) {
+          kbRes = kbLshrConst(a.kb, p2);
+        }
+        // Exact division congruence: if b divides both stride and offset, stride /= b, offset /= b
+        if (a.cong.stride > (1 as i64) && (a.cong.stride % b.lo == (0 as i64)) && (a.cong.offset % b.lo == (0 as i64))) {
+          cRes = congMake(a.cong.stride / b.lo, a.cong.offset / b.lo);
+        }
+      }
+      return rpReduce(new ReducedProduct(sLo, sHi, w, isSigned, false, kbRes, cRes));
     }
   }
   return rpTop(w, isSigned);
 }
 
 export function rpRem(a: ReducedProduct, b: ReducedProduct, isSigned: bool, noTrapOut: i32*): ReducedProduct {
-  noTrapOut[0] = 0;
+  unsafe { noTrapOut[0] = 0; }
   if (a.isBot || b.isBot) return rpBot(a.width, isSigned);
   let w = a.width;
   let minW = widthMinI64(w, isSigned);
   let zeroPoss = rpContains(b, 0 as i64);
   let ovfPoss = isSigned && rpContains(a, minW) && rpContains(b, -1 as i64);
   if (!zeroPoss && !ovfPoss) {
-    noTrapOut[0] = 1;
+    unsafe { noTrapOut[0] = 1; }
     if (b.lo == b.hi && b.lo != (0 as i64)) {
       let m = absI64(b.lo);
       let cRes = congRemConst(a.cong, m);
       if (a.lo >= (0 as i64)) {
-        return rpReduce(new ReducedProduct(0 as i64, m - (1 as i64), w, isSigned, false, kbTop(w), cRes));
+        let p2 = isPow2PositiveI64(m);
+        let kbRes = kbAnd(a.kb, kbConst((m - (1 as i64)) as u64, w)) if p2 >= 0 else kbTop(w);
+        return rpReduce(new ReducedProduct(0 as i64, m - (1 as i64), w, isSigned, false, kbRes, cRes));
       }
       if (isSigned) {
         return rpReduce(new ReducedProduct(-(m - (1 as i64)), m - (1 as i64), w, isSigned, false, kbTop(w), cRes));
@@ -1074,13 +1273,26 @@ export function rpRem(a: ReducedProduct, b: ReducedProduct, isSigned: bool, noTr
 export function rpAnd(a: ReducedProduct, b: ReducedProduct): ReducedProduct {
   if (a.isBot || b.isBot) return rpBot(a.width, a.isSigned);
   let w = a.width;
-  return rpReduce(new ReducedProduct(widthMinI64(w, a.isSigned), widthMaxI64(w, a.isSigned), w, a.isSigned, false, kbAnd(a.kb, b.kb), congTop()));
+  let lo = widthMinI64(w, a.isSigned);
+  let hi = widthMaxI64(w, a.isSigned);
+  if (a.lo >= (0 as i64) && b.lo >= (0 as i64)) {
+    lo = 0 as i64;
+    let mn = a.hi if a.hi < b.hi else b.hi;
+    if (mn < hi) hi = mn;
+  }
+  return rpReduce(new ReducedProduct(lo, hi, w, a.isSigned, false, kbAnd(a.kb, b.kb), congTop()));
 }
 
 export function rpOr(a: ReducedProduct, b: ReducedProduct): ReducedProduct {
   if (a.isBot || b.isBot) return rpBot(a.width, a.isSigned);
   let w = a.width;
-  return rpReduce(new ReducedProduct(widthMinI64(w, a.isSigned), widthMaxI64(w, a.isSigned), w, a.isSigned, false, kbOr(a.kb, b.kb), congTop()));
+  let lo = widthMinI64(w, a.isSigned);
+  let hi = widthMaxI64(w, a.isSigned);
+  if (a.lo >= (0 as i64) && b.lo >= (0 as i64)) {
+    let mx = a.lo if a.lo > b.lo else b.lo;
+    if (mx > lo) lo = mx;
+  }
+  return rpReduce(new ReducedProduct(lo, hi, w, a.isSigned, false, kbOr(a.kb, b.kb), congTop()));
 }
 
 export function rpXor(a: ReducedProduct, b: ReducedProduct): ReducedProduct {

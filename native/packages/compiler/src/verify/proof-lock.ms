@@ -11,7 +11,13 @@ import { String } from "@modelscript/std/text/string";
 import { diagError } from "../diag";
 import { AstNode, DECL_FLAG_DECLARE, NodeKind } from "../ir/ast";
 import { f64ToBits } from "../ir/mir-builder";
-import { countVerifiedCerts } from "./cert";
+import {
+  ProofCert,
+  certKindName,
+  countVerifiedCerts,
+  getProofCertsHead,
+  writeCertPayloadJson,
+} from "./cert";
 
 let gEmitProofLock: bool = false;
 
@@ -152,6 +158,17 @@ function isVerifiedNode(fn: AstNode): bool {
   return false;
 }
 
+// Compute deterministic SHA-256 digest over any ProofCert payload (all kinds:
+// farkas, interval, lra, euf, horn, lrat, sos, egraph, direct).
+export function computeCertDigest(c: ProofCert): String {
+  let b = new ByteBuffer(256);
+  b.writeString("ms-proof-cert-v2:" as u8*);
+  b.writeView(certKindName(c.kind));
+  b.writeByte(':' as u8);
+  writeCertPayloadJson(b, c);
+  return sha256Hex(b.toView());
+}
+
 export function emitProofLockJson(prog: AstNode): void {
   let b = new ByteBuffer(512);
   b.writeString("{\"version\":2,\"verifiedCerts\":" as u8*);
@@ -172,8 +189,46 @@ export function emitProofLockJson(prog: AstNode): void {
     }
     cur = cur.next;
   }
+  b.writeString("],\"certDigests\":[" as u8*);
+  let pc = getProofCertsHead();
+  let cFirst = true;
+  while (pc != null) {
+    if (pc.verified) {
+      let dig = computeCertDigest(pc);
+      if (!cFirst) b.writeByte(',' as u8);
+      b.writeString("{\"fn\":\"" as u8*);
+      b.writeView(pc.fnName);
+      b.writeString("\",\"kind\":\"" as u8*);
+      b.writeView(certKindName(pc.kind));
+      b.writeString("\",\"digest\":\"" as u8*);
+      b.writeView(dig);
+      b.writeString("\"}" as u8*);
+      cFirst = false;
+    }
+    pc = pc.next;
+  }
   b.writeString("]}\n" as u8*);
   print(b.data as usize, b.len as usize);
+}
+
+function textContainsView(haystack: String, needle: String): bool {
+  if (needle.len > haystack.len) return false;
+  let i: isize = 0;
+  let lim = haystack.len - needle.len;
+  while (i <= lim) {
+    let ok = true;
+    let j: isize = 0;
+    while (j < needle.len) {
+      unsafe { if (haystack.data[i + j] != needle.data[j]) {
+        ok = false;
+        break;
+      } }
+      j += 1;
+    }
+    if (ok) return true;
+    i += 1;
+  }
+  return false;
 }
 
 function lockContainsEntry(lockText: String, fnName: String, expectedHex: String): bool {
@@ -183,24 +238,45 @@ function lockContainsEntry(lockText: String, fnName: String, expectedHex: String
   pat.writeString("\",\"hash\":\"" as u8*);
   pat.writeView(expectedHex);
   pat.writeString("\"}" as u8*);
-  let p = pat.toView();
-  if (p.len > lockText.len) return false;
-  let i: isize = 0;
-  let lim = lockText.len - p.len;
-  while (i <= lim) {
-    let ok = true;
-    let j: isize = 0;
-    while (j < p.len) {
-      if (lockText.data[i + j] != p.data[j]) {
-        ok = false;
-        break;
+  return textContainsView(lockText, pat.toView());
+}
+
+function lockContainsCertDigest(lockText: String, fnName: String, kindName: String, expectedDigest: String): bool {
+  let pat = new ByteBuffer(192);
+  pat.writeString("{\"fn\":\"" as u8*);
+  pat.writeView(fnName);
+  pat.writeString("\",\"kind\":\"" as u8*);
+  pat.writeView(kindName);
+  pat.writeString("\",\"digest\":\"" as u8*);
+  pat.writeView(expectedDigest);
+  pat.writeString("\"}" as u8*);
+  return textContainsView(lockText, pat.toView());
+}
+
+export function verifyProofLockCertDigests(lockText: String): bool {
+  let marker = String.fromCString("\"certDigests\":[" as usize);
+  if (!textContainsView(lockText, marker)) return true;
+  let allOk = true;
+  let pc = getProofCertsHead();
+  while (pc != null) {
+    if (pc.verified) {
+      let kn = certKindName(pc.kind);
+      let dig = computeCertDigest(pc);
+      if (!lockContainsCertDigest(lockText, pc.fnName, kn, dig)) {
+        let mb = new ByteBuffer(192);
+        mb.writeString("check-proof-lock: certificate digest mismatch for '" as u8*);
+        mb.writeView(pc.fnName);
+        mb.writeString("' (" as u8*);
+        mb.writeView(kn);
+        mb.writeByte(')' as u8);
+        mb.writeByte(0);
+        diagError(mb.data as u8*);
+        allOk = false;
       }
-      j += 1;
     }
-    if (ok) return true;
-    i += 1;
+    pc = pc.next;
   }
-  return false;
+  return allOk;
 }
 
 export function verifyProofLockFile(prog: AstNode, lockPath: String): bool {
@@ -226,6 +302,9 @@ export function verifyProofLockFile(prog: AstNode, lockPath: String): bool {
       }
     }
     cur = cur.next;
+  }
+  if (!verifyProofLockCertDigests(content)) {
+    allOk = false;
   }
   return allOk;
 }

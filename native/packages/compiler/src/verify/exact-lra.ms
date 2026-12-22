@@ -21,16 +21,16 @@ const SAFE_RAT_LIM: i64 = 1073741824 as i64; // 2^30
 
 function ratNorm(numIn: i64, denIn: i64, outN: i64*, outD: i64*, ovfOut: i32*): void {
   if (denIn == (0 as i64)) {
-    ovfOut[0] = 1;
+    unsafe { ovfOut[0] = 1;
     outN[0] = 0 as i64;
-    outD[0] = 1 as i64;
+    outD[0] = 1 as i64; }
     return;
   }
   let n = numIn;
   let d = denIn;
   if (n == (0 as i64)) {
-    outN[0] = 0 as i64;
-    outD[0] = 1 as i64;
+    unsafe { outN[0] = 0 as i64;
+    outD[0] = 1 as i64; }
     return;
   }
   if (d < (0 as i64)) {
@@ -43,10 +43,10 @@ function ratNorm(numIn: i64, denIn: i64, outN: i64*, outD: i64*, ovfOut: i32*): 
     d = d / g;
   }
   if (absI64(n) > SAFE_RAT_LIM || d > SAFE_RAT_LIM) {
-    ovfOut[0] = 1;
+    unsafe { ovfOut[0] = 1; }
   }
-  outN[0] = n;
-  outD[0] = d;
+  unsafe { outN[0] = n;
+  outD[0] = d; }
 }
 
 function mulCheckedI64(a: i64, b: i64, ovfOut: i32*): i64 {
@@ -54,7 +54,7 @@ function mulCheckedI64(a: i64, b: i64, ovfOut: i32*): i64 {
   let aa = absI64(a);
   let ab = absI64(b);
   if (aa > (4000000000000000000 as i64) / ab) {
-    ovfOut[0] = 1;
+    unsafe { ovfOut[0] = 1; }
     return 0 as i64;
   }
   return a * b;
@@ -62,19 +62,19 @@ function mulCheckedI64(a: i64, b: i64, ovfOut: i32*): i64 {
 
 function addCheckedI64(a: i64, b: i64, ovfOut: i32*): i64 {
   if (b > (0 as i64) && a > (4000000000000000000 as i64) - b) {
-    ovfOut[0] = 1;
+    unsafe { ovfOut[0] = 1; }
     return 0 as i64;
   }
   if (b < (0 as i64) && a < (-4000000000000000000 as i64) - b) {
-    ovfOut[0] = 1;
+    unsafe { ovfOut[0] = 1; }
     return 0 as i64;
   }
   return a + b;
 }
 
 function ratAdd(an: i64, ad: i64, bn: i64, bd: i64, outN: i64*, outD: i64*, ovfOut: i32*): void {
-  if (an == (0 as i64)) { outN[0] = bn; outD[0] = bd; return; }
-  if (bn == (0 as i64)) { outN[0] = an; outD[0] = ad; return; }
+  unsafe { if (an == (0 as i64)) { outN[0] = bn; outD[0] = bd; return; }
+  if (bn == (0 as i64)) { outN[0] = an; outD[0] = ad; return; } }
   let g = gcdI64(ad, bd);
   let da = ad / g;
   let db = bd / g;
@@ -82,7 +82,7 @@ function ratAdd(an: i64, ad: i64, bn: i64, bd: i64, outN: i64*, outD: i64*, ovfO
   let t2 = mulCheckedI64(bn, da, ovfOut);
   let nn = addCheckedI64(t1, t2, ovfOut);
   let nd = mulCheckedI64(da, bd, ovfOut);
-  if (ovfOut[0] != 0) { outN[0] = 0 as i64; outD[0] = 1 as i64; return; }
+  unsafe { if (ovfOut[0] != 0) { outN[0] = 0 as i64; outD[0] = 1 as i64; return; } }
   ratNorm(nn, nd, outN, outD, ovfOut);
 }
 
@@ -91,17 +91,17 @@ function ratSub(an: i64, ad: i64, bn: i64, bd: i64, outN: i64*, outD: i64*, ovfO
 }
 
 function ratMul(an: i64, ad: i64, bn: i64, bd: i64, outN: i64*, outD: i64*, ovfOut: i32*): void {
-  if (an == (0 as i64) || bn == (0 as i64)) { outN[0] = 0 as i64; outD[0] = 1 as i64; return; }
+  unsafe { if (an == (0 as i64) || bn == (0 as i64)) { outN[0] = 0 as i64; outD[0] = 1 as i64; return; } }
   let g1 = gcdI64(an, bd);
   let g2 = gcdI64(bn, ad);
   let nn = mulCheckedI64(an / g1, bn / g2, ovfOut);
   let nd = mulCheckedI64(ad / g2, bd / g1, ovfOut);
-  if (ovfOut[0] != 0) { outN[0] = 0 as i64; outD[0] = 1 as i64; return; }
+  unsafe { if (ovfOut[0] != 0) { outN[0] = 0 as i64; outD[0] = 1 as i64; return; } }
   ratNorm(nn, nd, outN, outD, ovfOut);
 }
 
 function ratDiv(an: i64, ad: i64, bn: i64, bd: i64, outN: i64*, outD: i64*, ovfOut: i32*): void {
-  if (bn == (0 as i64)) { ovfOut[0] = 1; outN[0] = 0 as i64; outD[0] = 1 as i64; return; }
+  unsafe { if (bn == (0 as i64)) { ovfOut[0] = 1; outN[0] = 0 as i64; outD[0] = 1 as i64; return; } }
   ratMul(an, ad, bd, bn, outN, outD, ovfOut);
 }
 
@@ -110,7 +110,7 @@ function ratCmp(an: i64, ad: i64, bn: i64, bd: i64, ovfOut: i32*): i32 {
   let g = gcdI64(ad, bd);
   let l = mulCheckedI64(an, bd / g, ovfOut);
   let r = mulCheckedI64(bn, ad / g, ovfOut);
-  if (ovfOut[0] != 0) return 0;
+  unsafe { if (ovfOut[0] != 0) return 0; }
   if (l < r) return -1;
   if (l > r) return 1;
   return 0;
@@ -122,7 +122,7 @@ function exactDeltaCmp(
   ovfOut: i32*
 ): i32 {
   let c = ratCmp(arn, ard, brn, brd, ovfOut);
-  if (c != 0 || ovfOut[0] != 0) return c;
+  unsafe { if (c != 0 || ovfOut[0] != 0) return c; }
   return ratCmp(adn, add, bdn, bdd, ovfOut);
 }
 
@@ -200,14 +200,14 @@ export class ExactLraSimplex {
     this.unsat = false;
     this.overflowed = false;
 
-    this.varPtrs = alloc((EXACT_MAX_USER_VARS as usize) * 8) as usize*;
+    unsafe { this.varPtrs = alloc((EXACT_MAX_USER_VARS as usize) * 8) as usize*;
     this.varLens = alloc((EXACT_MAX_USER_VARS as usize) * 4) as i32*;
-    this.rowBasic = alloc((EXACT_MAX_ROWS as usize) * 4) as i32*;
+    this.rowBasic = alloc((EXACT_MAX_ROWS as usize) * 4) as i32*; }
     let cells = (EXACT_MAX_ROWS * EXACT_MAX_VARS) as usize;
-    this.cN = alloc(cells * 8) as i64*;
-    this.cD = alloc(cells * 8) as i64*;
+    unsafe { this.cN = alloc(cells * 8) as i64*;
+    this.cD = alloc(cells * 8) as i64*; }
     let vCap = EXACT_MAX_VARS as usize;
-    this.hasLo = alloc(vCap) as u8*;
+    unsafe { this.hasLo = alloc(vCap) as u8*;
     this.loRN = alloc(vCap * 8) as i64*;
     this.loRD = alloc(vCap * 8) as i64*;
     this.loDN = alloc(vCap * 8) as i64*;
@@ -221,10 +221,10 @@ export class ExactLraSimplex {
     this.valRD = alloc(vCap * 8) as i64*;
     this.valDN = alloc(vCap * 8) as i64*;
     this.valDD = alloc(vCap * 8) as i64*;
-    this.isBasic = alloc(vCap) as u8*;
+    this.isBasic = alloc(vCap) as u8*; }
 
     for (let i = 0; i < EXACT_MAX_VARS; i += 1) {
-      this.hasLo[i] = 0 as u8;
+      unsafe { this.hasLo[i] = 0 as u8;
       this.loRN[i] = 0 as i64; this.loRD[i] = 1 as i64;
       this.loDN[i] = 0 as i64; this.loDD[i] = 1 as i64;
       this.hasHi[i] = 0 as u8;
@@ -232,15 +232,15 @@ export class ExactLraSimplex {
       this.hiDN[i] = 0 as i64; this.hiDD[i] = 1 as i64;
       this.valRN[i] = 0 as i64; this.valRD[i] = 1 as i64;
       this.valDN[i] = 0 as i64; this.valDD[i] = 1 as i64;
-      this.isBasic[i] = 0 as u8;
+      this.isBasic[i] = 0 as u8; }
     }
     let totalCells = EXACT_MAX_ROWS * EXACT_MAX_VARS;
     for (let i = 0; i < totalCells; i += 1) {
-      this.cN[i] = 0 as i64;
-      this.cD[i] = 1 as i64;
+      unsafe { this.cN[i] = 0 as i64;
+      this.cD[i] = 1 as i64; }
     }
     for (let r = 0; r < EXACT_MAX_ROWS; r += 1) {
-      this.rowBasic[r] = -1;
+      unsafe { this.rowBasic[r] = -1; }
     }
   }
 
@@ -256,7 +256,7 @@ export class ExactLraSimplex {
     this.unsat = false;
     this.overflowed = false;
     for (let i = 0; i < EXACT_MAX_VARS; i += 1) {
-      this.hasLo[i] = 0 as u8;
+      unsafe { this.hasLo[i] = 0 as u8;
       this.loRN[i] = 0 as i64; this.loRD[i] = 1 as i64;
       this.loDN[i] = 0 as i64; this.loDD[i] = 1 as i64;
       this.hasHi[i] = 0 as u8;
@@ -264,15 +264,15 @@ export class ExactLraSimplex {
       this.hiDN[i] = 0 as i64; this.hiDD[i] = 1 as i64;
       this.valRN[i] = 0 as i64; this.valRD[i] = 1 as i64;
       this.valDN[i] = 0 as i64; this.valDD[i] = 1 as i64;
-      this.isBasic[i] = 0 as u8;
+      this.isBasic[i] = 0 as u8; }
     }
     let totalCells = EXACT_MAX_ROWS * EXACT_MAX_VARS;
     for (let i = 0; i < totalCells; i += 1) {
-      this.cN[i] = 0 as i64;
-      this.cD[i] = 1 as i64;
+      unsafe { this.cN[i] = 0 as i64;
+      this.cD[i] = 1 as i64; }
     }
     for (let r = 0; r < EXACT_MAX_ROWS; r += 1) {
-      this.rowBasic[r] = -1;
+      unsafe { this.rowBasic[r] = -1; }
     }
   }
 
@@ -289,19 +289,19 @@ export class ExactLraSimplex {
     cp.unsat = this.unsat;
     cp.overflowed = this.overflowed;
     for (let i = 0; i < this.userCount; i += 1) {
-      cp.varPtrs[i] = this.varPtrs[i];
-      cp.varLens[i] = this.varLens[i];
+      unsafe { cp.varPtrs[i] = this.varPtrs[i];
+      cp.varLens[i] = this.varLens[i]; }
     }
     for (let r = 0; r < this.rowCount; r += 1) {
-      cp.rowBasic[r] = this.rowBasic[r];
+      unsafe { cp.rowBasic[r] = this.rowBasic[r]; }
     }
     let totalCells = this.rowCount * EXACT_MAX_VARS;
     for (let i = 0; i < totalCells; i += 1) {
-      cp.cN[i] = this.cN[i];
-      cp.cD[i] = this.cD[i];
+      unsafe { cp.cN[i] = this.cN[i];
+      cp.cD[i] = this.cD[i]; }
     }
     for (let v = 0; v < this.totalVars; v += 1) {
-      cp.hasLo[v] = this.hasLo[v];
+      unsafe { cp.hasLo[v] = this.hasLo[v];
       cp.loRN[v] = this.loRN[v]; cp.loRD[v] = this.loRD[v];
       cp.loDN[v] = this.loDN[v]; cp.loDD[v] = this.loDD[v];
       cp.hasHi[v] = this.hasHi[v];
@@ -309,27 +309,27 @@ export class ExactLraSimplex {
       cp.hiDN[v] = this.hiDN[v]; cp.hiDD[v] = this.hiDD[v];
       cp.valRN[v] = this.valRN[v]; cp.valRD[v] = this.valRD[v];
       cp.valDN[v] = this.valDN[v]; cp.valDD[v] = this.valDD[v];
-      cp.isBasic[v] = this.isBasic[v];
+      cp.isBasic[v] = this.isBasic[v]; }
     }
     return cp;
   }
 
   internVar(name: String): i32 {
     for (let i = 0; i < this.userCount; i += 1) {
-      if (bytesSliceEqual(this.varPtrs[i], this.varLens[i], name.data as usize, name.len as i32)) {
+      unsafe { if (bytesSliceEqual(this.varPtrs[i], this.varLens[i], name.data as usize, name.len as i32)) {
         return i;
-      }
+      } }
     }
     if (this.userCount >= EXACT_MAX_USER_VARS) return -1;
     let id = this.userCount;
-    this.varPtrs[id] = name.data as usize;
-    this.varLens[id] = name.len as i32;
+    unsafe { this.varPtrs[id] = name.data as usize;
+    this.varLens[id] = name.len as i32; }
     this.userCount = id + 1;
     return id;
   }
 
   tightenLower(v: i32, rn: i64, rd: i64, dn: i64, dd: i64): bool {
-    let ovf = alloc(4 as usize) as i32*;
+    unsafe { let ovf = alloc(4 as usize) as i32*;
     ovf[0] = 0;
     if (this.hasLo[v] == (0 as u8) || exactDeltaCmp(rn, rd, dn, dd, this.loRN[v], this.loRD[v], this.loDN[v], this.loDD[v], ovf) > 0) {
       if (ovf[0] != 0) { this.overflowed = true; return false; }
@@ -344,11 +344,11 @@ export class ExactLraSimplex {
         return false;
       }
     }
-    return ovf[0] == 0;
+    return ovf[0] == 0; }
   }
 
   tightenUpper(v: i32, rn: i64, rd: i64, dn: i64, dd: i64): bool {
-    let ovf = alloc(4 as usize) as i32*;
+    unsafe { let ovf = alloc(4 as usize) as i32*;
     ovf[0] = 0;
     if (this.hasHi[v] == (0 as u8) || exactDeltaCmp(rn, rd, dn, dd, this.hiRN[v], this.hiRD[v], this.hiDN[v], this.hiDD[v], ovf) < 0) {
       if (ovf[0] != 0) { this.overflowed = true; return false; }
@@ -363,7 +363,7 @@ export class ExactLraSimplex {
         return false;
       }
     }
-    return ovf[0] == 0;
+    return ovf[0] == 0; }
   }
 
   addConstraintInt(coeffs: i64*, numVars: i32, op: i32, rhs: i64): bool {
@@ -372,10 +372,10 @@ export class ExactLraSimplex {
     let lastV = -1;
     let n = numVars if numVars < EXACT_MAX_USER_VARS else EXACT_MAX_USER_VARS;
     for (let v = 0; v < n; v += 1) {
-      if (coeffs[v] != (0 as i64)) {
+      unsafe { if (coeffs[v] != (0 as i64)) {
         nzCount += 1;
         lastV = v;
-      }
+      } }
     }
     if (nzCount == 0) {
       let ok = true;
@@ -397,9 +397,9 @@ export class ExactLraSimplex {
     if (op == LRA_OP_EQ) {
       let gAll: i64 = 0 as i64;
       for (let v = 0; v < n; v += 1) {
-        if (coeffs[v] != (0 as i64)) {
+        unsafe { if (coeffs[v] != (0 as i64)) {
           gAll = gcdI64(gAll, coeffs[v]);
-        }
+        } }
       }
       if (gAll > (1 as i64) && rhs % gAll != (0 as i64)) {
         this.unsat = true;
@@ -416,7 +416,7 @@ export class ExactLraSimplex {
     else if (op == LRA_OP_GT) { effOp = LRA_OP_GE; effRhs = rhs + (1 as i64); }
 
     if (nzCount == 1) {
-      let a = coeffs[lastV];
+      unsafe { let a = coeffs[lastV];
       let ovf = alloc(4 as usize) as i32*;
       ovf[0] = 0;
       let bn = alloc(8 as usize) as i64*;
@@ -429,7 +429,7 @@ export class ExactLraSimplex {
       }
       let isUpper = (effOp == LRA_OP_LE && a > (0 as i64)) || (effOp == LRA_OP_GE && a < (0 as i64));
       if (isUpper) return this.tightenUpper(lastV, bn[0], bd[0], 0 as i64, 1 as i64);
-      return this.tightenLower(lastV, bn[0], bd[0], 0 as i64, 1 as i64);
+      return this.tightenLower(lastV, bn[0], bd[0], 0 as i64, 1 as i64); }
     }
 
     if (this.rowCount >= EXACT_MAX_ROWS || this.totalVars >= EXACT_MAX_VARS) {
@@ -440,10 +440,10 @@ export class ExactLraSimplex {
     let s = this.totalVars;
     this.rowCount = r + 1;
     this.totalVars = s + 1;
-    this.rowBasic[r] = s;
-    this.isBasic[s] = 1 as u8;
+    unsafe { this.rowBasic[r] = s;
+    this.isBasic[s] = 1 as u8; }
     let rOff = r * EXACT_MAX_VARS;
-    let ovf = alloc(4 as usize) as i32*;
+    unsafe { let ovf = alloc(4 as usize) as i32*;
     ovf[0] = 0;
     let tmpN = alloc(8 as usize) as i64*;
     let tmpD = alloc(8 as usize) as i64*;
@@ -501,7 +501,7 @@ export class ExactLraSimplex {
     }
     if (ovf[0] != 0) { this.overflowed = true; return false; }
     this.valRN[s] = vn; this.valRD[s] = vd;
-    this.valDN[s] = vdn; this.valDD[s] = vdd;
+    this.valDN[s] = vdn; this.valDD[s] = vdd; }
 
     if (effOp == LRA_OP_LE) return this.tightenUpper(s, effRhs, 1 as i64, 0 as i64, 1 as i64);
     if (effOp == LRA_OP_GE) return this.tightenLower(s, effRhs, 1 as i64, 0 as i64, 1 as i64);
@@ -510,7 +510,7 @@ export class ExactLraSimplex {
   }
 
   private updateNonBasic(nb: i32, nrn: i64, nrd: i64, ndn: i64, ndd: i64, ovf: i32*): void {
-    let drN = alloc(8 as usize) as i64*;
+    unsafe { let drN = alloc(8 as usize) as i64*;
     let drD = alloc(8 as usize) as i64*;
     let ddN = alloc(8 as usize) as i64*;
     let ddD = alloc(8 as usize) as i64*;
@@ -535,11 +535,11 @@ export class ExactLraSimplex {
         ratAdd(this.valDN[b], this.valDD[b], pN[0], pD[0], tN, tD, ovf);
         this.valDN[b] = tN[0]; this.valDD[b] = tD[0];
       }
-    }
+    } }
   }
 
   private pivot(pRow: i32, nb: i32, ovf: i32*): void {
-    let b = this.rowBasic[pRow];
+    unsafe { let b = this.rowBasic[pRow];
     let prOff = pRow * EXACT_MAX_VARS;
     let an = this.cN[prOff + nb];
     let ad = this.cD[prOff + nb];
@@ -584,13 +584,13 @@ export class ExactLraSimplex {
         }
       }
       if (ovf[0] != 0) return;
-    }
+    } }
   }
 
   check(maxPivots: i32): i32 {
     if (this.unsat) return EXACT_LRA_UNSAT;
     if (this.overflowed) return EXACT_LRA_UNKNOWN;
-    let ovf = alloc(4 as usize) as i32*;
+    unsafe { let ovf = alloc(4 as usize) as i32*;
     ovf[0] = 0;
 
     // Clamp non-basic vars into their bounds first.
@@ -665,7 +665,7 @@ export class ExactLraSimplex {
       this.pivot(violRow, chosen, ovf);
       if (ovf[0] != 0) { this.overflowed = true; return EXACT_LRA_UNKNOWN; }
       pivots += 1;
-    }
+    } }
     return EXACT_LRA_UNKNOWN;
   }
 
@@ -673,7 +673,7 @@ export class ExactLraSimplex {
     if (!this.unsat) return null;
     if (this.conflictKind == EC_BOUND) {
       let v = this.conflictVar;
-      if (v < 0 || this.hasLo[v] == (0 as u8) || this.hasHi[v] == (0 as u8)) return null;
+      unsafe { if (v < 0 || this.hasLo[v] == (0 as u8) || this.hasHi[v] == (0 as u8)) return null;
       if (this.loRD[v] != (1 as i64) || this.hiRD[v] != (1 as i64)) return null;
       let coeffs = alloc(8 as usize) as i32*;
       let rhs = alloc(8 as usize) as i32*;
@@ -681,22 +681,22 @@ export class ExactLraSimplex {
       coeffs[0] = 1; rhs[0] = this.hiRN[v] as i32; weights[0] = 1;
       coeffs[1] = -1; rhs[1] = -(this.loRN[v] as i32); weights[1] = 1;
       let cert = new LraCertData(1, 2, coeffs, rhs, weights);
-      if (verifyLraIntFarkasCert(cert)) return cert;
+      if (verifyLraIntFarkasCert(cert)) return cert; }
       return null;
     }
     if (this.conflictKind == EC_CONST) {
-      let coeffs = alloc(4 as usize) as i32*;
+      unsafe { let coeffs = alloc(4 as usize) as i32*;
       let rhs = alloc(4 as usize) as i32*;
       let weights = alloc(4 as usize) as i32*;
       coeffs[0] = 0; rhs[0] = -1; weights[0] = 1;
       let cert = new LraCertData(1, 1, coeffs, rhs, weights);
-      if (verifyLraIntFarkasCert(cert)) return cert;
+      if (verifyLraIntFarkasCert(cert)) return cert; }
       return null;
     }
     if (this.conflictKind == EC_ROW) {
       let r = this.conflictRow;
       if (r < 0 || r >= this.rowCount) return null;
-      let b = this.rowBasic[r];
+      unsafe { let b = this.rowBasic[r];
       let rOff = r * EXACT_MAX_VARS;
       let ovf = alloc(4 as usize) as i32*;
       ovf[0] = 0;
@@ -748,21 +748,21 @@ export class ExactLraSimplex {
         weights[tIdx] = wAbs;
       }
       let cert = new LraCertData(nv, termCount, coeffs, rhs, weights);
-      if (verifyLraIntFarkasCert(cert)) return cert;
+      if (verifyLraIntFarkasCert(cert)) return cert; }
     }
     return null;
   }
 
   isUserModelIntegral(): bool {
     for (let v = 0; v < this.userCount; v += 1) {
-      if (this.valRD[v] != (1 as i64) || this.valDN[v] != (0 as i64)) return false;
+      unsafe { if (this.valRD[v] != (1 as i64) || this.valDN[v] != (0 as i64)) return false; }
     }
     return true;
   }
 
   private findMostFractionalUserVar(): i32 {
     for (let v = 0; v < this.userCount; v += 1) {
-      if (this.valRD[v] != (1 as i64)) return v;
+      unsafe { if (this.valRD[v] != (1 as i64)) return v; }
     }
     return -1;
   }
@@ -773,7 +773,7 @@ export class ExactLraSimplex {
   // by `D`, check `gcd(D*coeffs)` divides `D*rhs` — returns false when cut isn't applicable.
   tryGomoryCut(): bool {
     if (this.rowCount >= EXACT_MAX_ROWS || this.totalVars >= EXACT_MAX_VARS) return false;
-    let ovf = alloc(4 as usize) as i32*;
+    unsafe { let ovf = alloc(4 as usize) as i32*;
     ovf[0] = 0;
     for (let r = 0; r < this.rowCount; r += 1) {
       let b = this.rowBasic[r];
@@ -799,13 +799,13 @@ export class ExactLraSimplex {
         this.conflictRhs = -1 as i64;
         return true;
       }
-    }
+    } }
     return false;
   }
 
   private solveLiaNode(depth: i32, nodesLeft: i32*): i32 {
-    if (nodesLeft[0] <= 0 || depth > 8) return EXACT_LRA_UNKNOWN;
-    nodesLeft[0] = nodesLeft[0] - 1;
+    unsafe { if (nodesLeft[0] <= 0 || depth > 8) return EXACT_LRA_UNKNOWN;
+    nodesLeft[0] = nodesLeft[0] - 1; }
     let st = this.check(128);
     if (st == EXACT_LRA_UNSAT) return EXACT_LRA_UNSAT;
     if (st == EXACT_LRA_UNKNOWN) return EXACT_LRA_UNKNOWN;
@@ -814,7 +814,7 @@ export class ExactLraSimplex {
 
     let fracVar = this.findMostFractionalUserVar();
     if (fracVar < 0) return EXACT_LRA_SAT;
-    let fl = ratFloor(this.valRN[fracVar], this.valRD[fracVar]);
+    unsafe { let fl = ratFloor(this.valRN[fracVar], this.valRD[fracVar]);
     let cl = ratCeil(this.valRN[fracVar], this.valRD[fracVar]);
 
     let left = this.clone();
@@ -826,12 +826,12 @@ export class ExactLraSimplex {
     let right = this.clone();
     let okR = right.tightenLower(fracVar, cl, 1 as i64, 0 as i64, 1 as i64);
     let rR = EXACT_LRA_UNSAT if (!okR && right.unsat) else right.solveLiaNode(depth + 1, nodesLeft);
-    return rR;
+    return rR; }
   }
 
   solveLia(maxNodes: i32): i32 {
-    let nodesLeft = alloc(4 as usize) as i32*;
+    unsafe { let nodesLeft = alloc(4 as usize) as i32*;
     nodesLeft[0] = maxNodes if maxNodes > 0 else 1;
-    return this.solveLiaNode(0, nodesLeft);
+    return this.solveLiaNode(0, nodesLeft); }
   }
 }

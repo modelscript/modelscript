@@ -42,18 +42,18 @@ export class Octagon {
     this.numVars = nv;
     this.dim = dim;
     this.varCount = 0;
-    this.mat = alloc((dim * dim * 4) as usize) as i32*;
+    unsafe { this.mat = alloc((dim * dim * 4) as usize) as i32*;
     this.predKind = alloc((dim * dim * 4) as usize) as i32*;
     this.predK = alloc((dim * dim * 4) as usize) as i32*;
     this.hypI = alloc((MAX_OCT_HYPS * 4) as usize) as i32*;
     this.hypJ = alloc((MAX_OCT_HYPS * 4) as usize) as i32*;
-    this.hypC = alloc((MAX_OCT_HYPS * 4) as usize) as i32*;
+    this.hypC = alloc((MAX_OCT_HYPS * 4) as usize) as i32*; }
     this.hypCount = 0;
     this.conflictNode = -1;
     this.lastSlack = 0;
-    this.varPtrs = alloc((nv * 8) as usize) as usize*;
+    unsafe { this.varPtrs = alloc((nv * 8) as usize) as usize*;
     this.varLens = alloc((nv * 4) as usize) as i32*;
-    this.joinMap = alloc((nv * 4) as usize) as i32*;
+    this.joinMap = alloc((nv * 4) as usize) as i32*; }
     let m: i32* = this.mat;
     let pk: i32* = this.predKind;
     let pnode: i32* = this.predK;
@@ -62,9 +62,9 @@ export class Octagon {
       let j: i32 = 0;
       while (j < dim) {
         let idx = i * dim + j;
-        m[idx] = 0 if i == j else OCT_INF;
+        unsafe { m[idx] = 0 if i == j else OCT_INF;
         pk[idx] = PRED_BASE;
-        pnode[idx] = -1;
+        pnode[idx] = -1; }
         j += 1;
       }
       i += 1;
@@ -74,9 +74,9 @@ export class Octagon {
   recordHyp(i: i32, j: i32, c: i32): i32 {
     if (this.hypCount >= MAX_OCT_HYPS) return -1;
     let id = this.hypCount;
-    this.hypI[id] = i;
+    unsafe { this.hypI[id] = i;
     this.hypJ[id] = j;
-    this.hypC[id] = c;
+    this.hypC[id] = c; }
     this.hypCount = id + 1;
     return id;
   }
@@ -95,12 +95,12 @@ export class Octagon {
       let c: i32 = 0;
       while (c < activeDim) {
         let idx = r * d + c;
-        pk[idx] = PRED_BASE;
+        unsafe { pk[idx] = PRED_BASE;
         if (r != c && m[idx] < halfInf) {
           pnode[idx] = this.recordHyp(r, c, m[idx]);
         } else {
           pnode[idx] = -1;
-        }
+        } }
         c += 1;
       }
       r += 1;
@@ -110,9 +110,9 @@ export class Octagon {
   findVar(name: String): i32 {
     let i: i32 = 0;
     while (i < this.varCount) {
-      if (bytesSliceEqual(this.varPtrs[i], this.varLens[i] as usize, name.data as usize, name.len as usize)) {
+      unsafe { if (bytesSliceEqual(this.varPtrs[i], this.varLens[i] as usize, name.data as usize, name.len as usize)) {
         return i;
-      }
+      } }
       i += 1;
     }
     return -1;
@@ -123,8 +123,8 @@ export class Octagon {
     if (existing >= 0) return existing;
     if (this.varCount >= this.numVars) return -1;
     let idx = this.varCount;
-    this.varPtrs[idx] = name.data as usize;
-    this.varLens[idx] = name.len as i32;
+    unsafe { this.varPtrs[idx] = name.data as usize;
+    this.varLens[idx] = name.len as i32; }
     this.varCount = idx + 1;
     return idx;
   }
@@ -140,9 +140,9 @@ export class Octagon {
       let j: i32 = 0;
       while (j < oldDim) {
         let idx = i * d + j;
-        m[idx] = 0 if i == j else OCT_INF;
+        unsafe { m[idx] = 0 if i == j else OCT_INF;
         pk[idx] = PRED_BASE;
-        pnode[idx] = -1;
+        pnode[idx] = -1; }
         j += 1;
       }
       i += 1;
@@ -161,15 +161,15 @@ export class Octagon {
     this.lastSlack = src.lastSlack;
     let i: i32 = 0;
     while (i < src.varCount) {
-      this.varPtrs[i] = src.varPtrs[i];
-      this.varLens[i] = src.varLens[i];
+      unsafe { this.varPtrs[i] = src.varPtrs[i];
+      this.varLens[i] = src.varLens[i]; }
       i += 1;
     }
     let h: i32 = 0;
     while (h < src.hypCount) {
-      this.hypI[h] = src.hypI[h];
+      unsafe { this.hypI[h] = src.hypI[h];
       this.hypJ[h] = src.hypJ[h];
-      this.hypC[h] = src.hypC[h];
+      this.hypC[h] = src.hypC[h]; }
       h += 1;
     }
     let activeDim = src.varCount * 2;
@@ -181,9 +181,9 @@ export class Octagon {
       while (c < activeDim) {
         let dstIdx = r * d + c;
         let srcIdx = r * sd + c;
-        this.mat[dstIdx] = src.mat[srcIdx];
+        unsafe { this.mat[dstIdx] = src.mat[srcIdx];
         this.predKind[dstIdx] = src.predKind[srcIdx];
-        this.predK[dstIdx] = src.predK[srcIdx];
+        this.predK[dstIdx] = src.predK[srcIdx]; }
         c += 1;
       }
       r += 1;
@@ -204,7 +204,7 @@ export class Octagon {
     let bi = j ^ 1;
     let bj = i ^ 1;
     let idx2 = bi * d + bj;
-    let imp1 = c < m[idx1];
+    unsafe { let imp1 = c < m[idx1];
     let imp2 = c < m[idx2];
     if (!imp1 && !imp2) return;
     let hid = this.recordHyp(i, j, c);
@@ -217,7 +217,7 @@ export class Octagon {
       m[idx2] = c;
       this.predKind[idx2] = PRED_BASE;
       this.predK[idx2] = hid;
-    }
+    } }
   }
 
   // x_v <= c  =>  +x_v - (-x_v) <= 2*c
@@ -252,7 +252,7 @@ export class Octagon {
 
   get(i: i32, j: i32): i32 {
     if (i < 0 || j < 0 || i >= this.dim || j >= this.dim) return OCT_INF;
-    return this.mat[i * this.dim + j];
+    unsafe { return this.mat[i * this.dim + j]; }
   }
 
   upperBound(v: i32): i32 {
@@ -281,17 +281,17 @@ export class Octagon {
     let i: i32 = 0;
     while (i < activeDim) {
       if (i != p) {
-        m[i * d + p] = OCT_INF;
-        m[p * d + i] = OCT_INF;
+        unsafe { m[i * d + p] = OCT_INF;
+        m[p * d + i] = OCT_INF; }
       }
       if (i != n) {
-        m[i * d + n] = OCT_INF;
-        m[n * d + i] = OCT_INF;
+        unsafe { m[i * d + n] = OCT_INF;
+        m[n * d + i] = OCT_INF; }
       }
       i += 1;
     }
-    m[p * d + p] = 0;
-    m[n * d + n] = 0;
+    unsafe { m[p * d + p] = 0;
+    m[n * d + n] = 0; }
     this.snapshotHyps();
   }
 
@@ -310,7 +310,7 @@ export class Octagon {
     while (k < activeDim) {
       let i: i32 = 0;
       while (i < activeDim) {
-        let mik = m[i * d + k];
+        unsafe { let mik = m[i * d + k];
         if (mik < halfInf) {
           let rowI = i * d;
           let rowK = k * d;
@@ -332,7 +332,7 @@ export class Octagon {
             }
             j += 1;
           }
-        }
+        } }
         i += 1;
       }
       k += 1;
@@ -340,7 +340,7 @@ export class Octagon {
 
     let i: i32 = 0;
     while (i < activeDim) {
-      let bi = m[i * d + (i ^ 1)];
+      unsafe { let bi = m[i * d + (i ^ 1)];
       if (bi < halfInf) {
         let j: i32 = 0;
         while (j < activeDim) {
@@ -360,16 +360,16 @@ export class Octagon {
           }
           j += 1;
         }
-      }
+      } }
       i += 1;
     }
 
     i = 0;
     while (i < activeDim) {
-      if (m[i * d + i] < 0) {
+      unsafe { if (m[i * d + i] < 0) {
         this.conflictNode = i;
         return false;
-      }
+      } }
       i += 1;
     }
     return true;
@@ -384,12 +384,12 @@ export class Octagon {
     okOut: i32*,
     depth: i32
   ): FarkasTerm? {
-    if (okOut[0] == 0 || depth > 48 || mult <= 0) {
+    unsafe { if (okOut[0] == 0 || depth > 48 || mult <= 0) {
       okOut[0] = 0;
       return acc;
-    }
+    } }
     let idx = i * this.dim + j;
-    let kind = this.predKind[idx];
+    unsafe { let kind = this.predKind[idx];
     if (kind == PRED_BASE) {
       let hid = this.predK[idx];
       if (hid < 0) {
@@ -414,16 +414,16 @@ export class Octagon {
       let a1 = this.traceFarkasEdge(i, i ^ 1, half, acc, slackOut, okOut, depth + 1);
       return this.traceFarkasEdge(j ^ 1, j, half, a1, slackOut, okOut, depth + 1);
     }
-    okOut[0] = 0;
+    okOut[0] = 0; }
     return acc;
   }
 
   // Extract a Farkas refutation certificate for the detected conflict (`conflictNode`)
   // and independently verify it with `verifyOctFarkasCert`. Returns null if verification fails.
   extractVerifiedFarkas(rhsOut: i32*): FarkasTerm? {
-    rhsOut[0] = 0;
+    unsafe { rhsOut[0] = 0; }
     if (this.conflictNode < 0 || this.varCount <= 0) return null;
-    let slackOut = alloc(4 as usize) as i32*;
+    unsafe { let slackOut = alloc(4 as usize) as i32*;
     let okOut = alloc(4 as usize) as i32*;
     // First try weight 1 (pure Floyd-Warshall); if Mine tightening was used, retry with weight 4.
     let attempt: i32 = 0;
@@ -439,7 +439,7 @@ export class Octagon {
         }
       }
       attempt += 1;
-    }
+    } }
     return null;
   }
 
@@ -450,9 +450,9 @@ export class Octagon {
     let map = dst.joinMap;
     let i: i32 = 0;
     while (i < this.varCount) {
-      dst.varPtrs[i] = this.varPtrs[i];
+      unsafe { dst.varPtrs[i] = this.varPtrs[i];
       dst.varLens[i] = this.varLens[i];
-      map[i] = other.findVar(String.new(this.varPtrs[i], this.varLens[i] as isize));
+      map[i] = other.findVar(String.new(this.varPtrs[i], this.varLens[i] as isize)); }
       i += 1;
     }
     let d = dst.dim;
@@ -463,7 +463,7 @@ export class Octagon {
     let om: i32* = other.mat;
     let v1: i32 = 0;
     while (v1 < this.varCount) {
-      let ov1 = map[v1];
+      unsafe { let ov1 = map[v1];
       let v2: i32 = 0;
       while (v2 < this.varCount) {
         let ov2 = map[v2];
@@ -490,7 +490,7 @@ export class Octagon {
           s1 += 1;
         }
         v2 += 1;
-      }
+      } }
       v1 += 1;
     }
     dst.snapshotHyps();
@@ -510,7 +510,7 @@ export class Octagon {
     let pm: i32* = this.mat;
     let i: i32 = 0;
     while (i < this.varCount) {
-      let oi = next.findVar(String.new(this.varPtrs[i], this.varLens[i] as isize));
+      unsafe { let oi = next.findVar(String.new(this.varPtrs[i], this.varLens[i] as isize));
       let j: i32 = 0;
       while (j < this.varCount) {
         let oj = next.findVar(String.new(this.varPtrs[j], this.varLens[j] as isize));
@@ -533,7 +533,7 @@ export class Octagon {
           s1 += 1;
         }
         j += 1;
-      }
+      } }
       i += 1;
     }
     res.snapshotHyps();

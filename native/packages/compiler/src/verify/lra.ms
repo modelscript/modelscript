@@ -40,19 +40,19 @@ function approxScaleToInt(x: f64, scale: i32, out: i32*): bool {
   if (scaled > 1.0e8 || scaled < -1.0e8 || scaled != scaled) return false;
   let r: i32 = (scaled + 0.5) as i32 if scaled >= 0.0 else (scaled - 0.5) as i32;
   if (f64Abs(scaled - (r as f64)) > 1.0e-6) return false;
-  out[0] = r;
+  unsafe { out[0] = r; }
   return true;
 }
 
 function tightenBoundInt(valR: f64, valD: f64, isUpper: bool, scale: i32, out: i32*): bool {
   if (!approxScaleToInt(valR, scale, out)) return false;
-  let v = out[0];
+  unsafe { let v = out[0];
   if (isUpper && valD < -LRA_ZERO_EPS) {
     v -= 1;
   } else if (!isUpper && valD > LRA_ZERO_EPS) {
     v += 1;
   }
-  out[0] = v;
+  out[0] = v; }
   return true;
 }
 
@@ -102,7 +102,7 @@ export class LraTableau {
     this.conflictLow = false;
     this.conflictOp = 0;
     this.conflictRhs = 0.0;
-    this.varPtrs = alloc((LRA_MAX_USER_VARS * 8) as usize) as usize*;
+    unsafe { this.varPtrs = alloc((LRA_MAX_USER_VARS * 8) as usize) as usize*;
     this.varLens = alloc((LRA_MAX_USER_VARS * 4) as usize) as i32*;
     this.rowBasic = alloc((LRA_MAX_ROWS * 4) as usize) as i32*;
     this.coeffs = alloc((LRA_MAX_ROWS * LRA_MAX_VARS * 8) as usize) as f64*;
@@ -116,11 +116,11 @@ export class LraTableau {
     this.hiD = alloc((LRA_MAX_VARS * 8) as usize) as f64*;
     this.valR = alloc((LRA_MAX_VARS * 8) as usize) as f64*;
     this.valD = alloc((LRA_MAX_VARS * 8) as usize) as f64*;
-    this.isBasic = alloc((LRA_MAX_VARS * 4) as usize) as i32*;
+    this.isBasic = alloc((LRA_MAX_VARS * 4) as usize) as i32*; }
 
     let i: i32 = 0;
     while (i < LRA_MAX_VARS) {
-      this.hasLo[i] = 0;
+      unsafe { this.hasLo[i] = 0;
       this.loR[i] = 0.0;
       this.loD[i] = 0.0;
       this.hasHi[i] = 0;
@@ -128,20 +128,20 @@ export class LraTableau {
       this.hiD[i] = 0.0;
       this.valR[i] = 0.0;
       this.valD[i] = 0.0;
-      this.isBasic[i] = 0;
+      this.isBasic[i] = 0; }
       i += 1;
     }
     let totalCells = LRA_MAX_ROWS * LRA_MAX_VARS;
     i = 0;
     while (i < totalCells) {
-      this.coeffs[i] = 0.0;
-      this.origCoeffs[i] = 0.0;
+      unsafe { this.coeffs[i] = 0.0;
+      this.origCoeffs[i] = 0.0; }
       i += 1;
     }
     let totalMult = LRA_MAX_ROWS * LRA_MAX_ROWS;
     i = 0;
     while (i < totalMult) {
-      this.rowMult[i] = 0.0;
+      unsafe { this.rowMult[i] = 0.0; }
       i += 1;
     }
   }
@@ -159,7 +159,7 @@ export class LraTableau {
     this.conflictRhs = 0.0;
     let i: i32 = 0;
     while (i < LRA_MAX_VARS) {
-      this.hasLo[i] = 0;
+      unsafe { this.hasLo[i] = 0;
       this.loR[i] = 0.0;
       this.loD[i] = 0.0;
       this.hasHi[i] = 0;
@@ -167,20 +167,20 @@ export class LraTableau {
       this.hiD[i] = 0.0;
       this.valR[i] = 0.0;
       this.valD[i] = 0.0;
-      this.isBasic[i] = 0;
+      this.isBasic[i] = 0; }
       i += 1;
     }
     let totalCells = LRA_MAX_ROWS * LRA_MAX_VARS;
     i = 0;
     while (i < totalCells) {
-      this.coeffs[i] = 0.0;
-      this.origCoeffs[i] = 0.0;
+      unsafe { this.coeffs[i] = 0.0;
+      this.origCoeffs[i] = 0.0; }
       i += 1;
     }
     let totalMult = LRA_MAX_ROWS * LRA_MAX_ROWS;
     i = 0;
     while (i < totalMult) {
-      this.rowMult[i] = 0.0;
+      unsafe { this.rowMult[i] = 0.0; }
       i += 1;
     }
   }
@@ -188,9 +188,9 @@ export class LraTableau {
   findVar(name: String): i32 {
     let i: i32 = 0;
     while (i < this.userCount) {
-      if (bytesSliceEqual(this.varPtrs[i], this.varLens[i] as usize, name.data as usize, name.len as usize)) {
+      unsafe { if (bytesSliceEqual(this.varPtrs[i], this.varLens[i] as usize, name.data as usize, name.len as usize)) {
         return i;
-      }
+      } }
       i += 1;
     }
     return -1;
@@ -201,15 +201,15 @@ export class LraTableau {
     if (existing >= 0) return existing;
     if (this.userCount >= LRA_MAX_USER_VARS) return -1;
     let idx = this.userCount;
-    this.varPtrs[idx] = name.data as usize;
-    this.varLens[idx] = name.len as i32;
+    unsafe { this.varPtrs[idx] = name.data as usize;
+    this.varLens[idx] = name.len as i32; }
     this.userCount = idx + 1;
     return idx;
   }
 
   tightenLo(v: i32, r: f64, d: f64): bool {
     if (v < 0 || v >= LRA_MAX_VARS) return false;
-    if (this.hasLo[v] == 0 || deltaCmp(r, d, this.loR[v], this.loD[v]) > 0) {
+    unsafe { if (this.hasLo[v] == 0 || deltaCmp(r, d, this.loR[v], this.loD[v]) > 0) {
       this.hasLo[v] = 1;
       this.loR[v] = r;
       this.loD[v] = d;
@@ -219,13 +219,13 @@ export class LraTableau {
       this.conflictKind = LRA_CONFLICT_BOUND;
       this.conflictVar = v;
       return false;
-    }
+    } }
     return true;
   }
 
   tightenHi(v: i32, r: f64, d: f64): bool {
     if (v < 0 || v >= LRA_MAX_VARS) return false;
-    if (this.hasHi[v] == 0 || deltaCmp(r, d, this.hiR[v], this.hiD[v]) < 0) {
+    unsafe { if (this.hasHi[v] == 0 || deltaCmp(r, d, this.hiR[v], this.hiD[v]) < 0) {
       this.hasHi[v] = 1;
       this.hiR[v] = r;
       this.hiD[v] = d;
@@ -235,7 +235,7 @@ export class LraTableau {
       this.conflictKind = LRA_CONFLICT_BOUND;
       this.conflictVar = v;
       return false;
-    }
+    } }
     return true;
   }
 
@@ -268,12 +268,12 @@ export class LraTableau {
     let lastCoeff: f64 = 0.0;
     let j: i32 = 0;
     while (j < nUsers) {
-      let c = userCoeffs[j];
+      unsafe { let c = userCoeffs[j];
       if (f64Abs(c) > LRA_ZERO_EPS) {
         nzCount += 1;
         lastVar = j;
         lastCoeff = c;
-      }
+      } }
       j += 1;
     }
     if (nzCount == 0) {
@@ -304,43 +304,43 @@ export class LraTableau {
     this.totalVars = s + 1;
     let r = this.rowCount;
     this.rowCount = r + 1;
-    this.rowBasic[r] = s;
-    this.isBasic[s] = 1;
+    unsafe { this.rowBasic[r] = s;
+    this.isBasic[s] = 1; }
 
     let rowOff = r * LRA_MAX_VARS;
     let vr: f64 = 0.0;
     let vd: f64 = 0.0;
     j = 0;
     while (j < nUsers) {
-      let c = userCoeffs[j];
+      unsafe { let c = userCoeffs[j];
       if (f64Abs(c) > LRA_ZERO_EPS) {
         this.coeffs[rowOff + j] = c;
         this.origCoeffs[rowOff + j] = c;
         vr += c * this.valR[j];
         vd += c * this.valD[j];
-      }
+      } }
       j += 1;
     }
-    this.coeffs[rowOff + s] = -1.0;
+    unsafe { this.coeffs[rowOff + s] = -1.0;
     this.origCoeffs[rowOff + s] = -1.0;
     this.rowMult[r * LRA_MAX_ROWS + r] = 1.0;
     this.valR[s] = vr;
-    this.valD[s] = vd;
+    this.valD[s] = vd; }
     return this.applyBoundOp(s, op, rhs);
   }
 
   private canIncrease(v: i32): bool {
-    if (this.hasHi[v] == 0) return true;
-    return deltaCmp(this.valR[v], this.valD[v], this.hiR[v], this.hiD[v]) < 0;
+    unsafe { if (this.hasHi[v] == 0) return true;
+    return deltaCmp(this.valR[v], this.valD[v], this.hiR[v], this.hiD[v]) < 0; }
   }
 
   private canDecrease(v: i32): bool {
-    if (this.hasLo[v] == 0) return true;
-    return deltaCmp(this.valR[v], this.valD[v], this.loR[v], this.loD[v]) > 0;
+    unsafe { if (this.hasLo[v] == 0) return true;
+    return deltaCmp(this.valR[v], this.valD[v], this.loR[v], this.loD[v]) > 0; }
   }
 
   private updateNonBasic(v: i32, newR: f64, newD: f64): void {
-    let dR = newR - this.valR[v];
+    unsafe { let dR = newR - this.valR[v];
     let dD = newD - this.valD[v];
     if (f64Abs(dR) <= LRA_ZERO_EPS && f64Abs(dD) <= LRA_ZERO_EPS) return;
     this.valR[v] = newR;
@@ -354,13 +354,13 @@ export class LraTableau {
         this.valD[b] += c * dD;
       }
       r += 1;
-    }
+    } }
   }
 
   // Standard Dutertre-de Moura pivot swapping basic `leaveVar` and non-basic `enterVar`.
   // Row invariant: sum_k coeffs[r, k] * x_k = 0 with coeffs[r, rowBasic[r]] = -1.0.
   private pivot(rowIdx: i32, enterVar: i32): void {
-    let leaveVar = this.rowBasic[rowIdx];
+    unsafe { let leaveVar = this.rowBasic[rowIdx];
     let pOff = rowIdx * LRA_MAX_VARS;
     let aRe = this.coeffs[pOff + enterVar];
     let inv = -1.0 / aRe;
@@ -406,7 +406,7 @@ export class LraTableau {
     }
     this.isBasic[leaveVar] = 0;
     this.isBasic[enterVar] = 1;
-    this.rowBasic[rowIdx] = enterVar;
+    this.rowBasic[rowIdx] = enterVar; }
   }
 
   check(maxPivots: i32): i32 {
@@ -415,13 +415,13 @@ export class LraTableau {
     // Snap every non-basic variable into its [lo, hi] interval.
     let v: i32 = 0;
     while (v < this.totalVars) {
-      if (this.isBasic[v] == 0) {
+      unsafe { if (this.isBasic[v] == 0) {
         if (this.hasLo[v] != 0 && deltaCmp(this.valR[v], this.valD[v], this.loR[v], this.loD[v]) < 0) {
           this.updateNonBasic(v, this.loR[v], this.loD[v]);
         } else if (this.hasHi[v] != 0 && deltaCmp(this.valR[v], this.valD[v], this.hiR[v], this.hiD[v]) > 0) {
           this.updateNonBasic(v, this.hiR[v], this.hiD[v]);
         }
-      }
+      } }
       v += 1;
     }
 
@@ -431,7 +431,7 @@ export class LraTableau {
       let violLow: bool = false;
       let r: i32 = 0;
       while (r < this.rowCount) {
-        let b = this.rowBasic[r];
+        unsafe { let b = this.rowBasic[r];
         if (this.hasLo[b] != 0 && deltaCmp(this.valR[b], this.valD[b], this.loR[b], this.loD[b]) < 0) {
           violRow = r;
           violLow = true;
@@ -441,12 +441,12 @@ export class LraTableau {
           violRow = r;
           violLow = false;
           break;
-        }
+        } }
         r += 1;
       }
       if (violRow < 0) return LRA_SAT;
 
-      let b = this.rowBasic[violRow];
+      unsafe { let b = this.rowBasic[violRow];
       let rowOff = violRow * LRA_MAX_VARS;
       let enterVar: i32 = -1;
       let j: i32 = 0;
@@ -477,7 +477,7 @@ export class LraTableau {
       let targetR = this.loR[b] if violLow else this.hiR[b];
       let targetD = this.loD[b] if violLow else this.hiD[b];
       this.pivot(violRow, enterVar);
-      this.updateNonBasic(b, targetR, targetD);
+      this.updateNonBasic(b, targetR, targetD); }
       pivots += 1;
     }
     return LRA_UNKNOWN;
@@ -490,8 +490,8 @@ export class LraTableau {
     if (this.conflictKind == LRA_CONFLICT_BOUND) {
       let v = this.conflictVar;
       if (v < 0 || v >= LRA_MAX_VARS) return false;
-      return this.hasLo[v] != 0 && this.hasHi[v] != 0 &&
-        deltaCmp(this.loR[v], this.loD[v], this.hiR[v], this.hiD[v]) > 0;
+      unsafe { return this.hasLo[v] != 0 && this.hasHi[v] != 0 &&
+        deltaCmp(this.loR[v], this.loD[v], this.hiR[v], this.hiD[v]) > 0; }
     }
     if (this.conflictKind == LRA_CONFLICT_CONST) {
       let op = this.conflictOp;
@@ -506,7 +506,7 @@ export class LraTableau {
     if (this.conflictKind == LRA_CONFLICT_ROW) {
       let r = this.conflictRow;
       if (r < 0 || r >= this.rowCount) return false;
-      let b = this.rowBasic[r];
+      unsafe { let b = this.rowBasic[r];
       if (b < 0 || b >= this.totalVars) return false;
       let rOff = r * LRA_MAX_VARS;
       let rmOff = r * LRA_MAX_ROWS;
@@ -566,7 +566,7 @@ export class LraTableau {
         return deltaCmp(this.loR[b], this.loD[b], boundR, boundD) > 0;
       }
       if (this.hasHi[b] == 0) return false;
-      return deltaCmp(boundR, boundD, this.hiR[b], this.hiD[b]) > 0;
+      return deltaCmp(boundR, boundD, this.hiR[b], this.hiD[b]) > 0; }
     }
     return false;
   }
@@ -574,7 +574,7 @@ export class LraTableau {
   // Extract a self-contained exact-integer Farkas certificate verified by `verifyLraIntFarkasCert`.
   // Returns null if coefficients or bounds cannot be scaled cleanly to exact integers.
   extractIntFarkasCert(): LraCertData? {
-    let tmp = alloc(4 as usize) as i32*;
+    unsafe { let tmp = alloc(4 as usize) as i32*;
     if (this.conflictKind == LRA_CONFLICT_BOUND) {
       let v = this.conflictVar;
       if (v < 0 || v >= LRA_MAX_VARS || this.hasLo[v] == 0 || this.hasHi[v] == 0) return null;
@@ -743,7 +743,7 @@ export class LraTableau {
         }
         si += 1;
       }
-    }
+    } }
     return null;
   }
 
@@ -754,9 +754,9 @@ export class LraTableau {
     let i: i32 = 0;
     while (i < this.userCount) {
       if (!first) b.writeString(", " as u8*);
-      b.writeView(String.new(this.varPtrs[i], this.varLens[i] as isize));
+      unsafe { b.writeView(String.new(this.varPtrs[i], this.varLens[i] as isize)); }
       b.writeString(" = " as u8*);
-      let r = this.valR[i];
+      unsafe { let r = this.valR[i];
       let d = this.valD[i];
       // Nudge strict-bound delta slightly so strict inequalities are visibly satisfied.
       let eff = r;
@@ -776,7 +776,7 @@ export class LraTableau {
         let frac = scaled % 100;
         if (frac < 10) b.writeByte('0' as u8);
         b.writeDecimalI32(frac);
-      }
+      } }
       first = false;
       i += 1;
     }
