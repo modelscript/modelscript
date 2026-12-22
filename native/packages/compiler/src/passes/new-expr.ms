@@ -38,7 +38,7 @@ import {
   ALLOC_TIER_STACK_BUF_A,
   ALLOC_TIER_STACK_BUF_B,
 } from "./alloc-analysis";
-import { findConcreteDecl, inferExprTypeNodeRef } from "./monomorph";
+import { inferExprTypeNodeRef } from "./monomorph";
 import { findTypeCleanupFn } from "./resources";
 
 function stripModPrefixView(sv: String): String {
@@ -257,6 +257,24 @@ function makeSizeofTypeNode(ty: AstNode, line: i32, col: i32): AstNode {
   return szCall;
 }
 
+const NEW_EXPR_IDX_INIT_BUCKETS: i32 = 8192;
+
+function fnv1a32NewExpr(ptr: usize, len: i32): u32 {
+  unsafe { let b = ptr as u8*;
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  while (i < len) {
+    h = (h ^ (b[i] as u32)) * (16777619 as u32);
+    i += 1;
+  }
+  return h; }
+}
+
+class NewExprDeclEntry {
+  decl: AstNode;
+  next: NewExprDeclEntry?;
+}
+
 class BaseClassEntry {
   subName: String;
   baseName: String;
@@ -274,6 +292,12 @@ class NewExprPass {
   private baseClasses: BaseClassEntry?;
   private curBaseCtor: String;
   private blockStack: BlockStackEntry?;
+  private declHeads: usize;
+  private declTails: usize;
+  private declBucketCap: i32;
+  private declBucketMask: i32;
+  private declCount: i32;
+  private lastIndexedTail: AstNode?;
 
   constructor(prog: AstNode) {
     this.prog = prog;
@@ -281,6 +305,105 @@ class NewExprPass {
     this.baseClasses = null;
     this.curBaseCtor = String.new(0, 0);
     this.blockStack = null;
+    this.declHeads = 0;
+    this.declTails = 0;
+    this.declBucketCap = 0;
+    this.declBucketMask = 0;
+    this.declCount = 0;
+    this.lastIndexedTail = null;
+  }
+
+  private initDeclIndex(bucketCap: i32): void {
+    this.declBucketCap = bucketCap;
+    this.declBucketMask = bucketCap - 1;
+    this.declCount = 0;
+    this.lastIndexedTail = null;
+    this.declHeads = alloc((bucketCap * 8) as usize);
+    this.declTails = alloc((bucketCap * 8) as usize);
+    unsafe { let heads = this.declHeads as usize*;
+    let tails = this.declTails as usize*;
+    let z = 0;
+    while (z < bucketCap) {
+      heads[z] = 0;
+      tails[z] = 0;
+      z += 1;
+    } }
+  }
+
+  private insertDeclEntry(d: AstNode): void {
+    if (d.nameLen <= 0 || d.namePtr == 0) return;
+    let entry = NewExprDeclEntry { decl: d, next: null };
+    let bucket = (fnv1a32NewExpr(d.namePtr, d.nameLen) as i32) & this.declBucketMask;
+    unsafe { let heads = this.declHeads as usize*;
+    let tails = this.declTails as usize*;
+    let tailPtr = tails[bucket];
+    if (tailPtr == 0) {
+      heads[bucket] = entry as usize;
+      tails[bucket] = entry as usize;
+    } else {
+      let tailEntry = tailPtr as NewExprDeclEntry;
+      tailEntry.next = entry;
+      tails[bucket] = entry as usize;
+    } }
+    this.declCount += 1;
+  }
+
+  private rebuildDeclIndex(bucketCap: i32): void {
+    this.initDeclIndex(bucketCap);
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      this.insertDeclEntry(d);
+      this.lastIndexedTail = d;
+      cur = d.next;
+    }
+  }
+
+  private syncDeclIndex(): void {
+    if (this.declHeads == 0) {
+      this.rebuildDeclIndex(NEW_EXPR_IDX_INIT_BUCKETS);
+      return;
+    }
+    let last = this.lastIndexedTail;
+    let cur = last.next if last != null else this.prog.firstChild;
+    while (cur != null) {
+      if (this.declCount * 4 >= this.declBucketCap * 3) {
+        this.rebuildDeclIndex(this.declBucketCap * 2);
+        return;
+      }
+      let d = cur;
+      this.insertDeclEntry(d);
+      this.lastIndexedTail = d;
+      cur = d.next;
+    }
+  }
+
+  private findDeclFast(kind1: i32, kind2: i32, namePtr: usize, nameLen: i32): AstNode? {
+    if (nameLen <= 0 || namePtr == 0) {
+      let cur = this.prog.firstChild;
+      while (cur != null) {
+        let d = cur;
+        if ((d.kind == kind1 || d.kind == kind2) && d.left == null && bytesSliceEqual(d.namePtr, d.nameLen, namePtr, nameLen)) {
+          return d;
+        }
+        cur = d.next;
+      }
+      return null;
+    }
+    this.syncDeclIndex();
+    let bucket = (fnv1a32NewExpr(namePtr, nameLen) as i32) & this.declBucketMask;
+    unsafe { let heads = this.declHeads as usize*;
+    let entryPtr = heads[bucket];
+    while (entryPtr != 0) {
+      let entry = entryPtr as NewExprDeclEntry;
+      let d = entry.decl;
+      if ((d.kind == kind1 || d.kind == kind2) && d.left == null && d.nameLen == nameLen && bytesSliceEqual(d.namePtr, d.nameLen, namePtr, nameLen)) {
+        return d;
+      }
+      let nxt = entry.next;
+      entryPtr = (nxt as usize) if nxt != null else 0;
+    } }
+    return null;
   }
 
   private findHoistedArrayElemLet(namePtr: usize, nameLen: i32): AstNode? {
@@ -360,7 +483,7 @@ class NewExprPass {
     let depth = 0;
     while (walkName.len > 0 && depth < 16) {
       let candCtor = joinName(walkName, ctorSuffix);
-      if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, candCtor.data as usize, candCtor.len as i32) != null) {
+      if (this.findDeclFast(NodeKind.Fn, NodeKind.Fn, candCtor.data as usize, candCtor.len as i32) != null) {
         return candCtor;
       }
       walkName = this.findBaseClass(walkName);
@@ -389,7 +512,7 @@ class NewExprPass {
   private makeDefaultAllocCall(n: AstNode, szCall: AstNode): AstNode {
     let line = n.line;
     let col = n.col;
-    if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, "DefaultAllocator_allocate" as usize, 25) != null) {
+    if (this.findDeclFast(NodeKind.Fn, NodeKind.Fn, "DefaultAllocator_allocate" as usize, 25) != null) {
       let ac = makeCall(makeIdent("DefaultAllocator_allocate" as usize, 25, line, col), line, col);
       appendChild(ac, szCall);
       return ac;
@@ -413,10 +536,10 @@ class NewExprPass {
   }
 
   private hasDefaultAllocFn(): bool {
-    if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, "DefaultAllocator_allocate" as usize, 25) != null) {
+    if (this.findDeclFast(NodeKind.Fn, NodeKind.Fn, "DefaultAllocator_allocate" as usize, 25) != null) {
       return true;
     }
-    return findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, "alloc" as usize, 5) != null;
+    return this.findDeclFast(NodeKind.Fn, NodeKind.Fn, "alloc" as usize, 5) != null;
   }
 
   private findFieldTypeNode(decl: AstNode, namePtr: usize, nameLen: i32): AstNode? {
@@ -449,7 +572,7 @@ class NewExprPass {
 
     let ctorSuffix: String = "_constructor";
     let ctorName = joinName(typeName, ctorSuffix);
-    if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32) != null) {
+    if (this.findDeclFast(NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32) != null) {
       let ctorCall = makeCall(makeIdentView(ctorName, line, col), line, col);
       ctorCall.fileId = siteNode.fileId;
       appendChild(ctorCall, makeIdentView(tmp, line, col));
@@ -791,6 +914,9 @@ class NewExprPass {
     if (expr == null || expectedRaw == null || depth > 64) {
       return;
     }
+    if (expr.kind != NodeKind.ArrayLit && expr.kind != NodeKind.RecordLit && expr.kind != NodeKind.Ternary) {
+      return;
+    }
     let expected = unwrapOptType(expectedRaw);
     if (!isTypeOrIdentNode(expected) || expected == null || expected.nameLen <= 0) {
       return;
@@ -809,10 +935,10 @@ class NewExprPass {
       if (stripped.startsWith(vecPrefix)) {
         let pushSuffix: String = "_push";
         let pushName = joinName(typeName, pushSuffix);
-        let pushFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, pushName.data as usize, pushName.len as i32);
+        let pushFn = this.findDeclFast(NodeKind.Fn, NodeKind.Fn, pushName.data as usize, pushName.len as i32);
         if (pushFn == null && !stripped.equals(typeName)) {
           pushName = joinName(stripped, pushSuffix);
-          pushFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, pushName.data as usize, pushName.len as i32);
+          pushFn = this.findDeclFast(NodeKind.Fn, NodeKind.Fn, pushName.data as usize, pushName.len as i32);
           if (pushFn != null) typeName = stripped;
         }
         if (pushFn != null) {
@@ -827,7 +953,7 @@ class NewExprPass {
       }
       let slicePrefix: String = "Slice__";
       if (stripped.startsWith(slicePrefix)) {
-        let slDecl = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Struct, typeName.data as usize, typeName.len as i32);
+        let slDecl = this.findDeclFast(NodeKind.Struct, NodeKind.Struct, typeName.data as usize, typeName.len as i32);
         if (slDecl != null) {
           let dataTy = this.findFieldTypeNode(slDecl, "data" as usize, 4);
           let elemTy = dataTy.firstChild if (dataTy != null && dataTy.firstChild != null) else null;
@@ -845,11 +971,11 @@ class NewExprPass {
       if (stripped.startsWith(mapPrefix)) {
         let putSuffix: String = "_put";
         let insertName = joinName(typeName, putSuffix);
-        let insertFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, insertName.data as usize, insertName.len as i32);
+        let insertFn = this.findDeclFast(NodeKind.Fn, NodeKind.Fn, insertName.data as usize, insertName.len as i32);
         if (insertFn == null) {
           let setSuffix: String = "_set";
           insertName = joinName(typeName, setSuffix);
-          insertFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, insertName.data as usize, insertName.len as i32);
+          insertFn = this.findDeclFast(NodeKind.Fn, NodeKind.Fn, insertName.data as usize, insertName.len as i32);
         }
         if (insertFn != null) {
           let p0 = insertFn.firstChild;
@@ -881,7 +1007,7 @@ class NewExprPass {
       case NodeKind.Assign:
         let lhs = n.left;
         let rhs = n.right;
-        if (lhs != null && rhs != null) {
+        if (lhs != null && rhs != null && (rhs.kind == NodeKind.ArrayLit || rhs.kind == NodeKind.RecordLit || rhs.kind == NodeKind.Ternary)) {
           let lhsTy = inferExprTypeNodeRef(this.prog, curFn, lhs, 0);
           if (lhsTy != null) this.tryLowerCollectionLit(curFn, rhs, lhsTy, depth + 1);
         }
@@ -889,7 +1015,7 @@ class NewExprPass {
       case NodeKind.Call:
         let callee = n.left;
         if (callee != null && callee.kind == NodeKind.Ident) {
-          let fnDecl = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, callee.namePtr, callee.nameLen);
+          let fnDecl = this.findDeclFast(NodeKind.Fn, NodeKind.Fn, callee.namePtr, callee.nameLen);
           if (fnDecl != null) {
             let arg = n.firstChild;
             let param = fnDecl.firstChild;
@@ -908,7 +1034,7 @@ class NewExprPass {
         if (ty != null && ty.nameLen > 0) {
           let ctorSuffix: String = "_constructor";
           let ctorName = n.extView() if n.extLen > 0 else joinName(ty.nameView(), ctorSuffix);
-          let ctorFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32);
+          let ctorFn = this.findDeclFast(NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32);
           if (ctorFn != null) {
             let arg = n.firstChild;
             let param = ctorFn.firstChild;
@@ -926,7 +1052,7 @@ class NewExprPass {
       case NodeKind.RecordLit:
         let rid = n.left;
         if (rid != null && rid.kind == NodeKind.Ident) {
-          let sd = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, rid.namePtr, rid.nameLen);
+          let sd = this.findDeclFast(NodeKind.Struct, NodeKind.Class, rid.namePtr, rid.nameLen);
           if (sd != null) {
             let prop = n.firstChild;
             while (prop != null) {
@@ -949,7 +1075,7 @@ class NewExprPass {
     if (ty == null) return;
     let line = n.line;
     let col = n.col;
-    let clsDecl = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, ty.namePtr, ty.nameLen);
+    let clsDecl = this.findDeclFast(NodeKind.Struct, NodeKind.Class, ty.namePtr, ty.nameLen);
     if (clsDecl != null && (clsDecl.op & DECL_FLAG_ABSTRACT) != 0) {
       diagErrorAtFileId(n.fileId, line, col, "cannot instantiate abstract class");
     }
@@ -1053,7 +1179,7 @@ class NewExprPass {
       }
       let invSuffix: String = "___invariant";
       let invName = joinName(ty.nameView(), invSuffix);
-      if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, invName.data as usize, invName.len as i32) != null) {
+      if (this.findDeclFast(NodeKind.Fn, NodeKind.Fn, invName.data as usize, invName.len as i32) != null) {
         let invCall = makeCall(makeIdentView(invName, line, col), line, col);
         appendChild(invCall, makeIdentView(tmp, line, col));
         let invStmt = newNode(NodeKind.ExprStmt, line, col);
@@ -1066,7 +1192,7 @@ class NewExprPass {
 
     let ctorSuffix: String = "_constructor";
     let ctorName = n.extView() if n.extLen > 0 else joinName(ty.nameView(), ctorSuffix);
-    let ctorFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32);
+    let ctorFn = this.findDeclFast(NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32);
 
     if (ctorFn == null) {
       if (n.firstChild != null) {
@@ -1093,7 +1219,7 @@ class NewExprPass {
     let ctorCall = makeCall(makeIdentView(ctorName, line, col), line, col);
     if (byteBufPoolArg > 0) {
       let initPoolName: String = "ByteBuffer_initWithPool";
-      if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, initPoolName.data as usize, initPoolName.len as i32) != null) {
+      if (this.findDeclFast(NodeKind.Fn, NodeKind.Fn, initPoolName.data as usize, initPoolName.len as i32) != null) {
         ctorCall = makeCall(makeIdentView(initPoolName, line, col), line, col);
       } else {
         byteBufPoolArg = 0;
@@ -1243,6 +1369,7 @@ class NewExprPass {
   }
 
   public run(): void {
+    this.rebuildDeclIndex(NEW_EXPR_IDX_INIT_BUCKETS);
     this.collectBaseClasses();
     let cur = this.prog.firstChild;
     while (cur != null) {

@@ -111,3 +111,27 @@ export function test_legacy_u8_ptr_compat(): i32 {
 
   return 0;
 }
+
+@effects(no_unsafe)
+function safe_c_str_helper(): u8* {
+  return c"hello";
+}
+
+@effects(no_unsafe)
+function safe_b_str_len(): isize {
+  let bytes: u8[] = b"hello";
+  return bytes.len;
+}
+
+export function test_c_string_under_no_unsafe(): i32 {
+  arenaInit(16);
+
+  let s = safe_c_str_helper();
+  if (cstrlen(s) != 5) return 1;
+  unsafe {
+    if (s[0] != 104u8 || s[4] != 111u8 || s[5] != 0u8) return 2;
+  }
+  if (safe_b_str_len() != 5) return 3;
+
+  return 0;
+}

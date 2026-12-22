@@ -3817,10 +3817,13 @@ export extend CheckContext {
             } else if ((uSrc == TY_VOID && uDst != TY_VOID) || (uDst == TY_VOID && uSrc != TY_VOID)) {
               checkErrorCode(node, CheckError.TypeMismatch, ty, rawSrcTy);
             } else if (this.inNoUnsafe) {
+              let isSafeCStrLit = (node.op & CAST_FLAG_USER) == 0 && uSrc == TY_STR && uDst == TY_PTR_U8 && lNode != null && lNode.kind == NodeKind.Str;
               let isPtrPun =
-                isTypedPtr(uDst) ||
-                (isTypedPtr(uSrc) && (isStructId(uDst) || uDst == TY_USIZE)) ||
-                (uSrc == TY_USIZE && isStructId(uDst));
+                !isSafeCStrLit && (
+                  isTypedPtr(uDst) ||
+                  (isTypedPtr(uSrc) && (isStructId(uDst) || uDst == TY_USIZE)) ||
+                  (uSrc == TY_USIZE && isStructId(uDst))
+                );
               if (isPtrPun) {
                 diagErrorAtFileId(
                   node.fileId,

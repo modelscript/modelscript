@@ -3417,13 +3417,61 @@ class AllocAnalysisPass {
     return trampName;
   }
 
+  private letTypeMatchesConcrete(ln: AstNode, tyNamePtr: usize, tyNameLen: i32): bool {
+    let lt = ln.typeNode;
+    if (lt == null) return true;
+    if (lt.kind != NodeKind.TypeNamed || lt.nameLen <= 0 || tyNameLen <= 0) return false;
+    if (lt.firstChild != null) return false;
+    if (nodeNameEq(lt, "opt" as u8*, 3) || nodeNameEq(lt, "__union" as u8*, 7)) return false;
+    if (lt.nameLen != tyNameLen || !bytesSliceEqual(lt.namePtr, lt.nameLen, tyNamePtr, tyNameLen)) {
+      return false;
+    }
+    return this.findStructEntry(lt.namePtr, lt.nameLen) != null;
+  }
+
+  private isNonConcreteWrapperLetType(ln: AstNode): bool {
+    let lt = ln.typeNode;
+    if (lt == null) return false;
+    if (lt.kind != NodeKind.TypeNamed) return true;
+    let inner: AstNode = lt;
+    if (nodeNameEq(inner, "opt" as u8*, 3) && inner.firstChild != null) {
+      inner = inner.firstChild;
+      if (inner.kind != NodeKind.TypeNamed) return true;
+    }
+    if (nodeNameEq(inner, "__union" as u8*, 7)) return true;
+    if (inner.nameLen > 0 && this.findStructEntry(inner.namePtr, inner.nameLen) == null) {
+      return true;
+    }
+    return false;
+  }
+
+  private insertStmtBeforeBlockTail(blk: AstNode, stmt: AstNode): void {
+    let nFirst = blk.firstChild;
+    if (nFirst == null) return;
+    let prev: AstNode = nFirst;
+    let cur = prev.next;
+    while (cur != null && cur.next != null) {
+      prev = cur;
+      cur = cur.next;
+    }
+    stmt.next = cur;
+    prev.next = stmt;
+  }
+
   private attachRcCycleTracerToSite(s: AllocSite, ty: AstNode): void {
     let trampName = this.getOrCreateRcCycleTracer(ty.nameView());
     let ln = s.letNode;
     let n = s.node;
     let line = n.line;
     let col = n.col;
-    if (s.isForExtra == 0 && ln != null && ln.kind == NodeKind.Let && ln.nameLen > 0 && ln.right == n) {
+    if (
+      s.isForExtra == 0 &&
+      ln != null &&
+      ln.kind == NodeKind.Let &&
+      ln.nameLen > 0 &&
+      ln.right == n &&
+      this.letTypeMatchesConcrete(ln, ty.namePtr, ty.nameLen)
+    ) {
       let call = makeCall(makeIdent("rcSetCycleTracer" as usize, 16, line, col), line, col);
       let ptrCast = newNode(NodeKind.Cast, line, col);
       ptrCast.left = makeIdentView(ln.nameView(), line, col);
@@ -3439,6 +3487,64 @@ class AllocAnalysisPass {
       es.left = call;
       es.next = ln.next;
       ln.next = es;
+    } else if (n.kind == NodeKind.Block && n.firstChild != null && n.firstChild.kind == NodeKind.Let) {
+      let tmpName = n.firstChild.nameView();
+      let call = makeCall(makeIdent("rcSetCycleTracer" as usize, 16, line, col), line, col);
+      let ptrCast = newNode(NodeKind.Cast, line, col);
+      ptrCast.left = makeIdentView(tmpName, line, col);
+      ptrCast.typeNode = makeType("usize" as usize, 5, line, col);
+      appendChild(call, ptrCast);
+      let fnAddrCall = makeCall(makeIdent("fnAddr" as usize, 6, line, col), line, col);
+      appendChild(fnAddrCall, makeIdentView(trampName, line, col));
+      let fnCast = newNode(NodeKind.Cast, line, col);
+      fnCast.left = fnAddrCall;
+      fnCast.typeNode = makeType("usize" as usize, 5, line, col);
+      appendChild(call, fnCast);
+      let es = newNode(NodeKind.ExprStmt, line, col);
+      es.left = call;
+      this.insertStmtBeforeBlockTail(n, es);
+    } else {
+      let innerNew = newNode(NodeKind.NewExpr, line, col);
+      innerNew.op = n.op;
+      innerNew.typeNode = n.typeNode;
+      innerNew.extra = n.extra;
+      innerNew.firstChild = n.firstChild;
+
+      let tb = new ByteBuffer(20);
+      tb.writeString("__rc_t" as u8*);
+      tb.writeDecimalI32(this.rcTmpCounter);
+      this.rcTmpCounter += 1;
+      let tmpName = tb.toView();
+
+      let tmpLet = makeLetView(tmpName, innerNew, line, col);
+      tmpLet.typeNode = makeTypeView(ty.nameView(), line, col);
+
+      let call = makeCall(makeIdent("rcSetCycleTracer" as usize, 16, line, col), line, col);
+      let ptrCast = newNode(NodeKind.Cast, line, col);
+      ptrCast.left = makeIdentView(tmpName, line, col);
+      ptrCast.typeNode = makeType("usize" as usize, 5, line, col);
+      appendChild(call, ptrCast);
+      let fnAddrCall = makeCall(makeIdent("fnAddr" as usize, 6, line, col), line, col);
+      appendChild(fnAddrCall, makeIdentView(trampName, line, col));
+      let fnCast = newNode(NodeKind.Cast, line, col);
+      fnCast.left = fnAddrCall;
+      fnCast.typeNode = makeType("usize" as usize, 5, line, col);
+      appendChild(call, fnCast);
+      let es = newNode(NodeKind.ExprStmt, line, col);
+      es.left = call;
+
+      let resIdent = makeIdentView(tmpName, line, col);
+
+      n.kind = NodeKind.Block;
+      n.op = 0;
+      n.left = null;
+      n.right = null;
+      n.extra = null;
+      n.typeNode = null;
+      n.firstChild = null;
+      appendChild(n, tmpLet);
+      appendChild(n, es);
+      appendChild(n, resIdent);
     }
   }
 
@@ -3566,7 +3672,14 @@ class AllocAnalysisPass {
     let n = s.node;
     let line = n.line;
     let col = n.col;
-    if (s.isForExtra == 0 && ln != null && ln.kind == NodeKind.Let && ln.nameLen > 0 && ln.right == n) {
+    if (
+      s.isForExtra == 0 &&
+      ln != null &&
+      ln.kind == NodeKind.Let &&
+      ln.nameLen > 0 &&
+      ln.right == n &&
+      this.letTypeMatchesConcrete(ln, ty.namePtr, ty.nameLen)
+    ) {
       let call = makeCall(makeIdent("rcSetRawDtor" as usize, 12, line, col), line, col);
       let ptrCast = newNode(NodeKind.Cast, line, col);
       ptrCast.left = makeIdentView(ln.nameView(), line, col);
@@ -4657,8 +4770,13 @@ class AllocAnalysisPass {
     if (this.findFnIdxView(ownFnName) < 0) return;
 
     let call = makeCall(makeIdentView(ownFnName, ln.line, ln.col), ln.line, ln.col);
-    if (s.isForExtra != 0) {
-      let n = s.node;
+    let n = s.node;
+    let directOk = (
+      s.isForExtra == 0 &&
+      ln.right == n &&
+      this.letTypeMatchesConcrete(ln, rawName.data as usize, rawName.len as i32)
+    );
+    if (!directOk) {
       let line = n.line;
       let col = n.col;
       let nFirst = n.firstChild;
@@ -4668,14 +4786,7 @@ class AllocAnalysisPass {
         appendChild(call, makeIdentView(tmpName, line, col));
         let es = newNode(NodeKind.ExprStmt, line, col);
         es.left = call;
-        let prev: AstNode = nFirst;
-        let cur = prev.next;
-        while (cur != null && cur.next != null) {
-          prev = cur;
-          cur = cur.next;
-        }
-        es.next = cur;
-        prev.next = es;
+        this.insertStmtBeforeBlockTail(n, es);
       } else {
         let innerNew = newNode(NodeKind.NewExpr, line, col);
         innerNew.op = n.op;
@@ -5241,6 +5352,7 @@ class AllocAnalysisPass {
         n.nameLen > 0 &&
         !n.nameView().startsWith(String.fromCString("__" as usize)) &&
         (n.op & LET_FLAG_RC_OWNED) == 0 &&
+        !this.isNonConcreteWrapperLetType(n) &&
         init.kind == NodeKind.Call &&
         !this.isHeapOwnedCallNode(init) &&
         this.isFreshRcRhsExpr(init, 0)
@@ -5340,7 +5452,9 @@ class AllocAnalysisPass {
         }
         if (baseInit.kind == NodeKind.Call) {
           if (this.hasHeapRuntime != 0 && this.isHeapOwnedCallNode(baseInit)) {
-            n.op = n.op | LET_FLAG_HEAP_OWNED;
+            if (!this.isNonConcreteWrapperLetType(n)) {
+              n.op = n.op | LET_FLAG_HEAP_OWNED;
+            }
             return;
           }
           let ty = n.typeNode;
@@ -5462,7 +5576,7 @@ class AllocAnalysisPass {
             n.op = ALLOC_TIER_HEAP;
             // Tag owning Let for RAII Heap_deallocate (including reassigned locals, freed before overwrite in raii.ms)
             let ln = s.letNode;
-            if (ln != null && s.escapesPersistent == 0) {
+            if (ln != null && s.escapesPersistent == 0 && !this.isNonConcreteWrapperLetType(ln)) {
               ln.op = ln.op | LET_FLAG_HEAP_OWNED;
             }
           } else if (tier == ALLOC_TIER_RC) {
@@ -5474,7 +5588,13 @@ class AllocAnalysisPass {
               while (lnr != null && lnr.kind == NodeKind.Cast) lnr = lnr.left;
               if (lnr != null && lnr.kind == NodeKind.Coalesce) isCoalesceInit = true;
             }
-            if (ln != null && !isCoalesceInit && s.escapesNonRcField == 0 && (s.escapesPersistent == 0 || fnS.hasManualRc == 0)) {
+            if (
+              ln != null &&
+              !isCoalesceInit &&
+              s.escapesNonRcField == 0 &&
+              (s.escapesPersistent == 0 || fnS.hasManualRc == 0) &&
+              !this.isNonConcreteWrapperLetType(ln)
+            ) {
               ln.op = ln.op | LET_FLAG_RC_OWNED;
             }
             if (this.hasRcSetRawDtor != 0 && newTy != null && this.isClassWithDtor(newTy)) {

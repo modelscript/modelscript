@@ -52,10 +52,13 @@ import {
   countFnsByName,
   declHasDerive,
   findAccessorFnByName,
+  findDeclByKindAndName,
   findFnByName,
   findMethodFnByName,
+  findTraitAccessorFnInProg,
   findTypeDeclByName,
   hasFnByName,
+  hasImplForTraitAndType,
   hasMethodFnByName,
   joinAccessorMethodName,
   joinMethodName,
@@ -198,29 +201,7 @@ function findTypeAccessorFn(prog: AstNode, typeName: String, isSetter: bool, pro
       break;
     }
   }
-  let pLen = propName.len as i32;
-  let accTag = "_set_" as usize if isSetter else "_get_" as usize;
-  let tCur = prog.firstChild;
-  while (tCur != null) {
-    if (tCur.kind == NodeKind.Trait && tCur.hasName(typeName)) {
-      let mCur = tCur.firstChild;
-      while (mCur != null) {
-        if (mCur.kind == NodeKind.Fn && (mCur.op & flag) != 0) {
-          if (
-            mCur.hasName(propName) ||
-            (mCur.nameLen == 5 + pLen &&
-              bytesSliceEqual(mCur.namePtr, 5, accTag, 5) &&
-              bytesSliceEqual(mCur.namePtr + 5, pLen, propName.data as usize, pLen))
-          ) {
-            return mCur;
-          }
-        }
-        mCur = mCur.next;
-      }
-    }
-    tCur = tCur.next;
-  }
-  return null;
+  return findTraitAccessorFnInProg(prog, typeName, isSetter, propName);
 }
 
 function compoundAssignToBinOp(op: i32): i32 {
@@ -489,12 +470,9 @@ function ensureCellClass(prog: AstNode, elemTy: AstNode?, line: i32, col: i32): 
   unsafe { (buf as u8*)[pos] = 0 as u8;
   let cellName = String.fromBytes(buf as u8*, pos as isize);
 
-  let dc = prog.firstChild;
-  while (dc != null) {
-    if (dc.kind == NodeKind.Class && dc.hasName(cellName)) {
-      return dc.nameView();
-    }
-    dc = dc.next;
+  let existingCell = findDeclByKindAndName(prog, NodeKind.Class, cellName);
+  if (existingCell != null) {
+    return existingCell.nameView();
   }
 
   let cls = newNode(NodeKind.Class, line, col);
@@ -875,17 +853,7 @@ function typeImplementsDisplay(prog: AstNode, typeName: String): bool {
     }
   }
   if (!found) {
-    let cur = prog.firstChild;
-    while (cur != null) {
-      if (cur.kind == NodeKind.Impl && cur.nameLen > 0 && cur.hasName(dispName)) {
-        let tyNode = cur.typeNode;
-        if (tyNode != null && tyNode.kind == NodeKind.TypeNamed && tyNode.hasName(typeName)) {
-          found = true;
-          break;
-        }
-      }
-      cur = cur.next;
-    }
+    found = hasImplForTraitAndType(prog, dispName, typeName);
   }
   if (!found) return false;
   return hasMethodFnByName(prog, typeName, String.fromCString("toString" as usize));

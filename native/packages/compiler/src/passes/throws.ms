@@ -19,7 +19,15 @@
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { diagErrorAtFileIdSpan } from "../diag";
+import {
+  DIAG_FORMAT_TEXT,
+  diagAttachCode,
+  diagAttachFix,
+  diagAttachHelp,
+  diagErrorAtFileIdSpan,
+  diagGetFormat,
+} from "../diag";
+import { detectUnhandledThrowsHabit, emitHabitHelp } from "../check/habit-detectors";
 import { cloneTypeNode } from "../ir/clone";
 import { freshIndexedName, joinTypeMethodName } from "../ir/names";
 import { TK_ANDAND, TK_EQ, TK_EQEQ, TK_GTE, TK_LT, TK_OROR, TK_PLUS } from "../parse/tokens";
@@ -1280,6 +1288,26 @@ class ThrowsPass {
             n,
             String.fromCString("calling a 'throws' function requires 'catch', a 'try { } catch' block, or an enclosing 'throws' function" as usize)
           );
+          let callee = n.left;
+          let calleeName = String.new(0, 0);
+          if (callee != null && (callee.kind == NodeKind.Ident || callee.kind == NodeKind.Member)) {
+            calleeName = callee.nameView();
+          }
+          let hint = detectUnhandledThrowsHabit(calleeName, n.col, n.getEndCol());
+          emitHabitHelp(hint);
+          diagAttachCode(hint.code);
+          if (diagGetFormat() != DIAG_FORMAT_TEXT) {
+            diagAttachHelp(hint.help);
+            diagAttachFix(
+              n.fileId,
+              n.line,
+              hint.replaceStartCol,
+              n.getEndLine(),
+              hint.replaceEndCol,
+              hint.replacementText,
+              hint.replacementText
+            );
+          }
           return n;
         }
         if (this.curTryBlk == null && this.curThrowFn != null) {

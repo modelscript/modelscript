@@ -56,6 +56,7 @@ import { MAX_OCT_VARS, OCT_INF, Octagon } from "../verify/octagon";
 import {
   Interval,
   IntervalEnv,
+  f64PosInf,
   ivAdd,
   ivConst,
   ivContainsZero,
@@ -64,9 +65,12 @@ import {
   ivEnvForget,
   ivEnvJoin,
   ivEnvLookup,
+  ivHasNaN,
   ivIntersect,
   ivIsEmpty,
+  ivIsFinite,
   ivIsZero,
+  ivJoin,
   ivMul,
   ivNeg,
   ivRange,
@@ -75,6 +79,7 @@ import {
   nextDown,
   nextUp,
 } from "../verify/interval";
+import { parseUnitDim, parseUnitOffset, parseUnitScale } from "../ir/units";
 import {
   LRA_MAX_USER_VARS,
   LRA_OP_EQ,
@@ -972,30 +977,109 @@ export function emitContractsJson(): void {
 
 // ---------- Symbolic Fact Matching & Constant Evaluation ----------
 
+function isUnitOrFloatTypeNode(ty: AstNode?): bool {
+  if (ty == null) return false;
+  if (ty.kind != NodeKind.TypeNamed && ty.kind != NodeKind.Ident) return false;
+  let nm = ty.nameView();
+  if (nm.equals(String.fromCString("f64" as usize)) ||
+      nm.equals(String.fromCString("f32" as usize))) {
+    return true;
+  }
+  if (parseUnitDim(nm.data as usize, nm.len) >= 0) return true;
+  let ch = ty.firstChild;
+  if (ch != null && (ch.kind == NodeKind.TypeNamed || ch.kind == NodeKind.Ident) &&
+      parseUnitDim(ch.namePtr, ch.nameLen) >= 0) {
+    return true;
+  }
+  return false;
+}
+
+function isUnitOrFloatCast(e: AstNode?): bool {
+  if (e == null || e.kind != NodeKind.Cast || e.left == null) return false;
+  return isUnitOrFloatTypeNode(e.typeNode);
+}
+
+function stripUnitCast(e: AstNode?): AstNode? {
+  let cur = e;
+  let depth: i32 = 0;
+  while (cur != null && depth < 16) {
+    if (isUnitOrFloatCast(cur)) {
+      cur = cur.left;
+      depth += 1;
+    } else {
+      break;
+    }
+  }
+  return cur;
+}
+
+function isQtyCall(e: AstNode?): bool {
+  if (e == null || e.kind != NodeKind.Call) return false;
+  let cal = e.left;
+  if (cal == null || cal.kind != NodeKind.Ident) return false;
+  if (!cal.hasName(String.fromCString("__qty" as usize))) return false;
+  let v = e.firstChild;
+  if (v == null || (v.kind != NodeKind.Float && v.kind != NodeKind.Int)) return false;
+  let u = v.next;
+  return u != null && u.kind == NodeKind.Str;
+}
+
+function evalQtyCallF64(e: AstNode): f64 {
+  let valNode = e.firstChild;
+  if (valNode == null) return 0.0;
+  let unitNode = valNode.next;
+  if (unitNode == null) return 0.0;
+  let numVal: f64 = 0.0;
+  if (valNode.kind == NodeKind.Float) {
+    numVal = valNode.getFloatVal();
+  } else if (valNode.kind == NodeKind.Int) {
+    let iv64 = valNode.intVal64 if (valNode.intVal64 as i32) == valNode.intVal else (valNode.intVal as i64);
+    numVal = iv64 as f64;
+  }
+  let dim = parseUnitDim(unitNode.namePtr, unitNode.nameLen);
+  if (dim < 0) return numVal;
+  let scale = parseUnitScale(unitNode.namePtr, unitNode.nameLen);
+  let offset = parseUnitOffset(unitNode.namePtr, unitNode.nameLen);
+  return numVal * scale + offset;
+}
+
 function astExprEqual(a: AstNode?, b: AstNode?, depth: i32): bool {
-  if (a == null && b == null) return true;
-  if (a == null || b == null || depth > 32) return false;
-  if (a.kind != b.kind) return false;
-  let k = a.kind;
-  if (k == NodeKind.Ident) return a.nameView().equals(b.nameView());
-  if (k == NodeKind.Int) return a.intVal == b.intVal;
-  if (k == NodeKind.Float) return a.getFloatVal() == b.getFloatVal();
-  if (k == NodeKind.Bool) return (a.intVal != 0) == (b.intVal != 0);
+  let na = stripUnitCast(a);
+  let nb = stripUnitCast(b);
+  if (na == null && nb == null) return true;
+  if (na == null || nb == null || depth > 32) return false;
+  if (isQtyCall(na) && isQtyCall(nb)) {
+    let va = evalQtyCallF64(na);
+    let vb = evalQtyCallF64(nb);
+    let naVal = na.firstChild;
+    let nbVal = nb.firstChild;
+    if (naVal == null || nbVal == null) return false;
+    let ua = naVal.next;
+    let ub = nbVal.next;
+    if (ua == null || ub == null) return false;
+    return va == vb && ua.nameView().equals(ub.nameView());
+  }
+  if (na.kind != nb.kind) return false;
+  let k = na.kind;
+  if (k == NodeKind.Ident) return na.nameView().equals(nb.nameView());
+  if (k == NodeKind.Int) return na.intVal == nb.intVal;
+  if (k == NodeKind.Float) return na.getFloatVal() == nb.getFloatVal();
+  if (k == NodeKind.Bool) return (na.intVal != 0) == (nb.intVal != 0);
   if (k == NodeKind.Null) return true;
   if (k == NodeKind.Member) {
-    return a.nameView().equals(b.nameView()) && astExprEqual(a.left, b.left, depth + 1);
+    return na.nameView().equals(nb.nameView()) && astExprEqual(na.left, nb.left, depth + 1);
   }
   if (k == NodeKind.Index) {
-    return astExprEqual(a.left, b.left, depth + 1) && astExprEqual(a.right, b.right, depth + 1);
+    return astExprEqual(na.left, nb.left, depth + 1) && astExprEqual(na.right, nb.right, depth + 1);
   }
   if (k == NodeKind.Unary) {
-    return a.op == b.op && astExprEqual(a.left, b.left, depth + 1);
+    return na.op == nb.op && astExprEqual(na.left, nb.left, depth + 1);
   }
   if (k == NodeKind.Binary) {
-    if (a.op != b.op) return false;
-    if (astExprEqual(a.left, b.left, depth + 1) && astExprEqual(a.right, b.right, depth + 1)) return true;
-    if ((a.op == TK_EQEQ || a.op == TK_NEQ) &&
-        astExprEqual(a.left, b.right, depth + 1) && astExprEqual(a.right, b.left, depth + 1)) {
+    if (na.op != nb.op) return false;
+    if (astExprEqual(na.left, nb.left, depth + 1) && astExprEqual(na.right, nb.right, depth + 1)) return true;
+    if ((na.op == TK_EQEQ || na.op == TK_NEQ) &&
+        astExprEqual(na.left, nb.right, depth + 1) && astExprEqual(na.right, nb.left, depth + 1)) {
       return true;
     }
     return false;
@@ -1532,8 +1616,142 @@ function evalOctPredStatus(oct: Octagon, expr: AstNode?, consts: ConstIntEntry?,
   return PRED_UNKNOWN;
 }
 
+class MulFactorNode {
+  expr: AstNode;
+  used: bool;
+  next: MulFactorNode?;
+  constructor(expr: AstNode, next: MulFactorNode?) {
+    this.expr = expr;
+    this.used = false;
+    this.next = next;
+  }
+}
+
+class MulFactorList {
+  head: MulFactorNode?;
+  count: i32;
+  constructor() {
+    this.head = null;
+    this.count = 0;
+  }
+  push(e: AstNode): void {
+    this.head = new MulFactorNode(e, this.head);
+    this.count += 1;
+  }
+}
+
+function flattenMulFactors(expr: AstNode, out: MulFactorList, depth: i32): void {
+  let unwrapped = stripUnitCast(expr);
+  if (unwrapped == null) return;
+  if (unwrapped.kind == NodeKind.Binary && unwrapped.op == TK_STAR && depth < 16 && out.count < 15) {
+    let l = unwrapped.left;
+    let r = unwrapped.right;
+    if (l != null && r != null) {
+      flattenMulFactors(l, out, depth + 1);
+      if (out.count < 16) {
+        flattenMulFactors(r, out, depth + 1);
+      } else {
+        out.push(r);
+      }
+      return;
+    }
+  }
+  out.push(unwrapped);
+}
+
+function ivMulSafe(a: Interval, b: Interval): Interval {
+  if (ivHasNaN(a) || ivHasNaN(b)) return ivTop();
+  if (ivIsEmpty(a) || ivIsEmpty(b)) return ivRange(1.0, 0.0);
+  if (a.lo >= 0.0 && b.lo >= 0.0) {
+    let lo: f64 = 0.0;
+    if (a.lo > 0.0 && b.lo > 0.0 && ivIsFinite(a.lo) && ivIsFinite(b.lo)) {
+      let rawLo = nextDown(a.lo * b.lo);
+      if (rawLo == rawLo && rawLo > 0.0) lo = rawLo;
+    }
+    let hi: f64 = f64PosInf();
+    if (ivIsFinite(a.hi) && ivIsFinite(b.hi)) {
+      let rawHi = nextUp(a.hi * b.hi);
+      if (rawHi == rawHi) hi = rawHi;
+    }
+    return ivRange(lo, hi);
+  }
+  if (a.lo >= 0.0 && b.hi <= 0.0) {
+    return ivNeg(ivMulSafe(a, ivNeg(b)));
+  }
+  if (a.hi <= 0.0 && b.lo >= 0.0) {
+    return ivNeg(ivMulSafe(ivNeg(a), b));
+  }
+  if (a.hi <= 0.0 && b.hi <= 0.0) {
+    return ivMulSafe(ivNeg(a), ivNeg(b));
+  }
+  return ivMul(a, b);
+}
+
+function evalMulInterval(expr: AstNode, ivEnv: IntervalEnv?, consts: ConstIntEntry?, depth: i32): Interval? {
+  let fl = new MulFactorList();
+  flattenMulFactors(expr, fl, 0);
+  if (fl.count <= 1) return null;
+  let hasAcc = false;
+  let acc: Interval = ivRange(1.0, 1.0);
+  let iNode = fl.head;
+  while (iNode != null) {
+    if (!iNode.used) {
+      let jNode = iNode.next;
+      while (jNode != null) {
+        if (!jNode.used && astExprEqual(iNode.expr, jNode.expr, 0)) {
+          iNode.used = true;
+          jNode.used = true;
+          let fi = evalExprInterval(iNode.expr, ivEnv, consts, depth + 1);
+          let sq = ivRange(0.0, f64PosInf());
+          if (fi != null && !ivIsEmpty(fi) && !ivHasNaN(fi)) {
+            let p = ivMulSafe(fi, fi);
+            if (!ivIsEmpty(p) && !ivHasNaN(p)) {
+              let sqLo = 0.0 if p.lo < 0.0 else p.lo;
+              sq = ivRange(sqLo, p.hi);
+            }
+          }
+          if (!hasAcc) {
+            acc = sq;
+            hasAcc = true;
+          } else {
+            acc = ivMulSafe(acc, sq);
+          }
+          break;
+        }
+        jNode = jNode.next;
+      }
+    }
+    iNode = iNode.next;
+  }
+  iNode = fl.head;
+  while (iNode != null) {
+    if (!iNode.used) {
+      let fi = evalExprInterval(iNode.expr, ivEnv, consts, depth + 1);
+      if (fi == null || ivIsEmpty(fi)) return null;
+      if (!hasAcc) {
+        acc = fi;
+        hasAcc = true;
+      } else {
+        acc = ivMulSafe(acc, fi);
+      }
+    }
+    iNode = iNode.next;
+  }
+  if (!hasAcc) return null;
+  return acc;
+}
+
 function evalExprInterval(expr: AstNode?, ivEnv: IntervalEnv?, consts: ConstIntEntry?, depth: i32): Interval? {
   if (expr == null || depth > 20) return null;
+  if (isUnitOrFloatCast(expr)) {
+    return evalExprInterval(expr.left, ivEnv, consts, depth + 1);
+  }
+  if (isQtyCall(expr)) {
+    let fv = evalQtyCallF64(expr);
+    if (fv != fv) return null;
+    if (fv == 0.0) return ivRange(0.0, 0.0);
+    return ivConst(fv);
+  }
   if (expr.kind == NodeKind.Float) {
     let fv = expr.getFloatVal();
     if (fv == 0.0) return ivRange(0.0, 0.0);
@@ -1554,18 +1772,26 @@ function evalExprInterval(expr: AstNode?, ivEnv: IntervalEnv?, consts: ConstIntE
     }
     return null;
   }
+  if (expr.kind == NodeKind.Ternary) {
+    let ti = evalExprInterval(expr.right, ivEnv, consts, depth + 1);
+    let ei = evalExprInterval(expr.extra, ivEnv, consts, depth + 1);
+    if (ti == null || ei == null || ivIsEmpty(ti) || ivIsEmpty(ei)) return null;
+    return ivJoin(ti, ei);
+  }
   if (expr.kind == NodeKind.Unary && expr.op == TK_MINUS) {
     let inner = evalExprInterval(expr.left, ivEnv, consts, depth + 1);
     if (inner == null) return null;
     return ivNeg(inner);
   }
   if (expr.kind == NodeKind.Binary) {
+    if (expr.op == TK_STAR) {
+      return evalMulInterval(expr, ivEnv, consts, depth);
+    }
     let l = evalExprInterval(expr.left, ivEnv, consts, depth + 1);
     let r = evalExprInterval(expr.right, ivEnv, consts, depth + 1);
     if (l == null || r == null) return null;
     if (expr.op == TK_PLUS) return ivAdd(l, r);
     if (expr.op == TK_MINUS) return ivSub(l, r);
-    if (expr.op == TK_STAR) return ivMul(l, r);
     if (expr.op == TK_SLASH) return ivDiv(l, r);
   }
   return null;
@@ -1612,6 +1838,14 @@ function evalExprZonotope(
   depth: i32
 ): Zonotope? {
   if (expr == null || depth > 20) return null;
+  if (isUnitOrFloatCast(expr)) {
+    return evalExprZonotope(expr.left, ivEnv, consts, syms, depth + 1);
+  }
+  if (isQtyCall(expr)) {
+    let fv = evalQtyCallF64(expr);
+    if (fv != fv) return null;
+    return zonoConst(fv);
+  }
   if (expr.kind == NodeKind.Float) return zonoConst(expr.getFloatVal());
   if (expr.kind == NodeKind.Int) return zonoConst(expr.intVal as f64);
   if (expr.kind == NodeKind.Ident) {
@@ -2342,6 +2576,7 @@ function substCallArgsIntoExpr(expr: AstNode, params: AstNode?, args: AstNode?, 
   res.intVal64 = expr.intVal64;
   res.namePtr = expr.namePtr;
   res.nameLen = expr.nameLen;
+  if (expr.typeNode != null) res.typeNode = cloneAstTree(expr.typeNode, depth + 1);
   if (expr.left != null) res.left = substCallArgsIntoExpr(expr.left, params, args, depth + 1);
   if (expr.right != null) res.right = substCallArgsIntoExpr(expr.right, params, args, depth + 1);
   if (expr.extra != null) res.extra = substCallArgsIntoExpr(expr.extra, params, args, depth + 1);
@@ -2636,13 +2871,17 @@ function isFloatTypeNode(ty: AstNode?): bool {
 
 function exprMayBeFloat(expr: AstNode?, env: CheckEnv, depth: i32): bool {
   if (expr == null || depth > 24) return false;
+  if (isQtyCall(expr)) return true;
   let k = expr.kind;
   if (k == NodeKind.Float) return true;
   if (k == NodeKind.Ident) return env.floatVars.contains(expr.nameView());
-  if (k == NodeKind.Cast) return isFloatTypeNode(expr.typeNode);
+  if (k == NodeKind.Cast) return isUnitOrFloatTypeNode(expr.typeNode);
   if (k == NodeKind.Unary) return exprMayBeFloat(expr.left, env, depth + 1);
   if (k == NodeKind.Binary) {
     return exprMayBeFloat(expr.left, env, depth + 1) || exprMayBeFloat(expr.right, env, depth + 1);
+  }
+  if (k == NodeKind.Ternary) {
+    return exprMayBeFloat(expr.right, env, depth + 1) || exprMayBeFloat(expr.extra, env, depth + 1);
   }
   return false;
 }
@@ -3612,6 +3851,79 @@ function updateEnvOnLet(env: CheckEnv, name: String, rhs: AstNode?, prog: AstNod
     env.iv = ivEnvBind(env.iv, name, ivRange(fv, fv));
     return;
   }
+  // Ternary binding: propagate joined bounds of then/else branches into octagon and interval envs
+  if (rhs.kind == NodeKind.Ternary) {
+    let tb = new IntEvalBox();
+    let eb = new IntEvalBox();
+    evalConstInt(rhs.right, env.consts, tb, 0);
+    evalConstInt(rhs.extra, env.consts, eb, 0);
+    let hasInt = false;
+    let loI: i32 = 0;
+    let hiI: i32 = 0;
+    if (tb.ok && eb.ok && octSafeConst(tb.val) && octSafeConst(eb.val)) {
+      let t32 = tb.val as i32;
+      let e32 = eb.val as i32;
+      loI = t32 if t32 < e32 else e32;
+      hiI = t32 if t32 > e32 else e32;
+      hasInt = true;
+    } else if (!exprMayBeFloat(rhs, env, 0)) {
+      let rNode = rhs.right;
+      let eNode = rhs.extra;
+      let rLo: i32 = 0;
+      let rHi: i32 = 0;
+      let rOk = false;
+      if (tb.ok && octSafeConst(tb.val)) {
+        rLo = tb.val as i32;
+        rHi = rLo;
+        rOk = true;
+      } else if (rNode != null && rNode.kind == NodeKind.Ident) {
+        let rv = env.oct.findVar(rNode.nameView());
+        if (rv >= 0) {
+          let lb = env.oct.lowerBound(rv);
+          let ub = env.oct.upperBound(rv);
+          if (lb > -OCT_INF / 2 && ub < OCT_INF / 2) {
+            rLo = lb;
+            rHi = ub;
+            rOk = true;
+          }
+        }
+      }
+      let eLo: i32 = 0;
+      let eHi: i32 = 0;
+      let eOk = false;
+      if (eb.ok && octSafeConst(eb.val)) {
+        eLo = eb.val as i32;
+        eHi = eLo;
+        eOk = true;
+      } else if (eNode != null && eNode.kind == NodeKind.Ident) {
+        let ev = env.oct.findVar(eNode.nameView());
+        if (ev >= 0) {
+          let lb = env.oct.lowerBound(ev);
+          let ub = env.oct.upperBound(ev);
+          if (lb > -OCT_INF / 2 && ub < OCT_INF / 2) {
+            eLo = lb;
+            eHi = ub;
+            eOk = true;
+          }
+        }
+      }
+      if (rOk && eOk) {
+        loI = rLo if rLo < eLo else eLo;
+        hiI = rHi if rHi > eHi else eHi;
+        hasInt = true;
+      }
+    }
+    if (hasInt) {
+      let v = octInternKey(env.oct, name);
+      if (v >= 0) {
+        env.oct.addLower(v, loI);
+        env.oct.addUpper(v, hiI);
+        env.oct.close();
+      }
+      env.iv = ivEnvBind(env.iv, name, ivRange(loI as f64, hiI as f64));
+      return;
+    }
+  }
   // Linear integer binding: `let x = y + c` / `let x = y`
   let ls = parseLinearSide(rhs, env.consts, 0);
   if (ls.ok && ls.hasVar) {
@@ -4304,6 +4616,15 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
           let eExpr = ec.left;
           if (eExpr != null) {
             let st = evalPredInEnv(eExpr, retEnv);
+            if (st == PRED_UNKNOWN && eExpr.kind == NodeKind.Binary && eExpr.op == TK_EQEQ) {
+              let el = stripUnitCast(eExpr.left);
+              let er = stripUnitCast(eExpr.right);
+              if ((el != null && el.kind == NodeKind.Ident && el.hasName(resultSv) && astExprEqual(er, rv, 0)) ||
+                  (er != null && er.kind == NodeKind.Ident && er.hasName(resultSv) && astExprEqual(el, rv, 0))) {
+                st = PRED_TRUE;
+                recordDischargedCert(eExpr, CERT_DIRECT);
+              }
+            }
             if (st == PRED_UNKNOWN) {
               let subst = cloneAstSubstIdent(
                 eExpr,

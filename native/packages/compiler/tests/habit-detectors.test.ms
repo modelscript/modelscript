@@ -267,6 +267,12 @@ export function test_throws_nullable_unsafe_and_recovery_integration(): i32 {
   // Unhandled throws (MSE0104)
   let ht = detectUnhandledThrowsHabit("readFile", 3, 14);
   if (!checkSuggestion(ht, "MSE0104", "try { readFile(...) } catch (err) { /* handle error */ }", 3, 14)) return 1;
+  if (!ht.message.equals("unhandled call to a 'throws' function")) return 40;
+  if (!ht.help.equals("handle with 'catch', wrap in 'try { ... } catch (err) { ... }', or mark the enclosing function 'throws'")) return 41;
+  let htAnon = detectUnhandledThrowsHabit("", 5, 12);
+  if (!checkSuggestion(htAnon, "MSE0104", "try { ... } catch (err) { /* handle error */ }", 5, 12)) return 42;
+  let htMember = detectUnhandledThrowsHabit("parse", 7, 18);
+  if (!checkSuggestion(htMember, "MSE0104", "try { parse(...) } catch (err) { /* handle error */ }", 7, 18)) return 43;
 
   // Nullable member access, method call, and cast (MSE0105)
   let hm = detectNullableHabit("user", "name", false, false, 3, 12);

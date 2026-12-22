@@ -15,7 +15,7 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { AstNode, NodeKind } from "../ir/ast";
+import { AstNode, CAST_FLAG_USER, NodeKind } from "../ir/ast";
 import { diagErrorAtFileId } from "../diag";
 import { TK_STAR } from "../parse/tokens";
 import { inferExprTypeNodeRef } from "./monomorph";
@@ -793,12 +793,16 @@ class EffectChecker {
         }
         this.scanNode(node.left, entry, depth + 1);
         break;
-      case NodeKind.Cast:
-        if (isPtrTypeNode(node.typeNode)) {
+      case NodeKind.Cast: {
+        let tn = node.typeNode;
+        let isU8Ptr = tn != null && isPtrTypeNode(tn) && tn.firstChild != null && tn.firstChild.kind == NodeKind.TypeNamed && tn.firstChild.nameView() == "u8";
+        let isSafeCStrLit = (node.op & CAST_FLAG_USER) == 0 && isU8Ptr && node.left != null && node.left.kind == NodeKind.Str;
+        if (isPtrTypeNode(tn) && !isSafeCStrLit) {
           entry.directHas = entry.directHas | EFF_NO_UNSAFE;
         }
         this.scanNode(node.left, entry, depth + 1);
         break;
+      }
       case NodeKind.Assign:
         this.checkGlobalWriteLhs(node.left, entry, 0);
         this.scanNode(node.left, entry, depth + 1);

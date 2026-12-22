@@ -975,8 +975,15 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
           }
           cands[j + 1] = key;
         }
-        // Keep at least 5 GPRs in the SSA pool so loop bounds, bases, & pointers stay in regs.
-        let maxReserve = numGprAvail - 5;
+        // Keep 5 GPRs in the SSA pool normally; allow 4 when 10 GPRs are available
+        // and the function has <= 3 integer params (leaves room for bounds, base, & temps).
+        let intParamCount = 0;
+        for (let pi = 0; pi < fn.paramCount; pi += 1) {
+          let pv = fn.paramValStart + pi;
+          if (pv >= 0 && pv < vc && ra.valIsFloat[pv] == 0u8) intParamCount += 1;
+        }
+        let keepPool = 4 if (numGprAvail >= 10 && intParamCount <= 3) else 5;
+        let maxReserve = numGprAvail - keepPool;
         if (maxReserve < 0) maxReserve = 0;
         if (candCnt > maxReserve) candCnt = maxReserve;
         // Prefer caller-saved pool indices (0,1,2,3,8,9) before callee-saved (4,5,6,7).
@@ -1242,11 +1249,18 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       let canImm = ac == 2 && (op == MIR_OP_ADD || op == MIR_OP_SUB ||
         op == MIR_OP_AND || op == MIR_OP_OR || op == MIR_OP_XOR ||
         op == MIR_OP_ICMP || op == MIR_OP_SHL || op == MIR_OP_LSHR || op == MIR_OP_ASHR);
+      let canImmStore = ac == 2 && op == MIR_OP_STORE;
       for (let k = 0; k < ac; k += 1) {
         let av = fn.argPool[ast + k];
         if (av >= 0 && av < vc) {
           piUseCnt[av] = piUseCnt[av] + 1;
           if (canImm && k == 1) piImmCnt[av] = piImmCnt[av] + 1;
+          else if (canImmStore && k == 1 && !mirTypeIsFloat(mod, fn.valTy[av]) && !mirTypeIsVec(mod, fn.valTy[av])) {
+            let avTy = fn.valTy[av];
+            let is16 = avTy >= 0 && avTy < mod.tyCount && mod.tyKind[avTy] == MIR_TY_INT &&
+              mod.tyBits[avTy] > 8 && mod.tyBits[avTy] <= 16;
+            if (!is16) piImmCnt[av] = piImmCnt[av] + 1;
+          }
         }
       }
       ii = fn.instNext[ii];

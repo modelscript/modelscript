@@ -6,6 +6,7 @@ import { String } from "@modelscript/std/text/string";
 import { diagErrorAtFileId } from "../diag";
 import {
   AstNode,
+  DECL_FLAG_CALLABLE,
   DECL_FLAG_EXPORT,
   DECL_FLAG_GETTER,
   DECL_FLAG_SETTER,
@@ -116,8 +117,391 @@ function makeVariantParamName(idx: i32): String {
   return String.new(buf as usize, pos as isize); }
 }
 
+const ELAB_IDX_INIT_BUCKETS: i32 = 8192;
+const ELAB_IDX_INIT_NODES: i32 = 4096;
+const ELAB_IDX_INIT_GEN_ENUMS: i32 = 64;
+
+let gElabIdxActive: bool = false;
+let gElabIdxProg: AstNode? = null;
+let gElabIdxSlots: usize = 0; // i32[gElabIdxBucketCap], -1 = empty
+let gElabIdxTails: usize = 0; // i32[gElabIdxBucketCap], -1 = empty
+let gElabIdxBucketCap: i32 = 0;
+let gElabIdxBucketMask: i32 = 0;
+let gElabIdxNodes: usize = 0; // AstNode*[gElabIdxNodeCap]
+let gElabIdxNext: usize = 0;  // i32[gElabIdxNodeCap]
+let gElabIdxNodeCap: i32 = 0;
+let gElabIdxNodeCount: i32 = 0;
+let gElabIdxLastTail: AstNode? = null;
+let gElabGenEnums: usize = 0; // AstNode*[gElabGenEnumCap]
+let gElabGenEnumCap: i32 = 0;
+let gElabGenEnumCount: i32 = 0;
+
+function fnv1a32Elab(ptr: usize, len: i32): u32 {
+  unsafe { let b = ptr as u8*;
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  while (i < len) {
+    h = (h ^ (b[i] as u32)) * (16777619 as u32);
+    i += 1;
+  }
+  return h; }
+}
+
+function fnv1a32ElabJoined(p1: usize, l1: i32, p2: usize, l2: i32): u32 {
+  unsafe { let b1 = p1 as u8*;
+  let b2 = p2 as u8*;
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  while (i < l1) {
+    h = (h ^ (b1[i] as u32)) * (16777619 as u32);
+    i += 1;
+  }
+  h = (h ^ (95 as u32)) * (16777619 as u32);
+  let j = 0;
+  while (j < l2) {
+    h = (h ^ (b2[j] as u32)) * (16777619 as u32);
+    j += 1;
+  }
+  return h; }
+}
+
+function fnv1a32ElabJoinedTag(p1: usize, l1: i32, tagPtr: usize, tagLen: i32, p2: usize, l2: i32): u32 {
+  unsafe { let b1 = p1 as u8*;
+  let bt = tagPtr as u8*;
+  let b2 = p2 as u8*;
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  while (i < l1) {
+    h = (h ^ (b1[i] as u32)) * (16777619 as u32);
+    i += 1;
+  }
+  let t = 0;
+  while (t < tagLen) {
+    h = (h ^ (bt[t] as u32)) * (16777619 as u32);
+    t += 1;
+  }
+  let j = 0;
+  while (j < l2) {
+    h = (h ^ (b2[j] as u32)) * (16777619 as u32);
+    j += 1;
+  }
+  return h; }
+}
+
+function elabIdxGrowNodes(): void {
+  let oldCap = gElabIdxNodeCap;
+  let newCap = oldCap * 2;
+  let newNodes = alloc((newCap * 8) as usize);
+  let newNext = alloc((newCap * 4) as usize);
+  copyBytes(newNodes, gElabIdxNodes, (oldCap * 8) as usize);
+  copyBytes(newNext, gElabIdxNext, (oldCap * 4) as usize);
+  gElabIdxNodes = newNodes;
+  gElabIdxNext = newNext;
+  gElabIdxNodeCap = newCap;
+}
+
+function elabIdxGrowGenEnums(): void {
+  let oldCap = gElabGenEnumCap;
+  let newCap = oldCap * 2;
+  let newArr = alloc((newCap * 8) as usize);
+  copyBytes(newArr, gElabGenEnums, (oldCap * 8) as usize);
+  gElabGenEnums = newArr;
+  gElabGenEnumCap = newCap;
+}
+
+function elabIdxRehash(newBucketCap: i32): void {
+  let newSlots = alloc((newBucketCap * 4) as usize);
+  let newTails = alloc((newBucketCap * 4) as usize);
+  let newMask = newBucketCap - 1;
+  unsafe { let slots = newSlots as i32*;
+  let tails = newTails as i32*;
+  let z = 0;
+  while (z < newBucketCap) {
+    slots[z] = -1;
+    tails[z] = -1;
+    z += 1;
+  }
+  let nodes = gElabIdxNodes as usize*;
+  let nexts = gElabIdxNext as i32*;
+  let i = 0;
+  while (i < gElabIdxNodeCount) {
+    let d = nodes[i] as AstNode;
+    nexts[i] = -1;
+    let bucket = (fnv1a32Elab(d.namePtr, d.nameLen) as i32) & newMask;
+    let tIdx = tails[bucket];
+    if (tIdx < 0) {
+      slots[bucket] = i;
+      tails[bucket] = i;
+    } else {
+      nexts[tIdx] = i;
+      tails[bucket] = i;
+    }
+    i += 1;
+  } }
+  gElabIdxSlots = newSlots;
+  gElabIdxTails = newTails;
+  gElabIdxBucketCap = newBucketCap;
+  gElabIdxBucketMask = newMask;
+}
+
+function elabIdxAdd(d: AstNode): void {
+  if (d.kind == NodeKind.Enum && d.left != null) {
+    if (gElabGenEnumCount >= gElabGenEnumCap) {
+      elabIdxGrowGenEnums();
+    }
+    let gi = gElabGenEnumCount;
+    gElabGenEnumCount += 1;
+    unsafe { (gElabGenEnums as usize*)[gi] = d as usize; }
+  }
+  if (d.nameLen <= 0 || d.namePtr == 0) return;
+  if (gElabIdxNodeCount * 4 >= gElabIdxBucketCap * 3) {
+    elabIdxRehash(gElabIdxBucketCap * 2);
+  }
+  if (gElabIdxNodeCount >= gElabIdxNodeCap) {
+    elabIdxGrowNodes();
+  }
+  let idx = gElabIdxNodeCount;
+  gElabIdxNodeCount += 1;
+  unsafe { let nodes = gElabIdxNodes as usize*;
+  let nexts = gElabIdxNext as i32*;
+  let slots = gElabIdxSlots as i32*;
+  let tails = gElabIdxTails as i32*;
+  nodes[idx] = d as usize;
+  nexts[idx] = -1;
+  let bucket = (fnv1a32Elab(d.namePtr, d.nameLen) as i32) & gElabIdxBucketMask;
+  let tIdx = tails[bucket];
+  if (tIdx < 0) {
+    slots[bucket] = idx;
+    tails[bucket] = idx;
+  } else {
+    nexts[tIdx] = idx;
+    tails[bucket] = idx;
+  } }
+}
+
+function syncElabDeclIndex(prog: AstNode): bool {
+  if (!gElabIdxActive || gElabIdxProg != prog) return false;
+  let last = gElabIdxLastTail;
+  let cur = last.next if last != null else prog.firstChild;
+  while (cur != null) {
+    let d = cur;
+    elabIdxAdd(d);
+    gElabIdxLastTail = d;
+    cur = d.next;
+  }
+  return true;
+}
+
+export function rebuildElabDeclIndex(prog: AstNode): void {
+  gElabIdxProg = prog;
+  gElabIdxBucketCap = ELAB_IDX_INIT_BUCKETS;
+  gElabIdxBucketMask = ELAB_IDX_INIT_BUCKETS - 1;
+  gElabIdxNodeCap = ELAB_IDX_INIT_NODES;
+  gElabIdxNodeCount = 0;
+  gElabIdxLastTail = null;
+  gElabGenEnumCap = ELAB_IDX_INIT_GEN_ENUMS;
+  gElabGenEnumCount = 0;
+  gElabIdxSlots = alloc((ELAB_IDX_INIT_BUCKETS * 4) as usize);
+  gElabIdxTails = alloc((ELAB_IDX_INIT_BUCKETS * 4) as usize);
+  gElabIdxNodes = alloc((ELAB_IDX_INIT_NODES * 8) as usize);
+  gElabIdxNext = alloc((ELAB_IDX_INIT_NODES * 4) as usize);
+  gElabGenEnums = alloc((ELAB_IDX_INIT_GEN_ENUMS * 8) as usize);
+  unsafe { let slots = gElabIdxSlots as i32*;
+  let tails = gElabIdxTails as i32*;
+  let z = 0;
+  while (z < ELAB_IDX_INIT_BUCKETS) {
+    slots[z] = -1;
+    tails[z] = -1;
+    z += 1;
+  } }
+  gElabIdxActive = true;
+  let cur = prog.firstChild;
+  while (cur != null) {
+    let d = cur;
+    elabIdxAdd(d);
+    gElabIdxLastTail = d;
+    cur = d.next;
+  }
+}
+
+export function beginElabDeclIndex(prog: AstNode): void {
+  rebuildElabDeclIndex(prog);
+}
+
+export function endElabDeclIndex(): void {
+  gElabIdxActive = false;
+  gElabIdxProg = null;
+  gElabIdxLastTail = null;
+}
+
+export function findDeclByKindAndName(prog: AstNode, kind: i32, name: String): AstNode? {
+  let nLen = name.len as i32;
+  let nPtr = name.data as usize;
+  if (nLen > 0 && nPtr != 0 && syncElabDeclIndex(prog)) {
+    let bucket = (fnv1a32Elab(nPtr, nLen) as i32) & gElabIdxBucketMask;
+    unsafe { let slots = gElabIdxSlots as i32*;
+    let nodes = gElabIdxNodes as usize*;
+    let nexts = gElabIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let d = nodes[idx] as AstNode;
+      if (d.kind == kind && d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) {
+        return d;
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
+  let cur = prog.firstChild;
+  while (cur != null) {
+    if (cur.kind == kind && cur.hasName(name)) return cur;
+    cur = cur.next;
+  }
+  return null;
+}
+
+export function findCallableTraitDeclByName(prog: AstNode, name: String): AstNode? {
+  let nLen = name.len as i32;
+  let nPtr = name.data as usize;
+  if (nLen > 0 && nPtr != 0 && syncElabDeclIndex(prog)) {
+    let bucket = (fnv1a32Elab(nPtr, nLen) as i32) & gElabIdxBucketMask;
+    unsafe { let slots = gElabIdxSlots as i32*;
+    let nodes = gElabIdxNodes as usize*;
+    let nexts = gElabIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let d = nodes[idx] as AstNode;
+      if (d.kind == NodeKind.Trait && (d.op & DECL_FLAG_CALLABLE) != 0 && d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) {
+        return d;
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
+  let cur = prog.firstChild;
+  while (cur != null) {
+    if (cur.kind == NodeKind.Trait && (cur.op & DECL_FLAG_CALLABLE) != 0 && cur.hasName(name)) {
+      return cur;
+    }
+    cur = cur.next;
+  }
+  return null;
+}
+
+export function hasImplForTraitAndType(prog: AstNode, traitName: String, typeName: String): bool {
+  let tLen = traitName.len as i32;
+  let tPtr = traitName.data as usize;
+  if (tLen > 0 && tPtr != 0 && syncElabDeclIndex(prog)) {
+    let bucket = (fnv1a32Elab(tPtr, tLen) as i32) & gElabIdxBucketMask;
+    unsafe { let slots = gElabIdxSlots as i32*;
+    let nodes = gElabIdxNodes as usize*;
+    let nexts = gElabIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let im = nodes[idx] as AstNode;
+      if (im.kind == NodeKind.Impl && im.nameLen == tLen && bytesSliceEqual(im.namePtr, tLen, tPtr, tLen)) {
+        let tyNode = im.typeNode;
+        if (tyNode != null && tyNode.kind == NodeKind.TypeNamed && tyNode.hasName(typeName)) {
+          return true;
+        }
+      }
+      idx = nexts[idx];
+    } }
+    return false;
+  }
+  let im = prog.firstChild;
+  while (im != null) {
+    if (im.kind == NodeKind.Impl && im.nameLen > 0 && im.hasName(traitName)) {
+      let tyNode = im.typeNode;
+      if (tyNode != null && tyNode.kind == NodeKind.TypeNamed && tyNode.hasName(typeName)) {
+        return true;
+      }
+    }
+    im = im.next;
+  }
+  return false;
+}
+
+export function findTraitAccessorFnInProg(prog: AstNode, typeName: String, isSetter: bool, propName: String): AstNode? {
+  let flag = DECL_FLAG_SETTER if isSetter else DECL_FLAG_GETTER;
+  let pLen = propName.len as i32;
+  let accTag = "_set_" as usize if isSetter else "_get_" as usize;
+  let tLen = typeName.len as i32;
+  let tPtr = typeName.data as usize;
+  if (tLen > 0 && tPtr != 0 && syncElabDeclIndex(prog)) {
+    let bucket = (fnv1a32Elab(tPtr, tLen) as i32) & gElabIdxBucketMask;
+    unsafe { let slots = gElabIdxSlots as i32*;
+    let nodes = gElabIdxNodes as usize*;
+    let nexts = gElabIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let tCur = nodes[idx] as AstNode;
+      if (tCur.kind == NodeKind.Trait && tCur.nameLen == tLen && bytesSliceEqual(tCur.namePtr, tLen, tPtr, tLen)) {
+        let mCur = tCur.firstChild;
+        while (mCur != null) {
+          if (mCur.kind == NodeKind.Fn && (mCur.op & flag) != 0) {
+            if (
+              mCur.hasName(propName) ||
+              (mCur.nameLen == 5 + pLen &&
+                bytesSliceEqual(mCur.namePtr, 5, accTag, 5) &&
+                bytesSliceEqual(mCur.namePtr + 5, pLen, propName.data as usize, pLen))
+            ) {
+              return mCur;
+            }
+          }
+          mCur = mCur.next;
+        }
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
+  let tCur = prog.firstChild;
+  while (tCur != null) {
+    if (tCur.kind == NodeKind.Trait && tCur.hasName(typeName)) {
+      let mCur = tCur.firstChild;
+      while (mCur != null) {
+        if (mCur.kind == NodeKind.Fn && (mCur.op & flag) != 0) {
+          if (
+            mCur.hasName(propName) ||
+            (mCur.nameLen == 5 + pLen &&
+              bytesSliceEqual(mCur.namePtr, 5, accTag, 5) &&
+              bytesSliceEqual(mCur.namePtr + 5, pLen, propName.data as usize, pLen))
+          ) {
+            return mCur;
+          }
+        }
+        mCur = mCur.next;
+      }
+    }
+    tCur = tCur.next;
+  }
+  return null;
+}
+
 export function findTypeDeclByName(prog: AstNode?, name: String): AstNode? {
   if (prog == null) return null;
+  let nLen = name.len as i32;
+  let nPtr = name.data as usize;
+  if (nLen > 0 && nPtr != 0 && syncElabDeclIndex(prog)) {
+    let bucket = (fnv1a32Elab(nPtr, nLen) as i32) & gElabIdxBucketMask;
+    unsafe { let slots = gElabIdxSlots as i32*;
+    let nodes = gElabIdxNodes as usize*;
+    let nexts = gElabIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let cur = nodes[idx] as AstNode;
+      if (
+        (cur.kind == NodeKind.Metaclass || cur.kind == NodeKind.Entity || cur.kind == NodeKind.Struct || cur.kind == NodeKind.Class) &&
+        cur.nameLen == nLen &&
+        bytesSliceEqual(cur.namePtr, nLen, nPtr, nLen)
+      ) {
+        return cur;
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     if (
@@ -132,6 +516,27 @@ export function findTypeDeclByName(prog: AstNode?, name: String): AstNode? {
 }
 
 function findDeclByName(prog: AstNode, name: String): AstNode? {
+  let nLen = name.len as i32;
+  let nPtr = name.data as usize;
+  if (nLen > 0 && nPtr != 0 && syncElabDeclIndex(prog)) {
+    let bucket = (fnv1a32Elab(nPtr, nLen) as i32) & gElabIdxBucketMask;
+    unsafe { let slots = gElabIdxSlots as i32*;
+    let nodes = gElabIdxNodes as usize*;
+    let nexts = gElabIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let cur = nodes[idx] as AstNode;
+      if (
+        (cur.kind == NodeKind.Metaclass || cur.kind == NodeKind.Entity || cur.kind == NodeKind.Struct) &&
+        cur.nameLen == nLen &&
+        bytesSliceEqual(cur.namePtr, nLen, nPtr, nLen)
+      ) {
+        return cur;
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     if (
@@ -442,18 +847,34 @@ function wrapAutoAllocConstructor(fnNode: AstNode, decl: AstNode, tyNode: AstNod
 }
 
 export function hasFnByName(prog: AstNode, name: String): bool {
-  let cur = prog.firstChild;
-  while (cur != null) {
-    if (cur.kind == NodeKind.Fn && cur.hasName(name)) return true;
-    cur = cur.next;
-  }
-  return false;
+  return findFnByName(prog, name) != null;
 }
 
 export function findMethodFnByName(prog: AstNode, cls: String, m: String): AstNode? {
   let clsLen = cls.len as i32;
   let mLen = m.len as i32;
   let total = clsLen + 1 + mLen;
+  if (clsLen > 0 && mLen > 0 && syncElabDeclIndex(prog)) {
+    let bucket = (fnv1a32ElabJoined(cls.data as usize, clsLen, m.data as usize, mLen) as i32) & gElabIdxBucketMask;
+    unsafe { let slots = gElabIdxSlots as i32*;
+    let nodes = gElabIdxNodes as usize*;
+    let nexts = gElabIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let cur = nodes[idx] as AstNode;
+      if (
+        cur.kind == NodeKind.Fn &&
+        cur.nameLen == total &&
+        (cur.namePtr as u8*)[clsLen] == 95u8 &&
+        bytesSliceEqual(cur.namePtr, clsLen, cls.data as usize, clsLen) &&
+        bytesSliceEqual(cur.namePtr + ((clsLen + 1) as usize), mLen, m.data as usize, mLen)
+      ) {
+        return cur;
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     unsafe { if (
@@ -479,6 +900,27 @@ export function findAccessorFnByName(prog: AstNode, cls: String, isSetter: bool,
   let mLen = m.len as i32;
   let total = clsLen + 6 + mLen;
   let tag = "__set_" as usize if isSetter else "__get_" as usize;
+  if (clsLen > 0 && mLen > 0 && syncElabDeclIndex(prog)) {
+    let bucket = (fnv1a32ElabJoinedTag(cls.data as usize, clsLen, tag, 6, m.data as usize, mLen) as i32) & gElabIdxBucketMask;
+    unsafe { let slots = gElabIdxSlots as i32*;
+    let nodes = gElabIdxNodes as usize*;
+    let nexts = gElabIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let cur = nodes[idx] as AstNode;
+      if (
+        cur.kind == NodeKind.Fn &&
+        cur.nameLen == total &&
+        bytesSliceEqual(cur.namePtr, clsLen, cls.data as usize, clsLen) &&
+        bytesSliceEqual(cur.namePtr + (clsLen as usize), 6, tag, 6) &&
+        bytesSliceEqual(cur.namePtr + ((clsLen + 6) as usize), mLen, m.data as usize, mLen)
+      ) {
+        return cur;
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     if (
@@ -656,6 +1098,32 @@ function addImplementsIfMissing(decl: AstNode, ifaceName: String): void {
 }
 
 function findAnyTypeDecl(prog: AstNode, name: String): AstNode? {
+  let nLen = name.len as i32;
+  let nPtr = name.data as usize;
+  if (nLen > 0 && nPtr != 0 && syncElabDeclIndex(prog)) {
+    let bucket = (fnv1a32Elab(nPtr, nLen) as i32) & gElabIdxBucketMask;
+    unsafe { let slots = gElabIdxSlots as i32*;
+    let nodes = gElabIdxNodes as usize*;
+    let nexts = gElabIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let cur = nodes[idx] as AstNode;
+      if (
+        (cur.kind == NodeKind.Struct ||
+          cur.kind == NodeKind.Class ||
+          cur.kind == NodeKind.Enum ||
+          cur.kind == NodeKind.Newtype ||
+          cur.kind == NodeKind.Metaclass ||
+          cur.kind == NodeKind.Entity) &&
+        cur.nameLen == nLen &&
+        bytesSliceEqual(cur.namePtr, nLen, nPtr, nLen)
+      ) {
+        return cur;
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     if (
@@ -700,17 +1168,7 @@ function declHasMethodOrDerive(
       break;
     }
   }
-  let im = prog.firstChild;
-  while (im != null) {
-    if (im.kind == NodeKind.Impl && im.nameLen > 0 && im.hasName(deriveName)) {
-      let tyNode = im.typeNode;
-      if (tyNode != null && tyNode.kind == NodeKind.TypeNamed && tyNode.hasName(typeName)) {
-        return true;
-      }
-    }
-    im = im.next;
-  }
-  return false;
+  return hasImplForTraitAndType(prog, deriveName, typeName);
 }
 
 function deriveIsStringType(ty: AstNode?): bool {
@@ -2546,6 +3004,23 @@ function joinImplMethodName(tr: String, ty: String, m: String): String {
 }
 
 export function findFnByName(prog: AstNode, name: String): AstNode? {
+  let nLen = name.len as i32;
+  let nPtr = name.data as usize;
+  if (nLen > 0 && nPtr != 0 && syncElabDeclIndex(prog)) {
+    let bucket = (fnv1a32Elab(nPtr, nLen) as i32) & gElabIdxBucketMask;
+    unsafe { let slots = gElabIdxSlots as i32*;
+    let nodes = gElabIdxNodes as usize*;
+    let nexts = gElabIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let cur = nodes[idx] as AstNode;
+      if (cur.kind == NodeKind.Fn && cur.nameLen == nLen && bytesSliceEqual(cur.namePtr, nLen, nPtr, nLen)) {
+        return cur;
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     if (cur.kind == NodeKind.Fn && cur.hasName(name)) return cur;
@@ -2556,6 +3031,23 @@ export function findFnByName(prog: AstNode, name: String): AstNode? {
 
 export function countFnsByName(prog: AstNode, name: String): i32 {
   let count = 0;
+  let nLen = name.len as i32;
+  let nPtr = name.data as usize;
+  if (nLen > 0 && nPtr != 0 && syncElabDeclIndex(prog)) {
+    let bucket = (fnv1a32Elab(nPtr, nLen) as i32) & gElabIdxBucketMask;
+    unsafe { let slots = gElabIdxSlots as i32*;
+    let nodes = gElabIdxNodes as usize*;
+    let nexts = gElabIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let cur = nodes[idx] as AstNode;
+      if (cur.kind == NodeKind.Fn && cur.nameLen == nLen && bytesSliceEqual(cur.namePtr, nLen, nPtr, nLen)) {
+        count += 1;
+      }
+      idx = nexts[idx];
+    } }
+    return count;
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     if (cur.kind == NodeKind.Fn && cur.hasName(name)) count += 1;
@@ -2572,6 +3064,30 @@ export class FnNodeList {
 export function findAllFnsByName(prog: AstNode, name: String): FnNodeList? {
   let head: FnNodeList? = null;
   let tail: FnNodeList? = null;
+  let nLen = name.len as i32;
+  let nPtr = name.data as usize;
+  if (nLen > 0 && nPtr != 0 && syncElabDeclIndex(prog)) {
+    let bucket = (fnv1a32Elab(nPtr, nLen) as i32) & gElabIdxBucketMask;
+    unsafe { let slots = gElabIdxSlots as i32*;
+    let nodes = gElabIdxNodes as usize*;
+    let nexts = gElabIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let cur = nodes[idx] as AstNode;
+      if (cur.kind == NodeKind.Fn && cur.nameLen == nLen && bytesSliceEqual(cur.namePtr, nLen, nPtr, nLen)) {
+        let item = FnNodeList { fn: cur, next: null };
+        if (tail == null) {
+          head = item;
+          tail = item;
+        } else {
+          tail.next = item;
+          tail = item;
+        }
+      }
+      idx = nexts[idx];
+    } }
+    return head;
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     if (cur.kind == NodeKind.Fn && cur.hasName(name)) {
@@ -2681,6 +3197,23 @@ export function lowerImplDecl(prog: AstNode, im: AstNode): void {
 }
 
 function findTraitDecl(prog: AstNode, name: String): AstNode? {
+  let nLen = name.len as i32;
+  let nPtr = name.data as usize;
+  if (nLen > 0 && nPtr != 0 && syncElabDeclIndex(prog)) {
+    let bucket = (fnv1a32Elab(nPtr, nLen) as i32) & gElabIdxBucketMask;
+    unsafe { let slots = gElabIdxSlots as i32*;
+    let nodes = gElabIdxNodes as usize*;
+    let nexts = gElabIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let cur = nodes[idx] as AstNode;
+      if (cur.kind == NodeKind.Trait && cur.left == null && cur.nameLen == nLen && bytesSliceEqual(cur.namePtr, nLen, nPtr, nLen)) {
+        return cur;
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     if (cur.kind == NodeKind.Trait && cur.left == null && cur.hasName(name)) {
@@ -2816,7 +3349,24 @@ export extend Elaborator {
   }
 
   isGenericEnumName(name: String): bool {
-    if (name.len == 0) return false;
+    let nLen = name.len as i32;
+    let nPtr = name.data as usize;
+    if (nLen == 0) return false;
+    if (nPtr != 0 && syncElabDeclIndex(this.prog)) {
+      let bucket = (fnv1a32Elab(nPtr, nLen) as i32) & gElabIdxBucketMask;
+      unsafe { let slots = gElabIdxSlots as i32*;
+      let nodes = gElabIdxNodes as usize*;
+      let nexts = gElabIdxNext as i32*;
+      let idx = slots[bucket];
+      while (idx >= 0) {
+        let cur = nodes[idx] as AstNode;
+        if (cur.kind == NodeKind.Enum && cur.left != null && cur.nameLen == nLen && bytesSliceEqual(cur.namePtr, nLen, nPtr, nLen)) {
+          return true;
+        }
+        idx = nexts[idx];
+      } }
+      return false;
+    }
     let cur = this.prog.firstChild;
     while (cur != null) {
       if (cur.kind == NodeKind.Enum && cur.left != null && cur.hasName(name)) return true;
@@ -2827,6 +3377,41 @@ export extend Elaborator {
 
   isGenericEnumVariantName(varName: String, qualEnumName: String): bool {
     if (varName.len == 0) return false;
+    if (syncElabDeclIndex(this.prog)) {
+      let qLen = qualEnumName.len as i32;
+      let qPtr = qualEnumName.data as usize;
+      if (qLen > 0 && qPtr != 0) {
+        let bucket = (fnv1a32Elab(qPtr, qLen) as i32) & gElabIdxBucketMask;
+        unsafe { let slots = gElabIdxSlots as i32*;
+        let nodes = gElabIdxNodes as usize*;
+        let nexts = gElabIdxNext as i32*;
+        let idx = slots[bucket];
+        while (idx >= 0) {
+          let cur = nodes[idx] as AstNode;
+          if (cur.kind == NodeKind.Enum && cur.left != null && cur.nameLen == qLen && bytesSliceEqual(cur.namePtr, qLen, qPtr, qLen)) {
+            let v = cur.firstChild;
+            while (v != null) {
+              if (v.hasName(varName)) return true;
+              v = v.next;
+            }
+          }
+          idx = nexts[idx];
+        } }
+        return false;
+      }
+      unsafe { let enums = gElabGenEnums as usize*;
+      let i = 0;
+      while (i < gElabGenEnumCount) {
+        let cur = enums[i] as AstNode;
+        let v = cur.firstChild;
+        while (v != null) {
+          if (v.hasName(varName)) return true;
+          v = v.next;
+        }
+        i += 1;
+      } }
+      return false;
+    }
     let cur = this.prog.firstChild;
     while (cur != null) {
       if (cur.kind == NodeKind.Enum && cur.left != null) {

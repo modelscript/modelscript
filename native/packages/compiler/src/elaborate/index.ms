@@ -10,7 +10,6 @@ import {
   CONTRACT_IMPLEMENTS,
   CONTRACT_INVARIANT,
   CONTRACT_REQUIRE,
-  DECL_FLAG_CALLABLE,
   LET_FLAG_USING,
   NodeKind,
   appendChild,
@@ -30,8 +29,12 @@ import { cloneAstTree } from "../ir/clone";
 import { TK_AMP, TK_ANDAND, TK_BANG, TK_EQ, TK_EQEQ, TK_GTE, TK_LT, TK_LTE, TK_MINUS, TK_NEQ, TK_OROR, TK_PLUSEQ } from "../parse/tokens";
 import {
   EnumVariantInfo,
+  beginElabDeclIndex,
   elaborateEntity,
+  endElabDeclIndex,
   evalComptimeExpr,
+  findCallableTraitDeclByName,
+  findDeclByKindAndName,
   findFnByName,
   findMethodFnByName,
   findTypeDeclByName,
@@ -41,6 +44,7 @@ import {
   lowerImplDecl,
   lowerMmioDecl,
   makeTempName,
+  rebuildElabDeclIndex,
   setElabEnumVars,
   synthesizeDefaultInterfaceMethods,
 } from "./decls";
@@ -229,12 +233,9 @@ export function ensureTupleStruct(prog: AstNode, elemTypesHead: AstNode?, line: 
   let tupName = String.fromBytes(buf as u8*, pos as isize);
 
   // Deduplicate existing struct
-  let dc = prog.firstChild;
-  while (dc != null) {
-    if (dc.kind == NodeKind.Struct && dc.hasName(tupName)) {
-      return dc.nameView();
-    }
-    dc = dc.next;
+  let existingSt = findDeclByKindAndName(prog, NodeKind.Struct, tupName);
+  if (existingSt != null) {
+    return existingSt.nameView();
   }
 
   let st = newNode(NodeKind.Struct, line, col);
@@ -326,14 +327,7 @@ class ContractListBox {
 }
 
 function findCallableTraitByName(prog: AstNode, name: String): AstNode? {
-  let cur = prog.firstChild;
-  while (cur != null) {
-    if (cur.kind == NodeKind.Trait && (cur.op & DECL_FLAG_CALLABLE) != 0 && cur.hasName(name)) {
-      return cur;
-    }
-    cur = cur.next;
-  }
-  return null;
+  return findCallableTraitDeclByName(prog, name);
 }
 
 function substTypeArgsInNode(ty: AstNode?, tParams: AstNode?, tArgs: AstNode?): AstNode? {
@@ -2968,6 +2962,7 @@ export extend Elaborator {
   run(): void {
     let prog = this.prog;
     elaborateTestBlocks(prog);
+    beginElabDeclIndex(prog);
     let cur = prog.firstChild;
     while (cur != null) {
       this.lowerTupleTypesInDecl(cur);
@@ -3028,6 +3023,7 @@ export extend Elaborator {
     // before contract inheritance and Lean 4 capture so all downstream passes see uniquely named callees.
     canonicalizeUnionTypesInProgram(prog);
     resolveOverloadsPhase1(prog);
+    rebuildElabDeclIndex(prog);
 
     // Validate object vs. callable interface kind, inherit interface contracts & invariants,
     // enforce Liskov precondition rules, and attach class/struct invariants to constructors & public methods.
@@ -3080,6 +3076,7 @@ export extend Elaborator {
       cur = cur.next;
     }
     injectDefaultArenaInit(prog, isFreestandingTarget());
+    endElabDeclIndex();
   }
 }
 
