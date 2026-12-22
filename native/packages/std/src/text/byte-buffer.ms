@@ -91,6 +91,11 @@ export class ByteBuffer {
     this.writeBytes(view.data, view.len);
   }
 
+  // Appends the bytes of a `String` without requiring a raw pointer or NUL scan.
+  write(s: String): void {
+    this.writeView(s);
+  }
+
   writeDecimalU64(v: u64): void {
     let ten = 10 as u64;
     let divisor = 1 as u64;

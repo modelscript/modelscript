@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Portable standard I/O namespace barrel (`@modelscript/std/io`).
 export { print, printError, printView, printErrorView, printLine } from "../sys/bootstrap/io";
+export { println, eprint, eprintln } from "./print";
 export {
   InputStream,
   OutputStream,

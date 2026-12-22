@@ -11,6 +11,56 @@ export const DIAG_FORMAT_TEXT: i32 = 0;
 export const DIAG_FORMAT_JSON: i32 = 1;
 export const DIAG_FORMAT_SARIF: i32 = 2;
 
+class DiagRelated {
+  file: String;
+  line: i32;
+  col: i32;
+  endLine: i32;
+  endCol: i32;
+  msg: String;
+  next: DiagRelated?;
+
+  constructor(file: String, line: i32, col: i32, endLine: i32, endCol: i32, msg: String) {
+    this.file = file;
+    this.line = line;
+    this.col = col;
+    this.endLine = endLine;
+    this.endCol = endCol;
+    this.msg = msg;
+    this.next = null;
+  }
+}
+
+class DiagFix {
+  file: String;
+  line: i32;
+  col: i32;
+  endLine: i32;
+  endCol: i32;
+  replacement: String;
+  title: String;
+  next: DiagFix?;
+
+  constructor(
+    file: String,
+    line: i32,
+    col: i32,
+    endLine: i32,
+    endCol: i32,
+    replacement: String,
+    title: String
+  ) {
+    this.file = file;
+    this.line = line;
+    this.col = col;
+    this.endLine = endLine;
+    this.endCol = endCol;
+    this.replacement = replacement;
+    this.title = title;
+    this.next = null;
+  }
+}
+
 class DiagRecord {
   file: String;
   line: i32;
@@ -19,6 +69,12 @@ class DiagRecord {
   endCol: i32;
   severity: String;
   msg: String;
+  code: String;
+  help: String;
+  relatedHead: DiagRelated?;
+  relatedTail: DiagRelated?;
+  fixesHead: DiagFix?;
+  fixesTail: DiagFix?;
   next: DiagRecord?;
 
   constructor(file: String, line: i32, col: i32, endLine: i32, endCol: i32, severity: String, msg: String) {
@@ -29,6 +85,12 @@ class DiagRecord {
     this.endCol = endCol;
     this.severity = severity;
     this.msg = msg;
+    this.code = String.new(0, 0);
+    this.help = String.new(0, 0);
+    this.relatedHead = null;
+    this.relatedTail = null;
+    this.fixesHead = null;
+    this.fixesTail = null;
     this.next = null;
   }
 }
@@ -73,6 +135,24 @@ function normalizeSeverityName(sev: String): String {
   if (sev.startsWith("warning")) return "warning";
   if (sev.startsWith("note")) return "note";
   return "error";
+}
+
+function writeSeverityWithCode(b: ByteBuffer, sev: String, code: String): void {
+  if (code.isValid() && code.len > 0) {
+    let sLen = sev.len as i32;
+    unsafe {
+      if (sLen >= 2 && sev.data[sLen - 2] == (':' as u8) && sev.data[sLen - 1] == (' ' as u8)) {
+        b.writeBytes(sev.data, (sLen - 2) as isize);
+      } else {
+        b.writeView(sev);
+      }
+    }
+    b.writeByte('[' as u8);
+    b.writeView(code);
+    b.writeString("]: " as u8*);
+  } else {
+    b.writeView(sev);
+  }
 }
 
 class DiagnosticRegistry {
@@ -174,9 +254,8 @@ class DiagnosticRegistry {
     return null;
   }
 
-  public flushStructured(): void {
+  public formatStructuredInto(b: ByteBuffer): void {
     if (this.format == DIAG_FORMAT_TEXT) return;
-    let b = new ByteBuffer(512);
     let r = this.recordsHead;
     let first = true;
     if (this.format == DIAG_FORMAT_JSON) {
@@ -198,7 +277,55 @@ class DiagnosticRegistry {
         bufJsonEscapedStr(b, r.severity);
         b.writeString(",\"message\":" as u8*);
         bufJsonEscapedStr(b, r.msg);
-        b.writeByte('}' as u8);
+        b.writeString(",\"code\":" as u8*);
+        bufJsonEscapedStr(b, r.code);
+        b.writeString(",\"help\":" as u8*);
+        bufJsonEscapedStr(b, r.help);
+        b.writeString(",\"related\":[" as u8*);
+        let rel = r.relatedHead;
+        let firstRel = true;
+        while (rel != null) {
+          if (!firstRel) b.writeByte(',' as u8);
+          firstRel = false;
+          b.writeString("{\"file\":" as u8*);
+          bufJsonEscapedStr(b, rel.file);
+          b.writeString(",\"line\":" as u8*);
+          b.writeDecimalI32(rel.line);
+          b.writeString(",\"col\":" as u8*);
+          b.writeDecimalI32(rel.col);
+          b.writeString(",\"endLine\":" as u8*);
+          b.writeDecimalI32(rel.endLine);
+          b.writeString(",\"endCol\":" as u8*);
+          b.writeDecimalI32(rel.endCol);
+          b.writeString(",\"message\":" as u8*);
+          bufJsonEscapedStr(b, rel.msg);
+          b.writeByte('}' as u8);
+          rel = rel.next;
+        }
+        b.writeString("],\"fixes\":[" as u8*);
+        let fx = r.fixesHead;
+        let firstFix = true;
+        while (fx != null) {
+          if (!firstFix) b.writeByte(',' as u8);
+          firstFix = false;
+          b.writeString("{\"file\":" as u8*);
+          bufJsonEscapedStr(b, fx.file);
+          b.writeString(",\"line\":" as u8*);
+          b.writeDecimalI32(fx.line);
+          b.writeString(",\"col\":" as u8*);
+          b.writeDecimalI32(fx.col);
+          b.writeString(",\"endLine\":" as u8*);
+          b.writeDecimalI32(fx.endLine);
+          b.writeString(",\"endCol\":" as u8*);
+          b.writeDecimalI32(fx.endCol);
+          b.writeString(",\"replacement\":" as u8*);
+          bufJsonEscapedStr(b, fx.replacement);
+          b.writeString(",\"title\":" as u8*);
+          bufJsonEscapedStr(b, fx.title);
+          b.writeByte('}' as u8);
+          fx = fx.next;
+        }
+        b.writeString("]}" as u8*);
         r = r.next;
       }
       b.writeString("]\n" as u8*);
@@ -209,6 +336,10 @@ class DiagnosticRegistry {
         first = false;
         b.writeString("{\"level\":" as u8*);
         bufJsonEscapedStr(b, r.severity);
+        if (r.code.isValid() && r.code.len > 0) {
+          b.writeString(",\"ruleId\":" as u8*);
+          bufJsonEscapedStr(b, r.code);
+        }
         b.writeString(",\"message\":{\"text\":" as u8*);
         bufJsonEscapedStr(b, r.msg);
         b.writeString("},\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":" as u8*);
@@ -228,19 +359,111 @@ class DiagnosticRegistry {
       }
       b.writeString("]}]}\n" as u8*);
     }
+  }
+
+  public flushStructured(): void {
+    if (this.format == DIAG_FORMAT_TEXT) return;
+    let b = new ByteBuffer(512);
+    this.formatStructuredInto(b);
     print(b.data as usize, b.len as usize);
     this.recordsHead = null;
     this.recordsTail = null;
   }
 
-  private emitDiagSpan(
+  public attachCode(code: String): void {
+    if (!code.isValid() || code.len <= 0) return;
+    let tail = this.recordsTail;
+    if (tail != null) {
+      tail.code = cloneViewIntoArena(code);
+    }
+  }
+
+  public attachHelp(help: String): void {
+    if (!help.isValid() || help.len <= 0) return;
+    if (this.format != DIAG_FORMAT_TEXT) {
+      let tail = this.recordsTail;
+      if (tail != null) {
+        tail.help = cloneViewIntoArena(help);
+      }
+      return;
+    }
+    let out = `  help: ${help}\n`;
+    printError(out.data as usize, out.len);
+  }
+
+  public attachRelated(
+    file: String,
+    line: i32,
+    col: i32,
+    endLine: i32,
+    endCol: i32,
+    msg: String
+  ): void {
+    let safeMsg: String = msg if (msg.isValid() && msg.len > 0) else "";
+    if (this.format != DIAG_FORMAT_TEXT) {
+      let tail = this.recordsTail;
+      if (tail == null) return;
+      let rel = new DiagRelated(cloneViewIntoArena(file), line, col, endLine, endCol, cloneViewIntoArena(safeMsg));
+      let rTail = tail.relatedTail;
+      if (rTail == null) {
+        tail.relatedHead = rel;
+      } else {
+        rTail.next = rel;
+      }
+      tail.relatedTail = rel;
+      return;
+    }
+    this.emitDiagSpan(file, line, col, endLine, endCol, "note: " as u8*, safeMsg);
+  }
+
+  public attachFix(
+    file: String,
+    line: i32,
+    col: i32,
+    endLine: i32,
+    endCol: i32,
+    replacement: String,
+    title: String
+  ): void {
+    let safeRepl: String = replacement if (replacement.isValid() && replacement.len > 0) else "";
+    let safeTitle: String = title if (title.isValid() && title.len > 0) else "";
+    if (this.format != DIAG_FORMAT_TEXT) {
+      let tail = this.recordsTail;
+      if (tail == null) return;
+      let fx = new DiagFix(
+        cloneViewIntoArena(file),
+        line,
+        col,
+        endLine,
+        endCol,
+        cloneViewIntoArena(safeRepl),
+        cloneViewIntoArena(safeTitle)
+      );
+      let fTail = tail.fixesTail;
+      if (fTail == null) {
+        tail.fixesHead = fx;
+      } else {
+        fTail.next = fx;
+      }
+      tail.fixesTail = fx;
+      return;
+    }
+    if (safeTitle.len > 0) {
+      let out = `  fix: ${safeTitle}\n`;
+      printError(out.data as usize, out.len);
+    }
+  }
+
+  private emitDiagSpanWithCode(
     file: String,
     line: i32,
     col: i32,
     endLine: i32,
     endCol: i32,
     severity: u8*,
-    msg: String
+    msg: String,
+    code: String,
+    help: String
   ): void {
     let sev = String.fromCString(severity as usize);
     let safeMsg: String = msg if (msg.isValid() && msg.len > 0) else "";
@@ -254,6 +477,8 @@ class DiagnosticRegistry {
         normalizeSeverityName(sev),
         cloneViewIntoArena(safeMsg)
       );
+      if (code.isValid() && code.len > 0) rec.code = cloneViewIntoArena(code);
+      if (help.isValid() && help.len > 0) rec.help = cloneViewIntoArena(help);
       let tail = this.recordsTail;
       if (tail == null) {
         this.recordsHead = rec;
@@ -263,18 +488,40 @@ class DiagnosticRegistry {
       this.recordsTail = rec;
       return;
     }
-    let prefix: String = "";
-    if (file.isValid() && file.len > 0) prefix = `${file}:`;
-    let loc: String = "";
-    if (line > 0) {
-      if (endLine > 0 && endCol > 0) {
-        loc = `${line}:${col}-${endLine}:${endCol}: `;
-      } else {
-        loc = `${line}:${col}: `;
-      }
+    let b = new ByteBuffer(128);
+    if (file.isValid() && file.len > 0) {
+      b.writeView(file);
+      b.writeByte(':' as u8);
     }
-    let out = `${prefix}${loc}${sev}${safeMsg}\n`;
+    if (line > 0) {
+      b.writeDecimalI32(line);
+      b.writeByte(':' as u8);
+      b.writeDecimalI32(col);
+      if (endLine > 0 && endCol > 0) {
+        b.writeByte('-' as u8);
+        b.writeDecimalI32(endLine);
+        b.writeByte(':' as u8);
+        b.writeDecimalI32(endCol);
+      }
+      b.writeString(": " as u8*);
+    }
+    writeSeverityWithCode(b, sev, code);
+    b.writeView(safeMsg);
+    b.writeByte(10);
+    let out = b.toView();
     printError(out.data as usize, out.len);
+  }
+
+  private emitDiagSpan(
+    file: String,
+    line: i32,
+    col: i32,
+    endLine: i32,
+    endCol: i32,
+    severity: u8*,
+    msg: String
+  ): void {
+    this.emitDiagSpanWithCode(file, line, col, endLine, endCol, severity, msg, String.new(0, 0), String.new(0, 0));
   }
 
   private emitSourceSnippet(fileId: i32, line: i32, col: i32, endLine: i32, endCol: i32): void {
@@ -375,6 +622,37 @@ class DiagnosticRegistry {
     this.errorCount += 1;
     this.emitDiagSpan(this.filePathForId(fileId), line, col, endLine, endCol, severity, msg);
     this.emitSourceSnippet(fileId, line, col, endLine, endCol);
+  }
+
+  public errorAtFileIdSpanWithMeta(
+    fileId: i32,
+    line: i32,
+    col: i32,
+    endLine: i32,
+    endCol: i32,
+    severity: u8*,
+    msg: String,
+    code: String,
+    help: String
+  ): void {
+    let sev = normalizeSeverityName(String.fromCString(severity as usize));
+    let effSev = severity;
+    if (sev.startsWith("warning")) {
+      if (this.warningsAsErrors) {
+        this.errorCount += 1;
+        effSev = "error: " as u8*;
+      } else {
+        this.warningCount += 1;
+      }
+    } else if (!sev.startsWith("note")) {
+      this.errorCount += 1;
+    }
+    this.emitDiagSpanWithCode(this.filePathForId(fileId), line, col, endLine, endCol, effSev, msg, code, help);
+    this.emitSourceSnippet(fileId, line, col, endLine, endCol);
+    if (this.format == DIAG_FORMAT_TEXT && help.isValid() && help.len > 0) {
+      let out = `  help: ${help}\n`;
+      printError(out.data as usize, out.len);
+    }
   }
 
   public warningAt(file: String, line: i32, col: i32, msg: String): void {
@@ -559,6 +837,99 @@ export function diagFlushStructured(): void {
   reg.flushStructured();
 }
 
+export function diagFormatStructuredToBuffer(b: ByteBuffer): void {
+  let reg = diagRegistry();
+  reg.formatStructuredInto(b);
+}
+
+export function diagErrorWithMeta(
+  fileId: i32,
+  line: i32,
+  col: i32,
+  endLine: i32,
+  endCol: i32,
+  severity: u8*,
+  msg: String,
+  code: String,
+  help: String
+): void {
+  let reg = diagRegistry();
+  reg.errorAtFileIdSpanWithMeta(fileId, line, col, endLine, endCol, severity, msg, code, help);
+}
+
+export function diagErrorWithCode(
+  fileId: i32,
+  line: i32,
+  col: i32,
+  endLine: i32,
+  endCol: i32,
+  msg: String,
+  code: String
+): void {
+  let reg = diagRegistry();
+  reg.errorAtFileIdSpanWithMeta(fileId, line, col, endLine, endCol, "error: " as u8*, msg, code, String.new(0, 0));
+}
+
+export function diagAttachCode(code: String): void {
+  let reg = diagRegistry();
+  reg.attachCode(code);
+}
+
+export function diagAttachHelp(help: String): void {
+  let reg = diagRegistry();
+  reg.attachHelp(help);
+}
+
+export function diagAttachRelated(
+  fileId: i32,
+  line: i32,
+  col: i32,
+  endLine: i32,
+  endCol: i32,
+  msg: String
+): void {
+  let reg = diagRegistry();
+  reg.attachRelated(reg.filePathForId(fileId), line, col, endLine, endCol, msg);
+}
+
+export function diagAttachRelatedAt(
+  file: String,
+  line: i32,
+  col: i32,
+  endLine: i32,
+  endCol: i32,
+  msg: String
+): void {
+  let reg = diagRegistry();
+  reg.attachRelated(file, line, col, endLine, endCol, msg);
+}
+
+export function diagAttachFix(
+  fileId: i32,
+  line: i32,
+  col: i32,
+  endLine: i32,
+  endCol: i32,
+  replacement: String,
+  title: String
+): void {
+  let reg = diagRegistry();
+  reg.attachFix(reg.filePathForId(fileId), line, col, endLine, endCol, replacement, title);
+}
+
+export function diagAttachFixAt(
+  file: String,
+  line: i32,
+  col: i32,
+  endLine: i32,
+  endCol: i32,
+  replacement: String,
+  title: String
+): void {
+  let reg = diagRegistry();
+  reg.attachFix(file, line, col, endLine, endCol, replacement, title);
+}
+
 export function diagClearRecords(): void {
   let reg = diagRegistry();
   reg.clearRecords();
@@ -609,6 +980,42 @@ export function diagRecordGetMsg(idx: i32): String {
   let r = diagRegistry().recordAt(idx);
   if (r == null) return String.new(0, 0);
   return r.msg;
+}
+
+export function diagRecordGetCode(idx: i32): String {
+  let r = diagRegistry().recordAt(idx);
+  if (r == null) return String.new(0, 0);
+  return r.code;
+}
+
+export function diagRecordGetHelp(idx: i32): String {
+  let r = diagRegistry().recordAt(idx);
+  if (r == null) return String.new(0, 0);
+  return r.help;
+}
+
+export function diagRecordRelatedCount(idx: i32): i32 {
+  let r = diagRegistry().recordAt(idx);
+  if (r == null) return 0;
+  let n: i32 = 0;
+  let rel = r.relatedHead;
+  while (rel != null) {
+    n += 1;
+    rel = rel.next;
+  }
+  return n;
+}
+
+export function diagRecordFixCount(idx: i32): i32 {
+  let r = diagRegistry().recordAt(idx);
+  if (r == null) return 0;
+  let n: i32 = 0;
+  let fx = r.fixesHead;
+  while (fx != null) {
+    n += 1;
+    fx = fx.next;
+  }
+  return n;
 }
 
 export function diagError(msg: u8*): void {

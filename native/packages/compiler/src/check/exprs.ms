@@ -115,6 +115,13 @@ import {
   isMutatingContainerMethod,
 } from "./borrow";
 import { diagErrorAtFileId, diagFilePathForId, diagNoteAtFileIdSpan, diagWarnAtFileId } from "../diag";
+import {
+  detectConsoleLogHabit,
+  detectMissingStdImport,
+  detectNullableHabit,
+  detectUnsafeHabit,
+  emitHabitHelp,
+} from "./habit-detectors";
 
 let gInUnsafeDepth: i32 = 0;
 let gAddrOfIndexNode: AstNode? = null;
@@ -169,6 +176,14 @@ function hasExternalAnnotation(fnNode: AstNode): bool {
   return false;
 }
 
+function unsafeCallLabel(callNode: AstNode): String {
+  let cal = callNode.left;
+  if (cal != null && (cal.kind == NodeKind.Ident || cal.kind == NodeKind.Member) && cal.nameLen > 0) {
+    return cal.nameView();
+  }
+  return String.new(0, 0);
+}
+
 function checkUnsafeFnCall(node: AstNode, fnInfo: FunctionInfo): void {
   let fnNode = fnInfo.nodePtr;
   if (fnNode == null) return;
@@ -180,6 +195,7 @@ function checkUnsafeFnCall(node: AstNode, fnInfo: FunctionInfo): void {
       node.col,
       String.fromCString("call to 'unsafe' function requires an 'unsafe' block or 'unsafe function'" as usize)
     );
+    emitHabitHelp(detectUnsafeHabit(unsafeCallLabel(node), node.col, node.getEndCol()));
     return;
   }
   if ((fnNode.op & DECL_FLAG_DECLARE) != 0 && hasExternalAnnotation(fnNode)) {
@@ -190,6 +206,7 @@ function checkUnsafeFnCall(node: AstNode, fnInfo: FunctionInfo): void {
         node.col,
         String.fromCString("call to '@external' FFI function requires an 'unsafe' block or 'unsafe function'" as usize)
       );
+      emitHabitHelp(detectUnsafeHabit(unsafeCallLabel(node), node.col, node.getEndCol()));
     }
   }
 }
@@ -225,6 +242,7 @@ function checkUnsafeBuiltinCall(node: AstNode, bid: i32): void {
       node.col,
       String.fromCString("call to low-level memory/MMIO intrinsic requires an 'unsafe' block or 'unsafe function'" as usize)
     );
+    emitHabitHelp(detectUnsafeHabit(node.nameView(), node.col, node.getEndCol()));
   }
 }
 
@@ -1330,7 +1348,12 @@ export extend CheckContext {
       return TY_F64;
     }
     checkErrorCode(node, CheckError.UndefinedIdent, 0, 0);
-    this.hintSimilarIdent(node);
+    let stdHint = detectMissingStdImport(node.nameView(), node.col);
+    if (stdHint != null) {
+      emitHabitHelp(stdHint);
+    } else {
+      this.hintSimilarIdent(node);
+    }
     node.resolvedType = TY_ERROR;
     return TY_ERROR;
   }
@@ -2399,6 +2422,8 @@ export extend CheckContext {
     }
     if (isNullableType(targetTy)) {
       checkErrorCode(node, CheckError.NullableAccess, targetTy, targetTy);
+      let nullExpr = formatNarrowPath(lNode) if (lNode != null && isNarrowablePath(lNode)) else String.new(0, 0);
+      emitHabitHelp(detectNullableHabit(nullExpr, node.nameView(), false, false, node.col, node.getEndCol()));
       node.resolvedType = TY_ERROR;
       return TY_ERROR;
     }
@@ -3330,7 +3355,12 @@ export extend CheckContext {
           return TY_F64;
         }
         checkErrorCode(callee, CheckError.UndefinedFn, 0, 0);
-        this.hintSimilarFn(callee);
+        let stdFnHint = detectMissingStdImport(callee.nameView(), callee.col);
+        if (stdFnHint != null) {
+          emitHabitHelp(stdFnHint);
+        } else {
+          this.hintSimilarFn(callee);
+        }
         node.resolvedType = TY_ERROR;
         return TY_ERROR;
       }
@@ -3438,6 +3468,13 @@ export extend CheckContext {
       // Instance method call: obj.method(...) -> TypeName_method(obj, ...) (structs, classes, and primitives via `extend`)
       let recvTy = this.unwrapNewtype(this.checkExpr(callee.left));
       if (recvTy == TY_ERROR) {
+        let cLeft = callee.left;
+        if (cLeft != null && cLeft.kind == NodeKind.Ident) {
+          let cLogHint = detectConsoleLogHabit(cLeft.nameView(), callee.nameView(), cLeft.col);
+          if (cLogHint != null) {
+            emitHabitHelp(cLogHint);
+          }
+        }
         this.argTypesTop = savedArgTop;
         node.resolvedType = TY_ERROR;
         return TY_ERROR;
@@ -3445,6 +3482,9 @@ export extend CheckContext {
       if (isNullableType(recvTy)) {
         this.argTypesTop = savedArgTop;
         checkErrorCode(node, CheckError.NullableAccess, recvTy, recvTy);
+        let cLeft = callee.left;
+        let nullRecv = formatNarrowPath(cLeft) if (cLeft != null && isNarrowablePath(cLeft)) else String.new(0, 0);
+        emitHabitHelp(detectNullableHabit(nullRecv, callee.nameView(), false, true, node.col, node.getEndCol()));
         node.resolvedType = TY_ERROR;
         return TY_ERROR;
       }
@@ -3762,6 +3802,8 @@ export extend CheckContext {
               node.col,
               String.fromCString("cannot cast nullable type to non-nullable type with 'as'; narrow with a null check or use '??'" as usize)
             );
+            let nullCastExpr = formatNarrowPath(lNode) if (lNode != null && isNarrowablePath(lNode)) else String.new(0, 0);
+            emitHabitHelp(detectNullableHabit(nullCastExpr, String.new(0, 0), true, false, node.col, node.getEndCol()));
           } else if (uSrc == TY_NULL && isStructId(uDst)) {
             checkErrorCode(node, CheckError.TypeMismatch, ty, rawSrcTy);
           } else {
@@ -3801,6 +3843,7 @@ export extend CheckContext {
                   node.col,
                   String.fromCString("raw pointer cast requires an 'unsafe' block or 'unsafe function'" as usize)
                 );
+                emitHabitHelp(detectUnsafeHabit(String.new(0, 0), node.col, node.getEndCol()));
               }
             }
           }

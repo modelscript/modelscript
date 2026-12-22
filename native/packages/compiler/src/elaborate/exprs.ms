@@ -21,6 +21,7 @@ import {
 } from "../ir/ast";
 import { diagErrorAt, diagErrorAtFileId, diagErrorAtFileIdSpan } from "../diag";
 import { getCheckerExitOnError } from "../check/diag";
+import { inferLambdaFromExpectedCallType } from "../check/infer-lambda";
 import { cloneAstTree } from "../ir/clone";
 import {
   TK_AMP,
@@ -2444,7 +2445,7 @@ export extend Elaborator {
     } else if (argNode.kind == NodeKind.Member) {
       this.wrapBoundMethodAsClosure(argNode, hoistBlk);
     } else if (argNode.kind == NodeKind.Lambda) {
-      this.applyExpectedFnParamTypesWithSubst(argNode, effTy, null, null, fnParamHead);
+      inferLambdaFromExpectedCallType(this.prog, argNode, effTy, paramHead, argHead, fnParamHead);
     }
   }
 

@@ -56,6 +56,7 @@ import {
   CST_R_META_DECL,
   CST_R_MMIO_ACCESS,
   CST_R_MMIO_DECL,
+  CST_R_TEST_DECL,
   CST_R_MMIO_FIELD_DECL,
   CST_R_MMIO_REG_DECL,
   CST_R_NEWTYPE_DECL,
@@ -465,6 +466,21 @@ export extend CstLoweringContext {
       case CST_R_FN_DECL:
       case CST_R_MACRO_FN_DECL:
         return this.lowerFnDeclCst(dId);
+      case CST_R_TEST_DECL: {
+        let tn = newNode(NodeKind.SymBlock, 1, 1);
+        this.setNodeSpan(tn, dId);
+        tn.extPtr = "test" as usize;
+        tn.extLen = 4;
+        let nameId = this.childByField(dId, CST_F_NAME);
+        if (nameId >= 0) {
+          let lenOut = (this.lcBuf + 20) as i32*;
+          tn.namePtr = this.unquote(nameId, lenOut);
+          tn.nameLen = lenOut[0];
+        }
+        let bodyId = this.childByField(dId, CST_F_BODY);
+        if (bodyId >= 0) appendChild(tn, this.lowerBlockCst(bodyId));
+        return tn;
+      }
       case CST_R_STRUCT_DECL:
       case CST_R_CLASS_DECL:
         return this.lowerStructDeclCst(dId);

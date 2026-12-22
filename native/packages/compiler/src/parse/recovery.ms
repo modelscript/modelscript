@@ -19,6 +19,7 @@ import {
   CstNode,
 } from "./cst";
 import { glrActivePrecTable, glrIsPreferredSubtree, glrPruneStacksByPrec } from "./disambig";
+import { HabitSuggestion, detectParserHabitAt, habitRecordAtSpan } from "../check/habit-detectors";
 
 export enum GlrAction {
   Err = 0,
@@ -962,6 +963,19 @@ function glrConfirmLookahead(
   return shifts; }
 }
 
+export function recDetectHabitAt(arenaPtr: CstArena, tokStart: i32, tokEnd: i32): HabitSuggestion? {
+  if (arenaPtr.srcPtr == 0 || arenaPtr.srcLen <= 0) return null;
+  let src = String.new(arenaPtr.srcPtr, arenaPtr.srcLen as isize);
+  return detectParserHabitAt(src, tokStart, tokEnd);
+}
+
+function recRecordHabit(arenaPtr: CstArena, tokStart: i32, tokEnd: i32): void {
+  let h = recDetectHabitAt(arenaPtr, tokStart, tokEnd);
+  if (h != null) {
+    habitRecordAtSpan(tokStart, tokEnd, h);
+  }
+}
+
 export function glrRecoverLocal(
   tblPtr: usize,
   arenaPtr: CstArena,
@@ -1179,6 +1193,7 @@ export function glrRecoverLocal(
       out.nextHead = qHeads[winNode];
       out.nextTokIdx = qTokIdx[winNode];
       a.recordErrorMeta(-1, tok.start, tok.end, tok.kind, failState, out.kind, expBuf[0], expBuf[1], expBuf[2], expBuf[3], expCnt);
+      recRecordHabit(a, tok.start, tok.end);
       return;
     }
   }
@@ -1186,6 +1201,7 @@ export function glrRecoverLocal(
   a.nodeCount = savedNodeCount;
   if (bestKind == RecoveryKind.None) {
     a.recordErrorMeta(-1, tok.start, tok.end, tok.kind, failState, RecoveryKind.None, expBuf[0], expBuf[1], expBuf[2], expBuf[3], expCnt);
+    recRecordHabit(a, tok.start, tok.end);
     return;
   }
 
@@ -1193,6 +1209,7 @@ export function glrRecoverLocal(
   out.errStart = tok.start;
   out.errEnd = tok.end;
   a.recordErrorMeta(-1, tok.start, tok.end, tok.kind, failState, bestKind, expBuf[0], expBuf[1], expBuf[2], expBuf[3], expCnt);
+  recRecordHabit(a, tok.start, tok.end);
 
   if (bestKind == RecoveryKind.Delete) {
     out.nextHead = cloneStackList(savedHead, 4);
@@ -1313,6 +1330,7 @@ export function glrRecoverUnwind(
         let firstTok = lexPtr.tokenAt(tokIdx) as Token;
         let errNode = arenaPtr.newNode(CST_ERROR, firstTok.start, t.start if t.start > firstTok.start else firstTok.end);
         arenaPtr.recordErrorMeta(errNode, firstTok.start, t.start if t.start > firstTok.start else firstTok.end, firstTok.kind, failState, RecoveryKind.Delete, expBuf[0], expBuf[1], expBuf[2], expBuf[3], expCnt);
+        recRecordHabit(arenaPtr, firstTok.start, firstTok.end);
         for (let pi = d + 1; pi < st.depth; pi++) {
           let popNid = (st.nodesPtr as i32*)[pi ];
           if (popNid >= 0) arenaPtr.addChild(errNode, arenaPtr.detachCopy(popNid));

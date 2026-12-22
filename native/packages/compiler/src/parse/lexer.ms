@@ -636,11 +636,16 @@ export class DslLexer {
       } }
     }
 
-    // Keep safety margin against raw string prefix `r"..."`.
+    // Keep safety margin against string literal prefixes `r"..."`, `b"..."`, `c"..."`.
     while (keepCount > 0) {
       unsafe { let kt = (savedPrevToks + (((keepCount - 1) * tokSz) as usize)) as Token;
-      if (kt.kind == LEX_IDENT && kt.end - kt.start == 1 && ((prevSrc as u8*)[kt.start] as i32) == 'r') {
-        keepCount -= 1;
+      if (kt.kind == LEX_IDENT && kt.end - kt.start == 1) {
+        let ch0 = (prevSrc as u8*)[kt.start] as i32;
+        if (ch0 == 'r' || ch0 == 'b' || ch0 == 'c') {
+          keepCount -= 1;
+        } else {
+          break;
+        }
       } else {
         break;
       } }

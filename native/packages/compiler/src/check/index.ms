@@ -52,6 +52,7 @@ import {
   unwrapNullable,
 } from "../ir/types";
 import { diagErrorAtFileId, diagNoteAtFileIdSpan, diagReset, diagWarnAtFileId } from "../diag";
+import { coerceIntLiteralNode, isCoercibleIntTypeId, isUntypedIntLiteral } from "./coercions";
 import { MEMORY_MODE_GC, getMemoryMode, getWasmGcNative } from "../passes/alloc-config";
 import {
   CheckContext,
@@ -717,7 +718,10 @@ export extend CheckContext {
         if (node.typeNode != null) {
           ty = this.resolveTypeNode(node.typeNode);
           if (initNode != null && ty != TY_ERROR && initTy != TY_ERROR && !this.isCompatibleWithExpr(ty, initTy, initNode)) {
-            checkErrorCode(initNode, CheckError.TypeMismatch, ty, initTy);
+            let uCoerceTy = this.unwrapNewtype(ty);
+            if (!(isCoercibleIntTypeId(uCoerceTy) && isUntypedIntLiteral(initNode) && coerceIntLiteralNode(initNode, this.unwrapPhysicalType(uCoerceTy), false))) {
+              checkErrorCode(initNode, CheckError.TypeMismatch, ty, initTy);
+            }
           }
           if (initNode != null) {
             let uTy = this.unwrapNewtype(ty);

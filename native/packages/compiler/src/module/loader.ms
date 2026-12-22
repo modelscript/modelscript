@@ -957,6 +957,27 @@ class ModuleLoader {
     return false;
   }
 
+  private astUsesCall(node: AstNode?, name: String, depth: i32): bool {
+    if (node == null || depth > 128) return false;
+    let cur: AstNode? = node;
+    while (cur != null) {
+      let n = cur;
+      if (n.kind == NodeKind.Call) {
+        let callee = n.left;
+        if (callee != null && callee.kind == NodeKind.Ident && callee.hasName(name)) {
+          return true;
+        }
+      }
+      if (n.typeNode != null && this.astUsesCall(n.typeNode, name, depth + 1)) return true;
+      if (n.extra != null && this.astUsesCall(n.extra, name, depth + 1)) return true;
+      if (n.left != null && this.astUsesCall(n.left, name, depth + 1)) return true;
+      if (n.right != null && this.astUsesCall(n.right, name, depth + 1)) return true;
+      if (n.firstChild != null && this.astUsesCall(n.firstChild, name, depth + 1)) return true;
+      cur = n.next;
+    }
+    return false;
+  }
+
   private progDeclaresTopName(prog: AstNode, name: String): bool {
     let cur = prog.firstChild;
     while (cur != null) {
@@ -965,7 +986,9 @@ class ModuleLoader {
           cur.kind == NodeKind.Class ||
           cur.kind == NodeKind.Trait ||
           cur.kind == NodeKind.Newtype ||
-          cur.kind == NodeKind.Enum) &&
+          cur.kind == NodeKind.Enum ||
+          cur.kind == NodeKind.Fn ||
+          cur.kind == NodeKind.GlobalLet) &&
         cur.hasName(name)
       ) {
         return true;
@@ -1001,6 +1024,15 @@ class ModuleLoader {
     }
   }
 
+  private tryLoadPreludeCall(entryPath: String, mergedProg: AstNode, sym: String, pkgSpec: String): void {
+    if (this.progDeclaresTopName(mergedProg, sym)) return;
+    if (!this.astUsesCall(mergedProg.firstChild, sym, 0)) return;
+    let resolved = resolvePackageImport(entryPath, pkgSpec);
+    if (resolved.isValid() && resolved.len > 0) {
+      this.loadModule(canonicalizePath(resolved), mergedProg);
+    }
+  }
+
   // Compiler-generated code (`Type.new(...)` constructors, closures) calls the arena `alloc`, so the arena
   // module is always part of the program; user modules no longer have to import it. A missing std package is
   // not an error here (programs that never allocate still compile).
@@ -1010,7 +1042,7 @@ class ModuleLoader {
     if (resolved.isValid() && resolved.len > 0) {
       this.loadModule(canonicalizePath(resolved), mergedProg);
     }
-    // Implicitly load commonly used stdlib types when referenced and not locally declared.
+    // Implicitly load commonly used stdlib types and helpers when referenced and not locally declared.
     if (!entryPath.contains("/packages/std/")) {
       if (!this.progDeclaresTopName(mergedProg, "String") && this.astUsesIdent(mergedProg.firstChild, "String", 0)) {
         let svRes = resolvePackageImport(entryPath, "@modelscript/std/text/string");
@@ -1020,8 +1052,15 @@ class ModuleLoader {
       }
       this.tryLoadPreludeSymbol(entryPath, mergedProg, "Vector", "@modelscript/std/coll/vector");
       this.tryLoadPreludeSymbol(entryPath, mergedProg, "HashMap", "@modelscript/std/coll/hash-map");
+      this.tryLoadPreludeSymbol(entryPath, mergedProg, "HashSet", "@modelscript/std/coll/hash-set");
       this.tryLoadPreludeSymbol(entryPath, mergedProg, "Display", "@modelscript/std/core/ops");
       this.tryLoadPreludeSymbol(entryPath, mergedProg, "Error", "@modelscript/std/core/error");
+      this.tryLoadPreludeCall(entryPath, mergedProg, "printLine", "@modelscript/std/sys/bootstrap/io");
+      this.tryLoadPreludeCall(entryPath, mergedProg, "printErrorView", "@modelscript/std/sys/bootstrap/io");
+      this.tryLoadPreludeCall(entryPath, mergedProg, "println", "@modelscript/std/io/print");
+      this.tryLoadPreludeCall(entryPath, mergedProg, "eprintln", "@modelscript/std/io/print");
+      this.tryLoadPreludeCall(entryPath, mergedProg, "format", "@modelscript/std/fmt/format");
+      this.tryLoadPreludeCall(entryPath, mergedProg, "assertTrue", "@modelscript/std/test/assert");
     }
     if (this.astHasTemplate(mergedProg.firstChild, 0)) {
       let bbSpec: String = "@modelscript/std/text/byte-buffer";

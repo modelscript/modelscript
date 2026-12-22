@@ -27,6 +27,7 @@ language modelscript {
         mmio_decl,
         macro_fn_decl,
         fn_decl,
+        test_decl,
         global_let,
         prefix_decl,
         entity_decl,
@@ -369,6 +370,12 @@ language modelscript {
         field("body", block),
         seq(repeat(sig_contract_clause), ";")
       )
+    );
+
+    test_decl = seq(
+      contextual("test"),
+      field("name", str_lit),
+      field("body", block)
     );
 
     global_let = seq(
@@ -1151,6 +1158,7 @@ language modelscript {
     fold("enum_decl");
     fold("mmio_decl");
     fold("fn_decl");
+    fold("test_decl");
     fold("macro_fn_decl");
     fold("method_decl");
     fold("switch_stmt");

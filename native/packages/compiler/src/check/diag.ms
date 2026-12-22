@@ -51,7 +51,15 @@ import {
 } from "../ir/types";
 import { CheckContext } from "../ir/symbols";
 import { dimI, dimJ, dimK, dimL, dimM, dimN, dimT } from "../ir/units";
-import { DIAG_FORMAT_TEXT, diagErrorAtFileIdSpanSeverity, diagErrorCount, diagFlushStructured, diagGetFormat } from "../diag";
+import {
+  DIAG_FORMAT_TEXT,
+  diagAttachHelp,
+  diagErrorCount,
+  diagErrorWithMeta,
+  diagFlushStructured,
+  diagGetFormat,
+  diagNoteAtFileIdSpan,
+} from "../diag";
 
 export enum CheckError {
   Unknown = 0,
@@ -84,6 +92,71 @@ export enum CheckError {
   AlreadyConsumed = 27,
   DimOverflow = 28,
   InvalidAlign = 29,
+}
+
+export const MAX_ACCUMULATED_ERRORS: i32 = 50;
+
+export const PARSE_ERR_UNKNOWN: i32 = 0;
+export const PARSE_ERR_UNEXPECTED_TOKEN: i32 = 1;
+export const PARSE_ERR_UNEXPECTED_EOF: i32 = 2;
+export const PARSE_ERR_MISSING_CLOSER: i32 = 3;
+export const PARSE_ERR_MISSING_SEMI: i32 = 4;
+export const PARSE_ERR_INVALID_LITERAL: i32 = 5;
+export const PARSE_ERR_EXPECTED_IDENT: i32 = 6;
+export const PARSE_ERR_EXPECTED_TYPE: i32 = 7;
+export const PARSE_ERR_EXPECTED_EXPR: i32 = 8;
+export const PARSE_ERR_INVALID_DECL: i32 = 9;
+export const PARSE_ERR_LIMIT: i32 = 10;
+
+export function parseErrorCodeString(parseCode: i32): String {
+  switch (parseCode) {
+    case 1: return "MSP0001";
+    case 2: return "MSP0002";
+    case 3: return "MSP0003";
+    case 4: return "MSP0004";
+    case 5: return "MSP0005";
+    case 6: return "MSP0006";
+    case 7: return "MSP0007";
+    case 8: return "MSP0008";
+    case 9: return "MSP0009";
+    case 10: return "MSP0010";
+    default: return "MSP0000";
+  }
+}
+
+export function checkErrorCodeString(errCode: i32): String {
+  switch (errCode) {
+    case CheckError.UnknownType: return "MSE0001";
+    case CheckError.UndefinedIdent: return "MSE0002";
+    case CheckError.UndefinedFn: return "MSE0003";
+    case CheckError.ArgTypeMismatch: return "MSE0004";
+    case CheckError.ArityMismatch: return "MSE0005";
+    case CheckError.TypeMismatch: return "MSE0006";
+    case CheckError.ReturnMismatch: return "MSE0007";
+    case CheckError.InvalidOp: return "MSE0008";
+    case CheckError.InvalidAssign: return "MSE0009";
+    case CheckError.NotAStruct: return "MSE0010";
+    case CheckError.UnknownField: return "MSE0011";
+    case CheckError.SsaReassign: return "MSE0012";
+    case CheckError.SsaDom: return "MSE0013";
+    case CheckError.VoidReturn: return "MSE0014";
+    case CheckError.MissingReturn: return "MSE0015";
+    case CheckError.UnknownLabel: return "MSE0016";
+    case CheckError.BranchArity: return "MSE0017";
+    case CheckError.RequiresFailed: return "MSE0018";
+    case CheckError.OntologyError: return "MSE0019";
+    case CheckError.DiError: return "MSE0020";
+    case CheckError.PrivateAccess: return "MSE0021";
+    case CheckError.NullableAccess: return "MSE0022";
+    case CheckError.InvalidOverride: return "MSE0023";
+    case CheckError.StaticAssertFailed: return "MSE0024";
+    case CheckError.StaticAssertNotConst: return "MSE0025";
+    case CheckError.RefinementViolated: return "MSE0026";
+    case CheckError.AlreadyConsumed: return "MSE0027";
+    case CheckError.DimOverflow: return "MSE0028";
+    case CheckError.InvalidAlign: return "MSE0029";
+    default: return "MSE0000";
+  }
 }
 
 export enum DiagnosticLocale {
@@ -439,12 +512,16 @@ function emitEnglishError(b: ByteBuffer, node: AstNode, errCode: i32, expectedTy
 
 class CheckerDiagnostics {
   public accumulateErrors: bool;
+  public failFast: bool;
+  public errorCapHit: bool;
   public locale: i32;
   public exitOnError: bool;
   public activeCtx: CheckContext?;
 
   constructor() {
-    this.accumulateErrors = false;
+    this.accumulateErrors = true;
+    this.failFast = false;
+    this.errorCapHit = false;
     this.locale = DiagnosticLocale.En;
     this.exitOnError = true;
     this.activeCtx = null;
@@ -453,6 +530,16 @@ class CheckerDiagnostics {
   public reportErrorCode(node: AstNode, errCode: i32, expectedTy: i32, actualTy: i32): void {
     let ln = node.line if node.line > 0 else 1;
     let cl = node.col if node.col > 0 else 1;
+    if (diagErrorCount() < MAX_ACCUMULATED_ERRORS) {
+      this.errorCapHit = false;
+    }
+    if (this.accumulateErrors && diagErrorCount() >= MAX_ACCUMULATED_ERRORS) {
+      if (!this.errorCapHit) {
+        this.errorCapHit = true;
+        diagNoteAtFileIdSpan(node.fileId, ln, cl, 0, 0, "error limit reached (50); suppressing further errors");
+      }
+      return;
+    }
     let b = new ByteBuffer(128);
     let severity = "error: " as u8*;
     let handledAr = false;
@@ -466,7 +553,17 @@ class CheckerDiagnostics {
       emitEnglishError(b, node, errCode, expectedTy, actualTy);
     }
 
-    diagErrorAtFileIdSpanSeverity(node.fileId, ln, cl, node.getEndLine(), node.getEndCol(), severity, b.toView());
+    diagErrorWithMeta(
+      node.fileId,
+      ln,
+      cl,
+      node.getEndLine(),
+      node.getEndCol(),
+      severity,
+      b.toView(),
+      checkErrorCodeString(errCode),
+      String.new(0, 0)
+    );
     if (!this.accumulateErrors && this.exitOnError) {
       if (diagGetFormat() != DIAG_FORMAT_TEXT) diagFlushStructured();
       exit(1);
@@ -495,7 +592,41 @@ export function setCheckDiagContext(ctx: CheckContext?): void {
 
 export function setAccumulateErrors(v: i32): void {
   let d = checkerDiag();
-  d.accumulateErrors = v != 0;
+  if (v != 0) {
+    d.accumulateErrors = !d.failFast;
+  } else {
+    d.accumulateErrors = false;
+  }
+}
+
+export function getAccumulateErrors(): bool {
+  return checkerDiag().accumulateErrors;
+}
+
+export function setFailFast(v: bool): void {
+  let d = checkerDiag();
+  d.failFast = v;
+  d.accumulateErrors = !v;
+  if (!v) d.errorCapHit = false;
+}
+
+export function getFailFast(): bool {
+  return checkerDiag().failFast;
+}
+
+export function reportParseErrorCode(
+  fileId: i32,
+  line: i32,
+  col: i32,
+  endLine: i32,
+  endCol: i32,
+  parseCode: i32,
+  msg: String,
+  help: String
+): void {
+  let ln = line if line > 0 else 1;
+  let cl = col if col > 0 else 1;
+  diagErrorWithMeta(fileId, ln, cl, endLine, endCol, "error: " as u8*, msg, parseErrorCodeString(parseCode), help);
 }
 
 export function setCheckerExitOnError(v: bool): void {
@@ -586,8 +717,49 @@ export function editDistance(a: String, b: String): i32 {
   return res; }
 }
 
+// Returns the closest candidate name within bounded Levenshtein distance
+// (<= 1 for 1-2 byte names, <= 2 otherwise; excludes exact matches of distance 0).
+// Returns an empty String if no candidate is close enough.
+export function suggestClosestName(
+  target: String,
+  candPtrs: usize*,
+  candLens: i32*,
+  candCount: i32
+): String {
+  if (!target.isValid() || target.len <= 0 || candCount <= 0) return String.new(0, 0);
+  let maxDist: i32 = 2;
+  if (target.len <= 2) maxDist = 1;
+  let bestDist: i32 = maxDist + 1;
+  let bestPtr: usize = 0;
+  let bestLen: i32 = 0;
+  for (let i: i32 = 0; i < candCount; i += 1) {
+    unsafe {
+      let cPtr = candPtrs[i];
+      let cLen = candLens[i];
+      if (cPtr == 0 || cLen <= 0) continue;
+      let d = editDistance(target, String.new(cPtr, cLen as isize));
+      if (d > 0 && d < bestDist) {
+        bestDist = d;
+        bestPtr = cPtr;
+        bestLen = cLen;
+        if (bestDist == 1) {
+          // Keep scanning only if we want first-seen distance-1 tie-break (already satisfied).
+          break;
+        }
+      }
+    }
+  }
+  if (bestPtr == 0 || bestLen <= 0) return String.new(0, 0);
+  return String.new(bestPtr, bestLen as isize);
+}
+
 export function diagHintDidYouMean(candidate: String): void {
   if (!candidate.isValid() || candidate.len <= 0) return;
+  if (diagGetFormat() != DIAG_FORMAT_TEXT) {
+    let help = `did you mean '${candidate}'?`;
+    diagAttachHelp(help);
+    return;
+  }
   let out = `  help: did you mean '${candidate}'?\n`;
   printError(out.data as usize, out.len);
 }

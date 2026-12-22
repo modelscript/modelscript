@@ -139,7 +139,7 @@
         },
         {
           "name": "keyword.other.modelscript",
-          "match": "\\b(?:require|ensure|invariant|decreases|using|process|equation|rule|rules|signal|derived|effect|quote)\\b"
+          "match": "\\b(?:require|ensure|invariant|decreases|using|process|test|equation|rule|rules|signal|derived|effect|quote)\\b"
         }
       ]
     },

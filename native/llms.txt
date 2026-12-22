@@ -1,0 +1,75 @@
+# ModelScript Native (`msc`) — AI Agent Guide
+
+ModelScript is a statically typed, zero-GC systems & engineering language targeting WASM, native ELF/x64/AArch64/RISC-V, C23, GPU (WGSL/SPIR-V), and Lean 4.
+
+## 1. Modern User Idioms (Layer 1 — USE THESE)
+
+Write clean, zero-ceremony code in user apps, libraries, examples, and tests:
+
+- **Auto runtime init:** Hosted `main()`, `export function test_*()`, and `test "..." {}` auto-call `arenaInit(16)`. Do NOT call `arenaInit()` manually (opt out with `@noRuntimeInit`).
+- **Zero-import prelude:** `String`, `Vector`, `HashMap`, `HashSet`, `Display`, `Error`, `println`, `eprintln`, `printLine`, `printErrorView`, `format`, `assertTrue` auto-load when used.
+- **Safe strings:** `"hello"` is `String` (UTF-8 slice: `==`, `!=`, `+`, `.len`, `.slice(a, b)`, `.contains`, `.trim`). Use `c"hello"` (`u8*`) ONLY for C FFI.
+- **Collection literals:** `let xs: Vector<i32> = [1, 2, 3];` and `let m: HashMap<String, i32> = { "a": 1, "b": 2 };` (`[]`, `{}` for empty).
+- **Loops & ternary:** `for (x in xs)`, `for (i in 0..n)`, or C-style `for (let i: isize = 0; i < n; i += 1)`. Ternary is Python-style: `a if cond else b`.
+- **Types:** `struct` (value, inline), `class` (ref, inheritance, `implements`, `virtual`/`override`, invariants), `enum` (tagged union + exhaustive `switch`), `T?` (`null`, `if (x != null)`, `??`, `!`).
+- **Errors:** Checked `throws Error`, `try { ... } catch (e) { ... }`, inline `expr catch fallback`.
+- **Tests:** `test "name" { if (bad) return 1; }` (implicit `return 0`, auto-catches throws).
+- **Layer 3:** SI units (`f64<m>`, `f64<m/s>`, `f64<kg>`, `f64<J>`) + in-body `require`/`ensure` contracts.
+- **Safety & headers:** Raw pointers require `unsafe { ... }`. Start every `.ms` file with `// SPDX-License-Identifier: ...` and use kebab-case filenames.
+
+## 2. Stage-0 Compiler Rules (DO NOT COPY)
+
+`native/packages/compiler/src/` compiles with bootstrap `msc0` under legacy limits. Never imitate them in user code:
+
+| Compiler internal (`packages/compiler/src/`) | Modern user code |
+| --- | --- |
+| No generics (`Foo<T>` forbidden) | `Vector<T>`, `HashMap<K, V>` |
+| `"msg" as u8*` + `ByteBuffer.writeString` | `"msg"` (`String`), `println`, `format` |
+| Manual `alloc`, `scratchMark`/`scratchReset` | Auto `arenaInit(16)`, safe containers |
+| No `Class*` arrays; no ternary string -> `String` | `Vector<T>`, `T[]`, `a if cond else b` |
+| No `*Mark` 6-char local names | Normal descriptive variable names |
+
+## 3. Canonical Short Stdlib Imports (`@modelscript/std/<ns>`)
+
+| Module | Exports |
+| --- | --- |
+| `coll` | `Vector`, `HashMap`, `HashSet`, `BTreeMap`, `Deque`, `BinaryHeap`, `Graph`, `SoA` |
+| `core` | `Error`, `ErrorKind`, `Display`, `Iterable`, `BigInt`, `Decimal`, `panic`, `hash` |
+| `dae` | SoA DAE model, `ConnectGraph`, Pantelides, BLT/tearing, FMU 2/3, adjoint |
+| `data` | `csv`, `yaml`, `toml`, `xml`, `ini`, `cbor`, `Table` |
+| `diagram` | Schematic IR, auto-layout, routing, SVG emission |
+| `domain` | `power`, `fluids`, `robotics`, `twin`, `humanities` |
+| `fmt` | `format`, `formatI32`, `formatF64`, `Formatter`, templates |
+| `fs` | File read/write, paths, `glob` |
+| `gpu` | GPU compute buffers, dispatch, collectives |
+| `http` | `HttpRequest`, `HttpResponse`, `HttpClient`, `HttpServer`, WS, TLS, H2 |
+| `io` | `print`, `println`, `eprint`, `eprintln`, streams, buffered I/O |
+| `json` | `Json`, `JsonValue`, `parseJson`, `stringifyJson`, `JsonPath` |
+| `knowledge` | Knowledge graphs, rules, semantic queries |
+| `math` | Trig, complex, FFT, filters, stats, PRNG, dense/sparse linalg |
+| `mem` | `arenaInit`, `alloc`, `Heap`, `Allocator`, `Rc`, byte ops |
+| `ml` | Regression, trees, clustering, evaluation |
+| `nn` | Layers, activations, optimizers, autograd |
+| `regex` | `compileRegex`, matching, captures |
+| `solve` | ODE/DAE/nonlinear solvers, optimization |
+| `sync` | `Executor`, `Waker`, atomics, channels, mutexes |
+| `tensor` | N-D tensors, views, broadcasting, matmul |
+| `test` | `assertTrue`, assertions, test helpers |
+| `text` | `String`, `ByteBuffer`, `StringBuffer`, `parseI64`, `parseF64`, UTF-8 |
+| `time` | `Duration`, `DateTime`, timezones |
+| `units` | SI unit metadata, conversions, Buckingham Pi |
+
+## 4. Fast Agent Inner Loop
+
+```bash
+msc check --diag-format=json <file.ms>   # Typecheck + lint (fastest)
+msc test --format=json [paths...]        # Discover & run *.test.ms
+msc run <file.ms> [-- args...]           # Compile native ELF & execute
+msc fmt [--check] <files...>             # Canonical formatting
+msc outline <file.ms>                    # Compact symbol/signature outline
+msc api <module>                         # Exported stdlib signatures
+msc explain <code>                       # Explain diagnostic code
+msc mcp                                  # MCP server over stdio
+```
+
+Always check with `msc check --diag-format=json` first. Scaffold projects with `msc init <app|lib|sim|dsl> [dir]`.

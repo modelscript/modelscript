@@ -131,6 +131,9 @@ test-lsp:
 test-dap:
 	$(NODE) tools/host/test-dap.mjs
 
+test-mcp:
+	$(NODE) tools/host/test-mcp.mjs
+
 test-x64:
 	$(NODE) tools/host/test-x64-backend.mjs $(JOB_FLAG)
 

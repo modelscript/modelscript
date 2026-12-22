@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Self-hosted parallel native test runner (`msc test`).
-// Compiles `*.test.ms` via `selfExe --emit=c23`, builds with `clang -std=c23`,
-// runs each native binary in an isolated working directory, and optionally
-// verifies freestanding (`-DMS_FREESTANDING -ffreestanding -nostdlib`) compilation.
+// Defaults to fast direct x86-64 native codegen (`selfExe --emit=elf-x64`), with
+// `--backend=c23` opt-in for C23/clang checks (and `--freestanding` or baremetal
+// tests automatically using C23 + `-DMS_FREESTANDING -ffreestanding -nostdlib`).
+// Supports `--format=text` (default) and `--format=json`.
 // Stage-0 compatible: zero generics, no `Class*` pointer arrays.
 import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
@@ -50,6 +51,11 @@ const STAGE_EMIT: i32 = 1;
 const STAGE_FREESTANDING: i32 = 2;
 const STAGE_CC: i32 = 3;
 const STAGE_RUN: i32 = 4;
+
+const OUTCOME_PENDING: u8 = 0u8;
+const OUTCOME_PASSED: u8 = 1u8;
+const OUTCOME_FAILED: u8 = 2u8;
+const OUTCOME_SKIPPED: u8 = 3u8;
 
 const MAX_ACTIVE_SLOTS: i32 = 32;
 const MAX_ARGS_CAP: i32 = 64;
@@ -145,6 +151,66 @@ function runRmRf(dirPath: String): i32 {
   argc = pushArg(argv, argc, "-rf");
   argc = pushArg(argv, argc, dirPath);
   return spawnAndWait("rm", argv, argc); }
+}
+
+function runChmodX(filePath: String): i32 {
+  unsafe { let argv = alloc((4 * 8) as usize) as u32*;
+  let argc = 0;
+  argc = pushArg(argv, argc, "chmod");
+  argc = pushArg(argv, argc, "0755");
+  argc = pushArg(argv, argc, filePath);
+  return spawnAndWait("chmod", argv, argc); }
+}
+
+function pathTestName(filePath: String): String {
+  let start: isize = 0;
+  let i: isize = 0;
+  while (i < filePath.len) {
+    unsafe { if (filePath.data[i] == 47u8) start = i + 1; }
+    i += 1;
+  }
+  let end = filePath.len;
+  let suffix: String = ".test.ms";
+  if (end - start >= suffix.len && filePath.endsWith(suffix)) {
+    end = end - suffix.len;
+  }
+  if (end <= start) return filePath;
+  return filePath.slice(start, end);
+}
+
+function writeJsonEscaped(bb: ByteBuffer, s: String): void {
+  let i: isize = 0;
+  while (i < s.len) {
+    unsafe { let c = s.data[i] as i32;
+    if (c == 34) {
+      bb.writeByte(92);
+      bb.writeByte(34);
+    } else if (c == 92) {
+      bb.writeByte(92);
+      bb.writeByte(92);
+    } else if (c == 8) {
+      bb.writeByte(92);
+      bb.writeByte(98);
+    } else if (c == 12) {
+      bb.writeByte(92);
+      bb.writeByte(102);
+    } else if (c == 10) {
+      bb.writeByte(92);
+      bb.writeByte(110);
+    } else if (c == 13) {
+      bb.writeByte(92);
+      bb.writeByte(114);
+    } else if (c == 9) {
+      bb.writeByte(92);
+      bb.writeByte(116);
+    } else if (c >= 0 && c < 32) {
+      bb.writeString("\\u00" as u8*);
+      bb.writeHexU32(c, 2);
+    } else {
+      bb.writeByte(c);
+    } }
+    i += 1;
+  }
 }
 
 function pathJoin(a: String, b: String): String {
@@ -274,6 +340,13 @@ class TestRunnerState {
   testExpectErrMsgLen: i32*;
   testExpectTrap: u8*;
   testIsBaremetal: u8*;
+  testUseC23: u8*;
+  testStartNs: i64*;
+  testDurationMs: i32*;
+  testOutcome: u8*;
+  testExitCode: i32*;
+  testOutputPtr: usize*;
+  testOutputLen: i32*;
   testFlagsStart: i32*;
   testFlagsCount: i32*;
 
@@ -325,6 +398,13 @@ class TestRunnerState {
     this.testExpectErrMsgLen = alloc((512 * 4) as usize) as i32*;
     this.testExpectTrap = alloc(512) as u8*;
     this.testIsBaremetal = alloc(512) as u8*;
+    this.testUseC23 = alloc(512) as u8*;
+    this.testStartNs = alloc((512 * 8) as usize) as i64*;
+    this.testDurationMs = alloc((512 * 4) as usize) as i32*;
+    this.testOutcome = alloc(512) as u8*;
+    this.testExitCode = alloc((512 * 4) as usize) as i32*;
+    this.testOutputPtr = alloc((512 * sizeof(usize)) as usize) as usize*;
+    this.testOutputLen = alloc((512 * 4) as usize) as i32*;
     this.testFlagsStart = alloc((512 * 4) as usize) as i32*;
     this.testFlagsCount = alloc((512 * 4) as usize) as i32*; }
 
@@ -429,6 +509,34 @@ class TestRunnerState {
     copyBytes(nbm as usize, this.testIsBaremetal as usize, oldCap as usize);
     this.testIsBaremetal = nbm;
 
+    let nuc = alloc(newCap as usize) as u8*;
+    copyBytes(nuc as usize, this.testUseC23 as usize, oldCap as usize);
+    this.testUseC23 = nuc;
+
+    let nsn = alloc((newCap * 8) as usize) as i64*;
+    copyBytes(nsn as usize, this.testStartNs as usize, (oldCap * 8) as usize);
+    this.testStartNs = nsn;
+
+    let ndm = alloc((newCap * 4) as usize) as i32*;
+    copyBytes(ndm as usize, this.testDurationMs as usize, (oldCap * 4) as usize);
+    this.testDurationMs = ndm;
+
+    let nou = alloc(newCap as usize) as u8*;
+    copyBytes(nou as usize, this.testOutcome as usize, oldCap as usize);
+    this.testOutcome = nou;
+
+    let nec = alloc((newCap * 4) as usize) as i32*;
+    copyBytes(nec as usize, this.testExitCode as usize, (oldCap * 4) as usize);
+    this.testExitCode = nec;
+
+    let noptr = alloc((newCap as usize) * pSz) as usize*;
+    copyBytes(noptr as usize, this.testOutputPtr as usize, (oldCap as usize) * pSz);
+    this.testOutputPtr = noptr;
+
+    let nolen = alloc((newCap * 4) as usize) as i32*;
+    copyBytes(nolen as usize, this.testOutputLen as usize, (oldCap * 4) as usize);
+    this.testOutputLen = nolen;
+
     let nfs = alloc((newCap * 4) as usize) as i32*;
     copyBytes(nfs as usize, this.testFlagsStart as usize, (oldCap * 4) as usize);
     this.testFlagsStart = nfs;
@@ -469,6 +577,13 @@ class TestRunnerState {
     this.testExpectErrMsgLen[idx] = 0;
     this.testExpectTrap[idx] = 0u8;
     this.testIsBaremetal[idx] = 0u8;
+    this.testUseC23[idx] = 0u8;
+    this.testStartNs[idx] = 0 as i64;
+    this.testDurationMs[idx] = 0;
+    this.testOutcome[idx] = OUTCOME_PENDING;
+    this.testExitCode[idx] = 0;
+    this.testOutputPtr[idx] = 0;
+    this.testOutputLen[idx] = 0;
     this.testFlagsStart[idx] = 0;
     this.testFlagsCount[idx] = 0; }
     this.testCount += 1;
@@ -516,6 +631,67 @@ class TestRunnerState {
       this.failures.writeView(detail);
     }
     this.failures.writeByte(10);
+  }
+
+  public setTestResult(idx: i32, outcome: u8, exitCode: i32, output: String): void {
+    unsafe {
+      let startNs = this.testStartNs[idx];
+      let durMs: i32 = 0;
+      if (startNs > (0 as i64)) {
+        let diff = nowNs() - startNs;
+        if (diff > (0 as i64)) durMs = (diff / (1000000 as i64)) as i32;
+      }
+      this.testDurationMs[idx] = durMs;
+      this.testOutcome[idx] = outcome;
+      this.testExitCode[idx] = exitCode;
+      if (output.len > 0) {
+        let oc = cloneCStrBytes(output);
+        this.testOutputPtr[idx] = oc.data as usize;
+        this.testOutputLen[idx] = oc.len as i32;
+      } else {
+        this.testOutputPtr[idx] = 0;
+        this.testOutputLen[idx] = 0;
+      }
+    }
+  }
+
+  public emitJsonSummary(totalDurationMs: i32): void {
+    let bb = new ByteBuffer(4096);
+    bb.writeString("{\"summary\":{\"passed\":" as u8*);
+    bb.writeDecimalI32(this.passed);
+    bb.writeString(",\"failed\":" as u8*);
+    bb.writeDecimalI32(this.failed);
+    bb.writeString(",\"durationMs\":" as u8*);
+    bb.writeDecimalI32(totalDurationMs);
+    bb.writeString("},\"tests\":[" as u8*);
+    let emitted = 0;
+    for (let i = 0; i < this.testCount; i += 1) {
+      unsafe {
+        let oc = this.testOutcome[i];
+        if (oc != OUTCOME_PASSED && oc != OUTCOME_FAILED) continue;
+        if (emitted > 0) bb.writeByte(44);
+        let fp = String.new(this.testPathPtr[i], this.testPathLen[i] as isize);
+        let name = pathTestName(fp);
+        let out = String.new(this.testOutputPtr[i], this.testOutputLen[i] as isize);
+        bb.writeString("{\"file\":\"" as u8*);
+        writeJsonEscaped(bb, fp);
+        bb.writeString("\",\"name\":\"" as u8*);
+        writeJsonEscaped(bb, name);
+        bb.writeString("\",\"passed\":" as u8*);
+        if (oc == OUTCOME_PASSED) bb.writeString("true" as u8*);
+        else bb.writeString("false" as u8*);
+        bb.writeString(",\"durationMs\":" as u8*);
+        bb.writeDecimalI32(this.testDurationMs[i]);
+        bb.writeString(",\"exitCode\":" as u8*);
+        bb.writeDecimalI32(this.testExitCode[i]);
+        bb.writeString(",\"output\":\"" as u8*);
+        writeJsonEscaped(bb, out);
+        bb.writeString("\"}" as u8*);
+        emitted += 1;
+      }
+    }
+    bb.writeString("]}\n" as u8*);
+    printOutStr(bb.toView());
   }
 }
 
@@ -595,6 +771,7 @@ function parseTestDirectives(
   idx: i32,
   tmpDir: String,
   runRootDir: String,
+  backendC23: bool,
   forceFreestanding: bool,
   verifyFlag: String
 ): void {
@@ -622,6 +799,11 @@ function parseTestDirectives(
 
   if (forceFreestanding || strContains(filePath, "testsuite/modelscript/baremetal")) {
     st.testIsBaremetal[idx] = 1u8;
+  }
+  if (backendC23 || forceFreestanding || st.testIsBaremetal[idx] != 0u8) {
+    st.testUseC23[idx] = 1u8;
+  } else {
+    st.testUseC23[idx] = 0u8;
   }
 
   let src = readSmallFile(filePath);
@@ -697,11 +879,18 @@ function spawnStage(
   let argc = 0;
 
   if (stage == STAGE_EMIT) {
+    let useC23 = st.testUseC23[idx] != 0u8;
     argc = pushArg(argv, argc, selfExe);
     argc = pushArg(argv, argc, filePath);
-    argc = pushArg(argv, argc, "--emit=c23");
-    argc = pushArg(argv, argc, "-o");
-    argc = pushArg(argv, argc, cPath);
+    if (useC23) {
+      argc = pushArg(argv, argc, "--emit=c23");
+      argc = pushArg(argv, argc, "-o");
+      argc = pushArg(argv, argc, cPath);
+    } else {
+      argc = pushArg(argv, argc, "--emit=elf-x64");
+      argc = pushArg(argv, argc, "-o");
+      argc = pushArg(argv, argc, binPath);
+    }
     for (let e = 0; e < extraFlagCount; e += 1) {
       argc = pushArg(argv, argc, String.new(extraFlagsPtr[e], extraFlagsLen[e] as isize));
     }
@@ -783,6 +972,9 @@ function spawnStage(
   }
 
   if (stage == STAGE_RUN) {
+    if (st.testUseC23[idx] == 0u8) {
+      let _ = runChmodX(binPath);
+    }
     let distSub = buildRunDistDir(runDir);
     let _ = runMkdirP(distSub);
     argc = pushArg(argv, argc, binPath);
@@ -803,7 +995,14 @@ function spawnStage(
   return -1;
 }
 
-function handleStageComplete(st: TestRunnerState, idx: i32, stage: i32, exitCode: i32, verbose: bool): void {
+function handleStageComplete(
+  st: TestRunnerState,
+  idx: i32,
+  stage: i32,
+  exitCode: i32,
+  verbose: bool,
+  jsonMode: bool
+): void {
   unsafe { let filePath = String.new(st.testPathPtr[idx], st.testPathLen[idx] as isize);
   let errPath = String.new(st.testErrPathPtr[idx], st.testErrPathLen[idx] as isize);
   let outPath = String.new(st.testOutPathPtr[idx], st.testOutPathLen[idx] as isize);
@@ -811,23 +1010,27 @@ function handleStageComplete(st: TestRunnerState, idx: i32, stage: i32, exitCode
   if (stage == STAGE_EMIT) {
     if (st.testExpectErr[idx] != 0u8) {
       if (exitCode == 0) {
-        st.recordFailure("expect-error", filePath, "expected compile error, got exit=0");
+        let msg: String = "expected compile error, got exit=0";
+        st.recordFailure("expect-error", filePath, msg);
+        st.setTestResult(idx, OUTCOME_FAILED, exitCode, msg);
         return;
       }
+      let got = readSmallFile(errPath);
       if (st.testExpectErrMsgLen[idx] > 0) {
         let want = String.new(st.testExpectErrMsgPtr[idx], st.testExpectErrMsgLen[idx] as isize);
-        let got = readSmallFile(errPath);
         if (!strContains(got, want)) {
           let db = new ByteBuffer(256);
           db.writeString("expected \"" as u8*);
           db.writeView(want);
           db.writeString("\" in stderr" as u8*);
           st.recordFailure("expect-error", filePath, db.toView());
+          st.setTestResult(idx, OUTCOME_FAILED, exitCode, db.toView());
           return;
         }
       }
       st.passed += 1;
-      if (verbose) {
+      st.setTestResult(idx, OUTCOME_PASSED, exitCode, strTrim(got));
+      if (verbose && !jsonMode) {
         let lb = new ByteBuffer(filePath.len + 32);
         lb.writeString("  PASS " as u8*);
         lb.writeView(filePath);
@@ -838,20 +1041,26 @@ function handleStageComplete(st: TestRunnerState, idx: i32, stage: i32, exitCode
     }
 
     if (exitCode != 0) {
-      st.recordFailure("emit", filePath, strTrim(readSmallFile(errPath)));
+      let errOut = strTrim(readSmallFile(errPath));
+      st.recordFailure("emit", filePath, errOut);
+      st.setTestResult(idx, OUTCOME_FAILED, exitCode, errOut);
       return;
     }
     if (st.testIsBaremetal[idx] != 0u8) {
       st.enqueue(idx, STAGE_FREESTANDING);
-    } else {
+    } else if (st.testUseC23[idx] != 0u8) {
       st.enqueue(idx, STAGE_CC);
+    } else {
+      st.enqueue(idx, STAGE_RUN);
     }
     return;
   }
 
   if (stage == STAGE_FREESTANDING) {
     if (exitCode != 0) {
-      st.recordFailure("freestanding", filePath, strTrim(readSmallFile(errPath)));
+      let errOut = strTrim(readSmallFile(errPath));
+      st.recordFailure("freestanding", filePath, errOut);
+      st.setTestResult(idx, OUTCOME_FAILED, exitCode, errOut);
       return;
     }
     st.enqueue(idx, STAGE_CC);
@@ -860,7 +1069,9 @@ function handleStageComplete(st: TestRunnerState, idx: i32, stage: i32, exitCode
 
   if (stage == STAGE_CC) {
     if (exitCode != 0) {
-      st.recordFailure("clang", filePath, strTrim(readSmallFile(errPath)));
+      let errOut = strTrim(readSmallFile(errPath));
+      st.recordFailure("clang", filePath, errOut);
+      st.setTestResult(idx, OUTCOME_FAILED, exitCode, errOut);
       return;
     }
     st.enqueue(idx, STAGE_RUN);
@@ -881,10 +1092,14 @@ function handleStageComplete(st: TestRunnerState, idx: i32, stage: i32, exitCode
         db.writeView(detail);
       }
       st.recordFailure("run", filePath, db.toView());
+      st.setTestResult(idx, OUTCOME_FAILED, exitCode, detail);
       return;
     }
+    let out = strTrim(readSmallFile(outPath));
+    if (out.len == 0) out = strTrim(readSmallFile(errPath));
     st.passed += 1;
-    if (verbose) {
+    st.setTestResult(idx, OUTCOME_PASSED, exitCode, out);
+    if (verbose && !jsonMode) {
       let lb = new ByteBuffer(filePath.len + 16);
       lb.writeString("  PASS " as u8*);
       lb.writeView(filePath);
@@ -909,6 +1124,8 @@ export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
   if (jobs < 1) jobs = 1;
   let releaseMode = false;
   let forceFreestanding = false;
+  let backendC23 = false;
+  let jsonMode = false;
   let verbose = false;
   let verifyFlag: String = "";
 
@@ -923,6 +1140,8 @@ export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
   let jobsPrefix: String = "--jobs=";
   let verifyPrefix: String = "--verify=";
   let mscFlagPrefix: String = "--msc-flag=";
+  let backendPrefix: String = "--backend=";
+  let formatPrefix: String = "--format=";
 
   let i = startArgIdx;
   while (i < argc) {
@@ -931,10 +1150,31 @@ export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
       releaseMode = true;
     } else if (arg.equals("--freestanding")) {
       forceFreestanding = true;
+      backendC23 = true;
+    } else if (arg.startsWith(backendPrefix)) {
+      let bv = arg.slice(backendPrefix.len, arg.len);
+      if (bv.equals("elf-x64")) {
+        backendC23 = false;
+      } else if (bv.equals("c23")) {
+        backendC23 = true;
+      } else {
+        printErrStr("error: invalid --backend value (expected elf-x64 or c23)\n");
+        return 1;
+      }
+    } else if (arg.startsWith(formatPrefix)) {
+      let fv = arg.slice(formatPrefix.len, arg.len);
+      if (fv.equals("text")) {
+        jsonMode = false;
+      } else if (fv.equals("json")) {
+        jsonMode = true;
+      } else {
+        printErrStr("error: invalid --format value (expected text or json)\n");
+        return 1;
+      }
     } else if (arg.equals("--verbose") || arg.equals("-v")) {
       verbose = true;
     } else if (arg.equals("--help") || arg.equals("-h")) {
-      printOutStr("usage: msc test [--jobs=N] [--release] [--freestanding] [--verify=<mode>] [--msc-flag=<f>] [--verbose] [paths...]\n");
+      printOutStr("usage: msc test [--jobs=N] [--backend=elf-x64|c23] [--format=text|json] [--release] [--freestanding] [--verify=<mode>] [--msc-flag=<f>] [--verbose] [paths...]\n");
       return 0;
     } else if (arg.startsWith(jobsPrefix)) {
       let j = parsePosInt(arg.slice(jobsPrefix.len, arg.len));
@@ -994,11 +1234,16 @@ export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
     return 1;
   }
 
+  if (forceFreestanding) {
+    backendC23 = true;
+  }
+
   let skipExpectErr = verifyFlag.equals("--verify=off");
   for (let ti = 0; ti < st.testCount; ti += 1) {
-    parseTestDirectives(st, ti, tmpDir, runRootDir, forceFreestanding, verifyFlag);
+    parseTestDirectives(st, ti, tmpDir, runRootDir, backendC23, forceFreestanding, verifyFlag);
     if (skipExpectErr && st.testExpectErr[ti] != 0u8) {
       st.skipped += 1;
+      st.testOutcome[ti] = OUTCOME_SKIPPED;
     } else {
       st.enqueue(ti, STAGE_EMIT);
     }
@@ -1019,10 +1264,15 @@ export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
         }
       }
       if (slot < 0) break;
+      if (tstage == STAGE_EMIT) {
+        st.testStartNs[tidx] = nowNs();
+      }
       let pid = spawnStage(st, selfExe, tidx, tstage, releaseMode, extraFlagsPtr, extraFlagsLen, extraFlagCount);
       if (pid < 0) {
         let fp = String.new(st.testPathPtr[tidx], st.testPathLen[tidx] as isize);
-        st.recordFailure("spawn", fp, "ms_posix_spawn_io failed");
+        let msg: String = "ms_posix_spawn_io failed";
+        st.recordFailure("spawn", fp, msg);
+        st.setTestResult(tidx, OUTCOME_FAILED, -1, msg);
       } else {
         st.slotPid[slot] = pid;
         st.slotTestIdx[slot] = tidx;
@@ -1044,7 +1294,7 @@ export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
           st.slotTestIdx[s] = -1;
           st.slotStage[s] = STAGE_DONE;
           st.activeCount -= 1;
-          handleStageComplete(st, tidx, tstage, statusSlot[0], verbose);
+          handleStageComplete(st, tidx, tstage, statusSlot[0], verbose, jsonMode);
           break;
         }
       }
@@ -1053,25 +1303,29 @@ export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
 
   let _ = runRmRf(tmpDir);
 
-  if (st.failures.len > 0) {
-    printError(st.failures.data as usize, st.failures.len as usize);
-  }
   let elapsedMs = ((nowNs() - tStart) / (1000000 as i64)) as i32;
-  let sum = new ByteBuffer(128);
-  sum.writeString("[msc test] " as u8*);
-  sum.writeDecimalI32(st.passed);
-  sum.writeString(" passed, " as u8*);
-  sum.writeDecimalI32(st.failed);
-  sum.writeString(" failed, " as u8*);
-  sum.writeDecimalI32(st.skipped);
-  sum.writeString(" skipped across " as u8*);
-  sum.writeDecimalI32(st.testCount);
-  sum.writeString(" file(s) in " as u8*);
-  sum.writeDecimalI32(elapsedMs);
-  sum.writeString("ms (jobs=" as u8*);
-  sum.writeDecimalI32(jobs);
-  sum.writeString(")\n" as u8*);
-  printOutStr(sum.toView());
+  if (jsonMode) {
+    st.emitJsonSummary(elapsedMs);
+  } else {
+    if (st.failures.len > 0) {
+      printError(st.failures.data as usize, st.failures.len as usize);
+    }
+    let sum = new ByteBuffer(128);
+    sum.writeString("[msc test] " as u8*);
+    sum.writeDecimalI32(st.passed);
+    sum.writeString(" passed, " as u8*);
+    sum.writeDecimalI32(st.failed);
+    sum.writeString(" failed, " as u8*);
+    sum.writeDecimalI32(st.skipped);
+    sum.writeString(" skipped across " as u8*);
+    sum.writeDecimalI32(st.testCount);
+    sum.writeString(" file(s) in " as u8*);
+    sum.writeDecimalI32(elapsedMs);
+    sum.writeString("ms (jobs=" as u8*);
+    sum.writeDecimalI32(jobs);
+    sum.writeString(")\n" as u8*);
+    printOutStr(sum.toView());
+  }
 
   return 1 if st.failed > 0 else 0; }
 }

@@ -76,6 +76,9 @@ import {
 import { captureLeanFromProgram } from "../emit/lean";
 import { canonicalizeUnionTypesInProgram } from "../ir/visit";
 import { resolveOverloadsPhase1 } from "../passes/overloads";
+import { elaborateTestBlocks } from "./test-blocks";
+import { rewriteCollLiteralsInProgram } from "./coll-literals";
+import { injectDefaultArenaInit, isFreestandingTarget } from "./entry-init";
 
 function isTupleTypeNode(tp: AstNode?): bool {
   if (tp == null) return false;
@@ -2964,6 +2967,7 @@ export extend Elaborator {
 
   run(): void {
     let prog = this.prog;
+    elaborateTestBlocks(prog);
     let cur = prog.firstChild;
     while (cur != null) {
       this.lowerTupleTypesInDecl(cur);
@@ -3047,6 +3051,9 @@ export extend Elaborator {
     // Lower `async function` / `await` into zero-heap stackless state-machine structs + methods
     lowerAsyncFunctions(prog);
 
+    // Rewrite untargeted `{ "k": v }` map literals, `Vector.of`/`HashSet.of`, and targeted `HashSet<T>` literals.
+    rewriteCollLiteralsInProgram(prog);
+
     // Lower statement-level comptime if, with, and match across all functions (including hoisted methods/impls)
     cur = prog.firstChild;
     while (cur != null) {
@@ -3072,6 +3079,7 @@ export extend Elaborator {
       }
       cur = cur.next;
     }
+    injectDefaultArenaInit(prog, isFreestandingTarget());
   }
 }
 

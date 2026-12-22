@@ -86,7 +86,7 @@ import {
 } from "./module/query-driver";
 import { LANG_AR, LANG_EN } from "./parse/lexer";
 import { setParserDefaultLangMask, setTablesPathOverride } from "./parse/driver";
-import { checkErrorCount, DiagnosticLocale, setCheckDiagLocale } from "./check/diag";
+import { checkErrorCount, DiagnosticLocale, setCheckDiagLocale, setFailFast } from "./check/diag";
 import { checkProgram, checkProgramPreOpt, setWarnStrict } from "./check/index";
 import { elaborateProgram } from "./elaborate/index";
 import { astPoolAllocatedBytes, astPoolInit, astPoolReset } from "./ir/ast";
@@ -140,6 +140,17 @@ import { runLintWarnings, setLintRuleFilter, setLintStrict } from "./passes/lint
 import { runLintCli } from "./passes/lint-fix";
 import { runCliSemanticAudit } from "./verify/audit/semantic-audit";
 import { runCliPolyglotCheck } from "./module/polyglot-dispatch";
+import { runCliExplain } from "./diag-explain";
+import { printGroupedHelp } from "./cli/help";
+import { runCliRun } from "./cli/run";
+import { runCliFmt } from "./cli/fmt";
+import { runCliInit } from "./cli/init";
+import { runCliDoc } from "./cli/doc";
+import { runCliRepl } from "./cli/repl";
+import { runCliOutline } from "./cli/outline";
+import { runCliApi } from "./cli/api";
+import { runCliGuide } from "./cli/guide";
+import { runMcpServer } from "./mcp/server";
 import { optimizeProgram } from "./passes/opt";
 import { getVerifyOpt, setVerifyOpt, snapshotBeforeOpt, verifyAfterOpt } from "./passes/verify-opt";
 import { verifyPostOptProgram } from "./passes/verify-post-opt";
@@ -452,6 +463,86 @@ export function main(): i32 {
     print(cb.data as usize, cb.len as usize);
     return 0;
   }
+  if (firstArg.equals("explain")) {
+    let code: String = readArgStr(1, 64) if argc >= 2 else "";
+    return runCliExplain(code);
+  }
+  if (firstArg.equals("run")) {
+    let runUseWasm = false;
+    let runInPath: String = "";
+    let runFwdStart = argc;
+    let dashP: String = "-";
+    for (let ri = 1; ri < argc; ri += 1) {
+      let rarg = readArgStr(ri, 512);
+      if (rarg.equals("--wasm")) runUseWasm = true;
+      else if (rarg.equals("--")) {
+        runFwdStart = ri + 1;
+        break;
+      } else if (!rarg.startsWith(dashP) && runInPath.len == 0) {
+        runInPath = rarg;
+        runFwdStart = ri + 1;
+        break;
+      }
+    }
+    return runCliRun(runInPath, runFwdStart, argc, runUseWasm);
+  }
+  if (firstArg.equals("fmt")) {
+    return runCliFmt(1, argc, false);
+  }
+  if (firstArg.equals("init")) {
+    let initTmpl: String = readArgStr(1, 64) if argc >= 2 else "";
+    let initDir: String = readArgStr(2, 512) if argc >= 3 else ".";
+    if (initTmpl.len <= 0) {
+      diagError("usage: msc init <app|lib|sim|dsl> [dir]");
+      return 1;
+    }
+    return runCliInit(initTmpl, initDir);
+  }
+  if (firstArg.equals("doc")) {
+    let docIn: String = "";
+    let docOut: String = "";
+    let dashP: String = "-";
+    for (let di = 1; di < argc; di += 1) {
+      let darg = readArgStr(di, 512);
+      if (darg.equals("-o") && di + 1 < argc) {
+        docOut = readArgStr(di + 1, 512);
+        di += 1;
+      } else if (!darg.startsWith(dashP) && docIn.len == 0) {
+        docIn = darg;
+      }
+    }
+    return runCliDoc(docIn, docOut);
+  }
+  if (firstArg.equals("repl")) {
+    return runCliRepl();
+  }
+  if (firstArg.equals("mcp")) {
+    return runMcpServer();
+  }
+  if (firstArg.equals("outline")) {
+    let outlineIn: String = "";
+    let dashP: String = "-";
+    for (let oi = 1; oi < argc; oi += 1) {
+      let oarg = readArgStr(oi, 512);
+      if (!oarg.startsWith(dashP) && outlineIn.len == 0) {
+        outlineIn = oarg;
+      }
+    }
+    return runCliOutline(outlineIn);
+  }
+  if (firstArg.equals("api")) {
+    let apiMod: String = "list";
+    if (argc >= 2) apiMod = readArgStr(1, 256);
+    return runCliApi(apiMod);
+  }
+  if (firstArg.equals("guide")) {
+    let agentMode = false;
+    for (let gi = 1; gi < argc; gi += 1) {
+      let garg = readArgStr(gi, 64);
+      if (garg.equals("--agent")) agentMode = true;
+    }
+    return runCliGuide(agentMode);
+  }
 
   let checkOnly = false;
   let hasInPath = false;
@@ -511,9 +602,12 @@ export function main(): i32 {
     let arg = readArgStr(i, 512);
     switch (arg) {
       case "--help": {
-        let helpMsg: String = "usage: msc [check|test|lint|clean|build] [options] <input.ms> [-o <out.wasm>]\noptions: --lsp --dap --emit=wasm|c23|lean|mir|wasm-mir|c23-mir|c23-split|wgsl-mir|spirv-mir|elf-x64|x64-obj --mir --emit-header[=<path.h>] --static-mem-pages=<N> --no-cache --cache-dir=<path> --tables=<path> --fast-math --simd-width=128|256 --verify=infer|strict|runtime|off --verify-mir --verify-mir-roundtrip --verify-mir-opt --opt-mir[=0|1|2] --diag-format=text|json|sarif --target=<t> --memory=auto|gc|static --wasm-gc --shared-memory --wasm-tail-call --wasm-relaxed-simd --sanitize=overflow|bounds|all --check-bounds --no-bounds-check --check-threads --warn --warn-strict --warnings-as-errors --rule=<id> --disable-rule=<id> --debug --emit-names --emit-contracts-json --emit-certs-json --emit-proof-lock --check-proof-lock=<path> --lean-allow-sorry --audit-safety --audit-safety-std --verify-opt --lang=ar --version\n";
-        print(helpMsg.data as usize, helpMsg.len as usize);
+        printGroupedHelp();
         return 0;
+      }
+      case "--fail-fast": {
+        setFailFast(true);
+        break;
       }
       case "--no-cache": {
         noCacheFlag = true;
@@ -524,6 +618,9 @@ export function main(): i32 {
       }
       case "--dap": {
         return runDapServer();
+      }
+      case "--mcp": {
+        return runMcpServer();
       }
       case "-h": {
         let helpMsg: String = "usage: msc [check] [options] <input.ms> [-o <out.wasm>]\n";

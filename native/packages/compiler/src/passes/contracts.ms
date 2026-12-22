@@ -133,6 +133,13 @@ import {
   zonoMul,
   zonoSub,
 } from "../verify/zonotope";
+import {
+  CounterexampleModel,
+  attachCounterexampleHelp,
+  extractCounterexampleFromLra,
+  synthesizeCounterexampleForExpr,
+  synthesizeIntervalViolation,
+} from "../verify/counterexample";
 
 export const VERIFY_MODE_INFER: i32 = 0;
 export const VERIFY_MODE_STRICT: i32 = 1;
@@ -168,6 +175,8 @@ let gCurrentCheckFnNamePtr: usize = 0;
 let gCurrentCheckFnNameLen: isize = 0;
 let gLastCounterexamplePtr: usize = 0;
 let gLastCounterexampleLen: isize = 0;
+let gLastCounterexampleModel: CounterexampleModel? = null;
+let gCurrentCheckSummary: FnContractSummary? = null;
 let gOctPool: usize* = 0 as usize*;
 let gOctPoolLen: i32 = 0;
 let gEufPool: usize* = 0 as usize*;
@@ -315,6 +324,7 @@ export class FnContractSummary {
   modifies: StrList;
   inferredRequires: StrList;
   inferredEnsures: StrList;
+  counterexamples: StrList;
   next: FnContractSummary?;
 
   constructor(name: String, fileId: i32, line: i32, col: i32, isEntity: bool) {
@@ -329,6 +339,7 @@ export class FnContractSummary {
     this.modifies = new StrList();
     this.inferredRequires = new StrList();
     this.inferredEnsures = new StrList();
+    this.counterexamples = new StrList();
     this.next = null;
   }
 }
@@ -896,8 +907,29 @@ function writeJsonStrList(b: ByteBuffer, list: StrList): void {
   b.writeByte(']' as u8);
 }
 
-export function emitContractsJson(): void {
-  let b = new ByteBuffer(1024);
+function writeJsonRawList(b: ByteBuffer, list: StrList): void {
+  b.writeByte('[' as u8);
+  let cur = list.head;
+  let first = true;
+  while (cur != null) {
+    if (!first) b.writeByte(',' as u8);
+    b.writeView(cur.text);
+    first = false;
+    cur = cur.next;
+  }
+  b.writeByte(']' as u8);
+}
+
+function attachAndRecordCounterexample(model: CounterexampleModel?): void {
+  if (model == null || model.isEmpty()) return;
+  attachCounterexampleHelp(model);
+  let sum = gCurrentCheckSummary;
+  if (sum != null) {
+    sum.counterexamples.addUnique(model.toJson());
+  }
+}
+
+export function formatContractsJsonToBuffer(b: ByteBuffer): void {
   b.writeByte('[' as u8);
   let cur = gSummariesHead;
   let first = true;
@@ -921,6 +953,8 @@ export function emitContractsJson(): void {
     writeJsonStrList(b, cur.inferredRequires);
     b.writeString(",\"inferredEnsures\":" as u8*);
     writeJsonStrList(b, cur.inferredEnsures);
+    b.writeString(",\"counterexamples\":" as u8*);
+    writeJsonRawList(b, cur.counterexamples);
     b.writeString(",\"pureFrame\":" as u8*);
     b.writeString("true" as u8* if cur.pureFrame else "false" as u8*);
     b.writeByte('}' as u8);
@@ -928,6 +962,11 @@ export function emitContractsJson(): void {
     cur = cur.next;
   }
   b.writeString("]\n" as u8*);
+}
+
+export function emitContractsJson(): void {
+  let b = new ByteBuffer(1024);
+  formatContractsJsonToBuffer(b);
   print(b.data as usize, b.len as usize);
 }
 
@@ -2209,6 +2248,12 @@ function inferDivNonZeroInSym(node: AstNode?, summary: FnContractSummary, ivEnv:
         if (denIv != null && ivIsZero(denIv)) {
           if (gVerifyMode != VERIFY_MODE_OFF) {
             diagErrorAtFileId(cur.fileId, cur.line, cur.col, "division by zero in entity equation/constraint");
+            let divName = exprVarKey(r);
+            let divCx = synthesizeIntervalViolation(divName, denIv, true, 0.0);
+            if (divCx != null && !divCx.isEmpty()) {
+              attachCounterexampleHelp(divCx);
+              summary.counterexamples.addUnique(divCx.toJson());
+            }
           }
         } else if (denIv != null && !ivContainsZero(denIv)) {
           // Statically proven non-zero via interval enclosure: no inferred require needed.
@@ -2344,6 +2389,14 @@ function checkSingleCallSite(
         mb.writeView(callee.nameView());
         mb.writeByte('\'' as u8);
         diagErrorAtFileId(call.fileId, call.line, call.col, mb.toView());
+        let cx = synthesizeCounterexampleForExpr(
+          subst,
+          env.oct,
+          env.iv,
+          exprMayBeFloat(subst, env, 0),
+          String.fromCString("contract" as usize)
+        );
+        attachAndRecordCounterexample(cx);
       } else if (status == PRED_UNKNOWN && strict) {
         let mb = new ByteBuffer(128);
         mb.writeString("cannot statically prove precondition for call to '" as u8*);
@@ -2355,6 +2408,17 @@ function checkSingleCallSite(
           mb.writeByte(')' as u8);
         }
         diagErrorAtFileId(call.fileId, call.line, call.col, mb.toView());
+        let cx = gLastCounterexampleModel;
+        if (cx == null || cx.isEmpty()) {
+          cx = synthesizeCounterexampleForExpr(
+            subst,
+            env.oct,
+            env.iv,
+            exprMayBeFloat(subst, env, 0),
+            String.fromCString("lra" as usize)
+          );
+        }
+        attachAndRecordCounterexample(cx);
       }
     }
     rc = rc.next;
@@ -2379,10 +2443,17 @@ function checkMathDomainNanFreedom(call: AstNode, caller: AstNode, env: CheckEnv
   if (iv == null || ivIsEmpty(iv)) return;
   if (isSqrt && (iv.hi < 0.0 || (iv.lo < 0.0 && iv.lo > -1.0e300))) {
     diagErrorAtFileId(call.fileId, call.line, call.col, "domain violation: 'sqrt' argument may be negative (produces NaN)");
+    attachAndRecordCounterexample(synthesizeIntervalViolation(exprVarKey(arg), iv, true, -1.0));
   } else if (isLog && (iv.hi <= 0.0 || (iv.lo <= 0.0 && iv.lo > -1.0e300))) {
     diagErrorAtFileId(call.fileId, call.line, call.col, "domain violation: 'log' argument may be non-positive (produces NaN/Inf)");
+    attachAndRecordCounterexample(synthesizeIntervalViolation(exprVarKey(arg), iv, true, 0.0));
   } else if (isAsin && (iv.hi < -1.0 || iv.lo > 1.0 || (iv.lo < -1.0 && iv.lo > -1.0e300) || (iv.hi > 1.0 && iv.hi < 1.0e300))) {
     diagErrorAtFileId(call.fileId, call.line, call.col, "domain violation: 'asin'/'acos' argument may be outside [-1, 1] (produces NaN)");
+    if (iv.lo < -1.0 && iv.lo > -1.0e300) {
+      attachAndRecordCounterexample(synthesizeIntervalViolation(exprVarKey(arg), iv, true, -2.0));
+    } else {
+      attachAndRecordCounterexample(synthesizeIntervalViolation(exprVarKey(arg), iv, false, 2.0));
+    }
   }
 }
 
@@ -2477,6 +2548,24 @@ function checkVerifiedIntOverflow(expr: AstNode, caller: AstNode, env: CheckEnv)
   let possible = lExact[0] && rExact[0] && (resHi > 2147483647 || resLo < -2147483648);
   if (definite || possible) {
     diagErrorAtFileId(expr.fileId, expr.line, expr.col, "signed i32 overflow in '@verified' expression");
+    let ovCx = new CounterexampleModel();
+    ovCx.setSolver(String.fromCString("interval" as usize));
+    let lk = exprVarKey(expr.left);
+    let rk = exprVarKey(expr.right);
+    if (resHi > 2147483647) {
+      if (lk.len > 0) ovCx.setInt(lk, lHi[0]);
+      if (rk.len > 0) {
+        if (op == TK_MINUS) ovCx.setInt(rk, rLo[0]);
+        else ovCx.setInt(rk, rHi[0]);
+      }
+    } else {
+      if (lk.len > 0) ovCx.setInt(lk, lLo[0]);
+      if (rk.len > 0) {
+        if (op == TK_MINUS) ovCx.setInt(rk, rHi[0]);
+        else ovCx.setInt(rk, rLo[0]);
+      }
+    }
+    attachAndRecordCounterexample(ovCx);
   } }
 }
 
@@ -2866,6 +2955,9 @@ function buildEufCertFromContext(ctx: EufContext, lhsExpr: AstNode?, rhsExpr: As
 }
 
 function evalPredInEnv(expr: AstNode?, env: CheckEnv): i32 {
+  gLastCounterexamplePtr = 0;
+  gLastCounterexampleLen = 0;
+  gLastCounterexampleModel = null;
   let st = evalPredStatus(expr, env.facts, env.consts, 0);
   if (st == PRED_TRUE) {
     recordDischargedCert(expr, CERT_DIRECT);
@@ -3325,6 +3417,7 @@ function dpllCheckUnsat(
       gLastCounterexamplePtr = cv.data as usize;
       gLastCounterexampleLen = cv.len;
     }
+    gLastCounterexampleModel = extractCounterexampleFromLra(tab);
   }
   return false;
 }
@@ -3333,6 +3426,7 @@ function evalTier2PredStatus(expr: AstNode?, env: CheckEnv): i32 {
   if (expr == null) return PRED_UNKNOWN;
   gLastCounterexamplePtr = 0;
   gLastCounterexampleLen = 0;
+  gLastCounterexampleModel = null;
   gLastLraCert = null;
   let allowLia = !exprMayBeFloat(expr, env, 0) && !factsMayContainFloat(env.facts, env);
   // Refute `facts && !expr` => expr is proven TRUE.
@@ -3341,10 +3435,12 @@ function evalTier2PredStatus(expr: AstNode?, env: CheckEnv): i32 {
   // Refute `facts && expr` => expr is proven FALSE.
   let savedPtr = gLastCounterexamplePtr;
   let savedLen = gLastCounterexampleLen;
+  let savedModel = gLastCounterexampleModel;
   let posClauses = new FactEntry(expr, false, env.facts);
   if (dpllCheckUnsat(posClauses, env.oct, env.consts, 0, allowLia)) return PRED_FALSE;
   gLastCounterexamplePtr = savedPtr;
   gLastCounterexampleLen = savedLen;
+  gLastCounterexampleModel = savedModel;
   return PRED_UNKNOWN;
 }
 
@@ -3945,8 +4041,28 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
         let st = evalPredInEnv(invExpr, env);
         if (st == PRED_FALSE) {
           diagErrorAtFileId(ic.fileId, ic.line, ic.col, "loop invariant violated on entry");
+          attachAndRecordCounterexample(
+            synthesizeCounterexampleForExpr(
+              invExpr,
+              env.oct,
+              env.iv,
+              exprMayBeFloat(invExpr, env, 0),
+              String.fromCString("octagon" as usize)
+            )
+          );
         } else if (st == PRED_UNKNOWN && strict) {
           diagErrorAtFileId(ic.fileId, ic.line, ic.col, "cannot statically prove loop invariant on entry");
+          let cx = gLastCounterexampleModel;
+          if (cx == null || cx.isEmpty()) {
+            cx = synthesizeCounterexampleForExpr(
+              invExpr,
+              env.oct,
+              env.iv,
+              exprMayBeFloat(invExpr, env, 0),
+              String.fromCString("lra" as usize)
+            );
+          }
+          attachAndRecordCounterexample(cx);
         }
       }
       ic = ic.next;
@@ -3981,8 +4097,28 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
         let st = evalPredInEnv(invExpr, bodyEnv);
         if (st == PRED_FALSE) {
           diagErrorAtFileId(ic.fileId, ic.line, ic.col, "loop invariant violated in loop body");
+          attachAndRecordCounterexample(
+            synthesizeCounterexampleForExpr(
+              invExpr,
+              bodyEnv.oct,
+              bodyEnv.iv,
+              exprMayBeFloat(invExpr, bodyEnv, 0),
+              String.fromCString("octagon" as usize)
+            )
+          );
         } else if (st == PRED_UNKNOWN && strict) {
           diagErrorAtFileId(ic.fileId, ic.line, ic.col, "cannot statically prove loop invariant preservation");
+          let cx = gLastCounterexampleModel;
+          if (cx == null || cx.isEmpty()) {
+            cx = synthesizeCounterexampleForExpr(
+              invExpr,
+              bodyEnv.oct,
+              bodyEnv.iv,
+              exprMayBeFloat(invExpr, bodyEnv, 0),
+              String.fromCString("lra" as usize)
+            );
+          }
+          attachAndRecordCounterexample(cx);
         }
       }
       ic = ic.next;
@@ -4019,8 +4155,28 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
         let st = evalPredInEnv(invExpr, env);
         if (st == PRED_FALSE) {
           diagErrorAtFileId(ic.fileId, ic.line, ic.col, "loop invariant violated on entry");
+          attachAndRecordCounterexample(
+            synthesizeCounterexampleForExpr(
+              invExpr,
+              env.oct,
+              env.iv,
+              exprMayBeFloat(invExpr, env, 0),
+              String.fromCString("octagon" as usize)
+            )
+          );
         } else if (st == PRED_UNKNOWN && strict) {
           diagErrorAtFileId(ic.fileId, ic.line, ic.col, "cannot statically prove loop invariant on entry");
+          let cx = gLastCounterexampleModel;
+          if (cx == null || cx.isEmpty()) {
+            cx = synthesizeCounterexampleForExpr(
+              invExpr,
+              env.oct,
+              env.iv,
+              exprMayBeFloat(invExpr, env, 0),
+              String.fromCString("lra" as usize)
+            );
+          }
+          attachAndRecordCounterexample(cx);
         }
       }
       ic = ic.next;
@@ -4054,8 +4210,28 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
         let st = evalPredInEnv(invExpr, bodyEnv);
         if (st == PRED_FALSE) {
           diagErrorAtFileId(ic.fileId, ic.line, ic.col, "loop invariant violated in loop body");
+          attachAndRecordCounterexample(
+            synthesizeCounterexampleForExpr(
+              invExpr,
+              bodyEnv.oct,
+              bodyEnv.iv,
+              exprMayBeFloat(invExpr, bodyEnv, 0),
+              String.fromCString("octagon" as usize)
+            )
+          );
         } else if (st == PRED_UNKNOWN && strict) {
           diagErrorAtFileId(ic.fileId, ic.line, ic.col, "cannot statically prove loop invariant preservation");
+          let cx = gLastCounterexampleModel;
+          if (cx == null || cx.isEmpty()) {
+            cx = synthesizeCounterexampleForExpr(
+              invExpr,
+              bodyEnv.oct,
+              bodyEnv.iv,
+              exprMayBeFloat(invExpr, bodyEnv, 0),
+              String.fromCString("lra" as usize)
+            );
+          }
+          attachAndRecordCounterexample(cx);
         }
       }
       ic = ic.next;
@@ -4142,8 +4318,28 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
             }
             if (st == PRED_FALSE) {
               diagErrorAtFileId(stmt.fileId, stmt.line, stmt.col, "postcondition 'ensure' violated");
+              attachAndRecordCounterexample(
+                synthesizeCounterexampleForExpr(
+                  eExpr,
+                  retEnv.oct,
+                  retEnv.iv,
+                  exprMayBeFloat(eExpr, retEnv, 0),
+                  String.fromCString("octagon" as usize)
+                )
+              );
             } else if (st == PRED_UNKNOWN && strict) {
               diagErrorAtFileId(stmt.fileId, stmt.line, stmt.col, "cannot statically prove postcondition 'ensure'");
+              let cx = gLastCounterexampleModel;
+              if (cx == null || cx.isEmpty()) {
+                cx = synthesizeCounterexampleForExpr(
+                  eExpr,
+                  retEnv.oct,
+                  retEnv.iv,
+                  exprMayBeFloat(eExpr, retEnv, 0),
+                  String.fromCString("lra" as usize)
+                );
+              }
+              attachAndRecordCounterexample(cx);
             }
           }
           ec = ec.next;
@@ -4543,6 +4739,7 @@ export function validateAndInheritContracts(prog: AstNode): void {
           let curFnName = cur.nameView();
           gCurrentCheckFnNamePtr = curFnName.data as usize;
           gCurrentCheckFnNameLen = curFnName.len;
+          gCurrentCheckSummary = findSummaryByName(curFnName);
           let env = new CheckEnv(null, null, acquireOctagon(), null, acquireEuf());
           let fp = cur.firstChild;
           while (fp != null) {
@@ -4570,6 +4767,7 @@ export function validateAndInheritContracts(prog: AstNode): void {
           }
           checkCallsInStmt(cur.right, cur, prog, env, 0);
           releaseCheckEnv(env);
+          gCurrentCheckSummary = null;
 
           if (hasProfileRealtime(cur) && (gVerifyMode == VERIFY_MODE_STRICT || isVerifiedFn(cur))) {
             checkRealtimeLoopsRec(cur.right, 0);

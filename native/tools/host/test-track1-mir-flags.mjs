@@ -19,6 +19,7 @@ const msc = path.join(root, "packages/compiler/bin/msc");
 const runWasm = path.join(root, "tools/host/run-wasm.mjs");
 const tmpDir = path.join(root, "dist", `.track1-flags-${process.pid}`);
 fs.mkdirSync(tmpDir, { recursive: true });
+const wasiImports = { wasi_snapshot_preview1: { fd_write: () => 0, proc_exit: () => {} } };
 
 let passed = 0;
 let failed = 0;
@@ -91,7 +92,7 @@ try {
       const secs = parseWasmSections(bin);
       const code = secs.find((s) => s.id === 10);
       const hasReturnCall = code && (code.payload.includes(0x12) || code.payload.includes(0x13));
-      const { instance } = await WebAssembly.instantiate(bin, {});
+      const { instance } = await WebAssembly.instantiate(bin, wasiImports);
       const rc = instance.exports.test_wasm_tail_call();
       if (!hasReturnCall) {
         fail("wasm-tail-call opcode", "missing 0x12 return_call / 0x13 return_call_indirect in code section");
@@ -133,7 +134,7 @@ try {
       fail("sanitize=overflow wasm compile", cw.stderr || cw.stdout);
     } else {
       const bin = fs.readFileSync(ovfWasm);
-      const { instance } = await WebAssembly.instantiate(bin, {});
+      const { instance } = await WebAssembly.instantiate(bin, wasiImports);
       const ex = instance.exports;
       const trapped = (fn) => {
         try {
@@ -155,7 +156,7 @@ try {
     const ovfC = path.join(tmpDir, "ovf.c");
     const ovfBin = path.join(tmpDir, "ovf_bin");
     const driver = path.join(tmpDir, "ovf_driver.c");
-    const c23 = run(msc, ["--emit=c23", "--sanitize=overflow", ovfSrc, "-o", ovfC]);
+    const c23 = run(msc, ["--emit=c23", "--target=freestanding", "--sanitize=overflow", ovfSrc, "-o", ovfC]);
     if (c23.status !== 0) {
       fail("sanitize=overflow c23 compile", c23.stderr || c23.stdout);
     } else if (!cc) {
