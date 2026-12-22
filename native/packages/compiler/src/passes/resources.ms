@@ -152,13 +152,13 @@ function collectResourceTypes(prog: AstNode): void {
           let ti = gResTypesHead;
           while (ti != null) {
             let tn = ti.name;
-            if (fnName.len > tn.len + 1 && fnName.startsWith(tn) && fnName.data[tn.len] == ('_' as u8)) {
+            unsafe { if (fnName.len > tn.len + 1 && fnName.startsWith(tn) && fnName.data[tn.len] == ('_' as u8)) {
               let mName = fnName.slice(tn.len + 1, fnName.len);
               if (!ti.hasClosesMethod(mName)) {
                 ti.closesHead = new ClosesMethodNode(mName, isDef, ti.closesHead);
               }
               break;
-            }
+            } }
             ti = ti.next;
           }
           break;
@@ -206,7 +206,7 @@ export function findTypeCleanupFn(prog: AstNode, typeName: String): String {
   while (cur != null) {
     if (cur.kind == NodeKind.Fn) {
       let fnName = cur.nameView();
-      if (fnName.len > typeName.len + 1 && fnName.startsWith(typeName) && fnName.data[typeName.len] == ('_' as u8)) {
+      unsafe { if (fnName.len > typeName.len + 1 && fnName.startsWith(typeName) && fnName.data[typeName.len] == ('_' as u8)) {
         // Verify this hoisted method belongs to `typeName` and takes 0 user arguments (only `this: T`).
         let p0 = cur.firstChild;
         let isOwner0Arg = false;
@@ -230,7 +230,7 @@ export function findTypeCleanupFn(prog: AstNode, typeName: String): String {
             ann = ann.next;
           }
         }
-      }
+      } }
     }
     cur = cur.next;
   }
@@ -580,7 +580,7 @@ function validateDefaultCloses(prog: AstNode): void {
       while (fn != null) {
         if (fn.kind == NodeKind.Fn) {
           let fnName = fn.nameView();
-          if (fnName.len > tName.len + 1 && fnName.startsWith(tName) && fnName.data[tName.len] == ('_' as u8)) {
+          unsafe { if (fnName.len > tName.len + 1 && fnName.startsWith(tName) && fnName.data[tName.len] == ('_' as u8)) {
             let p0 = fn.firstChild;
             let belongsToType = false;
             let extraParams = false;
@@ -617,7 +617,7 @@ function validateDefaultCloses(prog: AstNode): void {
                 ann = ann.next;
               }
             }
-          }
+          } }
         }
         fn = fn.next;
       }

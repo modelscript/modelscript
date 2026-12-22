@@ -1178,29 +1178,29 @@ class RaiiPass {
   private isTaggedVariantFieldName(name: String): bool {
     let len = name.len as i32;
     if (len < 5) return false;
-    if ((name.data[0] as i32) != '_' || (name.data[1] as i32) != 'v') return false;
+    unsafe { if ((name.data[0] as i32) != '_' || (name.data[1] as i32) != 'v') return false; }
     let i = 2;
     let tagDigits = 0;
     while (i < len) {
-      let c = name.data[i] as i32;
+      unsafe { let c = name.data[i] as i32;
       if (c >= '0' && c <= '9') {
         tagDigits += 1;
         i += 1;
       } else {
         break;
-      }
+      } }
     }
-    if (tagDigits == 0 || i >= len || (name.data[i] as i32) != '_') return false;
+    unsafe { if (tagDigits == 0 || i >= len || (name.data[i] as i32) != '_') return false; }
     i += 1;
     let idxDigits = 0;
     while (i < len) {
-      let c = name.data[i] as i32;
+      unsafe { let c = name.data[i] as i32;
       if (c >= '0' && c <= '9') {
         idxDigits += 1;
         i += 1;
       } else {
         return false;
-      }
+      } }
     }
     return idxDigits > 0;
   }

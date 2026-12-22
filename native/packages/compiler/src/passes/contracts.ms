@@ -157,9 +157,9 @@ let gSharedExactLra: ExactLraSimplex? = null;
 function acquireOctagon(): Octagon {
   if (gOctPoolLen > 0) {
     gOctPoolLen -= 1;
-    let o = (gOctPool[gOctPoolLen]) as Octagon;
+    unsafe { let o = (gOctPool[gOctPoolLen]) as Octagon;
     o.reset();
-    return o;
+    return o; }
   }
   return new Octagon(MAX_OCT_VARS);
 }
@@ -172,10 +172,10 @@ function acquireOctagonCopy(src: Octagon): Octagon {
 
 function releaseOctagon(o: Octagon): void {
   if ((gOctPool as usize) == 0) {
-    gOctPool = alloc((64 as usize) * (sizeof(usize) as usize)) as usize*;
+    unsafe { gOctPool = alloc((64 as usize) * (sizeof(usize) as usize)) as usize*; }
   }
   if (gOctPoolLen < 64) {
-    gOctPool[gOctPoolLen] = o as usize;
+    unsafe { gOctPool[gOctPoolLen] = o as usize; }
     gOctPoolLen += 1;
   }
 }
@@ -183,9 +183,9 @@ function releaseOctagon(o: Octagon): void {
 function acquireEuf(): EufContext {
   if (gEufPoolLen > 0) {
     gEufPoolLen -= 1;
-    let e = (gEufPool[gEufPoolLen]) as EufContext;
+    unsafe { let e = (gEufPool[gEufPoolLen]) as EufContext;
     e.reset();
-    return e;
+    return e; }
   }
   return new EufContext();
 }
@@ -198,10 +198,10 @@ function acquireEufCopy(src: EufContext): EufContext {
 
 function releaseEuf(e: EufContext): void {
   if ((gEufPool as usize) == 0) {
-    gEufPool = alloc((64 as usize) * (sizeof(usize) as usize)) as usize*;
+    unsafe { gEufPool = alloc((64 as usize) * (sizeof(usize) as usize)) as usize*; }
   }
   if (gEufPoolLen < 64) {
-    gEufPool[gEufPoolLen] = e as usize;
+    unsafe { gEufPool[gEufPoolLen] = e as usize; }
     gEufPoolLen += 1;
   }
 }
@@ -637,7 +637,7 @@ function inheritMethodContracts(prog: AstNode, tr: AstNode, typeDecl: AstNode, i
 function isTypeMethodName(fnName: String, typeName: String): bool {
   if (fnName.len <= typeName.len + 1) return false;
   if (!fnName.startsWith(typeName)) return false;
-  return fnName.data[typeName.len] == ('_' as u8);
+  unsafe { return fnName.data[typeName.len] == ('_' as u8); }
 }
 
 function attachInvariantsToTypeMethods(prog: AstNode, typeDecl: AstNode, invList: ContractList): void {
@@ -851,13 +851,13 @@ function exprToStringView(e: AstNode): String {
 function writeJsonEscaped(b: ByteBuffer, sv: String): void {
   b.writeByte('"' as u8);
   for (let i: isize = 0; i < sv.len; i += 1) {
-    let ch = sv.data[i];
+    unsafe { let ch = sv.data[i];
     if (ch == ('"' as u8)) b.writeString("\\\"" as u8*);
     else if (ch == ('\\' as u8)) b.writeString("\\\\" as u8*);
     else if (ch == ('\n' as u8)) b.writeString("\\n" as u8*);
     else if (ch == ('\r' as u8)) b.writeString("\\r" as u8*);
     else if (ch == ('\t' as u8)) b.writeString("\\t" as u8*);
-    else b.writeByte(ch);
+    else b.writeByte(ch); }
   }
   b.writeByte('"' as u8);
 }
@@ -1239,7 +1239,7 @@ function addLinearLeInOct(oct: Octagon, ls: LinearSide, rs: LinearSide, delta: i
     // 0 <= c
     if (c < 0) {
       // Force contradiction on diagonal 0
-      oct.mat[0] = -1;
+      unsafe { oct.mat[0] = -1; }
     }
     return true;
   }
@@ -1259,7 +1259,7 @@ function addLinearLeInOct(oct: Octagon, ls: LinearSide, rs: LinearSide, delta: i
   let vr = octInternKey(oct, rs.varKey);
   if (vl < 0 || vr < 0) return false;
   if (vl == vr) {
-    if (c < 0) oct.mat[0] = -1;
+    unsafe { if (c < 0) oct.mat[0] = -1; }
     return true;
   }
   oct.addDiff(vl, vr, c);
@@ -1329,7 +1329,7 @@ function shiftVarInOct(oct: Octagon, v: i32, delta: i32): void {
   while (i < activeDim) {
     if (i != p && i != n) {
       // m[i, p] bounds (+x_new) - s_i => old + delta
-      let mip = m[i * d + p];
+      unsafe { let mip = m[i * d + p];
       if (mip < halfInf) m[i * d + p] = mip + delta;
       // m[p, i] bounds s_i - (+x_new) => old - delta
       let mpi = m[p * d + i];
@@ -1339,29 +1339,29 @@ function shiftVarInOct(oct: Octagon, v: i32, delta: i32): void {
       if (min < halfInf) m[i * d + n] = min - delta;
       // m[n, i] bounds s_i - (-x_new) => old + delta
       let mni = m[n * d + i];
-      if (mni < halfInf) m[n * d + i] = mni + delta;
+      if (mni < halfInf) m[n * d + i] = mni + delta; }
     }
     i += 1;
   }
   // Unary bounds: m[n, p] bounds 2*x_new => old + 2*delta; m[p, n] bounds -2*x_new => old - 2*delta
-  let mnp = m[n * d + p];
+  unsafe { let mnp = m[n * d + p];
   if (mnp < halfInf) m[n * d + p] = mnp + delta * 2;
   let mpn = m[p * d + n];
-  if (mpn < halfInf) m[p * d + n] = mpn - delta * 2;
+  if (mpn < halfInf) m[p * d + n] = mpn - delta * 2; }
   oct.snapshotHyps();
 }
 
 function checkOctRefutationCert(oct: Octagon): bool {
-  let rhsBox = alloc(4 as usize) as i32*;
+  unsafe { let rhsBox = alloc(4 as usize) as i32*;
   let terms = oct.extractVerifiedFarkas(rhsBox);
   if (terms == null) return false;
   gLastFarkasTerms = terms;
-  gLastFarkasRhs = rhsBox[0];
+  gLastFarkasRhs = rhsBox[0]; }
   gLastOctNumVars = oct.varCount;
   gLastOctSlack = oct.lastSlack;
   let hc = oct.hypCount;
   if (hc > 0) {
-    let hi = alloc((hc as usize) * 4) as i32*;
+    unsafe { let hi = alloc((hc as usize) * 4) as i32*;
     let hj = alloc((hc as usize) * 4) as i32*;
     let hcv = alloc((hc as usize) * 4) as i32*;
     let k: i32 = 0;
@@ -1373,7 +1373,7 @@ function checkOctRefutationCert(oct: Octagon): bool {
     }
     gLastOctHypI = hi;
     gLastOctHypJ = hj;
-    gLastOctHypC = hcv;
+    gLastOctHypC = hcv; }
     gLastOctHypCount = hc;
   } else {
     gLastOctHypCount = 0;
@@ -2369,18 +2369,18 @@ function evalIntBoundsI64(e: AstNode?, env: CheckEnv, loOut: i64*, hiOut: i64*, 
   if (e == null) return false;
   if (e.kind == NodeKind.Int) {
     let v = e.intVal as i64;
-    loOut[0] = v;
+    unsafe { loOut[0] = v;
     hiOut[0] = v;
-    exactOut[0] = true;
+    exactOut[0] = true; }
     return true;
   }
   if (e.kind == NodeKind.Ident) {
     let nm = e.nameView();
     let ce = findConstInt(env.consts, nm);
     if (ce != null) {
-      loOut[0] = ce.val;
+      unsafe { loOut[0] = ce.val;
       hiOut[0] = ce.val;
-      exactOut[0] = true;
+      exactOut[0] = true; }
       return true;
     }
     let idx = env.oct.findVar(nm);
@@ -2392,11 +2392,11 @@ function evalIntBoundsI64(e: AstNode?, env: CheckEnv, loOut: i64*, hiOut: i64*, 
         let max32: i64 = 2147483647 as i64;
         let hasLo = lb > -OCT_INF / 2;
         let hasHi = ub < OCT_INF / 2;
-        if (hasLo) loOut[0] = lb as i64;
+        unsafe { if (hasLo) loOut[0] = lb as i64;
         else loOut[0] = min32;
         if (hasHi) hiOut[0] = ub as i64;
         else hiOut[0] = max32;
-        exactOut[0] = hasLo && hasHi;
+        exactOut[0] = hasLo && hasHi; }
         return true;
       }
     }
@@ -2406,11 +2406,11 @@ function evalIntBoundsI64(e: AstNode?, env: CheckEnv, loOut: i64*, hiOut: i64*, 
       let max32: i64 = 2147483647 as i64;
       let hasLo = iv.lo >= -2147483648.0 && iv.lo <= 2147483647.0;
       let hasHi = iv.hi >= -2147483648.0 && iv.hi <= 2147483647.0;
-      if (hasLo) loOut[0] = iv.lo as i64;
+      unsafe { if (hasLo) loOut[0] = iv.lo as i64;
       else loOut[0] = min32;
       if (hasHi) hiOut[0] = iv.hi as i64;
       else hiOut[0] = max32;
-      exactOut[0] = hasLo && hasHi;
+      exactOut[0] = hasLo && hasHi; }
       return true;
     }
   }
@@ -2422,7 +2422,7 @@ function checkVerifiedIntOverflow(expr: AstNode, caller: AstNode, env: CheckEnv)
   if (expr.kind != NodeKind.Binary) return;
   let op = expr.op;
   if (op != TK_PLUS && op != TK_MINUS && op != TK_STAR) return;
-  let lLo = alloc(8 as usize) as i64*;
+  unsafe { let lLo = alloc(8 as usize) as i64*;
   let lHi = alloc(8 as usize) as i64*;
   let rLo = alloc(8 as usize) as i64*;
   let rHi = alloc(8 as usize) as i64*;
@@ -2456,7 +2456,7 @@ function checkVerifiedIntOverflow(expr: AstNode, caller: AstNode, env: CheckEnv)
   let possible = lExact[0] && rExact[0] && (resHi > 2147483647 || resLo < -2147483648);
   if (definite || possible) {
     diagErrorAtFileId(expr.fileId, expr.line, expr.col, "signed i32 overflow in '@verified' expression");
-  }
+  } }
 }
 
 function checkCallsInExpr(
@@ -2654,17 +2654,17 @@ function evalPredInEnv(expr: AstNode?, env: CheckEnv): i32 {
 // ---------- Tier 2 Formal Waterfall: LRA Simplex + Bounded DPLL(T) ----------
 
 function evalNumericConstF64(e: AstNode?, consts: ConstIntEntry?, okOut: i32*): f64 {
-  okOut[0] = 0;
+  unsafe { okOut[0] = 0; }
   if (e == null) return 0.0;
-  if (e.kind == NodeKind.Int) { okOut[0] = 1; return e.intVal as f64; }
-  if (e.kind == NodeKind.Float) { okOut[0] = 1; return e.getFloatVal(); }
+  unsafe { if (e.kind == NodeKind.Int) { okOut[0] = 1; return e.intVal as f64; }
+  if (e.kind == NodeKind.Float) { okOut[0] = 1; return e.getFloatVal(); } }
   if (e.kind == NodeKind.Unary && e.op == TK_MINUS) {
     let v = evalNumericConstF64(e.left, consts, okOut);
     return -v;
   }
   if (e.kind == NodeKind.Ident) {
     let ce = findConstInt(consts, e.nameView());
-    if (ce != null) { okOut[0] = 1; return ce.val as f64; }
+    unsafe { if (ce != null) { okOut[0] = 1; return ce.val as f64; } }
   }
   return 0.0;
 }
@@ -2680,23 +2680,23 @@ function parseLinearPoly(
 ): bool {
   if (e == null || depth > 16) return false;
   if (e.kind == NodeKind.Int) {
-    constOut[0] = constOut[0] + sign * (e.intVal as f64);
+    unsafe { constOut[0] = constOut[0] + sign * (e.intVal as f64); }
     return true;
   }
   if (e.kind == NodeKind.Float) {
-    constOut[0] = constOut[0] + sign * e.getFloatVal();
+    unsafe { constOut[0] = constOut[0] + sign * e.getFloatVal(); }
     return true;
   }
   let k = exprVarKey(e);
   if (k.len > 0) {
     let ce = findConstInt(consts, k);
     if (ce != null) {
-      constOut[0] = constOut[0] + sign * (ce.val as f64);
+      unsafe { constOut[0] = constOut[0] + sign * (ce.val as f64); }
       return true;
     }
     let v = tab.internVar(k);
     if (v < 0) return false;
-    coeffs[v] = coeffs[v] + sign;
+    unsafe { coeffs[v] = coeffs[v] + sign; }
     return true;
   }
   if (e.kind == NodeKind.Unary && e.op == TK_MINUS) {
@@ -2712,7 +2712,7 @@ function parseLinearPoly(
              parseLinearPoly(e.right, tab, coeffs, constOut, -sign, consts, depth + 1);
     }
     if (e.op == TK_STAR) {
-      let okBox = alloc(4 as usize) as i32*;
+      unsafe { let okBox = alloc(4 as usize) as i32*;
       let lk = evalNumericConstF64(e.left, consts, okBox);
       if (okBox[0] != 0) {
         return parseLinearPoly(e.right, tab, coeffs, constOut, sign * lk, consts, depth + 1);
@@ -2720,7 +2720,7 @@ function parseLinearPoly(
       let rk = evalNumericConstF64(e.right, consts, okBox);
       if (okBox[0] != 0) {
         return parseLinearPoly(e.left, tab, coeffs, constOut, sign * rk, consts, depth + 1);
-      }
+      } }
     }
   }
   return false;
@@ -2735,7 +2735,7 @@ function addAstCmpToLra(tab: LraTableau, op: i32, lNode: AstNode?, rNode: AstNod
   else if (op == TK_EQEQ) lraOp = LRA_OP_EQ;
   else return true;
 
-  let coeffs = alloc((LRA_MAX_USER_VARS * 8) as usize) as f64*;
+  unsafe { let coeffs = alloc((LRA_MAX_USER_VARS * 8) as usize) as f64*;
   let i: i32 = 0;
   while (i < LRA_MAX_USER_VARS) {
     coeffs[i] = 0.0;
@@ -2745,7 +2745,7 @@ function addAstCmpToLra(tab: LraTableau, op: i32, lNode: AstNode?, rNode: AstNod
   cBox[0] = 0.0;
   if (!parseLinearPoly(lNode, tab, coeffs, cBox, 1.0, consts, 0)) return true;
   if (!parseLinearPoly(rNode, tab, coeffs, cBox, -1.0, consts, 0)) return true;
-  return tab.addConstraint(coeffs, tab.userCount, lraOp, -cBox[0]);
+  return tab.addConstraint(coeffs, tab.userCount, lraOp, -cBox[0]); }
 }
 
 function assertClauseInLra(tab: LraTableau, expr: AstNode?, negated: bool, consts: ConstIntEntry?, depth: i32): bool {
@@ -2781,7 +2781,7 @@ function assertClauseInLra(tab: LraTableau, expr: AstNode?, negated: bool, const
 
 function seedLraFromOctagon(tab: LraTableau, oct: Octagon): bool {
   let halfInf = OCT_INF / 2;
-  let coeffs = alloc((LRA_MAX_USER_VARS * 8) as usize) as f64*;
+  unsafe { let coeffs = alloc((LRA_MAX_USER_VARS * 8) as usize) as f64*;
   let n = tab.userCount;
   let i: i32 = 0;
   while (i < n) {
@@ -2817,7 +2817,7 @@ function seedLraFromOctagon(tab: LraTableau, oct: Octagon): bool {
       }
     }
     i += 1;
-  }
+  } }
   return true;
 }
 
@@ -2860,7 +2860,7 @@ function tryExactIntFromF64(x: f64, out: i64*): bool {
   let diff = x - (r as f64);
   if (diff < 0.0) diff = -diff;
   if (diff > 1.0e-7) return false;
-  out[0] = r;
+  unsafe { out[0] = r; }
   return true;
 }
 
@@ -2870,7 +2870,7 @@ function tryCeilIntFromF64(x: f64, isStrict: bool, out: i64*): bool {
   let diff = x - (r as f64);
   if (diff > 1.0e-7) r += 1 as i64;
   else if (diff >= -1.0e-7 && diff <= 1.0e-7 && isStrict) r += 1 as i64;
-  out[0] = r;
+  unsafe { out[0] = r; }
   return true;
 }
 
@@ -2880,7 +2880,7 @@ function tryFloorIntFromF64(x: f64, isStrict: bool, out: i64*): bool {
   let diff = x - (r as f64);
   if (diff < -1.0e-7) r -= 1 as i64;
   else if (diff >= -1.0e-7 && diff <= 1.0e-7 && isStrict) r -= 1 as i64;
-  out[0] = r;
+  unsafe { out[0] = r; }
   return true;
 }
 
@@ -2888,7 +2888,7 @@ function tryExactLiaFromLra(tab: LraTableau): bool {
   let nu = tab.userCount;
   if (nu <= 0 || nu > 24) return false;
   let hasFrac = false;
-  let tmp = alloc(8 as usize) as i64*;
+  unsafe { let tmp = alloc(8 as usize) as i64*;
   for (let v = 0; v < nu; v += 1) {
     let vd = tab.valD[v];
     if (vd < -1.0e-9 || vd > 1.0e-9 || !tryExactIntFromF64(tab.valR[v], tmp)) {
@@ -2955,7 +2955,7 @@ function tryExactLiaFromLra(tab: LraTableau): bool {
     }
   }
 
-  return ex.solveLia(64) == EXACT_LRA_UNSAT;
+  return ex.solveLia(64) == EXACT_LRA_UNSAT; }
 }
 
 function factsMayContainFloat(clauses: FactEntry?, env: CheckEnv): bool {

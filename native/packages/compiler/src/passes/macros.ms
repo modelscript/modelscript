@@ -117,7 +117,7 @@ class MacroPass {
     b.writeString("__mac_" as u8*);
     b.writeDecimalI32(id);
     b.writeByte('_');
-    if (origLen > 0) b.writeBytes(origPtr as u8*, origLen);
+    unsafe { if (origLen > 0) b.writeBytes(origPtr as u8*, origLen); }
     return b.toView();
   }
 

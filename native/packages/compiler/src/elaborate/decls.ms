@@ -74,22 +74,22 @@ export function setElabEnumVars(head: EnumVariantInfo?): void {
 
 function writeDecInto(buf: u8*, pos: i32, val: i32): i32 {
   if (val == 0) {
-    buf[pos] = ('0' as u8);
+    unsafe { buf[pos] = ('0' as u8); }
     return pos + 1;
   }
   let v = val;
   let start = pos;
   while (v > 0) {
-    buf[pos] = (('0' as i32) + (v % 10)) as u8;
+    unsafe { buf[pos] = (('0' as i32) + (v % 10)) as u8; }
     pos += 1;
     v = v / 10;
   }
   let lo = start;
   let hi = pos - 1;
   while (lo < hi) {
-    let tmp = buf[lo];
+    unsafe { let tmp = buf[lo];
     buf[lo] = buf[hi];
-    buf[hi] = tmp;
+    buf[hi] = tmp; }
     lo += 1;
     hi -= 1;
   }
@@ -97,23 +97,23 @@ function writeDecInto(buf: u8*, pos: i32, val: i32): i32 {
 }
 
 export function makeVariantFieldName(tag: i32, idx: i32): String {
-  let buf = alloc(32) as u8*;
+  unsafe { let buf = alloc(32) as u8*;
   buf[0] = ('_' as u8);
   buf[1] = ('v' as u8);
   let pos = writeDecInto(buf, 2, tag);
   buf[pos] = ('_' as u8);
   pos = writeDecInto(buf, pos + 1, idx);
   buf[pos] = 0;
-  return String.new(buf as usize, pos as isize);
+  return String.new(buf as usize, pos as isize); }
 }
 
 function makeVariantParamName(idx: i32): String {
-  let buf = alloc(24) as u8*;
+  unsafe { let buf = alloc(24) as u8*;
   buf[0] = ('_' as u8);
   buf[1] = ('p' as u8);
   let pos = writeDecInto(buf, 2, idx);
   buf[pos] = 0;
-  return String.new(buf as usize, pos as isize);
+  return String.new(buf as usize, pos as isize); }
 }
 
 export function findTypeDeclByName(prog: AstNode?, name: String): AstNode? {
@@ -285,10 +285,10 @@ export function joinMethodName(cls: String, m: String): String {
   let total = clsLen + 1 + mLen;
   let buf = alloc(total + 1);
   copyBytes(buf, cls.data as usize, clsLen as usize);
-  (buf as u8*)[clsLen] = '_' as u8;
+  unsafe { (buf as u8*)[clsLen] = '_' as u8; }
   copyBytes(buf + ((clsLen + 1) as usize), m.data as usize, mLen as usize);
-  (buf as u8*)[total] = 0 as u8;
-  return String.fromBytes(buf as u8*, total as isize);
+  unsafe { (buf as u8*)[total] = 0 as u8;
+  return String.fromBytes(buf as u8*, total as isize); }
 }
 
 export function joinAccessorMethodName(cls: String, isSetter: bool, m: String): String {
@@ -300,8 +300,8 @@ export function joinAccessorMethodName(cls: String, isSetter: bool, m: String): 
   let tag = "__set_" as usize if isSetter else "__get_" as usize;
   copyBytes(buf + (clsLen as usize), tag, 6);
   copyBytes(buf + ((clsLen + 6) as usize), m.data as usize, mLen as usize);
-  (buf as u8*)[total] = 0 as u8;
-  return String.fromBytes(buf as u8*, total as isize);
+  unsafe { (buf as u8*)[total] = 0 as u8;
+  return String.fromBytes(buf as u8*, total as isize); }
 }
 
 function prefixAccessorName(isSetter: bool, m: String): String {
@@ -311,8 +311,8 @@ function prefixAccessorName(isSetter: bool, m: String): String {
   let tag = "set_" as usize if isSetter else "get_" as usize;
   copyBytes(buf, tag, 4);
   copyBytes(buf + 4, m.data as usize, mLen as usize);
-  (buf as u8*)[total] = 0 as u8;
-  return String.fromBytes(buf as u8*, total as isize);
+  unsafe { (buf as u8*)[total] = 0 as u8;
+  return String.fromBytes(buf as u8*, total as isize); }
 }
 
 function isThisName(name: String): bool {
@@ -344,7 +344,7 @@ function prependThisParam(fnNode: AstNode, tyNode: AstNode?): void {
   }
   let p = newNode(NodeKind.Param, fnNode.line, fnNode.col);
   let nm = alloc(5);
-  copyBytes(nm, "this" as usize, 4); (nm as u8*)[4] = 0 as u8;
+  unsafe { copyBytes(nm, "this" as usize, 4); (nm as u8*)[4] = 0 as u8; }
   p.namePtr = nm;
   p.nameLen = 4;
   p.typeNode = tyNode;
@@ -456,7 +456,7 @@ export function findMethodFnByName(prog: AstNode, cls: String, m: String): AstNo
   let total = clsLen + 1 + mLen;
   let cur = prog.firstChild;
   while (cur != null) {
-    if (
+    unsafe { if (
       cur.kind == NodeKind.Fn &&
       cur.nameLen == total &&
       (cur.namePtr as u8*)[clsLen] == 95u8 &&
@@ -464,7 +464,7 @@ export function findMethodFnByName(prog: AstNode, cls: String, m: String): AstNo
       bytesSliceEqual(cur.namePtr + ((clsLen + 1) as usize), mLen, m.data as usize, mLen)
     ) {
       return cur;
-    }
+    } }
     cur = cur.next;
   }
   return null;
@@ -497,30 +497,30 @@ export function findAccessorFnByName(prog: AstNode, cls: String, isSetter: bool,
 
 export function makeTempName(prefix0: i32, prefix1: i32, idx: i32): String {
   let b = alloc(16);
-  (b as u8*)[0] = '_' as u8;
+  unsafe { (b as u8*)[0] = '_' as u8;
   (b as u8*)[1] = prefix0 as u8;
-  (b as u8*)[2] = prefix1 as u8;
+  (b as u8*)[2] = prefix1 as u8; }
   let pos = 3;
   let v = idx;
   if (v == 0) {
-    (b as u8*)[pos] = '0' as u8;
+    unsafe { (b as u8*)[pos] = '0' as u8; }
     pos += 1;
   } else {
     let rev = alloc(12);
     let n = 0;
     while (v > 0) {
-      (rev as u8*)[n] = ('0' + (v % 10)) as u8;
+      unsafe { (rev as u8*)[n] = ('0' + (v % 10)) as u8; }
       v = v / 10;
       n += 1;
     }
     while (n > 0) {
       n -= 1;
-      (b as u8*)[pos] = (rev as u8*)[n];
+      unsafe { (b as u8*)[pos] = (rev as u8*)[n]; }
       pos += 1;
     }
   }
-  (b as u8*)[pos] = 0 as u8;
-  return String.fromBytes(b as u8*, pos as isize);
+  unsafe { (b as u8*)[pos] = 0 as u8;
+  return String.fromBytes(b as u8*, pos as isize); }
 }
 
 function mmioMakeCastInt(val32: i32, val64: i64, tyName: String, line: i32, col: i32): AstNode {
@@ -622,14 +622,14 @@ function declHasImplements(decl: AstNode, ifaceName: String): bool {
     if (t.kind == NodeKind.TypeNamed) {
       let tv = t.nameView();
       if (tv.equals(ifaceName)) return true;
-      if (
+      unsafe { if (
         tv.len > ifaceName.len + 2 &&
         tv.startsWith(ifaceName) &&
         (tv.data[ifaceName.len] as i32) == '_' &&
         (tv.data[ifaceName.len + 1] as i32) == '_'
       ) {
         return true;
-      }
+      } }
     }
     t = t.next;
   }
@@ -749,7 +749,7 @@ function deriveMakeWriteBytesStmt(bufName: String, text: String, ln: i32, cl: i3
   let sNode = newNode(NodeKind.Str, ln, cl);
   let copyBuf = alloc(text.len + 1);
   if (text.len > 0) copyBytes(copyBuf, text.data as usize, text.len as usize);
-  (copyBuf as u8*)[text.len] = 0 as u8;
+  unsafe { (copyBuf as u8*)[text.len] = 0 as u8; }
   sNode.namePtr = copyBuf;
   sNode.nameLen = text.len as i32;
 
@@ -1713,7 +1713,7 @@ function deriveMakeStrViewLit(text: String, ln: i32, cl: i32): AstNode {
   let sNode = newNode(NodeKind.Str, ln, cl);
   let copyBuf = alloc(text.len + 1);
   if (text.len > 0) copyBytes(copyBuf, text.data as usize, text.len as usize);
-  (copyBuf as u8*)[text.len] = 0 as u8;
+  unsafe { (copyBuf as u8*)[text.len] = 0 as u8; }
   sNode.namePtr = copyBuf;
   sNode.nameLen = text.len as i32;
 
@@ -2533,16 +2533,16 @@ function joinImplMethodName(tr: String, ty: String, m: String): String {
   let pos = 0;
   copyBytes(buf, tr.data as usize, trLen as usize);
   pos += trLen;
-  (buf as u8*)[pos] = '_' as u8; pos += 1;
-  (buf as u8*)[pos] = '_' as u8; pos += 1;
+  unsafe { (buf as u8*)[pos] = '_' as u8; pos += 1;
+  (buf as u8*)[pos] = '_' as u8; pos += 1; }
   copyBytes(buf + (pos as usize), ty.data as usize, tyLen as usize);
   pos += tyLen;
-  (buf as u8*)[pos] = '_' as u8; pos += 1;
-  (buf as u8*)[pos] = '_' as u8; pos += 1;
+  unsafe { (buf as u8*)[pos] = '_' as u8; pos += 1;
+  (buf as u8*)[pos] = '_' as u8; pos += 1; }
   copyBytes(buf + (pos as usize), m.data as usize, mLen as usize);
   pos += mLen;
-  (buf as u8*)[pos] = 0 as u8;
-  return String.fromBytes(buf as u8*, total as isize);
+  unsafe { (buf as u8*)[pos] = 0 as u8;
+  return String.fromBytes(buf as u8*, total as isize); }
 }
 
 export function findFnByName(prog: AstNode, name: String): AstNode? {
@@ -3029,12 +3029,12 @@ function mmioMakeSetName(fieldName: String): String {
   let fLen = fieldName.len as i32;
   let total = 3 + fLen;
   let buf = alloc(total + 1);
-  (buf as u8*)[0] = 's' as u8;
+  unsafe { (buf as u8*)[0] = 's' as u8;
   (buf as u8*)[1] = 'e' as u8;
-  (buf as u8*)[2] = 't' as u8;
+  (buf as u8*)[2] = 't' as u8; }
   copyBytes(buf + 3, fieldName.data as usize, fLen as usize);
-  (buf as u8*)[total] = 0 as u8;
-  return String.fromBytes(buf as u8*, total as isize);
+  unsafe { (buf as u8*)[total] = 0 as u8;
+  return String.fromBytes(buf as u8*, total as isize); }
 }
 
 function mmioMakeThisMember(fieldName: String, line: i32, col: i32): AstNode {

@@ -53,9 +53,11 @@ export function test_wcoj_binary_and_triangle(): i32 {
   let emitted = wcojBinaryJoin(a, b, out2, COMB_ADD);
   if (emitted != 5) return 1;
   if (out2.count != 5) return 2;
-  let found = alloc(4) as i32*;
-  let v = out2.lookupVal(1, 10, 100, found);
-  if (found[0] == 0 || v != 12) return 3;
+  unsafe {
+    let found = alloc(4) as i32*;
+    let v = out2.lookupVal(1, 10, 100, found);
+    if (found[0] == 0 || v != 12) return 3;
+  }
   if (!out2.contains(1, 20, 200)) return 4;
   if (!out2.contains(5, 50, 500)) return 5;
   if (out2.contains(2, 0, 999)) return 6;
@@ -122,10 +124,12 @@ export function test_rel_program_seminaive_lattice_and_horn_cert(): i32 {
   if (!verifyHornCert(p, cert)) return 7;
   let mod = new MirModule();
   let cid = recordHornMirCert(mod, p, cert, 0);
-  if (cid <= 0 || mod.certValid[cid - 1] != 1u8) return 8;
+  unsafe {
+    if (cid <= 0 || mod.certValid[cid - 1] != 1u8) return 8;
 
-  // Tamper with a derived key -> must fail verification
-  cert.stepK1[cert.stepCount - 1] = 99;
+    // Tamper with a derived key -> must fail verification
+    cert.stepK1[cert.stepCount - 1] = 99;
+  }
   if (verifyHornCert(p, cert)) return 9;
 
   // 2. Min-lattice shortest path with cycle & competing paths
@@ -221,17 +225,19 @@ export function test_standoff_interval_index(): i32 {
   let s3 = idx.addSpan(1, 6, 9, 103);
   let s4 = idx.addSpan(2, 4, 12, 200); // different docId
 
-  let out = alloc(64) as i32*;
-  let nOv = idx.queryOverlap(1, 10, 12, out, 16);
-  if (nOv != 2) return 1; // s1 [5,15) and s2 [10,20); s0 [0,10) is half-open excluded
-  let nIn = idx.queryContainedIn(1, 0, 11, out, 16);
-  if (nIn != 2) return 2; // s0 [0,10) and s3 [6,9)
-  let nCt = idx.queryContains(1, 6, 8, out, 16);
-  if (nCt != 3) return 3; // s0, s1, s3
-  let nMt = idx.queryMeets(1, 10, out, 16);
-  if (nMt != 2) return 4; // s0 ends at 10, s2 starts at 10
-  let nD2 = idx.queryOverlap(2, 0, 5, out, 16);
-  if (nD2 != 1 || out[0] != s4) return 5;
+  unsafe {
+    let out = alloc(64) as i32*;
+    let nOv = idx.queryOverlap(1, 10, 12, out, 16);
+    if (nOv != 2) return 1; // s1 [5,15) and s2 [10,20); s0 [0,10) is half-open excluded
+    let nIn = idx.queryContainedIn(1, 0, 11, out, 16);
+    if (nIn != 2) return 2; // s0 [0,10) and s3 [6,9)
+    let nCt = idx.queryContains(1, 6, 8, out, 16);
+    if (nCt != 3) return 3; // s0, s1, s3
+    let nMt = idx.queryMeets(1, 10, out, 16);
+    if (nMt != 2) return 4; // s0 ends at 10, s2 starts at 10
+    let nD2 = idx.queryOverlap(2, 0, 5, out, 16);
+    if (nD2 != 1 || out[0] != s4) return 5;
+  }
   let _unused = s0 + s1 + s2 + s3;
   return 0;
 }

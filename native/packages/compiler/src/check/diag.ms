@@ -93,7 +93,7 @@ export enum DiagnosticLocale {
 
 function bufDimFactor(b: ByteBuffer, namePtr: usize, nameLen: i32, exp: i32, first: bool): bool {
   if (!first) b.writeByte(42); // '*'
-  b.writeBytes(namePtr as u8*, nameLen);
+  unsafe { b.writeBytes(namePtr as u8*, nameLen); }
   if (exp != 1) {
     b.writeView(`^${exp}`);
   }
@@ -189,11 +189,11 @@ function bufTypeName(b: ByteBuffer, ty: i32): void {
     if (ctx != null) {
       let ntPtr = ctx.findNewtypeById(ty - TY_NEWTYPE_BASE);
       if (ntPtr != 0) {
-        let nt = ntPtr as NewtypeInfo;
+        unsafe { let nt = ntPtr as NewtypeInfo;
         if (nt.namePtr != 0 && nt.nameLen > 0) {
           b.writeBytes(nt.namePtr as u8*, nt.nameLen as isize);
           return;
-        }
+        } }
       }
     }
     b.writeString("newtype" as u8*);
@@ -205,11 +205,11 @@ function bufTypeName(b: ByteBuffer, ty: i32): void {
     if (ctx != null) {
       let stPtr = ctx.findStructById(ty - TY_STRUCT_BASE);
       if (stPtr != 0) {
-        let st = stPtr as StructInfo;
+        unsafe { let st = stPtr as StructInfo;
         if (st.namePtr != 0 && st.nameLen > 0) {
           b.writeBytes(st.namePtr as u8*, st.nameLen as isize);
           return;
-        }
+        } }
       }
     }
     b.writeString("struct" as u8*);
@@ -552,20 +552,20 @@ export function editDistance(a: String, b: String): i32 {
   if (la > LEV_MAX_LEN || lb > LEV_MAX_LEN) return LEV_MAX_DIST + 1;
 
   if ((gLevPrev as usize) == 0) {
-    gLevPrev = alloc(((LEV_MAX_LEN + 1) * 4) as usize) as i32*;
-    gLevCurr = alloc(((LEV_MAX_LEN + 1) * 4) as usize) as i32*;
+    unsafe { gLevPrev = alloc(((LEV_MAX_LEN + 1) * 4) as usize) as i32*;
+    gLevCurr = alloc(((LEV_MAX_LEN + 1) * 4) as usize) as i32*; }
   }
   let prev = gLevPrev;
   let curr = gLevCurr;
   for (let j = 0; j <= lb; j += 1) {
-    prev[j] = j;
+    unsafe { prev[j] = j; }
   }
   let aData = a.data;
   let bData = b.data;
   for (let i = 1; i <= la; i += 1) {
-    curr[0] = i;
+    unsafe { curr[0] = i; }
     let rowMin = i;
-    let ca = aData[i - 1];
+    unsafe { let ca = aData[i - 1];
     for (let j = 1; j <= lb; j += 1) {
       let cost = 0 if ca == bData[j - 1] else 1;
       let m = prev[j] + 1;
@@ -575,15 +575,15 @@ export function editDistance(a: String, b: String): i32 {
       if (sub < m) m = sub;
       curr[j] = m;
       if (m < rowMin) rowMin = m;
-    }
+    } }
     if (rowMin > LEV_MAX_DIST) return LEV_MAX_DIST + 1;
     let tmp = prev;
     prev = curr;
     curr = tmp;
   }
-  let res = prev[lb];
+  unsafe { let res = prev[lb];
   if (res > LEV_MAX_DIST) return LEV_MAX_DIST + 1;
-  return res;
+  return res; }
 }
 
 export function diagHintDidYouMean(candidate: String): void {

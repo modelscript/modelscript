@@ -40,42 +40,42 @@ function writeElabTempDigits(buf: usize, startPos: i32, id: i32): String {
   let pos = startPos;
   let n = id;
   if (n == 0) {
-    (buf as u8*)[pos] = '0' as u8;
+    unsafe { (buf as u8*)[pos] = '0' as u8; }
     pos += 1;
   } else {
     let rev = alloc(12);
     let rc = 0;
     while (n > 0) {
-      (rev as u8*)[rc] = ('0' + (n % 10)) as u8;
+      unsafe { (rev as u8*)[rc] = ('0' + (n % 10)) as u8; }
       rc += 1;
       n = n / 10;
     }
     while (rc > 0) {
       rc -= 1;
-      (buf as u8*)[pos] = (rev as u8*)[rc];
+      unsafe { (buf as u8*)[pos] = (rev as u8*)[rc]; }
       pos += 1;
     }
   }
-  (buf as u8*)[pos] = 0 as u8;
-  return String.fromBytes(buf as u8*, pos as isize);
+  unsafe { (buf as u8*)[pos] = 0 as u8;
+  return String.fromBytes(buf as u8*, pos as isize); }
 }
 
 export function makeElabTempName(prefix0: u8, prefix1: u8, prefix2: u8, id: i32): String {
   let buf = alloc(18);
-  (buf as u8*)[0] = '_' as u8;
+  unsafe { (buf as u8*)[0] = '_' as u8;
   (buf as u8*)[1] = prefix0;
   (buf as u8*)[2] = prefix1;
   (buf as u8*)[3] = prefix2;
-  (buf as u8*)[4] = '_' as u8;
+  (buf as u8*)[4] = '_' as u8; }
   return writeElabTempDigits(buf, 5, id);
 }
 
 export function makeElabDoubleTempName(prefix0: u8, prefix1: u8, id: i32): String {
   let buf = alloc(16);
-  (buf as u8*)[0] = '_' as u8;
+  unsafe { (buf as u8*)[0] = '_' as u8;
   (buf as u8*)[1] = '_' as u8;
   (buf as u8*)[2] = prefix0;
-  (buf as u8*)[3] = prefix1;
+  (buf as u8*)[3] = prefix1; }
   return writeElabTempDigits(buf, 4, id);
 }
 
@@ -527,8 +527,8 @@ export class Elaborator {
         let buf = alloc(total + 1);
         copyBytes(buf, cur.uriPtr, cur.uriLen as usize);
         copyBytes(buf + (cur.uriLen as usize), loc.data as usize, locLen as usize);
-        (buf as u8*)[total] = 0 as u8;
-        return String.fromBytes(buf as u8*, total as isize);
+        unsafe { (buf as u8*)[total] = 0 as u8;
+        return String.fromBytes(buf as u8*, total as isize); }
       }
       cur = cur.next;
     }
@@ -1159,7 +1159,7 @@ export function makeElabIdx(arrName: String, idxExpr: AstNode?, line: i32, col: 
 export function makeElabAllocCall(bytesExpr: AstNode?, line: i32, col: i32): AstNode {
   let allocCall = newNode(NodeKind.Call, line, col);
   let allocNm = alloc(6);
-  copyBytes(allocNm, "alloc" as usize, 5); (allocNm as u8*)[5] = 0 as u8;
+  unsafe { copyBytes(allocNm, "alloc" as usize, 5); (allocNm as u8*)[5] = 0 as u8; }
   allocCall.left = makeIdent(allocNm, 5, line, col);
   appendChild(allocCall, bytesExpr);
   return allocCall;
@@ -1255,7 +1255,7 @@ function pushCaptureBoundList(first: AstNode?, head: CaptureBound?): CaptureBoun
 export function matchElabBufCounterName(bufName: String): String {
   let bufPtr = bufName.data as usize;
   let bufLen = bufName.len as i32;
-  if (bufLen < 6 || (bufPtr as u8*)[0] != '_' || (bufPtr as u8*)[2] != 'b' || (bufPtr as u8*)[3] != 'f' || (bufPtr as u8*)[4] != '_') {
+  unsafe { if (bufLen < 6 || (bufPtr as u8*)[0] != '_' || (bufPtr as u8*)[2] != 'b' || (bufPtr as u8*)[3] != 'f' || (bufPtr as u8*)[4] != '_') {
     return String.new(0, 0);
   }
   let p1 = (bufPtr as u8*)[1];
@@ -1277,7 +1277,7 @@ export function matchElabBufCounterName(bufName: String): String {
     outPtr[i] = (bufPtr as u8*)[i];
   }
   let outLen = bufLen if bufLen < 31 else 31;
-  return String.fromBytes(outPtr, outLen as isize);
+  return String.fromBytes(outPtr, outLen as isize); }
 }
 
 export function isFilterPredExpr(expr: AstNode?): bool {

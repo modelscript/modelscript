@@ -78,7 +78,7 @@ function writeSanitized(out: ByteBuffer, ptr: usize, len: i32): void {
     out.writeString("anon" as u8*);
     return;
   }
-  let src = ptr as u8*;
+  unsafe { let src = ptr as u8*;
   let i = 0;
   while (i < len) {
     let c = src[i] as i32;
@@ -90,7 +90,7 @@ function writeSanitized(out: ByteBuffer, ptr: usize, len: i32): void {
       out.writeByte(95); // '_'
     }
     i += 1;
-  }
+  } }
 }
 
 export function emitC23Header(prog: AstNode, ctx: CheckContext): ByteBuffer {
@@ -100,7 +100,7 @@ export function emitC23Header(prog: AstNode, ctx: CheckContext): ByteBuffer {
 
   let sPtr = ctx.firstStruct;
   while (sPtr != 0) {
-    let si = sPtr as StructInfo;
+    unsafe { let si = sPtr as StructInfo;
     if (si.nameLen > 0) {
       out.writeString("typedef struct " as u8*);
       writeSanitized(out, si.namePtr, si.nameLen);
@@ -119,7 +119,7 @@ export function emitC23Header(prog: AstNode, ctx: CheckContext): ByteBuffer {
       writeSanitized(out, si.namePtr, si.nameLen);
       out.writeString(";\n\n" as u8*);
     }
-    sPtr = si.next;
+    sPtr = si.next; }
   }
 
   let d = prog.firstChild;

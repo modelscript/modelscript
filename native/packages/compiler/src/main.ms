@@ -11,7 +11,15 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { emitC23Header, getC23EmitDebugLines, getC23StaticMemPages, setC23EmitDebugLines, setC23StaticMemPages } from "./emit/c23-header";
 import { emitC23Mir, emitC23MirSplit } from "./emit/c23-mir";
-import { emitElfX64, emitObjX64 } from "./emit/x64-mir";
+import { emitElfX64, emitElfX64Bytes, emitObjX64 } from "./emit/x64-mir";
+import { emitAArch64Mir } from "./emit/aarch64-mir";
+import { emitRiscvMir } from "./emit/riscv-mir";
+import { emitThumbMir } from "./emit/thumb-mir";
+import { emitPe64Mir } from "./emit/pe64";
+import { emitAmdgpuMir } from "./emit/amdgpu-mir";
+import { emitIntelXeMir } from "./emit/intel-xe-mir";
+import { CODEGEN_VAL_MISMATCH, validateX64ElfBytes } from "./emit/x64-validate";
+import { validateWasmCodegen } from "./emit/wasm-validate";
 import { runDapServer } from "./dap/server";
 import { runLspServer } from "./lsp/server";
 import { runNativeTests } from "./test-runner";
@@ -28,9 +36,9 @@ import {
   setSanitizeOverflow,
   setWasmTailCall,
 } from "./emit/config";
-import { emitWasmMir } from "./emit/wasm-mir";
+import { emitWasmMir, setWasmRelaxedSimd } from "./emit/wasm-mir";
 import { emitWgslMir } from "./emit/wgsl-mir";
-import { emitSpirvMir } from "./emit/spirv-mir";
+import { emitSpirvMir, setSpirvEnableF64, setSpirvEnableI64 } from "./emit/spirv-mir";
 import {
   DIAG_FORMAT_JSON,
   DIAG_FORMAT_SARIF,
@@ -156,9 +164,9 @@ import { MirModule } from "./ir/mir";
 import { verifyMir } from "./ir/mir-verify";
 import { printMir } from "./ir/mir-print";
 import { mirStructuralEqual, parseMir } from "./ir/mir-parse";
-import { optimizeMir, setFastMath } from "./passes/mir-opt/mir-opt";
+import { optimizeMir, setEgraphOpt, setFastMath } from "./passes/mir-opt/mir-opt";
 import { setSimdWidth } from "./passes/mir-opt/mir-vectorize";
-import { MirOptSnapshot, snapshotMirBeforeOpt, verifyMirAfterOpt } from "./passes/mir-opt/mir-verify-opt";
+import { MirOptSnapshot, setVerifyOptCert, snapshotMirBeforeOpt, verifyMirAfterOpt } from "./passes/mir-opt/mir-verify-opt";
 
 function readArgStr(idx: i32, maxLen: i32): String {
   let buf = alloc(maxLen);
@@ -171,7 +179,8 @@ function parsePositiveI32(sv: String): i32 {
   let acc: i32 = 0;
   let i: isize = 0;
   while (i < sv.len) {
-    let c = sv.data[i] as i32;
+    let c = 0;
+    unsafe { c = sv.data[i] as i32; }
     if (c < 48 || c > 57) return -1;
     acc = acc * 10 + (c - 48);
     i += 1;
@@ -252,9 +261,56 @@ function writeMirBackendOutput(
   emitC23Mode: bool,
   emitC23SplitMode: bool,
   emitElfX64Mode: bool,
-  emitObjX64Mode: bool
+  emitObjX64Mode: bool,
+  emitExtraTarget: i32,
+  verifyCodegenMode: bool
 ): i32 {
+  if (emitExtraTarget != 0) {
+    let extBuf = emitAArch64Mir(mirMod) if emitExtraTarget == 1 else (
+      emitRiscvMir(mirMod) if emitExtraTarget == 2 else (
+        emitThumbMir(mirMod) if emitExtraTarget == 3 else (
+          emitPe64Mir(mirMod) if emitExtraTarget == 4 else (
+            emitAmdgpuMir(mirMod) if emitExtraTarget == 5 else emitIntelXeMir(mirMod)
+          )
+        )
+      )
+    );
+    recordAllocPhase("emitExtraTarget" as u8*);
+    let wrExt = writeFile(outPath.data as usize, outPath.len, extBuf.data as usize, extBuf.len);
+    if (wrExt < 0) {
+      diagError("failed to write multi-target backend output file");
+      diagFlushStructured();
+      return 3;
+    }
+    diagFlushStructured();
+    if (getAllocStats()) printAllocStatsSummary();
+    return 0;
+  }
   if (emitElfX64Mode) {
+    if (verifyCodegenMode) {
+      let elfBuf = emitElfX64Bytes(mirMod);
+      recordAllocPhase("emitElfX64Bytes" as u8*);
+      if (elfBuf.len <= 0) {
+        diagError("failed to emit x86-64 ELF64 executable");
+        diagFlushStructured();
+        return 3;
+      }
+      let cvRes = validateX64ElfBytes(mirMod, elfBuf);
+      if (cvRes.status == CODEGEN_VAL_MISMATCH) {
+        diagError("post-codegen x86-64 translation validation mismatch");
+        diagFlushStructured();
+        return 2;
+      }
+      let wrElf = writeFile(outPath.data as usize, outPath.len, elfBuf.data as usize, elfBuf.len);
+      if (wrElf < 0) {
+        diagError("failed to write x86-64 ELF64 executable");
+        diagFlushStructured();
+        return 3;
+      }
+      diagFlushStructured();
+      if (getAllocStats()) printAllocStatsSummary();
+      return 0;
+    }
     let xRc = emitElfX64(mirMod, outPath);
     recordAllocPhase("emitElfX64" as u8*);
     if (xRc != 0) {
@@ -296,6 +352,14 @@ function writeMirBackendOutput(
     )
   );
   recordAllocPhase("emitWasmMir" as u8*);
+  if (verifyCodegenMode && !emitWgslMode && !emitSpirvMode && !emitC23Mode) {
+    let cvRes = validateWasmCodegen(mirMod, mirOutBuf);
+    if (cvRes.status == CODEGEN_VAL_MISMATCH) {
+      diagError("post-codegen wasm translation validation mismatch");
+      diagFlushStructured();
+      return 2;
+    }
+  }
   let wrMirOut = writeFile(outPath.data as usize, outPath.len, mirOutBuf.data as usize, mirOutBuf.len);
   if (wrMirOut < 0) {
     diagError("failed to write MIR backend output file");
@@ -403,6 +467,8 @@ export function main(): i32 {
   let emitC23SplitMode = false;
   let emitElfX64Mode = false;
   let emitObjX64Mode = false;
+  let emitExtraTarget: i32 = 0;
+  let verifyCodegenMode = false;
   let emitLeanMode = false;
   let emitMirMode = false;
   let emitWgslMode = false;
@@ -423,7 +489,7 @@ export function main(): i32 {
     let arg = readArgStr(i, 512);
     switch (arg) {
       case "--help": {
-        let helpMsg: String = "usage: msc [check|test|lint|clean|build] [options] <input.ms> [-o <out.wasm>]\noptions: --lsp --dap --emit=wasm|c23|lean|mir|wasm-mir|c23-mir|c23-split|wgsl-mir|spirv-mir|elf-x64|x64-obj --mir --emit-header[=<path.h>] --static-mem-pages=<N> --no-cache --cache-dir=<path> --tables=<path> --fast-math --simd-width=128|256 --verify=infer|strict|runtime|off --verify-mir --verify-mir-roundtrip --verify-mir-opt --opt-mir[=0|1|2] --diag-format=text|json|sarif --target=<t> --memory=auto|gc|static --wasm-gc --shared-memory --wasm-tail-call --sanitize=overflow|bounds|all --check-bounds --no-bounds-check --check-threads --warn --warn-strict --warnings-as-errors --rule=<id> --disable-rule=<id> --debug --emit-names --emit-contracts-json --emit-certs-json --emit-proof-lock --check-proof-lock=<path> --lean-allow-sorry --audit-safety --audit-safety-std --verify-opt --lang=ar --version\n";
+        let helpMsg: String = "usage: msc [check|test|lint|clean|build] [options] <input.ms> [-o <out.wasm>]\noptions: --lsp --dap --emit=wasm|c23|lean|mir|wasm-mir|c23-mir|c23-split|wgsl-mir|spirv-mir|elf-x64|x64-obj --mir --emit-header[=<path.h>] --static-mem-pages=<N> --no-cache --cache-dir=<path> --tables=<path> --fast-math --simd-width=128|256 --verify=infer|strict|runtime|off --verify-mir --verify-mir-roundtrip --verify-mir-opt --opt-mir[=0|1|2] --diag-format=text|json|sarif --target=<t> --memory=auto|gc|static --wasm-gc --shared-memory --wasm-tail-call --wasm-relaxed-simd --sanitize=overflow|bounds|all --check-bounds --no-bounds-check --check-threads --warn --warn-strict --warnings-as-errors --rule=<id> --disable-rule=<id> --debug --emit-names --emit-contracts-json --emit-certs-json --emit-proof-lock --check-proof-lock=<path> --lean-allow-sorry --audit-safety --audit-safety-std --verify-opt --lang=ar --version\n";
         print(helpMsg.data as usize, helpMsg.len as usize);
         return 0;
       }
@@ -478,6 +544,10 @@ export function main(): i32 {
       }
       case "--wasm-tail-call": {
         setWasmTailCall(true);
+        break;
+      }
+      case "--wasm-relaxed-simd": {
+        setWasmRelaxedSimd(true);
         break;
       }
       case "--wasm-gc": {
@@ -571,6 +641,15 @@ export function main(): i32 {
         setVerifyOpt(true);
         break;
       }
+      case "--verify-opt=cert": {
+        setVerifyOpt(true);
+        setVerifyOptCert(true);
+        break;
+      }
+      case "--verify-codegen": {
+        verifyCodegenMode = true;
+        break;
+      }
       case "--verify-mir": {
         verifyMirMode = true;
         break;
@@ -594,6 +673,22 @@ export function main(): i32 {
       }
       case "--fast-math": {
         setFastMath(true);
+        break;
+      }
+      case "--gpu-f64": {
+        setSpirvEnableF64(true);
+        break;
+      }
+      case "--gpu-i64": {
+        setSpirvEnableI64(true);
+        break;
+      }
+      case "--egraph-opt": {
+        setEgraphOpt(true);
+        break;
+      }
+      case "--no-egraph-opt": {
+        setEgraphOpt(false);
         break;
       }
       case "--mir": {
@@ -745,6 +840,25 @@ export function main(): i32 {
           } else if (em == "x64-obj") {
             useMirBackend = true;
             emitObjX64Mode = true;
+            emitElfX64Mode = false;
+            emitExtraTarget = 0;
+            emitC23Mode = false;
+            emitC23SplitMode = false;
+            emitWgslMode = false;
+            emitSpirvMode = false;
+            emitLeanMode = false;
+            emitMirMode = false;
+            if (!optMirExplicit) optMirLevel = 2;
+          } else if (em == "aarch64" || em == "riscv" || em == "thumb" || em == "pe64" || em == "amdgpu" || em == "intel-xe") {
+            useMirBackend = true;
+            emitExtraTarget = 1 if em == "aarch64" else (
+              2 if em == "riscv" else (
+                3 if em == "thumb" else (
+                  4 if em == "pe64" else (5 if em == "amdgpu" else 6)
+                )
+              )
+            );
+            emitObjX64Mode = false;
             emitElfX64Mode = false;
             emitC23Mode = false;
             emitC23SplitMode = false;
@@ -921,10 +1035,10 @@ export function main(): i32 {
       let cachedMod = tryLoadCachedMir(cacheDir, hitMirKey);
       if (cachedMod != null) {
         recordAllocPhase("cacheHit" as u8*);
-        if (emitC23Mode || emitWgslMode || emitSpirvMode || emitElfX64Mode || emitObjX64Mode) {
+        if (emitC23Mode || emitWgslMode || emitSpirvMode || emitElfX64Mode || emitObjX64Mode || emitExtraTarget != 0) {
           setWasmGcNative(false);
         }
-        return writeMirBackendOutput(cachedMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode);
+        return writeMirBackendOutput(cachedMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode, emitExtraTarget, verifyCodegenMode);
       }
     }
     recordAllocPhase("cacheMiss" as u8*);
@@ -1078,12 +1192,14 @@ export function main(): i32 {
         let prevIdx = tryLoadCachedMirIndex(cacheDir, prevKey);
         if (prevIdx != null) {
           let maxMods = cdb.modCount if cdb.modCount > 0 else 1;
-          let stBuf = alloc((maxMods as usize) * 4) as i32*;
-          let invBuf = alloc(maxMods as usize) as u8*;
-          compilerDbClassifyDirtyModules(cdb, prevCdb, stBuf, invBuf, maxMods);
-          setIncrementalMirBase(prevIdx.mod, invBuf, maxMods, 0 as u64*, 0);
-          setIncrementalMirPrevHashes(prevIdx.fnBodyHashes, prevIdx.fnCount);
-          setIncrementalMirPreOptimized(true);
+          unsafe {
+            let stBuf = alloc((maxMods as usize) * 4) as i32*;
+            let invBuf = alloc(maxMods as usize) as u8*;
+            compilerDbClassifyDirtyModules(cdb, prevCdb, stBuf, invBuf, maxMods);
+            setIncrementalMirBase(prevIdx.mod, invBuf, maxMods, 0 as u64*, 0);
+            setIncrementalMirPrevHashes(prevIdx.fnBodyHashes, prevIdx.fnCount);
+            setIncrementalMirPreOptimized(true);
+          }
         }
       }
     }
@@ -1205,7 +1321,7 @@ export function main(): i32 {
           return 3;
         }
       }
-      return writeMirBackendOutput(mirMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode);
+      return writeMirBackendOutput(mirMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode, emitExtraTarget, verifyCodegenMode);
     }
   }
 

@@ -70,13 +70,13 @@ function cloneSimpleType(ty: AstNode): AstNode {
 function isPrimitiveScalarName(name: String): bool {
   let len = name.len as i32;
   if (len < 2 || len > 5) return false;
-  let c0 = name.data[0] as i32;
+  unsafe { let c0 = name.data[0] as i32;
   let c1 = name.data[1] as i32;
   if (len == 2) {
     if (c0 == 'i' && c1 == '8') return true;
     if (c0 == 'u' && c1 == '8') return true;
     return false;
-  }
+  } }
   if (len == 3) {
     if (name.equals(String.fromCString("i16" as usize))) return true;
     if (name.equals(String.fromCString("u16" as usize))) return true;
@@ -244,12 +244,12 @@ function isReceiverParam(p: AstNode): bool {
 function isCoalesceTempName(name: String): bool {
   let len = name.len as i32;
   if (len < 5) return false;
-  return (
+  unsafe { return (
     (name.data[0] as i32) == '_' &&
     (name.data[1] as i32) == '_' &&
     (name.data[2] as i32) == 'n' &&
     (name.data[3] as i32) == 'c'
-  );
+  ); }
 }
 
 function isOptTypeNode(ty: AstNode?): bool {

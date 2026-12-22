@@ -387,8 +387,8 @@ function isColdHelperName(name: String): bool {
 function isAutoInlineNameDisallowed(fn: AstNode): bool {
   if (fn.hasName(String.fromCString("main" as usize))) return true;
   if (fn.nameLen >= 2) {
-    let p = fn.namePtr as u8*;
-    if (p[0] == '_' && p[1] == '_') return true;
+    unsafe { let p = fn.namePtr as u8*;
+    if (p[0] == '_' && p[1] == '_') return true; }
   }
   return isColdHelperName(fn.nameView());
 }
@@ -883,7 +883,7 @@ class InlinePass {
     b.writeString("__inl_" as u8*);
     b.writeDecimalI32(id);
     b.writeByte('_');
-    if (origLen > 0) b.writeBytes(origPtr as u8*, origLen);
+    unsafe { if (origLen > 0) b.writeBytes(origPtr as u8*, origLen); }
     return b.toView();
   }
 

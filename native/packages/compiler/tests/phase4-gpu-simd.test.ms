@@ -62,10 +62,12 @@ import { mirRunVectorize, setVecFastMath } from "../src/passes/mir-opt/mir-vecto
 function countMirOp(fn: MirFunc, op: i32): i32 {
   let c = 0;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
-    let ii = fn.blkFirstInst[bi];
-    while (ii >= 0) {
-      if ((fn.instOp[ii] as i32) == op) c += 1;
-      ii = fn.instNext[ii];
+    unsafe {
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        if ((fn.instOp[ii] as i32) == op) c += 1;
+        ii = fn.instNext[ii];
+      }
     }
   }
   return c;
@@ -356,9 +358,11 @@ function bufContains(buf: ByteBuffer, needle: u8*, needleLen: i32): bool {
   for (let i = 0; i <= n - needleLen; i += 1) {
     let ok = true;
     for (let j = 0; j < needleLen; j += 1) {
-      if (data[i + j] != needle[j]) {
-        ok = false;
-        break;
+      unsafe {
+        if (data[i + j] != needle[j]) {
+          ok = false;
+          break;
+        }
       }
     }
     if (ok) return true;
@@ -368,10 +372,12 @@ function bufContains(buf: ByteBuffer, needle: u8*, needleLen: i32): bool {
 
 function readU32LE(buf: ByteBuffer, byteOff: i32): i32 {
   let d = buf.data;
-  return (d[byteOff] as i32) |
-    ((d[byteOff + 1] as i32) << 8) |
-    ((d[byteOff + 2] as i32) << 16) |
-    ((d[byteOff + 3] as i32) << 24);
+  unsafe {
+    return (d[byteOff] as i32) |
+      ((d[byteOff + 1] as i32) << 8) |
+      ((d[byteOff + 2] as i32) << 16) |
+      ((d[byteOff + 3] as i32) << 24);
+  }
 }
 
 export function test_wgsl_and_spirv_mir_emit(): i32 {

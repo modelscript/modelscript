@@ -7,6 +7,7 @@ import { mirAnalyzeFunc } from "../../ir/mir-cfg";
 import { CC_KERNEL } from "../../ir/mir-types";
 import { verifyMir } from "../../ir/mir-verify";
 import { mirRunFuncDce } from "./mir-dce";
+import { mirRunEgraph } from "./mir-egraph";
 import { mirRunGvn } from "./mir-gvn";
 import { mirRunInline, mirRunTailRecToLoop } from "./mir-inline";
 import { mirRunLicm } from "./mir-licm";
@@ -21,6 +22,16 @@ export function setFastMath(enabled: bool): void {
 
 export function isFastMath(): bool {
   return isVecFastMath();
+}
+
+let gEgraphOptEnabled: bool = true;
+
+export function setEgraphOpt(enabled: bool): void {
+  gEgraphOptEnabled = enabled;
+}
+
+export function isEgraphOpt(): bool {
+  return gEgraphOptEnabled;
 }
 
 let gMirOptSplicedMask: u8* = 0 as u8*;
@@ -75,7 +86,7 @@ export function optimizeMir(
   for (let i = 0; i < mod.fnCount; i += 1) {
     let fn = mod.getFunc(i);
     if (fn.blkCount <= 0) continue;
-    if (
+    unsafe { if (
       gMirOptSkipPreOpt &&
       (gMirOptSplicedMask as usize) != 0 &&
       i >= 0 &&
@@ -84,7 +95,7 @@ export function optimizeMir(
     ) {
       gMirOptSkippedCount += 1;
       continue;
-    }
+    } }
     gMirOptRanCount += 1;
 
     mirRunSroa(mod, fn);
@@ -117,6 +128,10 @@ export function optimizeMir(
     if (level >= 2 && fn.cc != CC_KERNEL) {
       mirRunVectorize(mod, fn);
       if (verifyEachPass && !verifyPass(mod, "vectorize" as u8*, errOut)) return 1;
+    }
+    if (level >= 2 && gEgraphOptEnabled) {
+      mirRunEgraph(mod, fn, isFastMath());
+      if (verifyEachPass && !verifyPass(mod, "egraph" as u8*, errOut)) return 1;
     }
     mirRunFuncDce(mod, fn);
     mirAnalyzeFunc(fn);

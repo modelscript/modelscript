@@ -1,22 +1,44 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Per-MirFunc backward dataflow liveness, linear-scan register allocator,
-// 16-byte-aligned stack frame layout, and parallel-copy cycle resolver
-// for System V AMD64 (x86-64).
+// Per-MirFunc backward dataflow liveness, dominator-based natural loop depth
+// analysis, Chaitin-Briggs / Iterated Register Coalescing (IRC) graph-coloring
+// register allocator (with fast loop-weighted linear-scan fallback for huge
+// functions), 16-byte-aligned stack frame layout, and parallel-copy cycle
+// resolver for System V AMD64 (x86-64).
 // Stage-0 compatible (zero generics, zero closures, explicit imports).
+import {
+  ColorGraph,
+  colorGraphAddEdge,
+  colorGraphNew,
+  colorGraphSolveWeighted,
+} from "@modelscript/std/graph/coloring";
 import { alloc } from "@modelscript/std/mem/arena";
 import { MirFunc, MirModule } from "../ir/mir";
 import {
   BUILTIN_ATOMIC_NOTIFY,
   BUILTIN_ATOMIC_WAIT,
   BUILTIN_ATOMIC_WAIT64,
+  BUILTIN_CALL_INDIRECT1,
+  BUILTIN_CALL_INDIRECT_RANGE,
+  BUILTIN_F32_MAX,
+  BUILTIN_F32_MIN,
+  BUILTIN_F32X4_MAX,
+  BUILTIN_F32X4_MIN,
+  BUILTIN_F64_MAX,
+  BUILTIN_F64_MIN,
+  BUILTIN_F64X2_MAX,
+  BUILTIN_F64X2_MIN,
   BUILTIN_SIMD_LOAD128,
   BUILTIN_SIMD_STORE128,
   BUILTIN_STACK_ALLOC,
+  BUILTIN_SYSCALL,
   BUILTIN_THREAD_ID,
   BUILTIN_THREAD_JOIN,
   BUILTIN_THREAD_SPAWN,
 } from "../ir/types";
 import {
+  MIR_OP_ADD,
+  MIR_OP_AND,
+  MIR_OP_ASHR,
   MIR_OP_ATOMIC_CAS,
   MIR_OP_ATOMIC_LOAD,
   MIR_OP_ATOMIC_RMW,
@@ -24,20 +46,39 @@ import {
   MIR_OP_BUILTIN,
   MIR_OP_CALL,
   MIR_OP_CALL_INDIRECT,
+  MIR_OP_CONST_INT,
+  MIR_OP_COPY,
+  MIR_OP_FIELD_ADDR,
+  MIR_OP_ICMP,
+  MIR_OP_INDEX_ADDR,
+  MIR_OP_LINEAR_CONSUME,
+  MIR_OP_LINEAR_MAKE,
   MIR_OP_LOAD,
+  MIR_OP_LSHR,
   MIR_OP_MEM_COPY,
   MIR_OP_MEM_FILL,
   MIR_OP_MEM_GROW,
   MIR_OP_MEM_ZEROIZE,
   MIR_OP_ND_LOAD,
   MIR_OP_ND_STORE,
+  MIR_OP_OR,
+  MIR_OP_SDIV,
+  MIR_OP_SELECT,
+  MIR_OP_SELECT_CT,
+  MIR_OP_SHL,
+  MIR_OP_SREM,
   MIR_OP_STACK_LOAD,
   MIR_OP_STACK_SLOT,
   MIR_OP_STACK_STORE,
   MIR_OP_STORE,
+  MIR_OP_SUB,
+  MIR_OP_UDIV,
+  MIR_OP_UREM,
   MIR_OP_VEC_OP,
+  MIR_OP_XOR,
   MIR_TY_F32,
   MIR_TY_F64,
+  MIR_TY_INT,
   MIR_TY_VEC,
   MIR_TY_VOID,
   TERM_BR,
@@ -56,6 +97,15 @@ import {
   TY_MIR_U32X4,
   TY_MIR_V128,
   TY_MIR_VOID,
+  VEC_CMP_LT,
+  VEC_CMP_NE,
+  VEC_FMA,
+  VEC_HADD,
+  VEC_HMAX,
+  VEC_HMIN,
+  VEC_MASKED_LOAD,
+  VEC_MASKED_STORE,
+  VEC_SELECT,
   mirVecTyIs256,
 } from "../ir/mir-types";
 import {
@@ -70,7 +120,9 @@ import {
   X64_R9,
   X64_RBP,
   X64_RBX,
+  X64_RCX,
   X64_RDI,
+  X64_RDX,
   X64_RSI,
   X64_XMM14,
   X64_XMM15,
@@ -83,14 +135,19 @@ export const LOC_XMM: i32 = 2;
 export const LOC_STACK: i32 = 3; // [rbp - locIdx]
 
 // Reserved scratch regs (never assigned to SSA values):
-//   GPR: RAX(0), RCX(1), RDX(2), R10(10), R11(11), R15(15=__ms_mem), RSP(4), RBP(5)
+//   GPR: RAX(0), R10(10), R11(11), R15(15=__ms_mem), RSP(4), RBP(5)
+//   RCX(1) unlocked when function has no var-shift / rep-movs / rep-stos / atomic RMW loop.
+//   RDX(2) unlocked when function has no div/rem / mem_grow / atomic_wait / thread / call_ind_range.
 //   XMM: XMM14(14), XMM15(15)
 //
-// Allocatable GPRs (8 total):
-//   Caller-saved (0..3): RDI(7), RSI(6), R8(8), R9(9)
-//   Callee-saved (4..7): RBX(3), R12(12), R13(13), R14(14)
-const NUM_GPR_POOL: i32 = 8;
+// Allocatable GPR pool (up to 10 total):
+//   Caller-saved (0..3, +8..9): RDI(7), RSI(6), R8(8), R9(9), [RCX(1)], [RDX(2)]
+//   Callee-saved (4..7):        RBX(3), R12(12), R13(13), R14(14)
+const NUM_GPR_POOL_MAX: i32 = 10;
 const NUM_XMM_POOL: i32 = 14; // XMM0..XMM13
+const GPR_CALLER_BASE_MASK: i32 = 0x000f; // bits 0..3
+const GPR_CALLEE_MASK: i32 = 0x00f0;      // bits 4..7
+const COLOR_GRAPH_MAX_NODES: i32 = 384;   // use Chaitin-Briggs IRC up to 384 active nodes per class
 
 // Callee-saved bitmask bits in `calleeMask`
 export const CS_BIT_RBX: i32 = 1;
@@ -108,7 +165,9 @@ function gprPoolReg(idx: i32): i32 {
     case 4: return X64_RBX;
     case 5: return X64_R12;
     case 6: return X64_R13;
-    default: return X64_R14;
+    case 7: return X64_R14;
+    case 8: return X64_RCX;
+    default: return X64_RDX;
   }
 }
 
@@ -123,14 +182,14 @@ function gprCalleeBit(reg: i32): i32 {
 
 export function mirTypeIsFloat(mod: MirModule, ty: i32): bool {
   if (ty < 0 || ty >= mod.tyCount) return false;
-  let k = mod.tyKind[ty];
-  return k == MIR_TY_F32 || k == MIR_TY_F64;
+  unsafe { let k = mod.tyKind[ty];
+  return k == MIR_TY_F32 || k == MIR_TY_F64; }
 }
 
 export function mirTypeIsVec256(mod: MirModule, ty: i32): bool {
   if (mirVecTyIs256(ty)) return true;
   if (ty < 0 || ty >= mod.tyCount) return false;
-  return mod.tyKind[ty] == MIR_TY_VEC && mod.tyBits[ty] == 256;
+  unsafe { return mod.tyKind[ty] == MIR_TY_VEC && mod.tyBits[ty] == 256; }
 }
 
 export function mirTypeIsVec(mod: MirModule, ty: i32): bool {
@@ -140,23 +199,33 @@ export function mirTypeIsVec(mod: MirModule, ty: i32): bool {
     mirVecTyIs256(ty)
   ) return true;
   if (ty < 0 || ty >= mod.tyCount) return false;
-  return mod.tyKind[ty] == MIR_TY_VEC;
+  unsafe { return mod.tyKind[ty] == MIR_TY_VEC; }
 }
 
 function isVoidType(mod: MirModule, ty: i32): bool {
   if (ty == TY_MIR_VOID || ty < 0 || ty >= mod.tyCount) return true;
-  return mod.tyKind[ty] == MIR_TY_VOID;
+  unsafe { return mod.tyKind[ty] == MIR_TY_VOID; }
 }
 
-function isInstCallClobber(op: i32): bool {
-  return op == MIR_OP_CALL ||
-    op == MIR_OP_CALL_INDIRECT ||
-    op == MIR_OP_BUILTIN ||
-    op == MIR_OP_STACK_SLOT ||
-    op == MIR_OP_MEM_COPY ||
-    op == MIR_OP_MEM_FILL ||
-    op == MIR_OP_MEM_GROW ||
-    op == MIR_OP_MEM_ZEROIZE;
+function isInstCallClobber(op: i32, ex: i32): bool {
+  if (op == MIR_OP_CALL || op == MIR_OP_CALL_INDIRECT ||
+      op == MIR_OP_MEM_COPY || op == MIR_OP_MEM_FILL ||
+      op == MIR_OP_MEM_GROW || op == MIR_OP_MEM_ZEROIZE) {
+    return true;
+  }
+  if (op == MIR_OP_BUILTIN) {
+    return ex == BUILTIN_THREAD_SPAWN ||
+      ex == BUILTIN_THREAD_JOIN ||
+      ex == BUILTIN_THREAD_ID ||
+      ex == BUILTIN_ATOMIC_WAIT ||
+      ex == BUILTIN_ATOMIC_WAIT64 ||
+      ex == BUILTIN_ATOMIC_NOTIFY ||
+      ex == BUILTIN_STACK_ALLOC ||
+      ex == BUILTIN_SYSCALL ||
+      ex == BUILTIN_CALL_INDIRECT1 ||
+      ex == BUILTIN_CALL_INDIRECT_RANGE;
+  }
+  return false;
 }
 
 function isInstMemUser(op: i32): bool {
@@ -181,21 +250,32 @@ function isInstMemUser(op: i32): bool {
 function bitsetSet(bs: i32*, rowOff: i32, idx: i32): bool {
   let word = idx >> 5;
   let mask = 1 << (idx & 31);
-  let old = bs[rowOff + word];
+  unsafe { let old = bs[rowOff + word];
   if ((old & mask) != 0) return false;
-  bs[rowOff + word] = old | mask;
+  bs[rowOff + word] = old | mask; }
   return true;
 }
 
 function bitsetTest(bs: i32*, rowOff: i32, idx: i32): bool {
   let word = idx >> 5;
   let mask = 1 << (idx & 31);
-  return (bs[rowOff + word] & mask) != 0;
+  unsafe { return (bs[rowOff + word] & mask) != 0; }
+}
+
+function pow10Weight(depth: i32): f64 {
+  if (depth <= 0) return 1.0;
+  if (depth == 1) return 10.0;
+  if (depth == 2) return 100.0;
+  if (depth == 3) return 1000.0;
+  if (depth == 4) return 10000.0;
+  if (depth == 5) return 100000.0;
+  return 1000000.0;
 }
 
 // ─── Function Allocation Result ──────────────────────────────────────────────
 export class X64FuncAlloc {
   valCount: i32;
+  blkCount: i32;
   valLocKind: i32*;
   valLocIdx: i32*;     // reg (0..15) for GPR/XMM, positive byte off from RBP for STACK
   valIsFloat: u8*;     // 1 if scalar f32/f64 OR vector (uses XMM/YMM reg file)
@@ -203,14 +283,20 @@ export class X64FuncAlloc {
   valIsVec256: u8*;    // 1 if 256-bit AVX2 SIMD vector (needs 32B spill & vmovdqu ymm)
   usesYmm: bool;       // true if function touches any 256-bit YMM register (emit vzeroupper)
 
-  // Promoted scalar STACK_SLOTs: if slotPromoted[v] == 1, slot lives at [rbp - slotFrameOff[v]]
+  // Promoted scalar STACK_SLOTs:
+  //   slotPromoted[v] == 1 && slotIsReg[v] == 0 -> [rbp - slotFrameOff[v]]
+  //   slotPromoted[v] == 1 && slotIsReg[v] == 1 -> GPR register slotFrameOff[v]
   slotPromoted: u8*;
+  slotIsReg: u8*;
   slotFrameOff: i32*;
 
-  // Live intervals (exposed for debugging / inspection)
+  // Live intervals & loop metadata
   startPos: i32*;
   endPos: i32*;
   crossesCall: u8*;
+  spillCost: f64*;
+  blkLoopDepth: i32*;
+  blkIsLoopHeader: u8*;
 
   // Frame layout
   calleeMask: i32;     // bitmask of CS_BIT_*
@@ -218,49 +304,68 @@ export class X64FuncAlloc {
   spillBytes: i32;     // bytes allocated below saved callee regs (8-byte aligned)
   frameSub: i32;       // actual `sub rsp, frameSub` ensuring 16B stack alignment
   usesMem: bool;
+  needsParCopyTmp: bool;
+  needsVecTmp: bool;
+  needsFramePtr: bool; // true when RBP frame is required (spills, promoted slots, tmp slots, stack args)
+  hasAnyCall: bool;
+  allowRcx: bool;
+  allowRdx: bool;
 
-  // Scratch parallel-copy / vector temp slots (16 bytes each at [rbp - tmpOff], [rbp - vecTmpOff])
+  // Scratch parallel-copy / vector temp slots (16/32 bytes each at [rbp - tmpOff], [rbp - vecTmpOff])
   parCopyTmpOff: i32;
   vecTmpOff: i32;
 
-  constructor(vc: i32) {
+  constructor(vc: i32, bc: i32) {
     this.valCount = vc;
+    this.blkCount = bc;
     let n = vc + 1;
-    this.valLocKind = alloc((n as usize) * 4) as i32*;
+    let bn = bc + 1;
+    unsafe { this.valLocKind = alloc((n as usize) * 4) as i32*;
     this.valLocIdx = alloc((n as usize) * 4) as i32*;
     this.valIsFloat = alloc(n as usize) as u8*;
     this.valIsVec = alloc(n as usize) as u8*;
-    this.valIsVec256 = alloc(n as usize) as u8*;
+    this.valIsVec256 = alloc(n as usize) as u8*; }
     this.usesYmm = false;
-    this.slotPromoted = alloc(n as usize) as u8*;
+    unsafe { this.slotPromoted = alloc(n as usize) as u8*;
+    this.slotIsReg = alloc(n as usize) as u8*;
     this.slotFrameOff = alloc((n as usize) * 4) as i32*;
     this.startPos = alloc((n as usize) * 4) as i32*;
     this.endPos = alloc((n as usize) * 4) as i32*;
     this.crossesCall = alloc(n as usize) as u8*;
+    this.spillCost = alloc((n as usize) * 8) as f64*;
+    this.blkLoopDepth = alloc((bn as usize) * 4) as i32*;
+    this.blkIsLoopHeader = alloc(bn as usize) as u8*; }
     for (let i = 0; i < n; i += 1) {
-      this.valLocKind[i] = LOC_NONE;
+      unsafe { this.valLocKind[i] = LOC_NONE;
       this.valLocIdx[i] = 0;
       this.valIsFloat[i] = 0u8;
       this.valIsVec[i] = 0u8;
       this.valIsVec256[i] = 0u8;
       this.slotPromoted[i] = 0u8;
+      this.slotIsReg[i] = 0u8;
       this.slotFrameOff[i] = 0;
       this.startPos[i] = 0x7fffffff;
       this.endPos[i] = -1;
       this.crossesCall[i] = 0u8;
+      this.spillCost[i] = 0.0; }
+    }
+    for (let i = 0; i < bn; i += 1) {
+      unsafe { this.blkLoopDepth[i] = 0;
+      this.blkIsLoopHeader[i] = 0u8; }
     }
     this.calleeMask = 0;
     this.calleePushCount = 0;
     this.spillBytes = 0;
     this.frameSub = 0;
     this.usesMem = false;
+    this.needsParCopyTmp = false;
+    this.needsVecTmp = false;
+    this.needsFramePtr = false;
+    this.hasAnyCall = false;
+    this.allowRcx = false;
+    this.allowRdx = false;
     this.parCopyTmpOff = 0;
     this.vecTmpOff = 0;
-  }
-
-  private allocStackSlot(curBase: i32): i32 {
-    this.spillBytes = this.spillBytes + 8;
-    return curBase + this.spillBytes;
   }
 
   finalizeFrame(): void {
@@ -271,13 +376,21 @@ export class X64FuncAlloc {
     if ((this.calleeMask & CS_BIT_R14) != 0) pushes += 1;
     if ((this.calleeMask & CS_BIT_R15) != 0) pushes += 1;
     this.calleePushCount = pushes;
-    // After `push rbp; mov rbp, rsp`, RSP is 16-byte aligned.
-    // After pushing `pushes` 8-byte callee-saved regs and subtracting `frameSub`,
-    // total bytes pushed/subtracted must be a multiple of 16.
     let sub = this.spillBytes;
     if (sub < 0) sub = 0;
-    if (((pushes * 8 + sub) & 15) != 0) {
-      sub = sub + 8;
+    if (this.needsFramePtr) {
+      // After `push rbp; mov rbp, rsp` (RSP 16B aligned) + `pushes * 8` callee saves:
+      if (((pushes * 8 + sub) & 15) != 0) {
+        sub = sub + 8;
+      }
+    } else if (this.hasAnyCall) {
+      // Frameless function: RSP is 8 mod 16 at entry (return addr pushed).
+      // After `pushes * 8` callee saves, total (8 + pushes * 8 + sub) must be 0 mod 16.
+      if (((8 + pushes * 8 + sub) & 15) != 0) {
+        sub = sub + 8;
+      }
+    } else {
+      sub = 0;
     }
     this.frameSub = sub;
   }
@@ -311,8 +424,8 @@ export function x64EmitEpilogueRestores(enc: X64Encoder, calleeMask: i32): void 
 
 function extendInterval(ra: X64FuncAlloc, v: i32, pos: i32): void {
   if (v < 0 || v >= ra.valCount) return;
-  if (pos < ra.startPos[v]) ra.startPos[v] = pos;
-  if (pos > ra.endPos[v]) ra.endPos[v] = pos;
+  unsafe { if (pos < ra.startPos[v]) ra.startPos[v] = pos;
+  if (pos > ra.endPos[v]) ra.endPos[v] = pos; }
 }
 
 function countBits(m: i32): i32 {
@@ -325,49 +438,342 @@ function countBits(m: i32): i32 {
   return c;
 }
 
+// Compute CFG natural loops & per-block loop depth via iterative dominators.
+function computeLoopDepths(fn: MirFunc, ra: X64FuncAlloc): void {
+  let bc = fn.blkCount;
+  if (bc <= 1) return;
+
+  // Build predecessor lists
+  unsafe { let predCnt = alloc((bc as usize) * 4) as i32*;
+  for (let i = 0; i < bc; i += 1) predCnt[i] = 0;
+  for (let bi = 0; bi < bc; bi += 1) {
+    let top = fn.blkTermOp[bi];
+    if (top == TERM_JMP || top == TERM_BR) {
+      let s0 = fn.blkSucc0[bi];
+      if (s0 >= 0 && s0 < bc) predCnt[s0] += 1;
+      if (top == TERM_BR) {
+        let s1 = fn.blkSucc1[bi];
+        if (s1 >= 0 && s1 < bc) predCnt[s1] += 1;
+      }
+    } else if (top == TERM_SWITCH) {
+      let s0 = fn.blkSucc0[bi];
+      if (s0 >= 0 && s0 < bc) predCnt[s0] += 1;
+      let ss = fn.blkSwitchStart[bi];
+      let sc = fn.blkSwitchCount[bi];
+      for (let ci = 0; ci < sc; ci += 1) {
+        let st = fn.switchTargets[ss + ci];
+        if (st >= 0 && st < bc) predCnt[st] += 1;
+      }
+    }
+  }
+  let predOff = alloc(((bc + 1) as usize) * 4) as i32*;
+  let sum = 0;
+  for (let i = 0; i < bc; i += 1) { predOff[i] = sum; sum += predCnt[i]; }
+  predOff[bc] = sum;
+  let predCur = alloc((bc as usize) * 4) as i32*;
+  for (let i = 0; i < bc; i += 1) predCur[i] = predOff[i];
+  let preds = alloc(((sum + 1) as usize) * 4) as i32*;
+  for (let bi = 0; bi < bc; bi += 1) {
+    let top = fn.blkTermOp[bi];
+    if (top == TERM_JMP || top == TERM_BR) {
+      let s0 = fn.blkSucc0[bi];
+      if (s0 >= 0 && s0 < bc) { preds[predCur[s0]] = bi; predCur[s0] += 1; }
+      if (top == TERM_BR) {
+        let s1 = fn.blkSucc1[bi];
+        if (s1 >= 0 && s1 < bc) { preds[predCur[s1]] = bi; predCur[s1] += 1; }
+      }
+    } else if (top == TERM_SWITCH) {
+      let s0 = fn.blkSucc0[bi];
+      if (s0 >= 0 && s0 < bc) { preds[predCur[s0]] = bi; predCur[s0] += 1; }
+      let ss = fn.blkSwitchStart[bi];
+      let sc = fn.blkSwitchCount[bi];
+      for (let ci = 0; ci < sc; ci += 1) {
+        let st = fn.switchTargets[ss + ci];
+        if (st >= 0 && st < bc) { preds[predCur[st]] = bi; predCur[st] += 1; }
+      }
+    }
+  }
+
+  // Exact dominator bitsets for CFGs up to 256 blocks
+  let useDom = bc <= 256;
+  let bWords = (bc + 31) >> 5;
+  let domBits = 0 as i32*;
+  if (useDom) {
+    let total = (bc * bWords) as usize;
+    domBits = alloc(total * 4) as i32*;
+    for (let bi = 0; bi < bc; bi += 1) {
+      let row = bi * bWords;
+      if (bi == 0) {
+        for (let w = 0; w < bWords; w += 1) domBits[row + w] = 0;
+        domBits[row] = 1;
+      } else {
+        for (let w = 0; w < bWords; w += 1) domBits[row + w] = -1;
+      }
+    }
+    let changed = true;
+    let guard = 0;
+    while (changed && guard < 128) {
+      changed = false;
+      guard += 1;
+      for (let bi = 1; bi < bc; bi += 1) {
+        let row = bi * bWords;
+        let ps = predOff[bi];
+        let pe = predOff[bi + 1];
+        if (ps == pe) continue;
+        let p0 = preds[ps];
+        let p0r = p0 * bWords;
+        for (let w = 0; w < bWords; w += 1) {
+          let acc = domBits[p0r + w];
+          for (let pi = ps + 1; pi < pe; pi += 1) {
+            let pr = preds[pi] * bWords;
+            acc = acc & domBits[pr + w];
+          }
+          if (w == (bi >> 5)) acc = acc | (1 << (bi & 31));
+          if (acc != domBits[row + w]) {
+            domBits[row + w] = acc;
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+
+  let visited = alloc(bc as usize) as u8*;
+  let work = alloc(((bc + 1) as usize) * 4) as i32*;
+
+  for (let tail = 0; tail < bc; tail += 1) {
+    let top = fn.blkTermOp[tail];
+    let sCount = 0;
+    let s0 = -1;
+    let s1 = -1;
+    if (top == TERM_JMP) { s0 = fn.blkSucc0[tail]; sCount = 1; }
+    else if (top == TERM_BR) { s0 = fn.blkSucc0[tail]; s1 = fn.blkSucc1[tail]; sCount = 2; }
+    else if (top == TERM_SWITCH) { s0 = fn.blkSucc0[tail]; sCount = 1; }
+    let extraCount = fn.blkSwitchCount[tail] if top == TERM_SWITCH else 0;
+    let extraStart = fn.blkSwitchStart[tail];
+
+    for (let si = 0; si < sCount + extraCount; si += 1) {
+      let hdr = -1;
+      if (si == 0) hdr = s0;
+      else if (si == 1 && top == TERM_BR) hdr = s1;
+      else hdr = fn.switchTargets[extraStart + (si - sCount)];
+      if (hdr < 0 || hdr >= bc) continue;
+      let isBack = false;
+      if (useDom) {
+        isBack = bitsetTest(domBits, tail * bWords, hdr);
+      } else {
+        isBack = hdr <= tail;
+      }
+      if (!isBack) continue;
+      ra.blkIsLoopHeader[hdr] = 1u8;
+      if (!useDom) {
+        for (let b = hdr; b <= tail; b += 1) {
+          if (ra.blkLoopDepth[b] < 6) ra.blkLoopDepth[b] += 1;
+        }
+        continue;
+      }
+      for (let i = 0; i < bc; i += 1) visited[i] = 0u8;
+      visited[hdr] = 1u8;
+      ra.blkLoopDepth[hdr] = (ra.blkLoopDepth[hdr] + 1) if ra.blkLoopDepth[hdr] < 6 else 6;
+      let wTop = 0;
+      if (tail != hdr) {
+        visited[tail] = 1u8;
+        ra.blkLoopDepth[tail] = (ra.blkLoopDepth[tail] + 1) if ra.blkLoopDepth[tail] < 6 else 6;
+        work[wTop] = tail;
+        wTop += 1;
+      }
+      while (wTop > 0) {
+        wTop -= 1;
+        let cur = work[wTop];
+        let ps = predOff[cur];
+        let pe = predOff[cur + 1];
+        for (let pi = ps; pi < pe; pi += 1) {
+          let pr = preds[pi];
+          if (visited[pr] == 0u8) {
+            visited[pr] = 1u8;
+            ra.blkLoopDepth[pr] = (ra.blkLoopDepth[pr] + 1) if ra.blkLoopDepth[pr] < 6 else 6;
+            work[wTop] = pr;
+            wTop += 1;
+          }
+        }
+      }
+    }
+  } }
+}
+
+// Helper: add interference between node `u` and all live nodes in bitset `live`
+// belonging to the same register class (`wantFloat`).
+function addLiveInterference(
+  cg: ColorGraph,
+  valToNode: i32*,
+  live: i32*,
+  words: i32,
+  vc: i32,
+  uNode: i32,
+  valIsFloat: u8*,
+  wantFloat: bool
+): void {
+  if (uNode < 0) return;
+  for (let w = 0; w < words; w += 1) {
+    unsafe { let lw = live[w];
+    if (lw == 0) continue;
+    let base = w << 5;
+    for (let b = 0; b < 32; b += 1) {
+      if ((lw & (1 << b)) == 0) continue;
+      let ov = base + b;
+      if (ov >= vc) break;
+      if ((valIsFloat[ov] != 0u8) != wantFloat) continue;
+      let oNode = valToNode[ov];
+      if (oNode >= 0 && oNode != uNode) {
+        colorGraphAddEdge(cg, uNode, oNode);
+      }
+    } }
+  }
+}
+
+// Helper: append move-related pair into dynamic-free capped arrays
+function recordMovePair(
+  u: i32,
+  v: i32,
+  moveU: i32*,
+  moveV: i32*,
+  moveCnt: i32,
+  moveCap: i32
+): i32 {
+  if (u < 0 || v < 0 || u == v || moveCnt >= moveCap) return moveCnt;
+  unsafe { moveU[moveCnt] = u;
+  moveV[moveCnt] = v; }
+  return moveCnt + 1;
+}
+
 // ─── Main Allocator Entrypoint ───────────────────────────────────────────────
 export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
   let vc = fn.valCount;
   let bc = fn.blkCount;
-  let ra = new X64FuncAlloc(vc);
+  let ra = new X64FuncAlloc(vc, bc);
 
   // 1. Classify float / vector vs integer values
   let anyVecOrFloat = false;
   for (let v = 0; v < vc; v += 1) {
-    let isV256 = mirTypeIsVec256(mod, fn.valTy[v]);
+    unsafe { let isV256 = mirTypeIsVec256(mod, fn.valTy[v]);
     let isV = mirTypeIsVec(mod, fn.valTy[v]);
     let isF = mirTypeIsFloat(mod, fn.valTy[v]);
     ra.valIsVec[v] = (1 if isV else 0) as u8;
     ra.valIsVec256[v] = (1 if isV256 else 0) as u8;
     ra.valIsFloat[v] = (1 if (isF || isV) else 0) as u8;
     if (isV256) ra.usesYmm = true;
-    if (isV || isF) anyVecOrFloat = true;
+    if (isV || isF) anyVecOrFloat = true; }
   }
 
-  // 2. Identify promotable scalar STACK_SLOTs (imm == 0, extra == 0, only non-volatile STACK_LOAD/STORE, non-vec)
+  // 2. Identify promotable scalar STACK_SLOTs & function hardware register constraints
   let anySlot = false;
+  let anyPromoted = false;
+  let usesRcx = false;
+  let usesRdx = false;
+  let hasStackArgs = false;
+  {
+    let piInt = 0;
+    let piXmm = 0;
+    for (let pi = 0; pi < fn.paramCount; pi += 1) {
+      let pv = fn.paramValStart + pi;
+      if (pv >= 0 && pv < vc) {
+        unsafe { if (ra.valIsFloat[pv] != 0u8) { piXmm += 1; if (piXmm > 8) hasStackArgs = true; }
+        else { piInt += 1; if (piInt > 6) hasStackArgs = true; } }
+      }
+    }
+  }
   for (let bi = 0; bi < bc; bi += 1) {
-    let ii = fn.blkFirstInst[bi];
+    unsafe { let ii = fn.blkFirstInst[bi];
     while (ii >= 0) {
       let op = fn.instOp[ii] as i32;
       if (isInstMemUser(op)) ra.usesMem = true;
-      if (op == MIR_OP_STACK_SLOT && fn.instImm64[ii] == (0 as i64) && fn.instExtra[ii] == 0) {
+      if (op == MIR_OP_CALL || op == MIR_OP_CALL_INDIRECT) {
+        ra.hasAnyCall = true;
+      }
+      if (op == MIR_OP_CALL_INDIRECT || op == MIR_OP_MEM_GROW) {
+        ra.needsParCopyTmp = true;
+      }
+      if (op == MIR_OP_MEM_GROW) usesRdx = true;
+      if (op == MIR_OP_MEM_COPY || op == MIR_OP_MEM_FILL || op == MIR_OP_MEM_ZEROIZE) {
+        usesRcx = true;
+      }
+      if (op == MIR_OP_SDIV || op == MIR_OP_SREM || op == MIR_OP_UDIV || op == MIR_OP_UREM) {
+        usesRdx = true;
+      }
+      if (op == MIR_OP_SHL || op == MIR_OP_LSHR || op == MIR_OP_ASHR) {
+        let shv = fn.argPool[fn.instArgStart[ii] + 1];
+        let sdi = fn.valDefInst[shv] if (shv >= 0 && shv < vc) else -1;
+        if (!(sdi >= 0 && (fn.instOp[sdi] as i32) == MIR_OP_CONST_INT)) {
+          usesRcx = true;
+        }
+      }
+      if (op == MIR_OP_ATOMIC_RMW) {
+        let ex = fn.instExtra[ii];
+        if (ex >= 0) usesRcx = true; // conservative for cas-loop RMWs
+      }
+      if (op == MIR_OP_SELECT || op == MIR_OP_SELECT_CT) {
         let dst = fn.instDstVal[ii];
-        if (dst >= 0 && dst < vc) {
-          let pTy = fn.valTy[dst];
-          let eTy = mod.tyElem[pTy] if (pTy >= 0 && pTy < mod.tyCount && mod.tyElem[pTy] >= 0) else 0;
-          if (!mirTypeIsVec(mod, eTy)) {
-            ra.slotPromoted[dst] = 1u8;
-            anySlot = true;
+        if (dst >= 0 && dst < vc && ra.valIsVec[dst] != 0u8) {
+          ra.needsParCopyTmp = true;
+          ra.needsVecTmp = true;
+        }
+      }
+      if (op == MIR_OP_VEC_OP) {
+        let sub = fn.instExtra[ii];
+        if (
+          sub == VEC_FMA || sub == VEC_SELECT || sub == VEC_MASKED_LOAD || sub == VEC_MASKED_STORE ||
+          sub == VEC_HADD || sub == VEC_HMIN || sub == VEC_HMAX ||
+          (sub >= VEC_CMP_LT && sub <= VEC_CMP_NE)
+        ) {
+          ra.needsParCopyTmp = true;
+          ra.needsVecTmp = true;
+        }
+      }
+      if (op == MIR_OP_BUILTIN) {
+        let bid = fn.instExtra[ii];
+        if (bid == BUILTIN_SYSCALL || bid == BUILTIN_CALL_INDIRECT_RANGE ||
+            bid == BUILTIN_THREAD_SPAWN || bid == BUILTIN_THREAD_JOIN ||
+            bid == BUILTIN_THREAD_ID || bid == BUILTIN_ATOMIC_WAIT ||
+            bid == BUILTIN_ATOMIC_WAIT64 || bid == BUILTIN_ATOMIC_NOTIFY ||
+            bid == BUILTIN_STACK_ALLOC) {
+          ra.hasAnyCall = true;
+          usesRcx = true;
+          usesRdx = true;
+        }
+        if (bid == BUILTIN_THREAD_SPAWN || bid == BUILTIN_THREAD_JOIN ||
+            bid == BUILTIN_ATOMIC_WAIT || bid == BUILTIN_ATOMIC_WAIT64 ||
+            bid == BUILTIN_ATOMIC_NOTIFY) {
+          ra.needsParCopyTmp = true;
+        }
+        if (bid == BUILTIN_F32_MIN || bid == BUILTIN_F32_MAX ||
+            bid == BUILTIN_F64_MIN || bid == BUILTIN_F64_MAX ||
+            bid == BUILTIN_F32X4_MIN || bid == BUILTIN_F32X4_MAX ||
+            bid == BUILTIN_F64X2_MIN || bid == BUILTIN_F64X2_MAX) {
+          ra.needsParCopyTmp = true;
+          ra.needsVecTmp = true;
+        }
+      }
+      if (op == MIR_OP_STACK_SLOT) {
+        let dst = fn.instDstVal[ii];
+        let ex = fn.instExtra[ii];
+        if (ex > 32) usesRcx = true;
+        if (fn.instImm64[ii] == (0 as i64) && ex == 0) {
+          if (dst >= 0 && dst < vc) {
+            let pTy = fn.valTy[dst];
+            let eTy = mod.tyElem[pTy] if (pTy >= 0 && pTy < mod.tyCount && mod.tyElem[pTy] >= 0) else 0;
+            if (!mirTypeIsVec(mod, eTy)) {
+              ra.slotPromoted[dst] = 1u8;
+              anySlot = true;
+            }
           }
         }
       }
       ii = fn.instNext[ii];
-    }
+    } }
   }
   if (anySlot) {
     for (let bi = 0; bi < bc; bi += 1) {
-      let ii = fn.blkFirstInst[bi];
+      unsafe { let ii = fn.blkFirstInst[bi];
       while (ii >= 0) {
         let op = fn.instOp[ii] as i32;
         let ac = fn.instArgCount[ii] as i32;
@@ -399,14 +805,25 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       for (let k = 0; k < fn.blkArg1Count[bi]; k += 1) {
         let av = fn.argPool[a1s + k];
         if (av >= 0 && av < vc) ra.slotPromoted[av] = 0u8;
-      }
+      } }
+    }
+    for (let v = 0; v < vc; v += 1) {
+      unsafe { if (ra.slotPromoted[v] != 0u8) anyPromoted = true; }
     }
   }
+
+  ra.allowRcx = !usesRcx;
+  ra.allowRdx = !usesRdx;
+  let numGprAvail = 8;
+  let gprAvailMask = 0x00ff;
+  if (ra.allowRcx) { gprAvailMask = gprAvailMask | (1 << 8); numGprAvail += 1; }
+  if (ra.allowRdx) { gprAvailMask = gprAvailMask | (1 << 9); numGprAvail += 1; }
+  let gprCallerMask = GPR_CALLER_BASE_MASK | (gprAvailMask & 0x0300);
 
   // Reserve R15 for memory base if any non-promoted memory op exists
   let needsMemBase = false;
   for (let bi = 0; bi < bc; bi += 1) {
-    let ii = fn.blkFirstInst[bi];
+    unsafe { let ii = fn.blkFirstInst[bi];
     while (ii >= 0) {
       let op = fn.instOp[ii] as i32;
       if (op == MIR_OP_LOAD || op == MIR_OP_STORE || op == MIR_OP_ND_LOAD || op == MIR_OP_ND_STORE ||
@@ -433,18 +850,21 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         }
       }
       ii = fn.instNext[ii];
-    }
+    } }
   }
   ra.usesMem = needsMemBase;
   if (needsMemBase) {
     ra.calleeMask = ra.calleeMask | CS_BIT_R15;
   }
 
-  // 3. Assign positions, collect call positions, and compute per-block def/use bitsets
+  // 3. Natural loop detection & loop nesting depth
+  computeLoopDepths(fn, ra);
+
+  // 4. Assign positions, compute per-block def/use bitsets & loop-depth spill costs
   let words = (vc + 31) >> 5;
   if (words < 1) words = 1;
   let bsTotal = (bc * words) as usize;
-  let blkUse = alloc(bsTotal * 4) as i32*;
+  unsafe { let blkUse = alloc(bsTotal * 4) as i32*;
   let blkDef = alloc(bsTotal * 4) as i32*;
   let blkIn = alloc(bsTotal * 4) as i32*;
   let blkOut = alloc(bsTotal * 4) as i32*;
@@ -462,20 +882,20 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
   let callCount = 0;
 
   let curPos = 0;
-  // Function entry params defined at pos 0
   for (let pi = 0; pi < fn.paramCount; pi += 1) {
     let pv = fn.paramValStart + pi;
     if (pv >= 0 && pv < vc) {
       extendInterval(ra, pv, 0);
+      ra.spillCost[pv] = ra.spillCost[pv] + 0.5;
     }
   }
 
   for (let bi = 0; bi < bc; bi += 1) {
     let row = bi * words;
+    let wLoop = pow10Weight(ra.blkLoopDepth[bi]);
     curPos += 2;
     blkStart[bi] = curPos;
 
-    // Block params defined at block entry
     let bps = fn.blkParamStart[bi];
     let bpc = fn.blkParamCount[bi];
     for (let pi = 0; pi < bpc; pi += 1) {
@@ -483,6 +903,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       if (pv >= 0 && pv < vc) {
         bitsetSet(blkDef, row, pv);
         extendInterval(ra, pv, curPos);
+        ra.spillCost[pv] = ra.spillCost[pv] + wLoop;
       }
     }
     if (bi == 0) {
@@ -498,7 +919,9 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       let op = fn.instOp[ii] as i32;
       let ac = fn.instArgCount[ii] as i32;
       let ast = fn.instArgStart[ii];
-      // Uses
+      let isAddrBase = op == MIR_OP_LOAD || op == MIR_OP_STORE ||
+        op == MIR_OP_INDEX_ADDR || op == MIR_OP_FIELD_ADDR ||
+        op == MIR_OP_ND_LOAD || op == MIR_OP_ND_STORE || op == MIR_OP_VEC_OP;
       for (let k = 0; k < ac; k += 1) {
         let av = fn.argPool[ast + k];
         if (av >= 0 && av < vc) {
@@ -507,19 +930,22 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
             bitsetSet(blkUse, row, av);
           }
           extendInterval(ra, av, curPos);
+          let bonus = 2.0 if (isAddrBase && k == 0) else 1.0;
+          ra.spillCost[av] = ra.spillCost[av] + wLoop * bonus;
         }
       }
-      // Call/clobber point
-      if (isInstCallClobber(op)) {
+      let dst = fn.instDstVal[ii];
+      let nonPromSlot = op == MIR_OP_STACK_SLOT &&
+        (dst < 0 || dst >= ra.valCount || ra.slotPromoted[dst] == 0u8);
+      if (nonPromSlot || isInstCallClobber(op, fn.instExtra[ii])) {
         callPosArr[callCount] = curPos;
         callCount += 1;
       }
-      // Def
-      let dst = fn.instDstVal[ii];
       if (dst >= 0 && dst < vc && !isVoidType(mod, fn.instTy[ii])) {
         if (ra.slotPromoted[dst] == 0u8) {
           bitsetSet(blkDef, row, dst);
           extendInterval(ra, dst, curPos);
+          ra.spillCost[dst] = ra.spillCost[dst] + wLoop;
         }
       }
       ii = fn.instNext[ii];
@@ -528,19 +954,20 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     curPos += 2;
     blkEnd[bi] = curPos;
 
-    // Terminator uses
     let top = fn.blkTermOp[bi];
     if (top == TERM_BR || top == TERM_SWITCH) {
       let cv = fn.blkCondVal[bi];
       if (cv >= 0 && cv < vc) {
         if (!bitsetTest(blkDef, row, cv)) bitsetSet(blkUse, row, cv);
         extendInterval(ra, cv, curPos);
+        ra.spillCost[cv] = ra.spillCost[cv] + wLoop;
       }
     } else if (top == TERM_RET) {
       let rv = fn.blkRetVal[bi];
       if (rv >= 0 && rv < vc) {
         if (!bitsetTest(blkDef, row, rv)) bitsetSet(blkUse, row, rv);
         extendInterval(ra, rv, curPos);
+        ra.spillCost[rv] = ra.spillCost[rv] + wLoop;
       }
     }
     let a0s = fn.blkArg0Start[bi];
@@ -549,6 +976,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       if (av >= 0 && av < vc) {
         if (!bitsetTest(blkDef, row, av)) bitsetSet(blkUse, row, av);
         extendInterval(ra, av, curPos);
+        ra.spillCost[av] = ra.spillCost[av] + wLoop;
       }
     }
     let a1s = fn.blkArg1Start[bi];
@@ -557,11 +985,12 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       if (av >= 0 && av < vc) {
         if (!bitsetTest(blkDef, row, av)) bitsetSet(blkUse, row, av);
         extendInterval(ra, av, curPos);
+        ra.spillCost[av] = ra.spillCost[av] + wLoop;
       }
     }
   }
 
-  // 4. Backward dataflow liveness fixpoint
+  // 5. Backward dataflow liveness fixpoint
   let changed = true;
   let iterGuard = 0;
   while (changed && iterGuard < 256) {
@@ -571,7 +1000,6 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     while (bi >= 0) {
       let row = bi * words;
       let top = fn.blkTermOp[bi];
-      // liveOut[bi] |= liveIn[succ]
       if (top == TERM_JMP || top == TERM_BR) {
         let s0 = fn.blkSucc0[bi];
         if (s0 >= 0 && s0 < bc) {
@@ -613,7 +1041,6 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
           }
         }
       }
-      // liveIn[bi] = blkUse[bi] | (blkOut[bi] & ~blkDef[bi])
       for (let w = 0; w < words; w += 1) {
         let nw = blkUse[row + w] | (blkOut[row + w] & (blkDef[row + w] ^ -1));
         if (nw != blkIn[row + w]) { blkIn[row + w] = nw; changed = true; }
@@ -622,7 +1049,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     }
   }
 
-  // 5. Extend intervals across blocks where values are live-in / live-out
+  // 6. Extend coarse intervals (for linear-scan fallback) & exact call-crossing analysis
   for (let bi = 0; bi < bc; bi += 1) {
     let row = bi * words;
     let bs = blkStart[bi];
@@ -641,187 +1068,456 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     }
   }
 
-  // 6. Determine which intervals strictly cross a call/clobber point
+  // Count active GPR & XMM nodes to choose Chaitin-Briggs IRC vs fast linear scan
+  let gprValToNode = alloc(((vc + 1) as usize) * 4) as i32*;
+  let xmmValToNode = alloc(((vc + 1) as usize) * 4) as i32*;
+  let gprNodes = 0;
+  let xmmNodes = 0;
   for (let v = 0; v < vc; v += 1) {
-    if (ra.endPos[v] < 0) continue;
-    let s = ra.startPos[v];
-    let e = ra.endPos[v];
-    for (let ci = 0; ci < callCount; ci += 1) {
-      let cp = callPosArr[ci];
-      if (cp > s && cp < e) {
-        ra.crossesCall[v] = 1u8;
-        break;
-      }
+    gprValToNode[v] = -1;
+    xmmValToNode[v] = -1;
+    if (ra.slotPromoted[v] != 0u8 || ra.endPos[v] < 0 || isVoidType(mod, fn.valTy[v])) continue;
+    if (ra.valIsFloat[v] != 0u8) {
+      xmmValToNode[v] = xmmNodes;
+      xmmNodes += 1;
+    } else {
+      gprValToNode[v] = gprNodes;
+      gprNodes += 1;
     }
   }
 
-  // 7. Linear-scan register allocation (GPR and XMM separately)
-  let order = alloc(((vc + 1) as usize) * 4) as i32*;
-  let orderCnt = 0;
-  for (let v = 0; v < vc; v += 1) {
-    if (ra.slotPromoted[v] != 0u8) continue;
-    if (ra.endPos[v] >= 0 && !isVoidType(mod, fn.valTy[v])) {
-      order[orderCnt] = v;
-      orderCnt += 1;
-    }
-  }
-  // Insertion sort by startPos (fast & stable for typical function sizes)
-  for (let i = 1; i < orderCnt; i += 1) {
-    let key = order[i];
-    let ks = ra.startPos[key];
-    let j = i - 1;
-    while (j >= 0 && ra.startPos[order[j]] > ks) {
-      order[j + 1] = order[j];
-      j -= 1;
-    }
-    order[j + 1] = key;
-  }
-
-  // Callee-saved regs are pushed AFTER rbp. First spill slot starts right after callee-saved regs!
-  // We compute final offsets relative to RBP after knowing calleeMask; first assign sequential
-  // logical spill slot numbers `spillSlotIdx[v]`, then finalize after register scan.
+  let useGraphGpr = gprNodes > 0 && gprNodes <= COLOR_GRAPH_MAX_NODES;
+  let useGraphXmm = xmmNodes > 0 && xmmNodes <= COLOR_GRAPH_MAX_NODES;
   let spillSlotIdx = alloc(((vc + 1) as usize) * 4) as i32*;
   for (let i = 0; i <= vc; i += 1) spillSlotIdx[i] = -1;
   let nextSpillSlot = 0;
 
-  let activeGpr = alloc(16 * 4) as i32*;
-  let activeGprCnt = 0;
-  let gprFree = alloc(16 * 4) as i32*;
-  for (let i = 0; i < NUM_GPR_POOL; i += 1) gprFree[i] = 1;
+  // Backward exact walk per block: marks exact crossesCall + builds interference graphs & move lists
+  let cgGpr = colorGraphNew(gprNodes if useGraphGpr else 1);
+  let cgXmm = colorGraphNew(xmmNodes if useGraphXmm else 1);
+  let mvCap = fn.instCount + bc * 4 + 8;
+  let gMvU = alloc((mvCap as usize) * 4) as i32*;
+  let gMvV = alloc((mvCap as usize) * 4) as i32*;
+  let gMvCnt = 0;
+  let xMvU = alloc((mvCap as usize) * 4) as i32*;
+  let xMvV = alloc((mvCap as usize) * 4) as i32*;
+  let xMvCnt = 0;
 
-  let activeXmm = alloc(16 * 4) as i32*;
-  let activeXmmCnt = 0;
-  let xmmFree = alloc(16 * 4) as i32*;
-  for (let i = 0; i < NUM_XMM_POOL; i += 1) xmmFree[i] = 1;
+  let live = alloc((words as usize) * 4) as i32*;
+  let instList = alloc(((fn.instCount + 1) as usize) * 4) as i32*;
 
-  for (let oi = 0; oi < orderCnt; oi += 1) {
-    let v = order[oi];
-    let vs = ra.startPos[v];
-    let isF = ra.valIsFloat[v] != 0u8;
-    let xCall = ra.crossesCall[v] != 0u8;
+  for (let bi = 0; bi < bc; bi += 1) {
+    let row = bi * words;
+    for (let w = 0; w < words; w += 1) live[w] = blkOut[row + w];
 
-    // Expire old intervals
-    let ng = 0;
-    for (let ai = 0; ai < activeGprCnt; ai += 1) {
-      let av = activeGpr[ai];
-      if (ra.endPos[av] <= vs) {
-        let pIdx = ra.valLocIdx[av]; // temporarily stores pool index while active
-        for (let pi = 0; pi < NUM_GPR_POOL; pi += 1) {
-          if (gprPoolReg(pi) == pIdx) { gprFree[pi] = 1; break; }
+    // Record phi-edge move-related pairs (blkArg -> target blkParam)
+    if (useGraphGpr || useGraphXmm) {
+      let top = fn.blkTermOp[bi];
+      if (top == TERM_JMP || top == TERM_BR) {
+        let s0 = fn.blkSucc0[bi];
+        let a0c = fn.blkArg0Count[bi];
+        if (s0 >= 0 && s0 < bc && a0c > 0) {
+          let ps = fn.blkParamStart[s0];
+          let pc = fn.blkParamCount[s0];
+          let n = a0c if a0c < pc else pc;
+          let a0s = fn.blkArg0Start[bi];
+          for (let k = 0; k < n; k += 1) {
+            let sv = fn.argPool[a0s + k];
+            let dv = fn.argPool[ps + k];
+            if (sv >= 0 && sv < vc && dv >= 0 && dv < vc) {
+              if (useGraphGpr && ra.valIsFloat[dv] == 0u8 && ra.valIsFloat[sv] == 0u8) {
+                gMvCnt = recordMovePair(gprValToNode[sv], gprValToNode[dv], gMvU, gMvV, gMvCnt, mvCap);
+              } else if (useGraphXmm && ra.valIsFloat[dv] != 0u8 && ra.valIsFloat[sv] != 0u8) {
+                xMvCnt = recordMovePair(xmmValToNode[sv], xmmValToNode[dv], xMvU, xMvV, xMvCnt, mvCap);
+              }
+            }
+          }
         }
-      } else {
-        activeGpr[ng] = av;
-        ng += 1;
+        if (top == TERM_BR) {
+          let s1 = fn.blkSucc1[bi];
+          let a1c = fn.blkArg1Count[bi];
+          if (s1 >= 0 && s1 < bc && a1c > 0) {
+            let ps = fn.blkParamStart[s1];
+            let pc = fn.blkParamCount[s1];
+            let n = a1c if a1c < pc else pc;
+            let a1s = fn.blkArg1Start[bi];
+            for (let k = 0; k < n; k += 1) {
+              let sv = fn.argPool[a1s + k];
+              let dv = fn.argPool[ps + k];
+              if (sv >= 0 && sv < vc && dv >= 0 && dv < vc) {
+                if (useGraphGpr && ra.valIsFloat[dv] == 0u8 && ra.valIsFloat[sv] == 0u8) {
+                  gMvCnt = recordMovePair(gprValToNode[sv], gprValToNode[dv], gMvU, gMvV, gMvCnt, mvCap);
+                } else if (useGraphXmm && ra.valIsFloat[dv] != 0u8 && ra.valIsFloat[sv] != 0u8) {
+                  xMvCnt = recordMovePair(xmmValToNode[sv], xmmValToNode[dv], xMvU, xMvV, xMvCnt, mvCap);
+                }
+              }
+            }
+          }
+        }
       }
     }
-    activeGprCnt = ng;
 
-    let nx = 0;
-    for (let ai = 0; ai < activeXmmCnt; ai += 1) {
-      let av = activeXmm[ai];
-      if (ra.endPos[av] <= vs) {
-        xmmFree[ra.valLocIdx[av]] = 1;
-      } else {
-        activeXmm[nx] = av;
-        nx += 1;
+    // Add terminator uses to live set
+    let top = fn.blkTermOp[bi];
+    if (top == TERM_BR || top == TERM_SWITCH) {
+      let cv = fn.blkCondVal[bi];
+      if (cv >= 0 && cv < vc && ra.slotPromoted[cv] == 0u8) bitsetSet(live, 0, cv);
+    } else if (top == TERM_RET) {
+      let rv = fn.blkRetVal[bi];
+      if (rv >= 0 && rv < vc && ra.slotPromoted[rv] == 0u8) bitsetSet(live, 0, rv);
+    }
+    let a0s = fn.blkArg0Start[bi];
+    for (let k = 0; k < fn.blkArg0Count[bi]; k += 1) {
+      let av = fn.argPool[a0s + k];
+      if (av >= 0 && av < vc && ra.slotPromoted[av] == 0u8) bitsetSet(live, 0, av);
+    }
+    let a1s = fn.blkArg1Start[bi];
+    for (let k = 0; k < fn.blkArg1Count[bi]; k += 1) {
+      let av = fn.argPool[a1s + k];
+      if (av >= 0 && av < vc && ra.slotPromoted[av] == 0u8) bitsetSet(live, 0, av);
+    }
+
+    // Collect instructions in block for reverse walk
+    let ic = 0;
+    let ii = fn.blkFirstInst[bi];
+    while (ii >= 0) {
+      instList[ic] = ii;
+      ic += 1;
+      ii = fn.instNext[ii];
+    }
+
+    let idx = ic - 1;
+    while (idx >= 0) {
+      let ci = instList[idx];
+      let op = fn.instOp[ci] as i32;
+      let dst = fn.instDstVal[ci];
+      let hasDst = dst >= 0 && dst < vc && !isVoidType(mod, fn.instTy[ci]) && ra.slotPromoted[dst] == 0u8;
+
+      if (hasDst) {
+        let isF = ra.valIsFloat[dst] != 0u8;
+        if (isF && useGraphXmm) {
+          addLiveInterference(cgXmm, xmmValToNode, live, words, vc, xmmValToNode[dst], ra.valIsFloat, true);
+        } else if (!isF && useGraphGpr) {
+          addLiveInterference(cgGpr, gprValToNode, live, words, vc, gprValToNode[dst], ra.valIsFloat, false);
+        }
+        // Clear dst from live
+        let dw = dst >> 5;
+        let dm = 1 << (dst & 31);
+        live[dw] = live[dw] & (dm ^ -1);
+      }
+
+      // Exact call-clobber check: anything STILL live across this call/clobber point
+      // Non-promoted STACK_SLOT may invoke `rep stosb` (clobbers RDI/RCX/RAX) or lockXadd.
+      let nonPromSlot = op == MIR_OP_STACK_SLOT &&
+        (dst < 0 || dst >= ra.valCount || ra.slotPromoted[dst] == 0u8);
+      if (nonPromSlot || isInstCallClobber(op, fn.instExtra[ci])) {
+        for (let w = 0; w < words; w += 1) {
+          let lw = live[w];
+          if (lw == 0) continue;
+          let base = w << 5;
+          for (let b = 0; b < 32; b += 1) {
+            if ((lw & (1 << b)) == 0) continue;
+            let lv = base + b;
+            if (lv >= vc) break;
+            ra.crossesCall[lv] = 1u8;
+          }
+        }
+      }
+
+      // Record copy move-related pairs
+      let ast = fn.instArgStart[ci];
+      let ac = fn.instArgCount[ci] as i32;
+      if (hasDst && ac >= 1 && (op == MIR_OP_COPY || op == MIR_OP_LINEAR_MAKE || op == MIR_OP_LINEAR_CONSUME)) {
+        let sv = fn.argPool[ast];
+        if (sv >= 0 && sv < vc && ra.slotPromoted[sv] == 0u8) {
+          if (useGraphGpr && ra.valIsFloat[dst] == 0u8 && ra.valIsFloat[sv] == 0u8) {
+            gMvCnt = recordMovePair(gprValToNode[sv], gprValToNode[dst], gMvU, gMvV, gMvCnt, mvCap);
+          } else if (useGraphXmm && ra.valIsFloat[dst] != 0u8 && ra.valIsFloat[sv] != 0u8) {
+            xMvCnt = recordMovePair(xmmValToNode[sv], xmmValToNode[dst], xMvU, xMvV, xMvCnt, mvCap);
+          }
+        }
+      }
+
+      // Add uses to live
+      for (let k = 0; k < ac; k += 1) {
+        let av = fn.argPool[ast + k];
+        if (av >= 0 && av < vc && ra.slotPromoted[av] == 0u8) {
+          bitsetSet(live, 0, av);
+        }
+      }
+      idx -= 1;
+    }
+
+    // Block params defined at block entry: interfere with each other and live set
+    let bps = fn.blkParamStart[bi];
+    let bpc = fn.blkParamCount[bi];
+    for (let pi = 0; pi < bpc; pi += 1) {
+      let pv = fn.argPool[bps + pi];
+      if (pv >= 0 && pv < vc && ra.slotPromoted[pv] == 0u8) {
+        let isF = ra.valIsFloat[pv] != 0u8;
+        if (isF && useGraphXmm) addLiveInterference(cgXmm, xmmValToNode, live, words, vc, xmmValToNode[pv], ra.valIsFloat, true);
+        else if (!isF && useGraphGpr) addLiveInterference(cgGpr, gprValToNode, live, words, vc, gprValToNode[pv], ra.valIsFloat, false);
+        bitsetSet(live, 0, pv);
       }
     }
-    activeXmmCnt = nx;
-
-    if (isF) {
-      // XMM registers are all caller-saved: spill if interval crosses a call.
-      if (xCall) {
-        ra.valLocKind[v] = LOC_STACK;
-        spillSlotIdx[v] = nextSpillSlot;
-        nextSpillSlot += 1;
-        continue;
-      }
-      let chosen = -1;
-      for (let pi = 0; pi < NUM_XMM_POOL; pi += 1) {
-        if (xmmFree[pi] != 0) { chosen = pi; break; }
-      }
-      if (chosen >= 0) {
-        xmmFree[chosen] = 0;
-        ra.valLocKind[v] = LOC_XMM;
-        ra.valLocIdx[v] = chosen;
-        activeXmm[activeXmmCnt] = v;
-        activeXmmCnt += 1;
-      } else {
-        // Spill furthest-ending active XMM or v itself
-        let spillAi = -1;
-        let maxEnd = ra.endPos[v];
-        for (let ai = 0; ai < activeXmmCnt; ai += 1) {
-          let av = activeXmm[ai];
-          if (ra.endPos[av] > maxEnd) { maxEnd = ra.endPos[av]; spillAi = ai; }
-        }
-        if (spillAi >= 0) {
-          let victim = activeXmm[spillAi];
-          let vReg = ra.valLocIdx[victim];
-          ra.valLocKind[victim] = LOC_STACK;
-          spillSlotIdx[victim] = nextSpillSlot;
-          nextSpillSlot += 1;
-          ra.valLocKind[v] = LOC_XMM;
-          ra.valLocIdx[v] = vReg;
-          activeXmm[spillAi] = v;
-        } else {
-          ra.valLocKind[v] = LOC_STACK;
-          spillSlotIdx[v] = nextSpillSlot;
-          nextSpillSlot += 1;
-        }
-      }
-    } else {
-      // GPR allocation:
-      //   If crossesCall -> ONLY callee-saved indices (4..7)
-      //   Else -> prefer caller-saved (0..3), then callee-saved (4..7)
-      let startIdx = 4 if xCall else 0;
-      let chosen = -1;
-      for (let pi = startIdx; pi < NUM_GPR_POOL; pi += 1) {
-        if (gprFree[pi] != 0) { chosen = pi; break; }
-      }
-      if (chosen >= 0) {
-        let reg = gprPoolReg(chosen);
-        gprFree[chosen] = 0;
-        ra.valLocKind[v] = LOC_GPR;
-        ra.valLocIdx[v] = reg;
-        ra.calleeMask = ra.calleeMask | gprCalleeBit(reg);
-        activeGpr[activeGprCnt] = v;
-        activeGprCnt += 1;
-      } else {
-        // Spill furthest-ending eligible active GPR or v itself
-        let spillAi = -1;
-        let maxEnd = ra.endPos[v];
-        for (let ai = 0; ai < activeGprCnt; ai += 1) {
-          let av = activeGpr[ai];
-          let aReg = ra.valLocIdx[av];
-          if (xCall && gprCalleeBit(aReg) == 0) continue;
-          if (ra.endPos[av] > maxEnd) { maxEnd = ra.endPos[av]; spillAi = ai; }
-        }
-        if (spillAi >= 0) {
-          let victim = activeGpr[spillAi];
-          let vReg = ra.valLocIdx[victim];
-          ra.valLocKind[victim] = LOC_STACK;
-          spillSlotIdx[victim] = nextSpillSlot;
-          nextSpillSlot += 1;
-          ra.valLocKind[v] = LOC_GPR;
-          ra.valLocIdx[v] = vReg;
-          ra.calleeMask = ra.calleeMask | gprCalleeBit(vReg);
-          activeGpr[spillAi] = v;
-        } else {
-          ra.valLocKind[v] = LOC_STACK;
-          spillSlotIdx[v] = nextSpillSlot;
-          nextSpillSlot += 1;
+    if (bi == 0) {
+      for (let pi = 0; pi < fn.paramCount; pi += 1) {
+        let pv = fn.paramValStart + pi;
+        if (pv >= 0 && pv < vc && ra.slotPromoted[pv] == 0u8) {
+          let isF = ra.valIsFloat[pv] != 0u8;
+          if (isF && useGraphXmm) addLiveInterference(cgXmm, xmmValToNode, live, words, vc, xmmValToNode[pv], ra.valIsFloat, true);
+          else if (!isF && useGraphGpr) addLiveInterference(cgGpr, gprValToNode, live, words, vc, gprValToNode[pv], ra.valIsFloat, false);
+          bitsetSet(live, 0, pv);
         }
       }
     }
   }
 
-  // 8. Finalize frame offsets: [rbp - (calleeSaveBytes + 8 * (slot + 1))]
-  // Allocate 16 bytes (2 consecutive 8B slots) for spilled 128-bit vector values.
+  // 7. Solve GPR allocation via Chaitin-Briggs IRC (or weighted linear-scan fallback)
+  if (useGraphGpr) {
+    let gCosts = alloc((gprNodes as usize) * 8) as f64*;
+    let gAllow = alloc((gprNodes as usize) * 4) as i32*;
+    let gPref = alloc((gprNodes as usize) * 4) as i32*;
+    let gColors = alloc((gprNodes as usize) * 4) as i32*;
+    let gSpills = alloc((gprNodes as usize) * 4) as i32*;
+    for (let v = 0; v < vc; v += 1) {
+      let ni = gprValToNode[v];
+      if (ni < 0) continue;
+      gCosts[ni] = ra.spillCost[v] if ra.spillCost[v] > 0.0 else 1.0;
+      if (ra.crossesCall[v] != 0u8) {
+        gAllow[ni] = GPR_CALLEE_MASK;
+        gPref[ni] = GPR_CALLEE_MASK;
+      } else {
+        gAllow[ni] = gprAvailMask;
+        gPref[ni] = gprCallerMask;
+      }
+    }
+    let _gSpilled = colorGraphSolveWeighted(
+      cgGpr,
+      NUM_GPR_POOL_MAX,
+      gCosts,
+      gAllow,
+      gPref,
+      gMvCnt,
+      gMvU,
+      gMvV,
+      gColors,
+      gSpills
+    );
+    for (let v = 0; v < vc; v += 1) {
+      let ni = gprValToNode[v];
+      if (ni < 0) continue;
+      let c = gColors[ni];
+      if (c >= 0 && gSpills[ni] == 0) {
+        let reg = gprPoolReg(c);
+        ra.valLocKind[v] = LOC_GPR;
+        ra.valLocIdx[v] = reg;
+        ra.calleeMask = ra.calleeMask | gprCalleeBit(reg);
+      } else {
+        ra.valLocKind[v] = LOC_STACK;
+        spillSlotIdx[v] = nextSpillSlot;
+        nextSpillSlot += 1;
+      }
+    }
+  }
+
+  // 8. Solve XMM/YMM allocation via Chaitin-Briggs IRC
+  if (useGraphXmm) {
+    let xCosts = alloc((xmmNodes as usize) * 8) as f64*;
+    let xAllow = alloc((xmmNodes as usize) * 4) as i32*;
+    let xColors = alloc((xmmNodes as usize) * 4) as i32*;
+    let xSpills = alloc((xmmNodes as usize) * 4) as i32*;
+    let fullXmmMask = (1 << NUM_XMM_POOL) - 1;
+    for (let v = 0; v < vc; v += 1) {
+      let ni = xmmValToNode[v];
+      if (ni < 0) continue;
+      xCosts[ni] = ra.spillCost[v] if ra.spillCost[v] > 0.0 else 1.0;
+      xAllow[ni] = 0 if ra.crossesCall[v] != 0u8 else fullXmmMask;
+    }
+    let _xSpilled = colorGraphSolveWeighted(
+      cgXmm,
+      NUM_XMM_POOL,
+      xCosts,
+      xAllow,
+      0 as i32*,
+      xMvCnt,
+      xMvU,
+      xMvV,
+      xColors,
+      xSpills
+    );
+    for (let v = 0; v < vc; v += 1) {
+      let ni = xmmValToNode[v];
+      if (ni < 0) continue;
+      let c = xColors[ni];
+      if (c >= 0 && xSpills[ni] == 0) {
+        ra.valLocKind[v] = LOC_XMM;
+        ra.valLocIdx[v] = c;
+      } else {
+        ra.valLocKind[v] = LOC_STACK;
+        spillSlotIdx[v] = nextSpillSlot;
+        nextSpillSlot += 1;
+      }
+    }
+  }
+
+  // 9. Fast loop-depth-weighted linear-scan fallback for huge functions (> 384 nodes in a class)
+  if ((!useGraphGpr && gprNodes > 0) || (!useGraphXmm && xmmNodes > 0)) {
+    let order = alloc(((vc + 1) as usize) * 4) as i32*;
+    let orderCnt = 0;
+    for (let v = 0; v < vc; v += 1) {
+      if (ra.slotPromoted[v] != 0u8 || ra.endPos[v] < 0 || isVoidType(mod, fn.valTy[v])) continue;
+      let isF = ra.valIsFloat[v] != 0u8;
+      if ((isF && !useGraphXmm) || (!isF && !useGraphGpr)) {
+        order[orderCnt] = v;
+        orderCnt += 1;
+      }
+    }
+    for (let i = 1; i < orderCnt; i += 1) {
+      let key = order[i];
+      let ks = ra.startPos[key];
+      let j = i - 1;
+      while (j >= 0 && ra.startPos[order[j]] > ks) {
+        order[j + 1] = order[j];
+        j -= 1;
+      }
+      order[j + 1] = key;
+    }
+
+    let activeGpr = alloc(16 * 4) as i32*;
+    let activeGprCnt = 0;
+    let gprFree = alloc(16 * 4) as i32*;
+    for (let i = 0; i < NUM_GPR_POOL_MAX; i += 1) {
+      gprFree[i] = 1 if ((gprAvailMask & (1 << i)) != 0) else 0;
+    }
+    let activeXmm = alloc(16 * 4) as i32*;
+    let activeXmmCnt = 0;
+    let xmmFree = alloc(16 * 4) as i32*;
+    for (let i = 0; i < NUM_XMM_POOL; i += 1) xmmFree[i] = 1;
+
+    for (let oi = 0; oi < orderCnt; oi += 1) {
+      let v = order[oi];
+      let vs = ra.startPos[v];
+      let isF = ra.valIsFloat[v] != 0u8;
+      let xCall = ra.crossesCall[v] != 0u8;
+
+      let ng = 0;
+      for (let ai = 0; ai < activeGprCnt; ai += 1) {
+        let av = activeGpr[ai];
+        if (ra.endPos[av] <= vs) {
+          let pReg = ra.valLocIdx[av];
+          for (let pi = 0; pi < NUM_GPR_POOL_MAX; pi += 1) {
+            if (gprPoolReg(pi) == pReg) { gprFree[pi] = 1; break; }
+          }
+        } else {
+          activeGpr[ng] = av;
+          ng += 1;
+        }
+      }
+      activeGprCnt = ng;
+
+      let nx = 0;
+      for (let ai = 0; ai < activeXmmCnt; ai += 1) {
+        let av = activeXmm[ai];
+        if (ra.endPos[av] <= vs) {
+          xmmFree[ra.valLocIdx[av]] = 1;
+        } else {
+          activeXmm[nx] = av;
+          nx += 1;
+        }
+      }
+      activeXmmCnt = nx;
+
+      if (isF) {
+        if (xCall) {
+          ra.valLocKind[v] = LOC_STACK;
+          spillSlotIdx[v] = nextSpillSlot;
+          nextSpillSlot += 1;
+          continue;
+        }
+        let chosen = -1;
+        for (let pi = 0; pi < NUM_XMM_POOL; pi += 1) {
+          if (xmmFree[pi] != 0) { chosen = pi; break; }
+        }
+        if (chosen >= 0) {
+          xmmFree[chosen] = 0;
+          ra.valLocKind[v] = LOC_XMM;
+          ra.valLocIdx[v] = chosen;
+          activeXmm[activeXmmCnt] = v;
+          activeXmmCnt += 1;
+        } else {
+          // Spill lowest spill-cost active XMM or v itself
+          let spillAi = -1;
+          let minCost = ra.spillCost[v];
+          for (let ai = 0; ai < activeXmmCnt; ai += 1) {
+            let av = activeXmm[ai];
+            if (ra.spillCost[av] < minCost) { minCost = ra.spillCost[av]; spillAi = ai; }
+          }
+          if (spillAi >= 0) {
+            let victim = activeXmm[spillAi];
+            let vReg = ra.valLocIdx[victim];
+            ra.valLocKind[victim] = LOC_STACK;
+            spillSlotIdx[victim] = nextSpillSlot;
+            nextSpillSlot += 1;
+            ra.valLocKind[v] = LOC_XMM;
+            ra.valLocIdx[v] = vReg;
+            activeXmm[spillAi] = v;
+          } else {
+            ra.valLocKind[v] = LOC_STACK;
+            spillSlotIdx[v] = nextSpillSlot;
+            nextSpillSlot += 1;
+          }
+        }
+      } else {
+        let startIdx = 4 if xCall else 0;
+        let endIdx = 8 if xCall else NUM_GPR_POOL_MAX;
+        let chosen = -1;
+        for (let pi = startIdx; pi < endIdx; pi += 1) {
+          if (gprFree[pi] != 0) { chosen = pi; break; }
+        }
+        if (chosen >= 0) {
+          let reg = gprPoolReg(chosen);
+          gprFree[chosen] = 0;
+          ra.valLocKind[v] = LOC_GPR;
+          ra.valLocIdx[v] = reg;
+          ra.calleeMask = ra.calleeMask | gprCalleeBit(reg);
+          activeGpr[activeGprCnt] = v;
+          activeGprCnt += 1;
+        } else {
+          // Spill lowest spill-cost eligible active GPR or v itself
+          let spillAi = -1;
+          let minCost = ra.spillCost[v];
+          for (let ai = 0; ai < activeGprCnt; ai += 1) {
+            let av = activeGpr[ai];
+            let aReg = ra.valLocIdx[av];
+            if (xCall && gprCalleeBit(aReg) == 0) continue;
+            if (ra.spillCost[av] < minCost) { minCost = ra.spillCost[av]; spillAi = ai; }
+          }
+          if (spillAi >= 0) {
+            let victim = activeGpr[spillAi];
+            let vReg = ra.valLocIdx[victim];
+            ra.valLocKind[victim] = LOC_STACK;
+            spillSlotIdx[victim] = nextSpillSlot;
+            nextSpillSlot += 1;
+            ra.valLocKind[v] = LOC_GPR;
+            ra.valLocIdx[v] = vReg;
+            ra.calleeMask = ra.calleeMask | gprCalleeBit(vReg);
+            activeGpr[spillAi] = v;
+          } else {
+            ra.valLocKind[v] = LOC_STACK;
+            spillSlotIdx[v] = nextSpillSlot;
+            nextSpillSlot += 1;
+          }
+        }
+      }
+    }
+  }
+
+  // 10. Finalize frame offsets: [rbp - (calleeSaveBytes + off)]
   let calleeSaveBytes = countBits(ra.calleeMask) * 8;
   let spillOff = 0;
   let slotAssigned = alloc(((vc + 1) as usize) * 4) as i32*;
   for (let i = 0; i <= vc; i += 1) slotAssigned[i] = -1;
-  // First map logical spillSlotIdx sequentially, reserving 32B (32B-aligned) for YMM or 16B for XMM vectors.
   for (let v = 0; v < vc; v += 1) {
     if (spillSlotIdx[v] >= 0) {
       let sz = 32 if ra.valIsVec256[v] != 0u8 else (16 if ra.valIsVec[v] != 0u8 else 8);
@@ -844,35 +1540,44 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       ra.valLocIdx[v] = slotAssigned[v];
     }
   }
-  // Reserve 16B/32B parallel-copy temp slot (+ 16B/32B vec temp if float/vec used)
-  if (ra.usesYmm) {
-    let curOff = calleeSaveBytes + spillOff;
-    let rem32 = curOff & 31;
-    if (rem32 != 0) spillOff += (32 - rem32);
-    spillOff += 32;
-    ra.parCopyTmpOff = calleeSaveBytes + spillOff;
-    spillOff += 32;
-    ra.vecTmpOff = calleeSaveBytes + spillOff;
-  } else {
-    if ((spillOff & 15) != 0) spillOff += 8;
-    spillOff += 16;
-    ra.parCopyTmpOff = calleeSaveBytes + spillOff;
-    if (anyVecOrFloat) {
-      spillOff += 16;
-      ra.vecTmpOff = calleeSaveBytes + spillOff;
+
+  // Only reserve temp stack slots when the function actually needs them!
+  let needTmp = ra.needsParCopyTmp || ra.needsVecTmp;
+  if (needTmp) {
+    if (ra.usesYmm) {
+      let curOff = calleeSaveBytes + spillOff;
+      let rem32 = curOff & 31;
+      if (rem32 != 0) spillOff += (32 - rem32);
+      spillOff += 32;
+      ra.parCopyTmpOff = calleeSaveBytes + spillOff;
+      if (ra.needsVecTmp) {
+        spillOff += 32;
+        ra.vecTmpOff = calleeSaveBytes + spillOff;
+      } else {
+        ra.vecTmpOff = ra.parCopyTmpOff;
+      }
     } else {
-      ra.vecTmpOff = ra.parCopyTmpOff;
+      if ((spillOff & 15) != 0) spillOff += 8;
+      spillOff += 16;
+      ra.parCopyTmpOff = calleeSaveBytes + spillOff;
+      if (ra.needsVecTmp && anyVecOrFloat) {
+        spillOff += 16;
+        ra.vecTmpOff = calleeSaveBytes + spillOff;
+      } else {
+        ra.vecTmpOff = ra.parCopyTmpOff;
+      }
     }
   }
 
   ra.spillBytes = spillOff;
+  ra.needsFramePtr = (spillOff > 0) || anyPromoted || hasStackArgs || needTmp; }
   ra.finalizeFrame();
   return ra;
 }
 
 // ─── Parallel Copy Resolver ──────────────────────────────────────────────────
 // Emits simultaneous moves dst[i] <- src[i] preserving all source values even
-// when copies form chains or cycles. Uses R10/R11, XMM14/XMM15, and [rbp - tmpOff].
+// when copies form chains or cycles. Uses R10/R11, XMM14/XMM15.
 export class X64ParCopy {
   cap: i32;
   count: i32;
@@ -886,11 +1591,11 @@ export class X64ParCopy {
     let c = cap if cap > 8 else 8;
     this.cap = c;
     this.count = 0;
-    this.dstKind = alloc((c as usize) * 4) as i32*;
+    unsafe { this.dstKind = alloc((c as usize) * 4) as i32*;
     this.dstIdx = alloc((c as usize) * 4) as i32*;
     this.srcKind = alloc((c as usize) * 4) as i32*;
     this.srcIdx = alloc((c as usize) * 4) as i32*;
-    this.isFloat = alloc(c as usize) as u8*;
+    this.isFloat = alloc(c as usize) as u8*; }
   }
 
   reset(): void {
@@ -915,7 +1620,7 @@ export class X64ParCopy {
     let idx = this.count;
     if (idx >= this.cap) {
       let nc = this.cap * 2;
-      let ndk = alloc((nc as usize) * 4) as i32*;
+      unsafe { let ndk = alloc((nc as usize) * 4) as i32*;
       let ndi = alloc((nc as usize) * 4) as i32*;
       let nsk = alloc((nc as usize) * 4) as i32*;
       let nsi = alloc((nc as usize) * 4) as i32*;
@@ -931,14 +1636,14 @@ export class X64ParCopy {
       this.dstIdx = ndi;
       this.srcKind = nsk;
       this.srcIdx = nsi;
-      this.isFloat = nif;
+      this.isFloat = nif; }
       this.cap = nc;
     }
-    this.dstKind[idx] = dk;
+    unsafe { this.dstKind[idx] = dk;
     this.dstIdx[idx] = di;
     this.srcKind[idx] = sk;
     this.srcIdx[idx] = si;
-    this.isFloat[idx] = fKind as u8;
+    this.isFloat[idx] = fKind as u8; }
     this.count = idx + 1;
   }
 
@@ -986,7 +1691,7 @@ export class X64ParCopy {
   emit(enc: X64Encoder, _tmpOff: i32): void {
     let n = this.count;
     if (n <= 0) return;
-    let done = alloc(n as usize) as u8*;
+    unsafe { let done = alloc(n as usize) as u8*;
     for (let i = 0; i < n; i += 1) done[i] = 0u8;
     let remaining = n;
 
@@ -1012,7 +1717,6 @@ export class X64ParCopy {
         }
       }
       if (!moved) {
-        // Break a cycle using scratch register R10 (GPR) or XMM14 (float/vec).
         let pick = -1;
         for (let i = 0; i < n; i += 1) {
           if (done[i] == 0u8) { pick = i; break; }
@@ -1032,6 +1736,6 @@ export class X64ParCopy {
           }
         }
       }
-    }
+    } }
   }
 }

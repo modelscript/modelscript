@@ -146,8 +146,8 @@ function makeAccessorMethodMemberName(isSetter: bool, prop: String): String {
   let tag = "_set_" as usize if isSetter else "_get_" as usize;
   copyBytes(buf, tag, 5);
   copyBytes(buf + 5, prop.data as usize, pLen as usize);
-  (buf as u8*)[total] = 0 as u8;
-  return String.fromBytes(buf as u8*, total as isize);
+  unsafe { (buf as u8*)[total] = 0 as u8;
+  return String.fromBytes(buf as u8*, total as isize); }
 }
 
 function hasAccessorMethodPrefix(name: String): bool {
@@ -413,7 +413,7 @@ function appendCellTypeMangle(buf: usize, startPos: i32, ty: AstNode?): i32 {
     pos += 2;
     let pc = ty.firstChild;
     while (pc != null && pos < 200) {
-      (buf as u8*)[pos] = '_' as u8;
+      unsafe { (buf as u8*)[pos] = '_' as u8; }
       pos += 1;
       pos = appendCellTypeMangle(buf, pos, pc);
       pc = pc.next;
@@ -440,14 +440,14 @@ function appendCellTypeMangle(buf: usize, startPos: i32, ty: AstNode?): i32 {
     }
     let tc = ty.firstChild;
     while (tc != null && pos < 205) {
-      (buf as u8*)[pos] = '_' as u8;
+      unsafe { (buf as u8*)[pos] = '_' as u8; }
       pos += 1;
       pos = appendCellTypeMangle(buf, pos, tc);
       tc = tc.next;
     }
     let tr = ty.right;
     if (tr != null && pos < 205) {
-      (buf as u8*)[pos] = '_' as u8;
+      unsafe { (buf as u8*)[pos] = '_' as u8; }
       pos += 1;
       if (tr.kind == NodeKind.Int) {
         let numV = tr.intVal;
@@ -455,18 +455,18 @@ function appendCellTypeMangle(buf: usize, startPos: i32, ty: AstNode?): i32 {
         let rev = alloc(16);
         let rn = 0;
         if (numV == 0) {
-          (rev as u8*)[0] = '0' as u8;
+          unsafe { (rev as u8*)[0] = '0' as u8; }
           rn = 1;
         } else {
           while (numV > 0 && rn < 15) {
-            (rev as u8*)[rn] = ('0' + (numV % 10)) as u8;
+            unsafe { (rev as u8*)[rn] = ('0' + (numV % 10)) as u8; }
             numV = numV / 10;
             rn += 1;
           }
         }
         while (rn > 0 && pos < 210) {
           rn -= 1;
-          (buf as u8*)[pos] = (rev as u8*)[rn];
+          unsafe { (buf as u8*)[pos] = (rev as u8*)[rn]; }
           pos += 1;
         }
       } else {
@@ -485,7 +485,7 @@ function ensureCellClass(prog: AstNode, elemTy: AstNode?, line: i32, col: i32): 
   let buf = alloc(256);
   copyBytes(buf, "__Cell_" as usize, 7);
   let pos = appendCellTypeMangle(buf, 7, et);
-  (buf as u8*)[pos] = 0 as u8;
+  unsafe { (buf as u8*)[pos] = 0 as u8;
   let cellName = String.fromBytes(buf as u8*, pos as isize);
 
   let dc = prog.firstChild;
@@ -529,7 +529,7 @@ function ensureCellClass(prog: AstNode, elemTy: AstNode?, line: i32, col: i32): 
   ctorFn.right = ctorBlk;
   appendChild(prog, ctorFn);
 
-  return cellName;
+  return cellName; }
 }
 
 function astHasLambda(node: AstNode?): bool {
@@ -1298,10 +1298,10 @@ export extend Elaborator {
       let b: AstNode? = pat.firstChild;
       let f: AstNode? = ev.payloadFields;
       while (b != null) {
-        if (b.kind == NodeKind.Ident && !(b.nameLen == 1 && ((b.namePtr as u8*)[0] as i32) == '_')) {
+        unsafe { if (b.kind == NodeKind.Ident && !(b.nameLen == 1 && ((b.namePtr as u8*)[0] as i32) == '_')) {
           let fTy = f.typeNode if f != null else null;
           this.recordElabLocal(b.nameView(), fTy, null);
-        }
+        } }
         b = b.next;
         if (f != null) f = f.next;
       }
@@ -1317,7 +1317,7 @@ export extend Elaborator {
       let idx = 0;
       let b: AstNode? = pat.firstChild;
       while (b != null) {
-        if (b.kind == NodeKind.Ident && !(b.nameLen == 1 && ((b.namePtr as u8*)[0] as i32) == '_')) {
+        unsafe { if (b.kind == NodeKind.Ident && !(b.nameLen == 1 && ((b.namePtr as u8*)[0] as i32) == '_')) {
           let fname = makeVariantFieldName(ev.tag, idx);
           let memVal = newNode(NodeKind.Member, line, col);
           memVal.left = makeIdentView(scrName, line, col);
@@ -1325,7 +1325,7 @@ export extend Elaborator {
           memVal.nameLen = fname.len as i32;
           appendChild(targetBlk, makeLet(b.namePtr, b.nameLen, memVal, line, col));
           emitted = true;
-        }
+        } }
         idx += 1;
         b = b.next;
       }
@@ -1414,9 +1414,9 @@ export extend Elaborator {
     if (pat.extPtr != 0 && pat.extLen > 0) return true;
     let b: AstNode? = pat.firstChild;
     while (b != null) {
-      if (b.kind == NodeKind.Ident && !(b.nameLen == 1 && ((b.namePtr as u8*)[0] as i32) == '_')) {
+      unsafe { if (b.kind == NodeKind.Ident && !(b.nameLen == 1 && ((b.namePtr as u8*)[0] as i32) == '_')) {
         return true;
-      }
+      } }
       b = b.next;
     }
     return false;
@@ -2174,7 +2174,7 @@ export extend Elaborator {
       // Passing (fnAddr(_lmb_N), 0 as usize) emits an 8-byte little-endian i64 slot `[fIdx, 0]` in static data
       // shared by both WASM and C23 (restored on `__ms_reset()`), keeping `@effects(no_alloc)` / `@pure` loops heap-free.
       let vtBuf = alloc(24);
-      (vtBuf as u8*)[0] = '_' as u8;
+      unsafe { (vtBuf as u8*)[0] = '_' as u8;
       (vtBuf as u8*)[1] = '_' as u8;
       (vtBuf as u8*)[2] = 'v' as u8;
       (vtBuf as u8*)[3] = 't' as u8;
@@ -2184,27 +2184,27 @@ export extend Elaborator {
       (vtBuf as u8*)[7] = 'c' as u8;
       (vtBuf as u8*)[8] = 'l' as u8;
       (vtBuf as u8*)[9] = 'b' as u8;
-      (vtBuf as u8*)[10] = '_' as u8;
+      (vtBuf as u8*)[10] = '_' as u8; }
       let vtPos = 11;
       let vtVal = tid if tid >= 0 else 0;
       if (vtVal == 0) {
-        (vtBuf as u8*)[vtPos] = '0' as u8;
+        unsafe { (vtBuf as u8*)[vtPos] = '0' as u8; }
         vtPos += 1;
       } else {
         let vtRev = alloc(12);
         let vtRn = 0;
         while (vtVal > 0) {
-          (vtRev as u8*)[vtRn] = ('0' as u8) + ((vtVal % 10) as u8);
+          unsafe { (vtRev as u8*)[vtRn] = ('0' as u8) + ((vtVal % 10) as u8); }
           vtVal = vtVal / 10;
           vtRn += 1;
         }
         while (vtRn > 0) {
           vtRn -= 1;
-          (vtBuf as u8*)[vtPos] = (vtRev as u8*)[vtRn];
+          unsafe { (vtBuf as u8*)[vtPos] = (vtRev as u8*)[vtRn]; }
           vtPos += 1;
         }
       }
-      (vtBuf as u8*)[vtPos] = 0 as u8;
+      unsafe { (vtBuf as u8*)[vtPos] = 0 as u8;
       let vtName = String.fromBytes(vtBuf as u8*, vtPos as isize);
 
       let vtFn = newNode(NodeKind.Fn, line, col);
@@ -2232,7 +2232,7 @@ export extend Elaborator {
       vtCall.left = makeIdentView(vtName, line, col);
       appendChild(vtCall, faCall);
       appendChild(vtCall, makeElabCast(makeInt(0, line, col), makeElabUsizeType(line, col), line, col));
-      appendChild(hoistBlk, makeElabLetView(cbName, makeElabI64PtrType(line, col), makeElabCast(vtCall, makeElabI64PtrType(line, col), line, col), line, col));
+      appendChild(hoistBlk, makeElabLetView(cbName, makeElabI64PtrType(line, col), makeElabCast(vtCall, makeElabI64PtrType(line, col), line, col), line, col)); }
     } else {
       appendChild(hoistBlk, makeElabLetView(cbName, makeElabI64PtrType(line, col), makeElabCast(makeElabAllocCall(makeInt(16, line, col), line, col), makeElabI64PtrType(line, col), line, col), line, col));
       appendChild(hoistBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(cbName, makeInt(0, line, col), line, col), makeElabCast(faCall, makeElabI64Type(line, col), line, col), line, col), line, col));
@@ -3445,7 +3445,7 @@ export extend Elaborator {
           depth += 1;
         }
         if (cur != null && cur.kind == NodeKind.Ident) {
-          let parts = alloc((depth + 1) * (sizeof(AstNode) as i32)) as AstNode*;
+          unsafe { let parts = alloc((depth + 1) * (sizeof(AstNode) as i32)) as AstNode*;
           let walk: AstNode? = lhs;
           let idx = depth;
           while (walk != null && idx >= 0) {
@@ -3461,7 +3461,7 @@ export extend Elaborator {
           }
           let pv = pb.toView();
           narrowPtr = pv.data as usize;
-          narrowLen = pv.len as i32;
+          narrowLen = pv.len as i32; }
         }
       }
     }

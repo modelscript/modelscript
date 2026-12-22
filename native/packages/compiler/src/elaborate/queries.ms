@@ -184,7 +184,7 @@ export extend Elaborator {
       let lblNode = newNode(NodeKind.Str, n.line, n.col);
       if (k == NodeKind.PathRec && n.op == 1) {
         let starBuf = alloc(1);
-        (starBuf as u8*)[0] = '*' as u8;
+        unsafe { (starBuf as u8*)[0] = '*' as u8; }
         lblNode.namePtr = starBuf;
         lblNode.nameLen = 1;
       } else {
@@ -995,7 +995,7 @@ export extend Elaborator {
       let allocCall = newNode(NodeKind.Call, n.line, n.col);
       let allocNm = alloc(6);
       copyBytes(allocNm, "alloc" as usize, 5);
-      (allocNm as u8*)[5] = 0 as u8;
+      unsafe { (allocNm as u8*)[5] = 0 as u8; }
       allocCall.left = makeIdent(allocNm, 5, n.line, n.col);
       appendChild(allocCall, makeElabBin(TK_STAR, safeCnt, makeInt(elemSz, n.line, n.col), n.line, n.col));
 

@@ -59,9 +59,9 @@ const STOCH_EFF: i32 = EFF_ALL | EFF_STOCHASTIC;
 
 function stIntArr(n: i32, initVal: i32): i32* {
   let sz = (n + 1) if n >= 0 else 1;
-  let arr = alloc((sz as usize) * 4) as i32*;
+  unsafe { let arr = alloc((sz as usize) * 4) as i32*;
   for (let i = 0; i < sz; i += 1) arr[i] = initVal;
-  return arr;
+  return arr; }
 }
 
 function stConstF64(bld: MirBuilder, v: f64): i32 {
@@ -125,7 +125,7 @@ function stStoreF64Slot(bld: MirBuilder, slot: i32, v: i32): void {
 
 function stMakeFnSig(mod: MirModule, paramTys: i32*, paramCount: i32, retTy: i32, cc: i32, eff: i32): i32 {
   let s = mod.tyExtraUsed;
-  for (let i = 0; i < paramCount; i += 1) mod.pushTypeExtra(paramTys[i]);
+  for (let i = 0; i < paramCount; i += 1) unsafe { mod.pushTypeExtra(paramTys[i]); }
   return mod.internFnType(retTy, s, paramCount, cc, eff);
 }
 
@@ -166,11 +166,11 @@ export function mirBuildStochMcFunc(
 ): MirFunc {
   let pCount = primalFn.paramCount;
   let paramTys = stIntArr(5, TY_MIR_PTR_U8);
-  paramTys[0] = TY_MIR_PTR_U8;
-  paramTys[1] = TY_MIR_PTR_U8;
-  paramTys[2] = TY_MIR_I32;
-  paramTys[3] = TY_MIR_I32;
-  paramTys[4] = TY_MIR_PTR_U8;
+  unsafe { paramTys[0] = TY_MIR_PTR_U8; }
+  unsafe { paramTys[1] = TY_MIR_PTR_U8; }
+  unsafe { paramTys[2] = TY_MIR_I32; }
+  unsafe { paramTys[3] = TY_MIR_I32; }
+  unsafe { paramTys[4] = TY_MIR_PTR_U8; }
   let sig = stMakeFnSig(mod, paramTys, 5, TY_MIR_I32, primalFn.cc, STOCH_EFF);
   let mcFn = new MirFunc(-1, outNamePtr, outNameLen, sig, TY_MIR_I32, LINK_EXPORT, primalFn.cc, STOCH_EFF);
   let bld = new MirBuilder(mod, mcFn);
@@ -213,8 +213,8 @@ export function mirBuildStochMcFunc(
     let sd = stLoadPtrF64(bld, stdPtr, k * 8);
     let z = stEmitCltNormal(bld, seed, idx, k);
     let dz = stFmul(bld, sd, z);
-    posArgs[k] = stFadd(bld, mu, dz);
-    negArgs[k] = stFsub(bld, mu, dz);
+    unsafe { posArgs[k] = stFadd(bld, mu, dz); }
+    unsafe { negArgs[k] = stFsub(bld, mu, dz); }
   }
   let yPos = bld.appendInstN(MIR_OP_CALL, TY_MIR_F64, 0, primalFn.id, 0 as i64, 0, posArgs, pCount);
   let yNeg = bld.appendInstN(MIR_OP_CALL, TY_MIR_F64, 0, primalFn.id, 0 as i64, 0, negArgs, pCount);
@@ -270,10 +270,10 @@ export function mirBuildStochMomentFunc(
   let gradBuf = bld.appendInst0(MIR_OP_STACK_SLOT, TY_MIR_PTR_U8, 0, gradSz, 0 as i64, 0);
   let args = stIntArr(pCount + 2, 0);
   for (let k = 0; k < pCount; k += 1) {
-    args[k] = stLoadPtrF64(bld, meanPtr, k * 8);
+    unsafe { args[k] = stLoadPtrF64(bld, meanPtr, k * 8); }
   }
-  args[pCount] = stConstF64(bld, 1.0);
-  args[pCount + 1] = gradBuf;
+  unsafe { args[pCount] = stConstF64(bld, 1.0); }
+  unsafe { args[pCount + 1] = gradBuf; }
   let yMean = bld.appendInstN(MIR_OP_CALL, TY_MIR_F64, 0, vjpFn.id, 0 as i64, 0, args, pCount + 2);
 
   let varAcc = stConstF64(bld, 0.0);
@@ -323,16 +323,16 @@ export function mirBuildStochReparamAdFunc(
     let mu = stLoadPtrF64(bld, muPtr, k * 8);
     let sd = stLoadPtrF64(bld, stdPtr, k * 8);
     let ep = stLoadPtrF64(bld, epsPtr, k * 8);
-    epsVals[k] = ep;
-    args[k] = stFadd(bld, mu, stFmul(bld, sd, ep));
+    unsafe { epsVals[k] = ep; }
+    unsafe { args[k] = stFadd(bld, mu, stFmul(bld, sd, ep)); }
   }
-  args[pCount] = stConstF64(bld, 1.0);
-  args[pCount + 1] = outGMu;
+  unsafe { args[pCount] = stConstF64(bld, 1.0); }
+  unsafe { args[pCount + 1] = outGMu; }
   let yVal = bld.appendInstN(MIR_OP_CALL, TY_MIR_F64, 0, vjpFn.id, 0 as i64, 0, args, pCount + 2);
 
   for (let k = 0; k < pCount; k += 1) {
     let dMu = stLoadPtrF64(bld, outGMu, k * 8);
-    stStorePtrF64(bld, outGStd, k * 8, stFmul(bld, dMu, epsVals[k]));
+    unsafe { stStorePtrF64(bld, outGStd, k * 8, stFmul(bld, dMu, epsVals[k])); }
   }
   bld.setTermRet(bb, yVal);
 
@@ -354,7 +354,7 @@ export function mirBuildStochPboxFunc(
   ivFn.linkage = 0; // internal helper
   let pCount = primalFn.paramCount;
   let paramTys = stIntArr(5, TY_MIR_PTR_U8);
-  paramTys[3] = TY_MIR_F64;
+  unsafe { paramTys[3] = TY_MIR_F64; }
   let sig = stMakeFnSig(mod, paramTys, 5, TY_MIR_I32, primalFn.cc, STOCH_EFF);
   let fn = new MirFunc(-1, outNamePtr, outNameLen, sig, TY_MIR_I32, LINK_EXPORT, primalFn.cc, STOCH_EFF);
   let bld = new MirBuilder(mod, fn);
@@ -373,10 +373,10 @@ export function mirBuildStochPboxFunc(
     let mHi = stLoadPtrF64(bld, muHiPtr, k * 8);
     let sd = stLoadPtrF64(bld, stdPtr, k * 8);
     let rad = stFmul(bld, kSigma, sd);
-    ivArgs[k * 2] = stFsub(bld, mLo, rad);
-    ivArgs[k * 2 + 1] = stFadd(bld, mHi, rad);
+    unsafe { ivArgs[k * 2] = stFsub(bld, mLo, rad); }
+    unsafe { ivArgs[k * 2 + 1] = stFadd(bld, mHi, rad); }
   }
-  ivArgs[pCount * 2] = outPtr;
+  unsafe { ivArgs[pCount * 2] = outPtr; }
   let rc = bld.appendInstN(MIR_OP_CALL, TY_MIR_I32, 0, ivFn.id, 0 as i64, 0, ivArgs, pCount * 2 + 1);
   bld.setTermRet(bb, rc);
 

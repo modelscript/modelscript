@@ -82,27 +82,27 @@ const SH_SHR: i32 = 5;
 const SH_SAR: i32 = 7;
 
 function encGrowI32(oldPtr: i32*, oldCnt: i32, newCap: i32): i32* {
-  let np = alloc((newCap as usize) * 4) as i32*;
+  unsafe { let np = alloc((newCap as usize) * 4) as i32*;
   if (oldCnt > 0 && (oldPtr as usize) != 0) {
     copyBytes(np as usize, oldPtr as usize, (oldCnt as usize) * 4);
   }
-  return np;
+  return np; }
 }
 
 function encGrowI64(oldPtr: i64*, oldCnt: i32, newCap: i32): i64* {
-  let np = alloc((newCap as usize) * 8) as i64*;
+  unsafe { let np = alloc((newCap as usize) * 8) as i64*;
   if (oldCnt > 0 && (oldPtr as usize) != 0) {
     copyBytes(np as usize, oldPtr as usize, (oldCnt as usize) * 8);
   }
-  return np;
+  return np; }
 }
 
 function encGrowU8(oldPtr: u8*, oldCnt: i32, newCap: i32): u8* {
-  let np = alloc(newCap as usize) as u8*;
+  unsafe { let np = alloc(newCap as usize) as u8*;
   if (oldCnt > 0 && (oldPtr as usize) != 0) {
     copyBytes(np as usize, oldPtr as usize, oldCnt as usize);
   }
-  return np;
+  return np; }
 }
 
 export function fitsImm8(v: i64): bool {
@@ -145,21 +145,21 @@ export class X64Encoder {
     this.code = new ByteBuffer(initialCap);
     this.lblCap = 64;
     this.lblCount = 0;
-    this.lblOffset = alloc(64 * 4) as i32*;
-    this.lblBound = alloc(64) as u8*;
+    unsafe { this.lblOffset = alloc(64 * 4) as i32*;
+    this.lblBound = alloc(64) as u8*; }
 
     this.fixCap = 64;
     this.fixCount = 0;
-    this.fixOff = alloc(64 * 4) as i32*;
+    unsafe { this.fixOff = alloc(64 * 4) as i32*;
     this.fixLbl = alloc(64 * 4) as i32*;
-    this.fixAddend = alloc(64 * 4) as i32*;
+    this.fixAddend = alloc(64 * 4) as i32*; }
 
     this.relCap = 64;
     this.relCount = 0;
-    this.relOff = alloc(64 * 4) as i32*;
+    unsafe { this.relOff = alloc(64 * 4) as i32*;
     this.relSym = alloc(64 * 4) as i32*;
     this.relType = alloc(64 * 4) as i32*;
-    this.relAddend = alloc(64 * 8) as i64*;
+    this.relAddend = alloc(64 * 8) as i64*; }
   }
 
   pos(): i32 {
@@ -193,16 +193,63 @@ export class X64Encoder {
 
   patchI32(off: i32, v: i32): void {
     let p = this.code.data;
-    p[off] = (v & 0xff) as u8;
+    unsafe { p[off] = (v & 0xff) as u8;
     p[off + 1] = ((v >> 8) & 0xff) as u8;
     p[off + 2] = ((v >> 16) & 0xff) as u8;
-    p[off + 3] = ((v >> 24) & 0xff) as u8;
+    p[off + 3] = ((v >> 24) & 0xff) as u8; }
   }
 
   align(pow2: i32, fillByte: i32): void {
     let mask = pow2 - 1;
     while ((this.pos() & mask) != 0) {
       this.b1(fillByte);
+    }
+  }
+
+  // Canonical Intel/AMD multi-byte NOP padding up to `pow2` alignment.
+  alignNop(pow2: i32): void {
+    if (pow2 <= 1) return;
+    let mask = pow2 - 1;
+    let rem = this.pos() & mask;
+    if (rem == 0) return;
+    let pad = pow2 - rem;
+    while (pad > 0) {
+      if (pad >= 9) {
+        this.b3(0x66, 0x0f, 0x1f);
+        this.b3(0x84, 0x00, 0x00);
+        this.b3(0x00, 0x00, 0x00);
+        pad -= 9;
+      } else if (pad == 8) {
+        this.b3(0x0f, 0x1f, 0x84);
+        this.b3(0x00, 0x00, 0x00);
+        this.b2(0x00, 0x00);
+        pad = 0;
+      } else if (pad == 7) {
+        this.b3(0x0f, 0x1f, 0x80);
+        this.i32le(0);
+        pad = 0;
+      } else if (pad == 6) {
+        this.b3(0x66, 0x0f, 0x1f);
+        this.b3(0x44, 0x00, 0x00);
+        pad = 0;
+      } else if (pad == 5) {
+        this.b3(0x0f, 0x1f, 0x44);
+        this.b2(0x00, 0x00);
+        pad = 0;
+      } else if (pad == 4) {
+        this.b3(0x0f, 0x1f, 0x40);
+        this.b1(0x00);
+        pad = 0;
+      } else if (pad == 3) {
+        this.b3(0x0f, 0x1f, 0x00);
+        pad = 0;
+      } else if (pad == 2) {
+        this.b2(0x66, 0x90);
+        pad = 0;
+      } else {
+        this.b1(0x90);
+        pad = 0;
+      }
     }
   }
 
@@ -215,16 +262,16 @@ export class X64Encoder {
       this.lblBound = encGrowU8(this.lblBound, this.lblCount, nc);
       this.lblCap = nc;
     }
-    this.lblOffset[id] = 0;
-    this.lblBound[id] = 0u8;
+    unsafe { this.lblOffset[id] = 0;
+    this.lblBound[id] = 0u8; }
     this.lblCount = id + 1;
     return id;
   }
 
   bindLabel(lbl: i32): void {
     if (lbl < 0 || lbl >= this.lblCount) return;
-    this.lblOffset[lbl] = this.pos();
-    this.lblBound[lbl] = 1u8;
+    unsafe { this.lblOffset[lbl] = this.pos();
+    this.lblBound[lbl] = 1u8; }
   }
 
   addFixup(off: i32, lbl: i32, addend: i32): void {
@@ -236,9 +283,9 @@ export class X64Encoder {
       this.fixAddend = encGrowI32(this.fixAddend, this.fixCount, nc);
       this.fixCap = nc;
     }
-    this.fixOff[i] = off;
+    unsafe { this.fixOff[i] = off;
     this.fixLbl[i] = lbl;
-    this.fixAddend[i] = addend;
+    this.fixAddend[i] = addend; }
     this.fixCount = i + 1;
   }
 
@@ -252,22 +299,22 @@ export class X64Encoder {
       this.relAddend = encGrowI64(this.relAddend, this.relCount, nc);
       this.relCap = nc;
     }
-    this.relOff[i] = off;
+    unsafe { this.relOff[i] = off;
     this.relSym[i] = symIdx;
     this.relType[i] = relType;
-    this.relAddend[i] = addend;
+    this.relAddend[i] = addend; }
     this.relCount = i + 1;
   }
 
   // Returns 0 on success, -1 if any referenced label is unbound.
   resolveFixups(): i32 {
     for (let i = 0; i < this.fixCount; i += 1) {
-      let lbl = this.fixLbl[i];
+      unsafe { let lbl = this.fixLbl[i];
       if (lbl < 0 || lbl >= this.lblCount || this.lblBound[lbl] == 0u8) return -1;
       let off = this.fixOff[i];
       let target = this.lblOffset[lbl];
       let rel = target - (off + 4) + this.fixAddend[i];
-      this.patchI32(off, rel);
+      this.patchI32(off, rel); }
     }
     return 0;
   }
@@ -545,10 +592,40 @@ export class X64Encoder {
     this.emitMem(dst, base, disp);
   }
 
+  // 32-bit LEA: computes (base + disp) mod 2^32 and zero-extends into 64-bit dst.
+  leaRM32(dst: i32, base: i32, disp: i32): void {
+    this.rex(false, dst, 0, base, false);
+    this.b1(0x8d);
+    this.emitMem(dst, base, disp);
+  }
+
   leaRMSIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void {
     this.rex(true, dst, idx, base, false);
     this.b1(0x8d);
     this.emitMemSIB(dst, base, idx, scaleLog2, disp);
+  }
+
+  // 32-bit SIB LEA: computes (base + idx*(1<<scaleLog2) + disp) mod 2^32, zero-extended to 64-bit dst.
+  leaRMSIB32(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void {
+    this.rex(false, dst, idx, base, false);
+    this.b1(0x8d);
+    this.emitMemSIB(dst, base, idx, scaleLog2, disp);
+  }
+
+  // Store 32-bit immediate to memory [base + disp]
+  movMI32(base: i32, disp: i32, imm: i32): void {
+    this.rex(false, 0, 0, base, false);
+    this.b1(0xc7);
+    this.emitMem(0, base, disp);
+    this.i32le(imm);
+  }
+
+  // Store 64-bit sign-extended imm32 to memory [base + disp]
+  movMI64(base: i32, disp: i32, imm: i32): void {
+    this.rex(true, 0, 0, base, false);
+    this.b1(0xc7);
+    this.emitMem(0, base, disp);
+    this.i32le(imm);
   }
 
   leaRipSym(dst: i32, symIdx: i32, symAddend: i64): void {
@@ -1383,12 +1460,15 @@ export class X64Encoder {
   vdivpsYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(0, 1, 0, 1, a, dst, b, 0x5e); }
   vminpsYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(0, 1, 0, 1, a, dst, b, 0x5d); }
   vmaxpsYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(0, 1, 0, 1, a, dst, b, 0x5f); }
+  vaddpsYYMSIB(dst: i32, a: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.vex3RMSIB(0, 1, 0, 1, a, dst, base, idx, scaleLog2, disp, 0x58); }
+  vmulpsYYMSIB(dst: i32, a: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.vex3RMSIB(0, 1, 0, 1, a, dst, base, idx, scaleLog2, disp, 0x59); }
   vandpsYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(0, 1, 0, 1, a, dst, b, 0x54); }
   vorpsYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(0, 1, 0, 1, a, dst, b, 0x56); }
   vxorpsYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(0, 1, 0, 1, a, dst, b, 0x57); }
   vcmppsYYYI(dst: i32, a: i32, b: i32, pred: i32): void { this.vex3RRI(0, 1, 0, 1, a, dst, b, 0xc2, pred); }
   vblendvpsYYYY(dst: i32, a: i32, b: i32, mask: i32): void { this.vex3RRI(1, 3, 0, 1, a, dst, b, 0x4a, (mask & 0xf) << 4); }
   vfmadd231psYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 1, a, dst, b, 0xb8); }
+  vfmadd231psYYMSIB(dst: i32, a: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.vex3RMSIB(1, 2, 0, 1, a, dst, base, idx, scaleLog2, disp, 0xb8); }
 
   // 256-bit packed f64x4 (AVX / FMA)
   vaddpdYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 1, a, dst, b, 0x58); }
@@ -1397,12 +1477,16 @@ export class X64Encoder {
   vdivpdYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 1, a, dst, b, 0x5e); }
   vminpdYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 1, a, dst, b, 0x5d); }
   vmaxpdYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 1, a, dst, b, 0x5f); }
+  vaddpdYYMSIB(dst: i32, a: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.vex3RMSIB(1, 1, 0, 1, a, dst, base, idx, scaleLog2, disp, 0x58); }
+  vmulpdYYMSIB(dst: i32, a: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.vex3RMSIB(1, 1, 0, 1, a, dst, base, idx, scaleLog2, disp, 0x59); }
   vcmppdYYYI(dst: i32, a: i32, b: i32, pred: i32): void { this.vex3RRI(1, 1, 0, 1, a, dst, b, 0xc2, pred); }
   vblendvpdYYYY(dst: i32, a: i32, b: i32, mask: i32): void { this.vex3RRI(1, 3, 0, 1, a, dst, b, 0x4b, (mask & 0xf) << 4); }
   vfmadd231pdYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 1, 1, a, dst, b, 0xb8); }
+  vfmadd231pdYYMSIB(dst: i32, a: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.vex3RMSIB(1, 2, 1, 1, a, dst, base, idx, scaleLog2, disp, 0xb8); }
 
   // 256-bit packed i32x8 (AVX2)
   vpadddYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 1, a, dst, b, 0xfe); }
+  vpadddYYMSIB(dst: i32, a: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.vex3RMSIB(1, 1, 0, 1, a, dst, base, idx, scaleLog2, disp, 0xfe); }
   vpsubdYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 1, a, dst, b, 0xfa); }
   vpmulldYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 1, a, dst, b, 0x40); }
   vpminsdYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 1, a, dst, b, 0x39); }

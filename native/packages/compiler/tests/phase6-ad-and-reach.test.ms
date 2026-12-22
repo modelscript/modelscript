@@ -216,57 +216,59 @@ export function test_mir_ad_sparse_coloring_and_checkpointing(): i32 {
   arenaInit(8);
   // Build 12x12 tridiagonal CSR matrix.
   let n = 12;
-  let rowPtr = alloc(((n + 1) as usize) * 4) as i32*;
-  let colIdx = alloc(((n * 3) as usize) * 4) as i32*;
-  let nnz = 0;
-  for (let r = 0; r < n; r += 1) {
-    rowPtr[r] = nnz;
-    if (r > 0) { colIdx[nnz] = r - 1; nnz += 1; }
-    colIdx[nnz] = r; nnz += 1;
-    if (r + 1 < n) { colIdx[nnz] = r + 1; nnz += 1; }
-  }
-  rowPtr[n] = nnz;
+  unsafe {
+    let rowPtr = alloc(((n + 1) as usize) * 4) as i32*;
+    let colIdx = alloc(((n * 3) as usize) * 4) as i32*;
+    let nnz = 0;
+    for (let r = 0; r < n; r += 1) {
+      rowPtr[r] = nnz;
+      if (r > 0) { colIdx[nnz] = r - 1; nnz += 1; }
+      colIdx[nnz] = r; nnz += 1;
+      if (r + 1 < n) { colIdx[nnz] = r + 1; nnz += 1; }
+    }
+    rowPtr[n] = nnz;
 
-  // Distance-2 column coloring of tridiagonal matrix needs exactly 3 colors.
-  let jColors = alloc((n as usize) * 4) as i32*;
-  let nJColors = mirColorSparseJacobian(rowPtr, colIdx, n, n, jColors);
-  if (nJColors != 3) return 1;
-  // Verify no two columns sharing a row have the same color.
-  for (let r = 0; r < n; r += 1) {
-    let rs = rowPtr[r];
-    let re = rowPtr[r + 1];
-    for (let p1 = rs; p1 < re; p1 += 1) {
-      for (let p2 = p1 + 1; p2 < re; p2 += 1) {
-        if (jColors[colIdx[p1]] == jColors[colIdx[p2]]) return 2;
+    // Distance-2 column coloring of tridiagonal matrix needs exactly 3 colors.
+    let jColors = alloc((n as usize) * 4) as i32*;
+    let nJColors = mirColorSparseJacobian(rowPtr, colIdx, n, n, jColors);
+    if (nJColors != 3) return 1;
+    // Verify no two columns sharing a row have the same color.
+    for (let r = 0; r < n; r += 1) {
+      let rs = rowPtr[r];
+      let re = rowPtr[r + 1];
+      for (let p1 = rs; p1 < re; p1 += 1) {
+        for (let p2 = p1 + 1; p2 < re; p2 += 1) {
+          if (jColors[colIdx[p1]] == jColors[colIdx[p2]]) return 2;
+        }
       }
     }
-  }
 
-  // Distance-1 vertex coloring of tridiagonal symmetric Hessian needs 2 colors.
-  let hColors = alloc((n as usize) * 4) as i32*;
-  let nHColors = mirColorSparseHessian(rowPtr, colIdx, n, hColors);
-  if (nHColors != 2) return 3;
-  for (let r = 0; r < n; r += 1) {
-    let rs = rowPtr[r];
-    let re = rowPtr[r + 1];
-    for (let p = rs; p < re; p += 1) {
-      let c = colIdx[p];
-      if (c != r && hColors[c] == hColors[r]) return 4;
+    // Distance-1 vertex coloring of tridiagonal symmetric Hessian needs 2 colors.
+    let hColors = alloc((n as usize) * 4) as i32*;
+    let nHColors = mirColorSparseHessian(rowPtr, colIdx, n, hColors);
+    if (nHColors != 2) return 3;
+    for (let r = 0; r < n; r += 1) {
+      let rs = rowPtr[r];
+      let re = rowPtr[r + 1];
+      for (let p = rs; p < re; p += 1) {
+        let c = colIdx[p];
+        if (c != r && hColors[c] == hColors[r]) return 4;
+      }
     }
-  }
 
-  // Checkpointed scan schedule: T=100, S=10 => 10 checkpoints in [0, 100).
-  let ckpts = alloc(16 * 4) as i32*;
-  let nCk = mirCheckpointedScanSchedule(100, 10, ckpts, 16);
-  if (nCk <= 0 || nCk > 10) return 5;
-  if (ckpts[0] != 0) return 6;
-  for (let i = 1; i < nCk; i += 1) {
-    if (ckpts[i] <= ckpts[i - 1] || ckpts[i] >= 100) return 7;
-  }
+    // Checkpointed scan schedule: T=100, S=10 => 10 checkpoints in [0, 100).
+    let ckpts = alloc(16 * 4) as i32*;
+    let nCk = mirCheckpointedScanSchedule(100, 10, ckpts, 16);
+    if (nCk <= 0 || nCk > 10) return 5;
+    if (ckpts[0] != 0) return 6;
+    for (let i = 1; i < nCk; i += 1) {
+      if (ckpts[i] <= ckpts[i - 1] || ckpts[i] >= 100) return 7;
+    }
 
-  // Default O(sqrt(T)) when memSlots == 0: T=100 => 10 slots.
-  let nAuto = mirCheckpointedScanSchedule(100, 0, ckpts, 16);
-  if (nAuto != 10) return 8;
+    // Default O(sqrt(T)) when memSlots == 0: T=100 => 10 slots.
+    let nAuto = mirCheckpointedScanSchedule(100, 0, ckpts, 16);
+    if (nAuto != 10) return 8;
+  }
 
   return 0;
 }
@@ -282,15 +284,17 @@ export function test_mir_interval_lift_and_fp_rounding(): i32 {
   let sdHull = mirBuildIntervalFunc(mod, sd, "sqrt_div_iv" as usize, 11, IV_JOIN_HULL, 1);
 
   // Ensure mirLowerFpRounding eliminated ALL FPR_RTN / FPR_RTP flags.
-  let checkFns = alloc(3 * sizeof(usize)) as usize*;
-  checkFns[0] = qHull as usize;
-  checkFns[1] = qSplit as usize;
-  checkFns[2] = sdHull as usize;
-  for (let fi = 0; fi < 3; fi += 1) {
-    let f = checkFns[fi] as MirFunc;
-    for (let ii = 0; ii < f.instCount; ii += 1) {
-      let rm = instFpRound(f.instFlags[ii] as i32);
-      if (rm == FPR_RTN || rm == FPR_RTP) return 1;
+  unsafe {
+    let checkFns = alloc(3 * sizeof(usize)) as usize*;
+    checkFns[0] = qHull as usize;
+    checkFns[1] = qSplit as usize;
+    checkFns[2] = sdHull as usize;
+    for (let fi = 0; fi < 3; fi += 1) {
+      let f = checkFns[fi] as MirFunc;
+      for (let ii = 0; ii < f.instCount; ii += 1) {
+        let rm = instFpRound(f.instFlags[ii] as i32);
+        if (rm == FPR_RTN || rm == FPR_RTP) return 1;
+      }
     }
   }
   // Explicitly invoke mirLowerFpRounding on already-lowered fn -> 0 rewrites.
@@ -325,76 +329,78 @@ export function test_std_reach_interval_zonotope_taylor_lyapunov_stl(): i32 {
   let div0 = IntervalF64.point(1.0).div(IntervalF64.bounds(-1.0, 1.0));
   if (div0.isFinite()) return 4;
 
-  // 3. Zonotope: 2D rotation + Minkowski sum + Girard reduceOrder soundness.
-  let lo = alloc(2 * 8) as f64*;
-  let hi = alloc(2 * 8) as f64*;
-  lo[0] = -1.0; hi[0] = 1.0;
-  lo[1] = -0.5; hi[1] = 0.5;
-  let z0 = Zonotope.fromBox(lo, hi, 2);
-  let rot = alloc(4 * 8) as f64*;
-  let s2 = sqrt(0.5);
-  rot[0] = s2; rot[1] = -s2;
-  rot[2] = s2; rot[3] = s2;
-  let z1 = z0.affineMap(rot, 0 as f64*);
-  let z2 = z1.minkowskiSum(z0);
-  if (z2.genCount != 4) return 5;
-  let bLo = alloc(2 * 8) as f64*;
-  let bHi = alloc(2 * 8) as f64*;
-  z2.boxBounds(bLo, bHi);
-  let zRed = z2.reduceOrder(2);
-  if (zRed.genCount != 2) return 6;
-  let rLo = alloc(2 * 8) as f64*;
-  let rHi = alloc(2 * 8) as f64*;
-  zRed.boxBounds(rLo, rHi);
-  if (rLo[0] > bLo[0] + 1e-12 || rHi[0] < bHi[0] - 1e-12) return 7;
-  if (rLo[1] > bLo[1] + 1e-12 || rHi[1] < bHi[1] - 1e-12) return 8;
+  unsafe {
+    // 3. Zonotope: 2D rotation + Minkowski sum + Girard reduceOrder soundness.
+    let lo = alloc(2 * 8) as f64*;
+    let hi = alloc(2 * 8) as f64*;
+    lo[0] = -1.0; hi[0] = 1.0;
+    lo[1] = -0.5; hi[1] = 0.5;
+    let z0 = Zonotope.fromBox(lo, hi, 2);
+    let rot = alloc(4 * 8) as f64*;
+    let s2 = sqrt(0.5);
+    rot[0] = s2; rot[1] = -s2;
+    rot[2] = s2; rot[3] = s2;
+    let z1 = z0.affineMap(rot, 0 as f64*);
+    let z2 = z1.minkowskiSum(z0);
+    if (z2.genCount != 4) return 5;
+    let bLo = alloc(2 * 8) as f64*;
+    let bHi = alloc(2 * 8) as f64*;
+    z2.boxBounds(bLo, bHi);
+    let zRed = z2.reduceOrder(2);
+    if (zRed.genCount != 2) return 6;
+    let rLo = alloc(2 * 8) as f64*;
+    let rHi = alloc(2 * 8) as f64*;
+    zRed.boxBounds(rLo, rHi);
+    if (rLo[0] > bLo[0] + 1e-12 || rHi[0] < bHi[0] - 1e-12) return 7;
+    if (rLo[1] > bLo[1] + 1e-12 || rHi[1] < bHi[1] - 1e-12) return 8;
 
-  // 4. Degree-2 TaylorModel for x * (1 - x) on [0, 1] tightly encloses [0, 0.25].
-  let dLo = alloc(8) as f64*;
-  let dHi = alloc(8) as f64*;
-  dLo[0] = 0.0; dHi[0] = 1.0;
-  let basis = new MonomialBasis(1, 2);
-  if (basis.totalMonomials != 3) return 9;
-  let tmOne = TaylorModel.constant(basis, dLo, dHi, 1.0);
-  let tmX = TaylorModel.variable(basis, 0, dLo, dHi);
-  let tmQuad = tmX.mul(tmOne.sub(tmX));
-  let bnd = tmQuad.bound();
-  // True range is [0, 0.25]; naive interval arithmetic gives [0, 1.0].
-  if (bnd.lo > 0.0 || bnd.hi < 0.25 || bnd.hi > 0.2500001) return 10;
+    // 4. Degree-2 TaylorModel for x * (1 - x) on [0, 1] tightly encloses [0, 0.25].
+    let dLo = alloc(8) as f64*;
+    let dHi = alloc(8) as f64*;
+    dLo[0] = 0.0; dHi[0] = 1.0;
+    let basis = new MonomialBasis(1, 2);
+    if (basis.totalMonomials != 3) return 9;
+    let tmOne = TaylorModel.constant(basis, dLo, dHi, 1.0);
+    let tmX = TaylorModel.variable(basis, 0, dLo, dHi);
+    let tmQuad = tmX.mul(tmOne.sub(tmX));
+    let bnd = tmQuad.bound();
+    // True range is [0, 0.25]; naive interval arithmetic gives [0, 1.0].
+    if (bnd.lo > 0.0 || bnd.hi < 0.25 || bnd.hi > 0.2500001) return 10;
 
-  // 5. Continuous Lyapunov + Rump Interval Cholesky PSD certification.
-  // Stable A = [[-1, 1], [-2, -3]], Q = I.
-  let aMat = alloc(4 * 8) as f64*;
-  let qMat = alloc(4 * 8) as f64*;
-  let pMat = alloc(4 * 8) as f64*;
-  aMat[0] = -1.0; aMat[1] = 1.0;
-  aMat[2] = -2.0; aMat[3] = -3.0;
-  qMat[0] = 1.0; qMat[1] = 0.0;
-  qMat[2] = 0.0; qMat[3] = 1.0;
-  if (!solveLyapunovMatrix(aMat, qMat, 2, pMat)) return 11;
-  // Verify residual A^T P + P A + Q ≈ 0.
-  let r00 = (aMat[0] * pMat[0] + aMat[2] * pMat[2]) + (pMat[0] * aMat[0] + pMat[1] * aMat[2]) + qMat[0];
-  let r11 = (aMat[1] * pMat[1] + aMat[3] * pMat[3]) + (pMat[2] * aMat[1] + pMat[3] * aMat[3]) + qMat[3];
-  if (abs(r00) > 1e-11 || abs(r11) > 1e-11) return 12;
-  let minPiv = alloc(8) as f64*;
-  if (!certifyPsdInterval(pMat, 2, 1.0e-6, minPiv)) return 13;
-  // Reject non-PSD matrix [[1, 2], [2, 1]].
-  let bad = alloc(4 * 8) as f64*;
-  bad[0] = 1.0; bad[1] = 2.0;
-  bad[2] = 2.0; bad[3] = 1.0;
-  if (certifyPsdInterval(bad, 2, 0.0, minPiv)) return 14;
+    // 5. Continuous Lyapunov + Rump Interval Cholesky PSD certification.
+    // Stable A = [[-1, 1], [-2, -3]], Q = I.
+    let aMat = alloc(4 * 8) as f64*;
+    let qMat = alloc(4 * 8) as f64*;
+    let pMat = alloc(4 * 8) as f64*;
+    aMat[0] = -1.0; aMat[1] = 1.0;
+    aMat[2] = -2.0; aMat[3] = -3.0;
+    qMat[0] = 1.0; qMat[1] = 0.0;
+    qMat[2] = 0.0; qMat[3] = 1.0;
+    if (!solveLyapunovMatrix(aMat, qMat, 2, pMat)) return 11;
+    // Verify residual A^T P + P A + Q ≈ 0.
+    let r00 = (aMat[0] * pMat[0] + aMat[2] * pMat[2]) + (pMat[0] * aMat[0] + pMat[1] * aMat[2]) + qMat[0];
+    let r11 = (aMat[1] * pMat[1] + aMat[3] * pMat[3]) + (pMat[2] * aMat[1] + pMat[3] * aMat[3]) + qMat[3];
+    if (abs(r00) > 1e-11 || abs(r11) > 1e-11) return 12;
+    let minPiv = alloc(8) as f64*;
+    if (!certifyPsdInterval(pMat, 2, 1.0e-6, minPiv)) return 13;
+    // Reject non-PSD matrix [[1, 2], [2, 1]].
+    let bad = alloc(4 * 8) as f64*;
+    bad[0] = 1.0; bad[1] = 2.0;
+    bad[2] = 2.0; bad[3] = 1.0;
+    if (certifyPsdInterval(bad, 2, 0.0, minPiv)) return 14;
 
-  // 6. Signal Temporal Logic (STL) robustness monitors.
-  let sig = alloc(5 * 8) as f64*;
-  sig[0] = 2.0; sig[1] = 1.0; sig[2] = -0.5; sig[3] = 3.0; sig[4] = 0.5;
-  if (abs(stlRobustnessAlways(sig, 5, 0, 2) - (-0.5)) > 1e-12) return 15;
-  if (abs(stlRobustnessEventually(sig, 5, 0, 4) - 3.0) > 1e-12) return 16;
-  let phi = alloc(5 * 8) as f64*;
-  let psi = alloc(5 * 8) as f64*;
-  phi[0] = 2.0; phi[1] = 1.5; phi[2] = 0.5; phi[3] = -1.0; phi[4] = 5.0;
-  psi[0] = -1.0; psi[1] = 1.0; psi[2] = 2.0; psi[3] = 4.0; psi[4] = 4.0;
-  // j=0: min(-1,2)=-1; j=1: min(1,1.5)=1; j=2: min(2,0.5)=0.5; j>=3: prefixPhi=-1
-  if (abs(stlRobustnessUntil(phi, psi, 5, 0, 4) - 1.0) > 1e-12) return 17;
+    // 6. Signal Temporal Logic (STL) robustness monitors.
+    let sig = alloc(5 * 8) as f64*;
+    sig[0] = 2.0; sig[1] = 1.0; sig[2] = -0.5; sig[3] = 3.0; sig[4] = 0.5;
+    if (abs(stlRobustnessAlways(sig, 5, 0, 2) - (-0.5)) > 1e-12) return 15;
+    if (abs(stlRobustnessEventually(sig, 5, 0, 4) - 3.0) > 1e-12) return 16;
+    let phi = alloc(5 * 8) as f64*;
+    let psi = alloc(5 * 8) as f64*;
+    phi[0] = 2.0; phi[1] = 1.5; phi[2] = 0.5; phi[3] = -1.0; phi[4] = 5.0;
+    psi[0] = -1.0; psi[1] = 1.0; psi[2] = 2.0; psi[3] = 4.0; psi[4] = 4.0;
+    // j=0: min(-1,2)=-1; j=1: min(1,1.5)=1; j=2: min(2,0.5)=0.5; j>=3: prefixPhi=-1
+    if (abs(stlRobustnessUntil(phi, psi, 5, 0, 4) - 1.0) > 1e-12) return 17;
+  }
 
   return 0;
 }

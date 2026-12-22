@@ -95,37 +95,37 @@ export const SYNC_EXPR_CONCAT: i32 = 15;
 
 function synAllocI32(n: i32, initVal: i32): i32* {
   let sz = n if n > 0 else 1;
-  let p = alloc((sz as usize) * 4) as i32*;
+  unsafe { let p = alloc((sz as usize) * 4) as i32*;
   for (let i = 0; i < sz; i += 1) p[i] = initVal;
-  return p;
+  return p; }
 }
 
 function synGrowI32(old: i32*, count: i32, newCap: i32, initVal: i32): i32* {
-  let p = alloc((newCap as usize) * 4) as i32*;
+  unsafe { let p = alloc((newCap as usize) * 4) as i32*;
   for (let i = 0; i < count; i += 1) p[i] = old[i];
   for (let i = count; i < newCap; i += 1) p[i] = initVal;
-  return p;
+  return p; }
 }
 
 function synAllocU8(n: i32, initVal: i32): u8* {
   let sz = n if n > 0 else 1;
-  let p = alloc(sz as usize) as u8*;
+  unsafe { let p = alloc(sz as usize) as u8*;
   for (let i = 0; i < sz; i += 1) p[i] = initVal as u8;
-  return p;
+  return p; }
 }
 
 function synAllocUsize(n: i32): usize* {
   let sz = n if n > 0 else 1;
-  let p = alloc((sz as usize) * 8) as usize*;
+  unsafe { let p = alloc((sz as usize) * 8) as usize*;
   for (let i = 0; i < sz; i += 1) p[i] = 0;
-  return p;
+  return p; }
 }
 
 function synGrowUsize(old: usize*, count: i32, newCap: i32): usize* {
-  let p = alloc((newCap as usize) * 8) as usize*;
+  unsafe { let p = alloc((newCap as usize) * 8) as usize*;
   for (let i = 0; i < count; i += 1) p[i] = old[i];
   for (let i = count; i < newCap; i += 1) p[i] = 0;
-  return p;
+  return p; }
 }
 
 // ─── 1. Bitvector (bv<N>) & IEEE-1364 4-State Logic (logic4<N>) ─────────────
@@ -177,8 +177,8 @@ export class Logic4 {
 
 export function logic4Not(aVal: i32, aUnk: i32, width: i32, outVal: i32*, outUnk: i32*): void {
   let m = bvMask32(width);
-  outVal[0] = ((~aVal) & (~aUnk)) & m;
-  outUnk[0] = aUnk & m;
+  unsafe { outVal[0] = ((~aVal) & (~aUnk)) & m; }
+  unsafe { outUnk[0] = aUnk & m; }
 }
 
 export function logic4And(
@@ -189,8 +189,8 @@ export function logic4And(
   let bZero = (~bVal) & (~bUnk);
   let defZero = aZero | bZero;
   let defOne = (aVal & (~aUnk)) & (bVal & (~bUnk));
-  outVal[0] = defOne & m;
-  outUnk[0] = (~(defZero | defOne)) & m;
+  unsafe { outVal[0] = defOne & m; }
+  unsafe { outUnk[0] = (~(defZero | defOne)) & m; }
 }
 
 export function logic4Or(
@@ -199,8 +199,8 @@ export function logic4Or(
   let m = bvMask32(width);
   let defOne = (aVal & (~aUnk)) | (bVal & (~bUnk));
   let defZero = ((~aVal) & (~aUnk)) & ((~bVal) & (~bUnk));
-  outVal[0] = defOne & m;
-  outUnk[0] = (~(defOne | defZero)) & m;
+  unsafe { outVal[0] = defOne & m; }
+  unsafe { outUnk[0] = (~(defOne | defZero)) & m; }
 }
 
 export function logic4Xor(
@@ -208,8 +208,8 @@ export function logic4Xor(
 ): void {
   let m = bvMask32(width);
   let u = (aUnk | bUnk) & m;
-  outVal[0] = (aVal ^ bVal) & (~u) & m;
-  outUnk[0] = u;
+  unsafe { outVal[0] = (aVal ^ bVal) & (~u) & m; }
+  unsafe { outUnk[0] = u; }
 }
 
 export function logic4Resolve(
@@ -226,8 +226,8 @@ export function logic4Resolve(
   let conflict = aDef & bDef & (aVal ^ bVal);
   let resX = (aX | bX | conflict) & m;
   let defOne = ((aZ & bDef & bVal) | (bZ & aDef & aVal) | (aDef & bDef & aVal & bVal)) & (~resX);
-  outVal[0] = (defOne | bothZ) & m;
-  outUnk[0] = (resX | bothZ) & m;
+  unsafe { outVal[0] = (defOne | bothZ) & m; }
+  unsafe { outUnk[0] = (resX | bothZ) & m; }
 }
 
 // ─── 2. Zero-Copy Packed Bitstream Codec ─────────────────────────────────────
@@ -240,16 +240,16 @@ export function bitLoadU32(buf: u8*, bitOff: i32, width: i32, bigEndian: bool): 
       let absBit = bitOff + k;
       let bIdx = absBit >> 3;
       let bShift = 7 - (absBit & 7);
-      let bit = ((buf[bIdx] as i32) >> bShift) & 1;
-      acc = (acc << 1) | bit;
+      unsafe { let bit = ((buf[bIdx] as i32) >> bShift) & 1;
+      acc = (acc << 1) | bit; }
     }
   } else {
     for (let k = 0; k < width; k += 1) {
       let absBit = bitOff + k;
       let bIdx = absBit >> 3;
       let bShift = absBit & 7;
-      let bit = ((buf[bIdx] as i32) >> bShift) & 1;
-      acc = acc | (bit << k);
+      unsafe { let bit = ((buf[bIdx] as i32) >> bShift) & 1;
+      acc = acc | (bit << k); }
     }
   }
   return acc;
@@ -264,8 +264,8 @@ export function bitStoreU32(buf: u8*, bitOff: i32, width: i32, val: i32, bigEndi
       let bShift = 7 - (absBit & 7);
       let srcBit = (((val as u32) >> ((width - 1 - k) as u32)) as i32) & 1;
       let mask = 1 << bShift;
-      let old = buf[bIdx] as i32;
-      buf[bIdx] = ((old & (~mask)) | (srcBit << bShift)) as u8;
+      unsafe { let old = buf[bIdx] as i32;
+      buf[bIdx] = ((old & (~mask)) | (srcBit << bShift)) as u8; }
     }
   } else {
     for (let k = 0; k < width; k += 1) {
@@ -274,8 +274,8 @@ export function bitStoreU32(buf: u8*, bitOff: i32, width: i32, val: i32, bigEndi
       let bShift = absBit & 7;
       let srcBit = (((val as u32) >> (k as u32)) as i32) & 1;
       let mask = 1 << bShift;
-      let old = buf[bIdx] as i32;
-      buf[bIdx] = ((old & (~mask)) | (srcBit << bShift)) as u8;
+      unsafe { let old = buf[bIdx] as i32;
+      buf[bIdx] = ((old & (~mask)) | (srcBit << bShift)) as u8; }
     }
   }
 }
@@ -310,10 +310,10 @@ export class BitCodecSchema {
       this.fSigned = synGrowI32(this.fSigned, this.fieldCount, nc, 0);
       this.fieldCap = nc;
     }
-    this.fBitOff[id] = bitOff;
-    this.fBitWidth[id] = bitWidth;
-    this.fBigEndian[id] = 1 if bigEndian else 0;
-    this.fSigned[id] = 1 if isSigned else 0;
+    unsafe { this.fBitOff[id] = bitOff; }
+    unsafe { this.fBitWidth[id] = bitWidth; }
+    unsafe { this.fBigEndian[id] = 1 if bigEndian else 0; }
+    unsafe { this.fSigned[id] = 1 if isSigned else 0; }
     this.fieldCount = id + 1;
     let endBit = bitOff + bitWidth;
     if (endBit > this.totalBits) this.totalBits = endBit;
@@ -326,18 +326,18 @@ export class BitCodecSchema {
 
   encode(fields: i32*, outBuf: u8*): i32 {
     let nBytes = (this.totalBits + 7) >> 3;
-    for (let b = 0; b < nBytes; b += 1) outBuf[b] = 0u8;
+    for (let b = 0; b < nBytes; b += 1) unsafe { outBuf[b] = 0u8; }
     for (let i = 0; i < this.fieldCount; i += 1) {
-      bitStoreU32(outBuf, this.fBitOff[i], this.fBitWidth[i], fields[i], this.fBigEndian[i] != 0);
+      unsafe { bitStoreU32(outBuf, this.fBitOff[i], this.fBitWidth[i], fields[i], this.fBigEndian[i] != 0); }
     }
     return nBytes;
   }
 
   decode(buf: u8*, outFields: i32*): i32 {
     for (let i = 0; i < this.fieldCount; i += 1) {
-      let raw = bitLoadU32(buf, this.fBitOff[i], this.fBitWidth[i], this.fBigEndian[i] != 0);
+      unsafe { let raw = bitLoadU32(buf, this.fBitOff[i], this.fBitWidth[i], this.fBigEndian[i] != 0);
       if (this.fSigned[i] != 0) raw = bvSext32(raw, this.fBitWidth[i]);
-      outFields[i] = raw;
+      outFields[i] = raw; }
     }
     return this.fieldCount;
   }
@@ -413,11 +413,11 @@ export class SyncModule {
       this.sigCap = nc;
     }
     let w = 1 if width < 1 else (32 if width > 32 else width);
-    this.sigKind[id] = kind;
-    this.sigWidth[id] = w;
-    this.sigInit[id] = initVal & bvMask32(w);
-    this.sigNamePtr[id] = namePtr;
-    this.sigNameLen[id] = nameLen;
+    unsafe { this.sigKind[id] = kind; }
+    unsafe { this.sigWidth[id] = w; }
+    unsafe { this.sigInit[id] = initVal & bvMask32(w); }
+    unsafe { this.sigNamePtr[id] = namePtr; }
+    unsafe { this.sigNameLen[id] = nameLen; }
     this.sigCount = id + 1;
     return id;
   }
@@ -450,19 +450,19 @@ export class SyncModule {
       this.exprConst = synGrowI32(this.exprConst, this.exprCount, nc, 0);
       this.exprCap = nc;
     }
-    this.exprOp[id] = op;
-    this.exprA[id] = a;
-    this.exprB[id] = b;
-    this.exprC[id] = c;
-    this.exprWidth[id] = width;
-    this.exprConst[id] = cst;
+    unsafe { this.exprOp[id] = op; }
+    unsafe { this.exprA[id] = a; }
+    unsafe { this.exprB[id] = b; }
+    unsafe { this.exprC[id] = c; }
+    unsafe { this.exprWidth[id] = width; }
+    unsafe { this.exprConst[id] = cst; }
     this.exprCount = id + 1;
     return id;
   }
 
   eConst(val: i32, width: i32): i32 { return this.pushExpr(SYNC_EXPR_CONST, -1, -1, -1, width, val & bvMask32(width)); }
-  eSig(sigId: i32): i32 { return this.pushExpr(SYNC_EXPR_SIG, sigId, -1, -1, this.sigWidth[sigId], 0); }
-  ePre(sigId: i32): i32 { return this.pushExpr(SYNC_EXPR_PRE, sigId, -1, -1, this.sigWidth[sigId], 0); }
+  eSig(sigId: i32): i32 { unsafe { return this.pushExpr(SYNC_EXPR_SIG, sigId, -1, -1, this.sigWidth[sigId], 0); } }
+  ePre(sigId: i32): i32 { unsafe { return this.pushExpr(SYNC_EXPR_PRE, sigId, -1, -1, this.sigWidth[sigId], 0); } }
   eUnary(op: i32, a: i32, width: i32): i32 { return this.pushExpr(op, a, -1, -1, width, 0); }
   eBin(op: i32, a: i32, b: i32, width: i32): i32 { return this.pushExpr(op, a, b, -1, width, 0); }
   eMux(cond: i32, tExpr: i32, fExpr: i32, width: i32): i32 { return this.pushExpr(SYNC_EXPR_MUX, cond, tExpr, fExpr, width, 0); }
@@ -477,8 +477,8 @@ export class SyncModule {
       this.combRhs = synGrowI32(this.combRhs, this.combCount, nc, -1);
       this.combCap = nc;
     }
-    this.combLhs[id] = lhsSig;
-    this.combRhs[id] = rhsExpr;
+    unsafe { this.combLhs[id] = lhsSig; }
+    unsafe { this.combRhs[id] = rhsExpr; }
     this.combCount = id + 1;
   }
 
@@ -490,14 +490,14 @@ export class SyncModule {
       this.regNextRhs = synGrowI32(this.regNextRhs, this.regNextCount, nc, -1);
       this.regNextCap = nc;
     }
-    this.regNextLhs[id] = regSig;
-    this.regNextRhs[id] = rhsExpr;
+    unsafe { this.regNextLhs[id] = regSig; }
+    unsafe { this.regNextRhs[id] = rhsExpr; }
     this.regNextCount = id + 1;
   }
 
   private collectCombDeps(exprId: i32, targetSig: i32, adj: u8*, n: i32): void {
     if (exprId < 0 || exprId >= this.exprCount) return;
-    let op = this.exprOp[exprId];
+    unsafe { let op = this.exprOp[exprId];
     if (op == SYNC_EXPR_CONST || op == SYNC_EXPR_PRE) return;
     if (op == SYNC_EXPR_SIG) {
       let src = this.exprA[exprId];
@@ -517,28 +517,28 @@ export class SyncModule {
       this.collectCombDeps(this.exprA[exprId], targetSig, adj, n);
       this.collectCombDeps(this.exprB[exprId], targetSig, adj, n);
       return;
-    }
-    this.collectCombDeps(this.exprA[exprId], targetSig, adj, n);
-    if (this.exprB[exprId] >= 0) this.collectCombDeps(this.exprB[exprId], targetSig, adj, n);
-    if (this.exprC[exprId] >= 0) this.collectCombDeps(this.exprC[exprId], targetSig, adj, n);
+    } }
+    unsafe { this.collectCombDeps(this.exprA[exprId], targetSig, adj, n); }
+    unsafe { if (this.exprB[exprId] >= 0) this.collectCombDeps(this.exprB[exprId], targetSig, adj, n); }
+    unsafe { if (this.exprC[exprId] >= 0) this.collectCombDeps(this.exprC[exprId], targetSig, adj, n); }
   }
 
   private dfsCombOrder(sig: i32, n: i32, adj: u8*, state: u8*, sigToAssign: i32*, orderOut: i32*, outCnt: i32*): bool {
-    state[sig] = 1u8;
+    unsafe { state[sig] = 1u8; }
     for (let dep = 0; dep < n; dep += 1) {
-      if (adj[sig * n + dep] != 0u8) {
+      unsafe { if (adj[sig * n + dep] != 0u8) {
         if (state[dep] == 1u8) return false; // combinational cycle!
         if (state[dep] == 0u8) {
           if (!this.dfsCombOrder(dep, n, adj, state, sigToAssign, orderOut, outCnt)) return false;
         }
-      }
+      } }
     }
-    state[sig] = 2u8;
-    let ai = sigToAssign[sig];
+    unsafe { state[sig] = 2u8; }
+    unsafe { let ai = sigToAssign[sig];
     if (ai >= 0) {
       orderOut[outCnt[0]] = ai;
       outCnt[0] = outCnt[0] + 1;
-    }
+    } }
     return true;
   }
 
@@ -548,19 +548,19 @@ export class SyncModule {
     let adj = synAllocU8(n * n, 0);
     let sigToAssign = synAllocI32(n, -1);
     for (let i = 0; i < this.combCount; i += 1) {
-      let lhs = this.combLhs[i];
+      unsafe { let lhs = this.combLhs[i];
       sigToAssign[lhs] = i;
-      this.collectCombDeps(this.combRhs[i], lhs, adj, n);
+      this.collectCombDeps(this.combRhs[i], lhs, adj, n); }
     }
     let state = synAllocU8(n, 0);
     let outCnt = synAllocI32(1, 0);
     for (let i = 0; i < this.combCount; i += 1) {
-      let lhs = this.combLhs[i];
+      unsafe { let lhs = this.combLhs[i];
       if (state[lhs] == 0u8) {
         if (!this.dfsCombOrder(lhs, n, adj, state, sigToAssign, orderOut, outCnt)) return -1;
-      }
+      } }
     }
-    return outCnt[0];
+    unsafe { return outCnt[0]; }
   }
 
   checkCombinationalAcyclic(): bool {
@@ -569,12 +569,12 @@ export class SyncModule {
   }
 
   private wSigName(b: ByteBuffer, sigId: i32): void {
-    b.writeBytes(this.sigNamePtr[sigId] as u8*, this.sigNameLen[sigId] as isize);
+    unsafe { b.writeBytes(this.sigNamePtr[sigId] as u8*, this.sigNameLen[sigId] as isize); }
   }
 
   private wVerilogExpr(b: ByteBuffer, eid: i32): void {
     if (eid < 0 || eid >= this.exprCount) { b.writeByte(48); return; }
-    let op = this.exprOp[eid];
+    unsafe { let op = this.exprOp[eid];
     if (op == SYNC_EXPR_CONST) {
       b.writeDecimalI32(this.exprWidth[eid]);
       b.writeString("'d" as u8*);
@@ -628,32 +628,32 @@ export class SyncModule {
     else if (op == SYNC_EXPR_SHL) b.writeString(" << " as u8*);
     else if (op == SYNC_EXPR_LSHR) b.writeString(" >> " as u8*);
     else if (op == SYNC_EXPR_EQ) b.writeString(" == " as u8*);
-    else if (op == SYNC_EXPR_LT) b.writeString(" < " as u8*);
-    this.wVerilogExpr(b, this.exprB[eid]);
+    else if (op == SYNC_EXPR_LT) b.writeString(" < " as u8*); }
+    unsafe { this.wVerilogExpr(b, this.exprB[eid]); }
     b.writeByte(41);
   }
 
   emitVerilog(modNamePtr: usize, modNameLen: i32): ByteBuffer {
     let b = new ByteBuffer(1024);
     b.writeString("module " as u8*);
-    b.writeBytes(modNamePtr as u8*, modNameLen as isize);
+    unsafe { b.writeBytes(modNamePtr as u8*, modNameLen as isize); }
     b.writeString(" (\n  input wire clk,\n  input wire rst" as u8*);
     for (let i = 0; i < this.sigCount; i += 1) {
-      let sk = this.sigKind[i];
+      unsafe { let sk = this.sigKind[i];
       if (sk != SYNC_SIG_INPUT && sk != SYNC_SIG_OUTPUT) continue;
       b.writeString(",\n  " as u8*);
-      b.writeString(("input wire " as u8*) if sk == SYNC_SIG_INPUT else ("output wire " as u8*));
-      if (this.sigWidth[i] > 1) {
+      b.writeString(("input wire " as u8*) if sk == SYNC_SIG_INPUT else ("output wire " as u8*)); }
+      unsafe { if (this.sigWidth[i] > 1) {
         b.writeByte(91);
         b.writeDecimalI32(this.sigWidth[i] - 1);
         b.writeString(":0] " as u8*);
-      }
+      } }
       this.wSigName(b, i);
     }
     b.writeString("\n);\n" as u8*);
 
     for (let i = 0; i < this.sigCount; i += 1) {
-      let sk = this.sigKind[i];
+      unsafe { let sk = this.sigKind[i];
       if (sk == SYNC_SIG_REG || sk == SYNC_SIG_WIRE) {
         b.writeString(("  reg " as u8*) if sk == SYNC_SIG_REG else ("  wire " as u8*));
         if (this.sigWidth[i] > 1) {
@@ -663,21 +663,21 @@ export class SyncModule {
         }
         this.wSigName(b, i);
         b.writeString(";\n" as u8*);
-      }
+      } }
     }
 
     for (let i = 0; i < this.combCount; i += 1) {
       b.writeString("  assign " as u8*);
-      this.wSigName(b, this.combLhs[i]);
+      unsafe { this.wSigName(b, this.combLhs[i]); }
       b.writeString(" = " as u8*);
-      this.wVerilogExpr(b, this.combRhs[i]);
+      unsafe { this.wVerilogExpr(b, this.combRhs[i]); }
       b.writeString(";\n" as u8*);
     }
 
     if (this.regNextCount > 0) {
       b.writeString("  always @(posedge clk) begin\n    if (rst) begin\n" as u8*);
       for (let i = 0; i < this.sigCount; i += 1) {
-        if (this.sigKind[i] == SYNC_SIG_REG) {
+        unsafe { if (this.sigKind[i] == SYNC_SIG_REG) {
           b.writeString("      " as u8*);
           this.wSigName(b, i);
           b.writeString(" <= " as u8*);
@@ -685,14 +685,14 @@ export class SyncModule {
           b.writeString("'d" as u8*);
           b.writeDecimalI32(this.sigInit[i]);
           b.writeString(";\n" as u8*);
-        }
+        } }
       }
       b.writeString("    end else begin\n" as u8*);
       for (let i = 0; i < this.regNextCount; i += 1) {
         b.writeString("      " as u8*);
-        this.wSigName(b, this.regNextLhs[i]);
+        unsafe { this.wSigName(b, this.regNextLhs[i]); }
         b.writeString(" <= " as u8*);
-        this.wVerilogExpr(b, this.regNextRhs[i]);
+        unsafe { this.wVerilogExpr(b, this.regNextRhs[i]); }
         b.writeString(";\n" as u8*);
       }
       b.writeString("    end\n  end\n" as u8*);
@@ -712,7 +712,7 @@ export class SyncModule {
 
   private wVhdlExpr(b: ByteBuffer, eid: i32): void {
     if (eid < 0 || eid >= this.exprCount) { b.writeString("'0'" as u8*); return; }
-    let op = this.exprOp[eid];
+    unsafe { let op = this.exprOp[eid];
     let w = this.exprWidth[eid];
     if (op == SYNC_EXPR_CONST) {
       if (w <= 1) b.writeString(("'1'" as u8*) if this.exprConst[eid] != 0 else ("'0'" as u8*));
@@ -772,49 +772,49 @@ export class SyncModule {
     else if (op == SYNC_EXPR_EQ) b.writeString(" = " as u8*);
     else if (op == SYNC_EXPR_LT) b.writeString(" < " as u8*);
     else if (op == SYNC_EXPR_SHL) b.writeString(" sll " as u8*);
-    else if (op == SYNC_EXPR_LSHR) b.writeString(" srl " as u8*);
-    this.wVhdlExpr(b, this.exprB[eid]);
+    else if (op == SYNC_EXPR_LSHR) b.writeString(" srl " as u8*); }
+    unsafe { this.wVhdlExpr(b, this.exprB[eid]); }
     b.writeByte(41);
   }
 
   emitVhdl(entNamePtr: usize, entNameLen: i32): ByteBuffer {
     let b = new ByteBuffer(1024);
     b.writeString("library ieee;\nuse ieee.std_logic_1164.all;\nuse ieee.numeric_std.all;\n\nentity " as u8*);
-    b.writeBytes(entNamePtr as u8*, entNameLen as isize);
+    unsafe { b.writeBytes(entNamePtr as u8*, entNameLen as isize); }
     b.writeString(" is\n  port (\n    clk : in std_logic;\n    rst : in std_logic" as u8*);
     for (let i = 0; i < this.sigCount; i += 1) {
-      let sk = this.sigKind[i];
+      unsafe { let sk = this.sigKind[i];
       if (sk != SYNC_SIG_INPUT && sk != SYNC_SIG_OUTPUT) continue;
       b.writeString(";\n    " as u8*);
       this.wSigName(b, i);
-      b.writeString((" : in " as u8*) if sk == SYNC_SIG_INPUT else (" : out " as u8*));
-      this.wVhdlType(b, this.sigWidth[i]);
+      b.writeString((" : in " as u8*) if sk == SYNC_SIG_INPUT else (" : out " as u8*)); }
+      unsafe { this.wVhdlType(b, this.sigWidth[i]); }
     }
     b.writeString("\n  );\nend entity;\n\narchitecture rtl of " as u8*);
-    b.writeBytes(entNamePtr as u8*, entNameLen as isize);
+    unsafe { b.writeBytes(entNamePtr as u8*, entNameLen as isize); }
     b.writeString(" is\n" as u8*);
     for (let i = 0; i < this.sigCount; i += 1) {
-      let sk = this.sigKind[i];
+      unsafe { let sk = this.sigKind[i];
       if (sk == SYNC_SIG_REG || sk == SYNC_SIG_WIRE) {
         b.writeString("  signal " as u8*);
         this.wSigName(b, i);
         b.writeString(" : " as u8*);
         this.wVhdlType(b, this.sigWidth[i]);
         b.writeString(";\n" as u8*);
-      }
+      } }
     }
     b.writeString("begin\n" as u8*);
     for (let i = 0; i < this.combCount; i += 1) {
       b.writeString("  " as u8*);
-      this.wSigName(b, this.combLhs[i]);
+      unsafe { this.wSigName(b, this.combLhs[i]); }
       b.writeString(" <= " as u8*);
-      this.wVhdlExpr(b, this.combRhs[i]);
+      unsafe { this.wVhdlExpr(b, this.combRhs[i]); }
       b.writeString(";\n" as u8*);
     }
     if (this.regNextCount > 0) {
       b.writeString("  process(clk)\n  begin\n    if rising_edge(clk) then\n      if rst = '1' then\n" as u8*);
       for (let i = 0; i < this.sigCount; i += 1) {
-        if (this.sigKind[i] == SYNC_SIG_REG) {
+        unsafe { if (this.sigKind[i] == SYNC_SIG_REG) {
           b.writeString("        " as u8*);
           this.wSigName(b, i);
           b.writeString(" <= " as u8*);
@@ -828,14 +828,14 @@ export class SyncModule {
             b.writeByte(41);
           }
           b.writeString(";\n" as u8*);
-        }
+        } }
       }
       b.writeString("      else\n" as u8*);
       for (let i = 0; i < this.regNextCount; i += 1) {
         b.writeString("        " as u8*);
-        this.wSigName(b, this.regNextLhs[i]);
+        unsafe { this.wSigName(b, this.regNextLhs[i]); }
         b.writeString(" <= " as u8*);
-        this.wVhdlExpr(b, this.regNextRhs[i]);
+        unsafe { this.wVhdlExpr(b, this.regNextRhs[i]); }
         b.writeString(";\n" as u8*);
       }
       b.writeString("      end if;\n    end if;\n  end process;\n" as u8*);
@@ -877,28 +877,28 @@ export class Gr1Game {
   }
 
   setInitial(q: i32): void {
-    if (q >= 0 && q < this.numStates) this.initMask[q] = 1u8;
+    if (q >= 0 && q < this.numStates) unsafe { this.initMask[q] = 1u8; }
   }
 
   setSafe(q: i32, safe: bool): void {
-    if (q >= 0 && q < this.numStates) this.safeMask[q] = (1 if safe else 0) as u8;
+    if (q >= 0 && q < this.numStates) unsafe { this.safeMask[q] = (1 if safe else 0) as u8; }
   }
 
   addMove(q: i32, envMove: i32, nextQ: i32): void {
     if (q < 0 || q >= this.numStates || envMove < 0 || envMove >= this.maxEnvMoves || nextQ < 0 || nextQ >= this.numStates) return;
-    if (envMove + 1 > this.envCount[q]) this.envCount[q] = envMove + 1;
-    this.transMask[(q * this.maxEnvMoves + envMove) * this.numStates + nextQ] = 1u8;
+    unsafe { if (envMove + 1 > this.envCount[q]) this.envCount[q] = envMove + 1; }
+    unsafe { this.transMask[(q * this.maxEnvMoves + envMove) * this.numStates + nextQ] = 1u8; }
   }
 
   addEnvJustice(assumpIdx: i32, q: i32): void {
     if (assumpIdx >= 0 && assumpIdx < this.numAssumps && q >= 0 && q < this.numStates) {
-      this.envJustice[assumpIdx * this.numStates + q] = 1u8;
+      unsafe { this.envJustice[assumpIdx * this.numStates + q] = 1u8; }
     }
   }
 
   addSysJustice(goalIdx: i32, q: i32): void {
     if (goalIdx >= 0 && goalIdx < this.numGoals && q >= 0 && q < this.numStates) {
-      this.sysJustice[goalIdx * this.numStates + q] = 1u8;
+      unsafe { this.sysJustice[goalIdx * this.numStates + q] = 1u8; }
     }
   }
 }
@@ -924,7 +924,7 @@ export class Gr1Result {
 
   getAction(goalIdx: i32, q: i32, envMove: i32): i32 {
     if (goalIdx < 0 || goalIdx >= this.numGoals || q < 0 || q >= this.numStates || envMove < 0 || envMove >= this.maxEnvMoves) return -1;
-    return this.strategy[(goalIdx * this.numStates + q) * this.maxEnvMoves + envMove];
+    unsafe { return this.strategy[(goalIdx * this.numStates + q) * this.maxEnvMoves + envMove]; }
   }
 }
 
@@ -932,9 +932,9 @@ function gr1Cpre(spec: Gr1Game, target: u8*, out: u8*): void {
   let n = spec.numStates;
   let me = spec.maxEnvMoves;
   for (let q = 0; q < n; q += 1) {
-    out[q] = 0u8;
-    if (spec.safeMask[q] == 0u8) continue;
-    let ec = spec.envCount[q];
+    unsafe { out[q] = 0u8; }
+    unsafe { if (spec.safeMask[q] == 0u8) continue; }
+    unsafe { let ec = spec.envCount[q];
     if (ec <= 0) continue;
     let allOk = true;
     for (let e = 0; e < ec; e += 1) {
@@ -948,13 +948,13 @@ function gr1Cpre(spec: Gr1Game, target: u8*, out: u8*): void {
       }
       if (!hasWin) { allOk = false; break; }
     }
-    if (allOk) out[q] = 1u8;
+    if (allOk) out[q] = 1u8; }
   }
 }
 
 function gr1Eq(a: u8*, b: u8*, n: i32): bool {
   for (let i = 0; i < n; i += 1) {
-    if (a[i] != b[i]) return false;
+    unsafe { if (a[i] != b[i]) return false; }
   }
   return true;
 }
@@ -970,24 +970,24 @@ export function synthesizeGr1(spec: Gr1Game): Gr1Result {
   for (let g = 0; g < ng; g += 1) {
     let any = false;
     for (let q = 0; q < n; q += 1) {
-      let v = spec.sysJustice[g * n + q];
+      unsafe { let v = spec.sysJustice[g * n + q];
       sysJ[g * n + q] = v;
-      if (v != 0u8) any = true;
+      if (v != 0u8) any = true; }
     }
     if (!any) {
-      for (let q = 0; q < n; q += 1) sysJ[g * n + q] = 1u8;
+      for (let q = 0; q < n; q += 1) unsafe { sysJ[g * n + q] = 1u8; }
     }
   }
   let envJ = synAllocU8(na * n, 0);
   for (let a = 0; a < na; a += 1) {
     let any = false;
     for (let q = 0; q < n; q += 1) {
-      let v = spec.envJustice[a * n + q];
+      unsafe { let v = spec.envJustice[a * n + q];
       envJ[a * n + q] = v;
-      if (v != 0u8) any = true;
+      if (v != 0u8) any = true; }
     }
     if (!any) {
-      for (let q = 0; q < n; q += 1) envJ[a * n + q] = 1u8;
+      for (let q = 0; q < n; q += 1) unsafe { envJ[a * n + q] = 1u8; }
     }
   }
 
@@ -1005,82 +1005,82 @@ export function synthesizeGr1(spec: Gr1Game): Gr1Result {
 
   let maxRanks = n + 4;
   let yRank = synAllocI32(ng * n, maxRanks);
-  for (let q = 0; q < n; q += 1) Z[q] = spec.safeMask[q];
+  for (let q = 0; q < n; q += 1) unsafe { Z[q] = spec.safeMask[q]; }
 
   let maxIters = n * ng + 10;
   let iter = 0;
   while (iter < maxIters) {
     iter += 1;
-    for (let q = 0; q < n; q += 1) Zprev[q] = Z[q];
-    for (let i = 0; i < ng * n; i += 1) yRank[i] = maxRanks;
+    for (let q = 0; q < n; q += 1) unsafe { Zprev[q] = Z[q]; }
+    for (let i = 0; i < ng * n; i += 1) unsafe { yRank[i] = maxRanks; }
 
     for (let j = 0; j < ng; j += 1) {
       gr1Cpre(spec, Z, cpreZ);
       for (let q = 0; q < n; q += 1) {
-        startSet[q] = (1 if (sysJ[j * n + q] != 0u8 && cpreZ[q] != 0u8) else 0) as u8;
-        Y[q] = 0u8;
+        unsafe { startSet[q] = (1 if (sysJ[j * n + q] != 0u8 && cpreZ[q] != 0u8) else 0) as u8; }
+        unsafe { Y[q] = 0u8; }
       }
 
       let rIdx = 0;
       while (rIdx < maxRanks) {
         for (let q = 0; q < n; q += 1) {
-          Yprev[q] = Y[q];
-          nextY[q] = 0u8;
+          unsafe { Yprev[q] = Y[q]; }
+          unsafe { nextY[q] = 0u8; }
         }
         gr1Cpre(spec, Y, cpreY);
 
         for (let a = 0; a < na; a += 1) {
-          for (let q = 0; q < n; q += 1) X[q] = Z[q];
+          for (let q = 0; q < n; q += 1) unsafe { X[q] = Z[q]; }
           let xIter = 0;
           while (xIter < maxRanks) {
             xIter += 1;
-            for (let q = 0; q < n; q += 1) Xprev[q] = X[q];
+            for (let q = 0; q < n; q += 1) unsafe { Xprev[q] = X[q]; }
             gr1Cpre(spec, X, cpreX);
             for (let q = 0; q < n; q += 1) {
-              let inGoalOrY = startSet[q] != 0u8 || cpreY[q] != 0u8;
+              unsafe { let inGoalOrY = startSet[q] != 0u8 || cpreY[q] != 0u8;
               let avoidEnv = envJ[a * n + q] == 0u8 && cpreX[q] != 0u8;
-              X[q] = (1 if (Z[q] != 0u8 && (inGoalOrY || avoidEnv)) else 0) as u8;
+              X[q] = (1 if (Z[q] != 0u8 && (inGoalOrY || avoidEnv)) else 0) as u8; }
             }
             if (gr1Eq(X, Xprev, n)) break;
           }
           for (let q = 0; q < n; q += 1) {
-            if (X[q] != 0u8) nextY[q] = 1u8;
+            unsafe { if (X[q] != 0u8) nextY[q] = 1u8; }
           }
         }
 
         for (let q = 0; q < n; q += 1) {
-          Y[q] = nextY[q];
-          if (Y[q] != 0u8 && rIdx < yRank[j * n + q]) yRank[j * n + q] = rIdx;
+          unsafe { Y[q] = nextY[q]; }
+          unsafe { if (Y[q] != 0u8 && rIdx < yRank[j * n + q]) yRank[j * n + q] = rIdx; }
         }
         rIdx += 1;
         if (gr1Eq(Y, Yprev, n)) break;
       }
 
       for (let q = 0; q < n; q += 1) {
-        Z[q] = (1 if (Z[q] != 0u8 && Y[q] != 0u8) else 0) as u8;
+        unsafe { Z[q] = (1 if (Z[q] != 0u8 && Y[q] != 0u8) else 0) as u8; }
       }
     }
     if (gr1Eq(Z, Zprev, n)) break;
   }
 
   res.iterations = iter;
-  for (let q = 0; q < n; q += 1) res.winMask[q] = Z[q];
+  for (let q = 0; q < n; q += 1) unsafe { res.winMask[q] = Z[q]; }
 
   let hasInit = false;
   let allWin = true;
   for (let q = 0; q < n; q += 1) {
-    if (spec.initMask[q] != 0u8) {
+    unsafe { if (spec.initMask[q] != 0u8) {
       hasInit = true;
       if (Z[q] == 0u8) { allWin = false; break; }
-    }
+    } }
   }
   res.realizable = hasInit && allWin;
 
   if (res.realizable) {
     for (let g = 0; g < ng; g += 1) {
       for (let q = 0; q < n; q += 1) {
-        if (Z[q] == 0u8) continue;
-        let ec = spec.envCount[q];
+        unsafe { if (Z[q] == 0u8) continue; }
+        unsafe { let ec = spec.envCount[q];
         for (let e = 0; e < ec; e += 1) {
           let base = (q * me + e) * n;
           let best = -1;
@@ -1098,7 +1098,7 @@ export function synthesizeGr1(spec: Gr1Game): Gr1Result {
             }
           }
           res.strategy[(g * n + q) * me + e] = best;
-        }
+        } }
       }
     }
   }
@@ -1137,26 +1137,26 @@ export class RtcStateMachine {
       this.tAction = synGrowI32(this.tAction, this.tCount, nc, -1);
       this.tCap = nc;
     }
-    this.tSrc[id] = srcState;
-    this.tEvt[id] = eventId;
-    this.tGuardMask[id] = guardMask;
-    this.tDst[id] = dstState;
-    this.tAction[id] = actionId;
+    unsafe { this.tSrc[id] = srcState; }
+    unsafe { this.tEvt[id] = eventId; }
+    unsafe { this.tGuardMask[id] = guardMask; }
+    unsafe { this.tDst[id] = dstState; }
+    unsafe { this.tAction[id] = actionId; }
     this.tCount = id + 1;
     return id;
   }
 
   stepEvent(curState: i32, eventId: i32, guardFlags: i32, outAction: i32*): i32 {
     for (let i = 0; i < this.tCount; i += 1) {
-      if (this.tSrc[i] == curState && this.tEvt[i] == eventId) {
+      unsafe { if (this.tSrc[i] == curState && this.tEvt[i] == eventId) {
         let gm = this.tGuardMask[i];
         if ((guardFlags & gm) == gm) {
           outAction[0] = this.tAction[i];
           return this.tDst[i];
         }
-      }
+      } }
     }
-    outAction[0] = -1;
+    unsafe { outAction[0] = -1; }
     return curState;
   }
 }
@@ -1206,7 +1206,7 @@ function synBr(bld: MirBuilder, fromBlk: i32, cond: i32, thenBlk: i32, elseBlk: 
 
 function synMakeSig(mod: MirModule, params: i32*, count: i32, retTy: i32, eff: i32): i32 {
   let s = mod.tyExtraUsed;
-  for (let i = 0; i < count; i += 1) mod.pushTypeExtra(params[i]);
+  for (let i = 0; i < count; i += 1) unsafe { mod.pushTypeExtra(params[i]); }
   return mod.internFnType(retTy, s, count, CC_DEFAULT, eff);
 }
 
@@ -1217,7 +1217,7 @@ function synMaskVal(bld: MirBuilder, v: i32, width: i32): i32 {
 
 function synEmitExpr(sync: SyncModule, bld: MirBuilder, eid: i32, sigSlots: i32*): i32 {
   if (eid < 0 || eid >= sync.exprCount) return synConstI32(bld, 0);
-  let op = sync.exprOp[eid];
+  unsafe { let op = sync.exprOp[eid];
   let w = sync.exprWidth[eid];
   if (op == SYNC_EXPR_CONST) return synConstI32(bld, sync.exprConst[eid] & bvMask32(w));
   if (op == SYNC_EXPR_SIG || op == SYNC_EXPR_PRE) return synLdSlot(bld, sigSlots[sync.exprA[eid]]);
@@ -1262,7 +1262,7 @@ function synEmitExpr(sync: SyncModule, bld: MirBuilder, eid: i32, sigSlots: i32*
   if (op == SYNC_EXPR_LT) {
     let cb = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_SLT, 0 as i64, 0, a, b);
     return bld.appendInst3(MIR_OP_SELECT, TY_MIR_I32, 0, 0, 0 as i64, 0, cb, synConstI32(bld, 1), synConstI32(bld, 0));
-  }
+  } }
   return synConstI32(bld, 0);
 }
 
@@ -1276,7 +1276,7 @@ export function mirLowerSyncCycleStepper(
   if (topoCnt < 0) return null;
 
   let pt = synAllocI32(4, TY_MIR_PTR_U8);
-  pt[3] = TY_MIR_I32;
+  unsafe { pt[3] = TY_MIR_I32; }
   let eff = EFF_MEM_READ | EFF_MEM_WRITE;
   let sig = synMakeSig(mod, pt, 4, TY_MIR_I32, eff);
   let fn = new MirFunc(-1, namePtr, nameLen, sig, TY_MIR_I32, LINK_EXPORT, CC_DEFAULT, eff);
@@ -1291,17 +1291,17 @@ export function mirLowerSyncCycleStepper(
 
   let sigSlots = synAllocI32(sync.sigCount + 1, -1);
   for (let i = 0; i < sync.sigCount; i += 1) {
-    sigSlots[i] = synI32Slot(mod, bld);
+    unsafe { sigSlots[i] = synI32Slot(mod, bld); }
   }
   let inIdx = 0;
   for (let i = 0; i < sync.sigCount; i += 1) {
-    if (sync.sigKind[i] == SYNC_SIG_INPUT) {
+    unsafe { if (sync.sigKind[i] == SYNC_SIG_INPUT) {
       let raw = synLdI32(bld, inPtr, inIdx);
       synStSlot(bld, sigSlots[i], synMaskVal(bld, raw, sync.sigWidth[i]));
       inIdx += 1;
     } else {
       synStSlot(bld, sigSlots[i], synConstI32(bld, 0));
-    }
+    } }
   }
 
   let bbReset = bld.addBlock(reg);
@@ -1316,12 +1316,12 @@ export function mirLowerSyncCycleStepper(
   bld.positionAtBlock(bbReset);
   let rIdx = 0;
   for (let i = 0; i < sync.sigCount; i += 1) {
-    if (sync.sigKind[i] == SYNC_SIG_REG) {
+    unsafe { if (sync.sigKind[i] == SYNC_SIG_REG) {
       let iv = synConstI32(bld, sync.sigInit[i]);
       synStSlot(bld, sigSlots[i], iv);
       synStI32(bld, statePtr, rIdx, iv);
       rIdx += 1;
-    }
+    } }
   }
   synJmp(bld, bbReset, bbCombOut);
 
@@ -1330,45 +1330,45 @@ export function mirLowerSyncCycleStepper(
   let regSlotOfSig = synAllocI32(sync.sigCount + 1, -1);
   let rc = 0;
   for (let i = 0; i < sync.sigCount; i += 1) {
-    if (sync.sigKind[i] == SYNC_SIG_REG) {
+    unsafe { if (sync.sigKind[i] == SYNC_SIG_REG) {
       regSlotOfSig[i] = rc;
       let cur = synLdI32(bld, statePtr, rc);
       synStSlot(bld, sigSlots[i], synMaskVal(bld, cur, sync.sigWidth[i]));
       rc += 1;
-    }
+    } }
   }
   for (let ti = 0; ti < topoCnt; ti += 1) {
-    let ai = topo[ti];
+    unsafe { let ai = topo[ti];
     let lhs = sync.combLhs[ai];
     let ev = synEmitExpr(sync, bld, sync.combRhs[ai], sigSlots);
-    synStSlot(bld, sigSlots[lhs], synMaskVal(bld, ev, sync.sigWidth[lhs]));
+    synStSlot(bld, sigSlots[lhs], synMaskVal(bld, ev, sync.sigWidth[lhs])); }
   }
   let nextVals = synAllocI32(sync.regNextCount + 1, -1);
   for (let ni = 0; ni < sync.regNextCount; ni += 1) {
-    let rs = sync.regNextLhs[ni];
-    nextVals[ni] = synMaskVal(bld, synEmitExpr(sync, bld, sync.regNextRhs[ni], sigSlots), sync.sigWidth[rs]);
+    unsafe { let rs = sync.regNextLhs[ni];
+    nextVals[ni] = synMaskVal(bld, synEmitExpr(sync, bld, sync.regNextRhs[ni], sigSlots), sync.sigWidth[rs]); }
   }
   for (let ni = 0; ni < sync.regNextCount; ni += 1) {
-    let rs = sync.regNextLhs[ni];
+    unsafe { let rs = sync.regNextLhs[ni];
     synStSlot(bld, sigSlots[rs], nextVals[ni]);
-    synStI32(bld, statePtr, regSlotOfSig[rs], nextVals[ni]);
+    synStI32(bld, statePtr, regSlotOfSig[rs], nextVals[ni]); }
   }
   synJmp(bld, bbTick, bbCombOut);
 
   // Post-edge combinational evaluation + write outputs
   bld.positionAtBlock(bbCombOut);
   for (let ti = 0; ti < topoCnt; ti += 1) {
-    let ai = topo[ti];
+    unsafe { let ai = topo[ti];
     let lhs = sync.combLhs[ai];
     let ev = synEmitExpr(sync, bld, sync.combRhs[ai], sigSlots);
-    synStSlot(bld, sigSlots[lhs], synMaskVal(bld, ev, sync.sigWidth[lhs]));
+    synStSlot(bld, sigSlots[lhs], synMaskVal(bld, ev, sync.sigWidth[lhs])); }
   }
   let outIdx = 0;
   for (let i = 0; i < sync.sigCount; i += 1) {
-    if (sync.sigKind[i] == SYNC_SIG_OUTPUT) {
+    unsafe { if (sync.sigKind[i] == SYNC_SIG_OUTPUT) {
       synStI32(bld, outPtr, outIdx, synLdSlot(bld, sigSlots[i]));
       outIdx += 1;
-    }
+    } }
   }
   bld.setTermRet(bbCombOut, synConstI32(bld, 0));
 
@@ -1394,7 +1394,7 @@ export function mirLowerBitCodecDecode(
   let outPtr = bld.addFuncParam(TY_MIR_PTR_U8);
 
   for (let fi = 0; fi < schema.fieldCount; fi += 1) {
-    let bitOff = schema.fBitOff[fi];
+    unsafe { let bitOff = schema.fBitOff[fi];
     let width = schema.fBitWidth[fi];
     let be = schema.fBigEndian[fi] != 0;
     let acc = synConstI32(bld, 0);
@@ -1418,7 +1418,7 @@ export function mirLowerBitCodecDecode(
       let up = bld.appendInst2(MIR_OP_SHL, TY_MIR_I32, 0, 0, 0 as i64, 0, acc, sh);
       acc = bld.appendInst2(MIR_OP_ASHR, TY_MIR_I32, 0, 0, 0 as i64, 0, up, sh);
     }
-    synStI32(bld, outPtr, fi, acc);
+    synStI32(bld, outPtr, fi, acc); }
   }
   bld.setTermRet(bb, synConstI32(bld, schema.fieldCount));
 
@@ -1431,7 +1431,7 @@ export function mirLowerBitCodecDecode(
 // 5.3: Compiled IEEE-1364 4-state Logic4 ALU: (op, aVal, aUnk, bVal, bUnk, width, outPtr) -> hasUnk
 export function mirLowerLogic4Alu(mod: MirModule, namePtr: usize, nameLen: i32): MirFunc {
   let pt = synAllocI32(7, TY_MIR_I32);
-  pt[6] = TY_MIR_PTR_U8;
+  unsafe { pt[6] = TY_MIR_PTR_U8; }
   let eff = EFF_MEM_READ | EFF_MEM_WRITE;
   let sig = synMakeSig(mod, pt, 7, TY_MIR_I32, eff);
   let fn = new MirFunc(-1, namePtr, nameLen, sig, TY_MIR_I32, LINK_EXPORT, CC_DEFAULT, eff);

@@ -9,6 +9,8 @@
 //   9.   `--verify-opt` (AST + MIR translation validation)
 //  10.   Full Lean 4 proof replay (`check-cert-lean.mjs`) on testsuite/modelscript/contracts
 //  11.   Constant-time security lattice fixtures (`ct-valid.ms` pass, `err-ct-secret-branch.ms` reject)
+//  12.   Pure Lean 4 Core TCB checkers replay (positive + negative tests for LratCheck, EufCheck,
+//        HornCheck, SosCheck, EgraphCheck, and expanded MirSem)
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -218,6 +220,135 @@ try {
   assert.notEqual(badSecRes.status, 0, "expected err-ct-secret-branch.ms to fail --verify-mir");
   const secErr = `${badSecRes.stderr || ""}\n${badSecRes.stdout || ""}`;
   assert.ok(secErr.includes("security"), `expected security diagnostic, got: ${secErr}`);
+
+  // 12. Pure Lean 4 Core TCB checker replay (positive + negative) for all 5 new modules + MirSem
+  if (hasLean) {
+    const proofsDir = path.join(nativeRoot, "proofs");
+    const elanBin = path.join(process.env.HOME || "", ".elan/bin");
+    const leanEnv = {
+      ...process.env,
+      PATH: fs.existsSync(elanBin) ? `${elanBin}:${process.env.PATH || ""}` : process.env.PATH || "",
+    };
+    execFileSync("lake", ["build"], { cwd: proofsDir, env: leanEnv, stdio: "pipe", timeout: 180000 });
+
+    const tmpReplayLean = path.join(proofsDir, ".test-w4d-replay.lean");
+    try {
+      const replayCode = [
+        "import ModelScriptProofs",
+        "open ModelScriptProofs",
+        "",
+        "-- 1. LRAT positive (UNSAT: (x) ∧ (¬x ∨ y) ∧ (¬y)) + negative (SAT)",
+        "def lratCnfPos : LratCheck.Cnf :=",
+        "  [(1, [{ var := 1, neg := false }]),",
+        "   (2, [{ var := 1, neg := true }, { var := 2, neg := false }]),",
+        "   (3, [{ var := 2, neg := true }])]",
+        "def lratStepsPos : List LratCheck.LratStep :=",
+        "  [{ id := 4, clause := [], hints := [1, 2, 3] }]",
+        "theorem t_lrat_pos : ¬ ∃ α : Nat → Bool, LratCheck.Cnf.eval α lratCnfPos = true :=",
+        "  LratCheck.checkLrat_unsat lratCnfPos lratStepsPos (by decide)",
+        "example : LratCheck.checkLrat [(1, [{ var := 1, neg := false }])] [{ id := 2, clause := [], hints := [1] }] = false := by decide",
+        "",
+        "-- 2. EUF positive (a=b, b=c ⊢ f(a)=f(c)) + negative (missing premise)",
+        "def eufHyps : List EufCheck.EufEq :=",
+        "  [{ lhs := .var 0, rhs := .var 1 }, { lhs := .var 1, rhs := .var 2 }]",
+        "def eufSteps : List EufCheck.EufStep :=",
+        "  [.hyp 0, .hyp 1, .trans 0 1, .cong 7 [.var 0] [.var 2] [2]]",
+        "def eufGoal : EufCheck.EufEq :=",
+        "  { lhs := .app 7 [.var 0], rhs := .app 7 [.var 2] }",
+        "theorem t_euf_pos {α : Type} (I : EufCheck.EufInterp α)",
+        "    (h : ∀ e ∈ eufHyps, EufCheck.evalTerm I e.lhs = EufCheck.evalTerm I e.rhs) :",
+        "    EufCheck.evalTerm I eufGoal.lhs = EufCheck.evalTerm I eufGoal.rhs :=",
+        "  EufCheck.checkEufProof_sound I eufHyps eufSteps eufGoal h (by decide)",
+        "example : EufCheck.checkEufProof eufHyps [.hyp 0] eufGoal = false := by decide",
+        "",
+        "-- 3. Horn positive (x = 0, x' = x + 1, bad: x <= -1, inv: -x <= 0) + negative (bad inv)",
+        "def hornSys : HornCheck.HornSystem :=",
+        "  { numVars := 1,",
+        "    init  := [{ coeffs := [1], rhs := 0 }, { coeffs := [-1], rhs := 0 }],",
+        "    trans := [{ coeffs := [1, -1], rhs := -1 }],",
+        "    bad   := [{ coeffs := [1], rhs := -1 }],",
+        "    inv   := [{ coeffs := [-1], rhs := 0 }] }",
+        "def hornCert : HornCheck.HornCert :=",
+        "  { initWeights := [[0, 1]],",
+        "    stepWeights := [[1, 1]],",
+        "    badWeights  := [1, 1] }",
+        "theorem t_horn_pos : ∀ n s, HornCheck.Reachable hornSys n s → ¬ (∀ h ∈ hornSys.bad, h.holds s) :=",
+        "  HornCheck.checkHornCert_sound hornSys hornCert (by decide)",
+        "def hornCertBad : HornCheck.HornCert :=",
+        "  { initWeights := [[0, 0]], stepWeights := [[0, 0]], badWeights := [0, 0] }",
+        "example : HornCheck.checkHornCert hornSys hornCertBad = false := by decide",
+        "",
+        "-- 4. SOS Cholesky positive (2 * [[1, 1/2],[1/2, 1]] => [[2,1],[1,2]] vs scaled Q, d=2, L=[[2,0],[1,1]] -> L*L^T=[[4,2],[2,2]], Q=[[2,1],[1,1]])",
+        "def sosQ : SosCheck.IntMat := [[2, 1], [1, 1]]",
+        "def sosL : SosCheck.IntMat := [[2, 0], [1, 1]]",
+        "theorem t_sos_pos (x : List Int) : 0 ≤ SosCheck.quadForm 2 sosQ x :=",
+        "  SosCheck.checkCholeskyPsd_nonneg 2 2 sosQ sosL x (by decide)",
+        "example : SosCheck.checkCholeskyPsd 2 2 [[2, 1], [1, -1]] sosL = false := by decide",
+        "",
+        "-- 5. E-graph positive (((x + 0) * 2) = (x <<< 1)) + negative (wrong rule)",
+        "def egExpr1 : EgraphCheck.EExpr := .mul (.add (.var 0) (.const 0)) (.const 2)",
+        "def egExpr2 : EgraphCheck.EExpr := .shl (.var 0) (.const 1)",
+        "def egDeriv : EgraphCheck.EgDeriv :=",
+        "  .trans (.congMul (.rule .addZeroR (.add (.var 0) (.const 0)) (.var 0)) (.rule .refl (.const 2) (.const 2)))",
+        "         (.rule .mulPow2Shl (.mul (.var 0) (.const 2)) (.shl (.var 0) (.const 1)))",
+        "theorem t_egraph_pos (ρ : Nat → BitVec 32) : EgraphCheck.eval ρ egExpr1 = EgraphCheck.eval ρ egExpr2 :=",
+        "  EgraphCheck.checkEgraphDerivation_sound ρ egExpr1 egExpr2 egDeriv (by decide)",
+        "example : EgraphCheck.checkEgraphRule .addZeroR (.add (.var 0) (.const 1)) (.var 0) = false := by decide",
+        "",
+        "-- 6. Expanded MirSem sanity theorems",
+        "theorem t_mir_mul2 (x : BitVec 32) : x * 2 = x <<< 1 := MirSem.bv32_mul_two_shl x",
+        "theorem t_mir_ct (c a b : BitVec 32) : MirSem.selectCtBv32 c a b = (if c != 0 then a else b) :=",
+        "  MirSem.select_ct_bv32_correct c a b",
+        "",
+      ].join("\n");
+      fs.writeFileSync(tmpReplayLean, replayCode, "utf8");
+      const replayRes = spawnSync("lake", ["env", "lean", tmpReplayLean], {
+        cwd: proofsDir,
+        env: leanEnv,
+        encoding: "utf8",
+        timeout: 60000,
+      });
+      const combined = `${replayRes.stdout || ""}\n${replayRes.stderr || ""}`;
+      assert.equal(replayRes.status, 0, `Wave 4D Lean checker replay failed:\n${combined}`);
+      assert.ok(!/\bsorry\b/.test(combined), `unexpected sorry in Wave 4D Lean replay:\n${combined}`);
+    } finally {
+      fs.rmSync(tmpReplayLean, { force: true });
+    }
+    console.log("[msc] Wave 4D Lean 4 TCB checker replay passed (lrat, euf, horn, sos, egraph, mirsem)");
+  }
+
+  // 13. Wave 5 live CLI `--verify-opt=cert` + `--verify-codegen` on wasm-mir & elf-x64
+  const tmpCgWasm = path.join(nativeRoot, "dist/.test-verify-codegen.wasm");
+  const tmpCgElf = path.join(nativeRoot, "dist/.test-verify-codegen.elf");
+  try {
+    runMsc([
+      "testsuite/modelscript/contracts/prover-octagon-relational.test.ms",
+      "--verify-opt=cert",
+      "--verify-codegen",
+      "--emit=wasm-mir",
+      "-o",
+      tmpCgWasm,
+    ]);
+    assert.ok(
+      fs.existsSync(tmpCgWasm) && fs.statSync(tmpCgWasm).size > 0,
+      "expected wasm-mir output with --verify-codegen",
+    );
+    runMsc([
+      "testsuite/modelscript/contracts/prover-octagon-relational.test.ms",
+      "--verify-codegen",
+      "--emit=elf-x64",
+      "-o",
+      tmpCgElf,
+    ]);
+    assert.ok(
+      fs.existsSync(tmpCgElf) && fs.statSync(tmpCgElf).size > 0,
+      "expected elf-x64 output with --verify-codegen",
+    );
+    console.log("[msc] Wave 5 live --verify-opt=cert & --verify-codegen (wasm-mir + elf-x64) passed");
+  } finally {
+    fs.rmSync(tmpCgWasm, { force: true });
+    fs.rmSync(tmpCgElf, { force: true });
+  }
 } finally {
   for (const f of [tmpLean, tmpBvLean, tmpLoopLean, tmpLock, tmpOptWasm, tmpCtWasm]) {
     if (fs.existsSync(f)) fs.unlinkSync(f);
@@ -225,5 +356,5 @@ try {
 }
 
 console.log(
-  "[msc] certs, lean replay, audit-safety, sha256 proof-lock, verify-opt, security & lean emit passed (11/11 checks)",
+  "[msc] certs, lean replay, audit-safety, sha256 proof-lock, verify-opt, security, w4d checkers, w5 cli & lean emit passed (13/13 checks)",
 );

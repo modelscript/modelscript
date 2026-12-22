@@ -103,22 +103,22 @@ class FutureResultInfo {
 
 function writeDec(buf: u8*, pos: i32, val: i32): i32 {
   if (val == 0) {
-    buf[pos] = '0' as u8;
+    unsafe { buf[pos] = '0' as u8; }
     return pos + 1;
   }
   let v = val;
   let start = pos;
   while (v > 0) {
-    buf[pos] = (('0' as i32) + (v % 10)) as u8;
+    unsafe { buf[pos] = (('0' as i32) + (v % 10)) as u8; }
     pos += 1;
     v = v / 10;
   }
   let lo = start;
   let hi = pos - 1;
   while (lo < hi) {
-    let tmp = buf[lo];
+    unsafe { let tmp = buf[lo];
     buf[lo] = buf[hi];
-    buf[hi] = tmp;
+    buf[hi] = tmp; }
     lo += 1;
     hi -= 1;
   }
@@ -130,28 +130,28 @@ function makeFutureStructName(fnNamePtr: usize, fnNameLen: i32): String {
   let buf = alloc(total + 1);
   copyBytes(buf, fnNamePtr, fnNameLen as usize);
   copyBytes(buf + (fnNameLen as usize), "__Future" as usize, 8);
-  (buf as u8*)[total] = 0 as u8;
+  unsafe { (buf as u8*)[total] = 0 as u8; }
   return String.new(buf, total as isize);
 }
 
 function makeSubFieldName(idx: i32): String {
-  let buf = alloc(24) as u8*;
+  unsafe { let buf = alloc(24) as u8*;
   copyBytes(buf as usize, "__sub_" as usize, 6);
   let pos = writeDec(buf, 6, idx);
   buf[pos] = 0 as u8;
-  return String.new(buf as usize, pos as isize);
+  return String.new(buf as usize, pos as isize); }
 }
 
 function makeAwaitTmpName(idx: i32): String {
-  let buf = alloc(24) as u8*;
+  unsafe { let buf = alloc(24) as u8*;
   copyBytes(buf as usize, "__aw_" as usize, 5);
   let pos = writeDec(buf, 5, idx);
   buf[pos] = 0 as u8;
-  return String.new(buf as usize, pos as isize);
+  return String.new(buf as usize, pos as isize); }
 }
 
 function makeAlocFieldName(idx: i32, srcPtr: usize, srcLen: i32): String {
-  let buf = alloc(srcLen + 24) as u8*;
+  unsafe { let buf = alloc(srcLen + 24) as u8*;
   copyBytes(buf as usize, "__aloc_" as usize, 7);
   let pos = writeDec(buf, 7, idx);
   buf[pos] = '_' as u8;
@@ -159,7 +159,7 @@ function makeAlocFieldName(idx: i32, srcPtr: usize, srcLen: i32): String {
   copyBytes((buf as usize) + (pos as usize), srcPtr, srcLen as usize);
   pos += srcLen;
   buf[pos] = 0 as u8;
-  return String.new(buf as usize, pos as isize);
+  return String.new(buf as usize, pos as isize); }
 }
 
 function nameEq(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool {
@@ -368,9 +368,9 @@ function findMethodDecl(prog: AstNode, typePtr: usize, typeLen: i32, methodPtr: 
   let total = typeLen + 1 + methodLen;
   let buf = alloc(total + 1);
   copyBytes(buf, typePtr, typeLen as usize);
-  (buf as u8*)[typeLen] = '_' as u8;
+  unsafe { (buf as u8*)[typeLen] = '_' as u8; }
   copyBytes(buf + ((typeLen + 1) as usize), methodPtr, methodLen as usize);
-  (buf as u8*)[total] = 0 as u8;
+  unsafe { (buf as u8*)[total] = 0 as u8; }
   return findFnDecl(prog, buf, total);
 }
 
@@ -677,11 +677,11 @@ function hasDeferStmt(blk: AstNode): bool {
 }
 
 function makeAsyncTmpName(prefixPtr: usize, prefixLen: i32, idx: i32): String {
-  let buf = alloc(prefixLen + 20) as u8*;
+  unsafe { let buf = alloc(prefixLen + 20) as u8*;
   copyBytes(buf as usize, prefixPtr, prefixLen as usize);
   let pos = writeDec(buf, prefixLen, idx);
   buf[pos] = 0 as u8;
-  return String.new(buf as usize, pos as isize);
+  return String.new(buf as usize, pos as isize); }
 }
 
 function findEnumVariantFieldType(scrutTy: AstNode?, varNamePtr: usize, varNameLen: i32, bindIdx: i32): AstNode? {
@@ -1772,7 +1772,7 @@ class AsyncLowerCtx {
     ) {
       let mb = new ByteBuffer(128);
       mb.writeString("recursive 'async' function '" as u8*);
-      mb.writeBytes(this.fnNode.namePtr as u8*, this.fnNode.nameLen as isize);
+      unsafe { mb.writeBytes(this.fnNode.namePtr as u8*, this.fnNode.nameLen as isize); }
       mb.writeString("' cannot directly 'await' itself (infinite future size)" as u8*);
       let fid = subFutExpr.fileId if (subFutExpr != null && subFutExpr.fileId > 0) else this.fnNode.fileId;
       diagErrorAtFileId(fid, line, col, mb.toView());
@@ -1933,7 +1933,7 @@ class AsyncLowerCtx {
         let bCur = stmt.firstChild;
         let bi = 0;
         while (bCur != null) {
-          if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
+          unsafe { if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
             let elemExpr: AstNode? = null;
             if (stmt.op == 2) {
               elemExpr = makeMember(makeIdent(tmpPtr, tmpLen, bCur.line, bCur.col), bCur.extPtr, bCur.extLen, bCur.line, bCur.col);
@@ -1956,7 +1956,7 @@ class AsyncLowerCtx {
               this.emit(makeAssignStmt(makeThisMember(hoisted.namePtr, hoisted.nameLen, bCur.line, bCur.col), rwElem, bCur.line, bCur.col));
             }
             this.pushHoistedScope(bCur.namePtr, bCur.nameLen, hoisted);
-          }
+          } }
           bi += 1;
           bCur = bCur.next;
         }
@@ -2439,7 +2439,7 @@ class AsyncLowerCtx {
         let bCur = stmt.firstChild;
         let bi = 0;
         while (bCur != null) {
-          if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
+          unsafe { if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
             let fExpr: AstNode? = null;
             let fTy: AstNode? = null;
             if (stmt.op == 2) {
@@ -2477,7 +2477,7 @@ class AsyncLowerCtx {
               appendChild(brBody, makeAssignStmt(makeThisMember(hoistedB.namePtr, hoistedB.nameLen, bCur.line, bCur.col), fExpr, bCur.line, bCur.col));
             }
             this.pushHoistedScope(bCur.namePtr, bCur.nameLen, hoistedB);
-          }
+          } }
           bi += 1;
           bCur = bCur.next;
         }
@@ -2570,13 +2570,13 @@ class AsyncLowerCtx {
           let bc = arm.firstChild;
           let bi = 0;
           while (bc != null) {
-            if (bc.kind == NodeKind.Ident && bc.nameLen > 0 && !(bc.nameLen == 1 && (bc.namePtr as u8*)[0] == '_')) {
+            unsafe { if (bc.kind == NodeKind.Ident && bc.nameLen > 0 && !(bc.nameLen == 1 && (bc.namePtr as u8*)[0] == '_')) {
               let bTy = findEnumVariantFieldType(scrutTy, arm.namePtr, arm.nameLen, bi);
               let hv = this.allocHoistedVar(bc.namePtr, bc.nameLen, bTy, bc.line, bc.col, false);
               appendChild(dispatchBlk, makeAssignStmt(makeThisMember(hv.namePtr, hv.nameLen, bc.line, bc.col), makeIdent(bc.namePtr, bc.nameLen, bc.line, bc.col), bc.line, bc.col));
               bindHead = AsyncScopeEntry { srcPtr: bc.namePtr, srcLen: bc.nameLen, fieldPtr: hv.namePtr, fieldLen: hv.nameLen, typeNode: hv.typeNode, isLocalShadow: false, next: bindHead };
               this.pushLocalShadow(bc.namePtr, bc.nameLen, hv.typeNode);
-            }
+            } }
             bi += 1;
             bc = bc.next;
           }
@@ -2929,11 +2929,11 @@ class LamCapList {
 }
 
 function makeAsyncLamName(idx: i32): String {
-  let buf = alloc(32) as u8*;
+  unsafe { let buf = alloc(32) as u8*;
   copyBytes(buf as usize, "__async_lam_" as usize, 12);
   let pos = writeDec(buf, 12, idx);
   buf[pos] = 0 as u8;
-  return String.new(buf as usize, pos as isize);
+  return String.new(buf as usize, pos as isize); }
 }
 
 function findLamScope(scope: LamScopeVar?, namePtr: usize, nameLen: i32): LamScopeVar? {

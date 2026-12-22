@@ -192,7 +192,7 @@ export function hashMixBytes(h: u64, ptr: usize, len: i32): u64 {
 }
 
 export function formatHash64Hex(h: u64): String {
-  let out = alloc(17) as u8*;
+  unsafe { let out = alloc(17) as u8*;
   let hex = "0123456789abcdef" as u8*;
   for (let i: i32 = 0; i < 16; i += 1) {
     let shift = ((15 - i) * 4) as u64;
@@ -200,24 +200,24 @@ export function formatHash64Hex(h: u64): String {
     out[i] = hex[nib];
   }
   out[16] = 0 as u8;
-  return String.fromBytes(out, 16);
+  return String.fromBytes(out, 16); }
 }
 
 function hashTypeSubtree(hBox: u64*, node: AstNode?, depth: i32): void {
   if (node == null || depth > 64) {
-    hBox[0] = hashMixI32(hBox[0], 0);
+    unsafe { hBox[0] = hashMixI32(hBox[0], 0); }
     return;
   }
   let cur: AstNode? = node;
   while (cur != null) {
     let n = cur;
-    let h = hBox[0];
+    unsafe { let h = hBox[0];
     h = hashMixI32(h, n.kind);
     h = hashMixI32(h, n.op);
     h = hashMixI32(h, n.intVal);
     h = hashMixBytes(h, n.namePtr, n.nameLen);
     h = hashMixBytes(h, n.extPtr, n.extLen);
-    hBox[0] = h;
+    hBox[0] = h; }
     if (n.typeNode != null) hashTypeSubtree(hBox, n.typeNode, depth + 1);
     if (n.left != null) hashTypeSubtree(hBox, n.left, depth + 1);
     if (n.right != null) hashTypeSubtree(hBox, n.right, depth + 1);
@@ -225,41 +225,41 @@ function hashTypeSubtree(hBox: u64*, node: AstNode?, depth: i32): void {
     if (n.firstChild != null) hashTypeSubtree(hBox, n.firstChild, depth + 1);
     cur = n.next;
   }
-  hBox[0] = hashMixI32(hBox[0], -1);
+  unsafe { hBox[0] = hashMixI32(hBox[0], -1); }
 }
 
 function hashFnSignature(hBox: u64*, fn: AstNode): void {
-  let h = hBox[0];
+  unsafe { let h = hBox[0];
   h = hashMixI32(h, fn.kind);
   h = hashMixI32(h, fn.op & SIG_RELEVANT_FLAGS);
   h = hashMixBytes(h, fn.namePtr, fn.nameLen);
-  hBox[0] = h;
+  hBox[0] = h; }
   // Generic type parameters
   hashTypeSubtree(hBox, fn.left, 0);
   // Parameter list (names, flags, types — intentionally excludes default value bodies if any)
   let p = fn.firstChild;
   while (p != null) {
-    let hp = hBox[0];
+    unsafe { let hp = hBox[0];
     hp = hashMixI32(hp, p.kind);
     hp = hashMixI32(hp, p.op);
     hp = hashMixBytes(hp, p.namePtr, p.nameLen);
-    hBox[0] = hp;
+    hBox[0] = hp; }
     hashTypeSubtree(hBox, p.typeNode, 0);
     p = p.next;
   }
-  hBox[0] = hashMixI32(hBox[0], -2);
+  unsafe { hBox[0] = hashMixI32(hBox[0], -2); }
   // Return type & throws clause (intentionally excludes `fn.right` function body for early cutoff!)
   hashTypeSubtree(hBox, fn.extra, 0);
   hashTypeSubtree(hBox, fn.throwsType, 0);
 }
 
 function hashAggregateMembers(hBox: u64*, agg: AstNode): void {
-  let h = hBox[0];
+  unsafe { let h = hBox[0];
   h = hashMixI32(h, agg.kind);
   h = hashMixI32(h, agg.op & SIG_RELEVANT_FLAGS);
   h = hashMixBytes(h, agg.namePtr, agg.nameLen);
   h = hashMixBytes(h, agg.extPtr, agg.extLen);
-  hBox[0] = h;
+  hBox[0] = h; }
   // Type params & base/implements clauses
   hashTypeSubtree(hBox, agg.left, 0);
   hashTypeSubtree(hBox, agg.extra, 0);
@@ -276,18 +276,18 @@ function hashAggregateMembers(hBox: u64*, agg: AstNode): void {
       mk == NodeKind.MmioReg ||
       mk == NodeKind.MmioField
     ) {
-      let hm = hBox[0];
+      unsafe { let hm = hBox[0];
       hm = hashMixI32(hm, mk);
       hm = hashMixI32(hm, m.op & SIG_RELEVANT_FLAGS);
       hm = hashMixI32(hm, m.intVal);
       hm = hashMixBytes(hm, m.namePtr, m.nameLen);
       hm = hashMixBytes(hm, m.extPtr, m.extLen);
-      hBox[0] = hm;
+      hBox[0] = hm; }
       hashTypeSubtree(hBox, m.typeNode, 0);
     }
     m = m.next;
   }
-  hBox[0] = hashMixI32(hBox[0], -3);
+  unsafe { hBox[0] = hashMixI32(hBox[0], -3); }
 }
 
 // Structural AST hash of a normalized node subtree, intentionally excluding
@@ -295,68 +295,68 @@ function hashAggregateMembers(hBox: u64*, agg: AstNode): void {
 // and line-number shifts do not affect the hash.
 function hashAstSubtreeStructural(hBox: u64*, node: AstNode?, includeSiblings: bool, depth: i32): void {
   if (node == null || depth > 256) {
-    hBox[0] = hashMixI32(hBox[0], -99);
+    unsafe { hBox[0] = hashMixI32(hBox[0], -99); }
     return;
   }
   let cur: AstNode? = node;
   while (cur != null) {
     let n = cur;
-    let h = hBox[0];
+    unsafe { let h = hBox[0];
     h = hashMixI32(h, n.kind);
     h = hashMixI32(h, n.op);
     h = hashMixI32(h, n.intVal);
     h = hashMixU64(h, n.intVal64 as u64);
     h = hashMixBytes(h, n.namePtr, n.nameLen);
     h = hashMixBytes(h, n.extPtr, n.extLen);
-    hBox[0] = h;
+    hBox[0] = h; }
     if (n.typeNode != null) {
-      hBox[0] = hashMixI32(hBox[0], -10);
+      unsafe { hBox[0] = hashMixI32(hBox[0], -10); }
       hashAstSubtreeStructural(hBox, n.typeNode, true, depth + 1);
     }
     if (n.left != null) {
-      hBox[0] = hashMixI32(hBox[0], -11);
+      unsafe { hBox[0] = hashMixI32(hBox[0], -11); }
       hashAstSubtreeStructural(hBox, n.left, true, depth + 1);
     }
     if (n.right != null) {
-      hBox[0] = hashMixI32(hBox[0], -12);
+      unsafe { hBox[0] = hashMixI32(hBox[0], -12); }
       hashAstSubtreeStructural(hBox, n.right, true, depth + 1);
     }
     if (n.extra != null) {
-      hBox[0] = hashMixI32(hBox[0], -13);
+      unsafe { hBox[0] = hashMixI32(hBox[0], -13); }
       hashAstSubtreeStructural(hBox, n.extra, true, depth + 1);
     }
     if (n.throwsType != null) {
-      hBox[0] = hashMixI32(hBox[0], -14);
+      unsafe { hBox[0] = hashMixI32(hBox[0], -14); }
       hashAstSubtreeStructural(hBox, n.throwsType, true, depth + 1);
     }
     if (n.firstChild != null) {
-      hBox[0] = hashMixI32(hBox[0], -15);
+      unsafe { hBox[0] = hashMixI32(hBox[0], -15); }
       hashAstSubtreeStructural(hBox, n.firstChild, true, depth + 1);
     }
-    hBox[0] = hashMixI32(hBox[0], -16);
+    unsafe { hBox[0] = hashMixI32(hBox[0], -16); }
     if (!includeSiblings) break;
     cur = n.next;
   }
   if (includeSiblings) {
-    hBox[0] = hashMixI32(hBox[0], -17);
+    unsafe { hBox[0] = hashMixI32(hBox[0], -17); }
   }
 }
 
 // Computes a deterministic 64-bit structural hash of a function's normalized signature
 // and body AST, independent of comments, whitespace, line/column numbers, and sibling position.
 export function computeFnBodyHash(fnNode: AstNode?): u64 {
-  let hBox = alloc(8) as u64*;
+  unsafe { let hBox = alloc(8) as u64*;
   hBox[0] = FNV_OFFSET_64;
   if (fnNode == null) return hBox[0];
   hashAstSubtreeStructural(hBox, fnNode, false, 0);
-  return hBox[0];
+  return hBox[0]; }
 }
 
 // Computes a deterministic 64-bit exported API signature hash for a single file
 // (`fileId >= 0`), or for all files in `prog` when `fileId < 0`.
 // Excludes function bodies so body-only edits trigger early cutoff.
 export function computeFileExportedSignatureHash(prog: AstNode?, fileId: i32): u64 {
-  let hBox = alloc(8) as u64*;
+  unsafe { let hBox = alloc(8) as u64*;
   hBox[0] = FNV_OFFSET_64;
   if (prog == null) return hBox[0];
   let cur = prog.firstChild;
@@ -390,7 +390,7 @@ export function computeFileExportedSignatureHash(prog: AstNode?, fileId: i32): u
     }
     cur = d.next;
   }
-  return hBox[0];
+  return hBox[0]; }
 }
 
 // Hashes all top-level exported structs, classes, enums, interfaces/traits, newtypes,
@@ -403,18 +403,18 @@ export function computeExportedSignatureHash(prog: AstNode?): u64 {
 
 // Computes the signature-only hash of a single function declaration node (excluding body).
 export function computeSingleFnSignatureHash(fnNode: AstNode?): u64 {
-  let hBox = alloc(8) as u64*;
+  unsafe { let hBox = alloc(8) as u64*;
   hBox[0] = FNV_OFFSET_64;
   if (fnNode == null) return hBox[0];
   hashFnSignature(hBox, fnNode);
-  return hBox[0];
+  return hBox[0]; }
 }
 
 function ensureModCap(db: CompilerDb, need: i32): void {
   if (need <= db.modCap) return;
   let nc = (db.modCap * 2) if db.modCap > 0 else 64;
   while (nc < need) nc = nc * 2;
-  let np = alloc((nc as usize) * sizeof(usize)) as usize*;
+  unsafe { let np = alloc((nc as usize) * sizeof(usize)) as usize*;
   let nl = alloc((nc as usize) * 4) as i32*;
   let ns = alloc((nc as usize) * 8) as u64*;
   let ng = alloc((nc as usize) * 8) as u64*;
@@ -427,7 +427,7 @@ function ensureModCap(db: CompilerDb, need: i32): void {
   db.modPathPtrs = np;
   db.modPathLens = nl;
   db.modSrcHashes = ns;
-  db.modSigHashes = ng;
+  db.modSigHashes = ng; }
   db.modCap = nc;
 }
 
@@ -435,7 +435,7 @@ function ensureFnCap(db: CompilerDb, need: i32): void {
   if (need <= db.fnCap) return;
   let nc = (db.fnCap * 2) if db.fnCap > 0 else 128;
   while (nc < need) nc = nc * 2;
-  let nn = alloc((nc as usize) * 8) as u64*;
+  unsafe { let nn = alloc((nc as usize) * 8) as u64*;
   let nf = alloc((nc as usize) * 4) as i32*;
   let nb = alloc((nc as usize) * 8) as u64*;
   let ns = alloc((nc as usize) * 8) as u64*;
@@ -448,7 +448,7 @@ function ensureFnCap(db: CompilerDb, need: i32): void {
   db.fnNameHashes = nn;
   db.fnFileIds = nf;
   db.fnBodyHashes = nb;
-  db.fnSigHashes = ns;
+  db.fnSigHashes = ns; }
   db.fnCap = nc;
 }
 
@@ -456,23 +456,23 @@ function ensureImpEdgeCap(db: CompilerDb, need: i32): void {
   if (need <= db.impEdgeCap) return;
   let nc = (db.impEdgeCap * 2) if db.impEdgeCap > 0 else 128;
   while (nc < need) nc = nc * 2;
-  let nfrom = alloc((nc as usize) * 4) as i32*;
+  unsafe { let nfrom = alloc((nc as usize) * 4) as i32*;
   let nto = alloc((nc as usize) * 4) as i32*;
   for (let i: i32 = 0; i < db.impEdgeCount; i += 1) {
     nfrom[i] = db.impFromIds[i];
     nto[i] = db.impToIds[i];
   }
   db.impFromIds = nfrom;
-  db.impToIds = nto;
+  db.impToIds = nto; }
   db.impEdgeCap = nc;
 }
 
 export function compilerDbFindModuleIndex(db: CompilerDb, pathPtr: usize, pathLen: i32): i32 {
   if ((db as usize) == 0 || pathPtr == 0 || pathLen <= 0) return -1;
   for (let i: i32 = 0; i < db.modCount; i += 1) {
-    if (db.modPathLens[i] == pathLen && bytesSliceEqual(db.modPathPtrs[i], pathLen, pathPtr, pathLen)) {
+    unsafe { if (db.modPathLens[i] == pathLen && bytesSliceEqual(db.modPathPtrs[i], pathLen, pathPtr, pathLen)) {
       return i;
-    }
+    } }
   }
   return -1;
 }
@@ -489,21 +489,21 @@ export function compilerDbRecordModule(
   if (idx < 0) {
     idx = db.modCount;
     ensureModCap(db, idx + 1);
-    let pCopy = alloc((path.len + 1) as usize) as u8*;
+    unsafe { let pCopy = alloc((path.len + 1) as usize) as u8*;
     copyBytes(pCopy as usize, path.data as usize, path.len as usize);
     pCopy[path.len] = 0 as u8;
     db.modPathPtrs[idx] = pCopy as usize;
-    db.modPathLens[idx] = path.len as i32;
+    db.modPathLens[idx] = path.len as i32; }
     db.modCount = idx + 1;
   }
-  db.modSrcHashes[idx] = srcHash;
-  db.modSigHashes[idx] = sigHash;
+  unsafe { db.modSrcHashes[idx] = srcHash;
+  db.modSigHashes[idx] = sigHash; }
   // Sync module entry into WorkspaceIndex when within resource bounds.
   if (idx < 256) {
     let dur = classifyPathDurability(path);
     let fp = (sigHash ^ (sigHash >> (32 as u64))) as i32;
     wsBeginResourceUpdate(db.ws, idx);
-    wsUpsertSymbol(
+    unsafe { wsUpsertSymbol(
       db.ws,
       idx + 1,
       0,
@@ -518,7 +518,7 @@ export function compilerDbRecordModule(
       db.modPathLens[idx],
       fp,
       dur
-    );
+    ); }
     wsFinishResourceUpdate(db.ws, idx);
   }
   return idx;
@@ -533,18 +533,18 @@ export function compilerDbRecordFn(
 ): i32 {
   if ((db as usize) == 0) return -1;
   for (let i: i32 = 0; i < db.fnCount; i += 1) {
-    if (db.fnFileIds[i] == fileId && db.fnNameHashes[i] == nameHash) {
+    unsafe { if (db.fnFileIds[i] == fileId && db.fnNameHashes[i] == nameHash) {
       db.fnBodyHashes[i] = bodyHash;
       db.fnSigHashes[i] = sigHash;
       return i;
-    }
+    } }
   }
   let idx = db.fnCount;
   ensureFnCap(db, idx + 1);
-  db.fnNameHashes[idx] = nameHash;
+  unsafe { db.fnNameHashes[idx] = nameHash;
   db.fnFileIds[idx] = fileId;
   db.fnBodyHashes[idx] = bodyHash;
-  db.fnSigHashes[idx] = sigHash;
+  db.fnSigHashes[idx] = sigHash; }
   db.fnCount = idx + 1;
   return idx;
 }
@@ -558,11 +558,11 @@ export function compilerDbLookupFn(
 ): bool {
   if ((db as usize) == 0) return false;
   for (let i: i32 = 0; i < db.fnCount; i += 1) {
-    if (db.fnFileIds[i] == fileId && db.fnNameHashes[i] == nameHash) {
+    unsafe { if (db.fnFileIds[i] == fileId && db.fnNameHashes[i] == nameHash) {
       if ((outBodyHash as usize) != 0) outBodyHash[0] = db.fnBodyHashes[i];
       if ((outSigHash as usize) != 0) outSigHash[0] = db.fnSigHashes[i];
       return true;
-    }
+    } }
   }
   return false;
 }
@@ -574,12 +574,12 @@ export function compilerDbRecordImport(
 ): void {
   if ((db as usize) == 0 || importerFileId < 0 || importedFileId < 0 || importerFileId == importedFileId) return;
   for (let i: i32 = 0; i < db.impEdgeCount; i += 1) {
-    if (db.impFromIds[i] == importerFileId && db.impToIds[i] == importedFileId) return;
+    unsafe { if (db.impFromIds[i] == importerFileId && db.impToIds[i] == importedFileId) return; }
   }
   let idx = db.impEdgeCount;
   ensureImpEdgeCap(db, idx + 1);
-  db.impFromIds[idx] = importerFileId;
-  db.impToIds[idx] = importedFileId;
+  unsafe { db.impFromIds[idx] = importerFileId;
+  db.impToIds[idx] = importedFileId; }
   db.impEdgeCount = idx + 1;
 }
 
@@ -598,7 +598,7 @@ export function compilerDbClassifyDirtyModules(
 ): i32 {
   if ((curDb as usize) == 0 || maxCount <= 0) return 0;
   let n = curDb.modCount if curDb.modCount < maxCount else maxCount;
-  let queue = alloc((n as usize) * 4) as i32*;
+  unsafe { let queue = alloc((n as usize) * 4) as i32*;
   let qHead: i32 = 0;
   let qTail: i32 = 0;
   let hasPrev = (prevDb as usize) != 0;
@@ -644,11 +644,11 @@ export function compilerDbClassifyDirtyModules(
         }
       }
     }
-  }
+  } }
 
   let dirtyCount: i32 = 0;
   for (let i: i32 = 0; i < n; i += 1) {
-    if (outInvalidated[i] != 0u8) dirtyCount += 1;
+    unsafe { if (outInvalidated[i] != 0u8) dirtyCount += 1; }
   }
   return dirtyCount;
 }
@@ -668,11 +668,11 @@ export function compilerDbRecordInput(
 // Records the exported signature hash in QueryDb so body-only edits trigger backdating.
 export function compilerDbRecordSignature(db: CompilerDb, keyId: i32, sigHash: u64): i32 {
   if ((db as usize) == 0) return -1;
-  let buf = alloc(8) as u64*;
+  unsafe { let buf = alloc(8) as u64*;
   buf[0] = sigHash;
   let memoIdx = queryBeginCompute(db.qdb, QUERY_KIND_EXPORTED_SIG, keyId);
   if (memoIdx < 0) return -1;
-  return queryEndCompute(db.qdb, memoIdx, buf as usize, 8);
+  return queryEndCompute(db.qdb, memoIdx, buf as usize, 8); }
 }
 
 export function compilerDbLookupSignature(db: CompilerDb, keyId: i32, outHash: u64*): bool {
@@ -683,12 +683,12 @@ export function compilerDbLookupSignature(db: CompilerDb, keyId: i32, outHash: u
   if (vLen != 8) return false;
   let vPtr = queryMemoValPtr(db.qdb, memoIdx);
   if (vPtr == 0) return false;
-  outHash[0] = (vPtr as u64*)[0];
+  unsafe { outHash[0] = (vPtr as u64*)[0]; }
   return true;
 }
 
 export function joinCachePath(base: String, rel: String): String {
-  let needSlash: isize = 1 if (base.len > 0 && (base.data[base.len - 1] as i32) != '/') else 0;
+  unsafe { let needSlash: isize = 1 if (base.len > 0 && (base.data[base.len - 1] as i32) != '/') else 0;
   let total = base.len + needSlash + rel.len;
   let out = alloc((total + 1) as usize) as u8*;
   for (let i: isize = 0; i < base.len; i += 1) {
@@ -699,7 +699,7 @@ export function joinCachePath(base: String, rel: String): String {
     out[base.len + needSlash + i] = rel.data[i];
   }
   out[total] = 0 as u8;
-  return String.fromBytes(out, total);
+  return String.fromBytes(out, total); }
 }
 
 export function ensureDirRecursive(dir: String): bool {
@@ -709,7 +709,7 @@ export function ensureDirRecursive(dir: String): bool {
   if (kind >= 0) return false;
   let i: isize = 1;
   while (i < dir.len) {
-    if ((dir.data[i] as i32) == '/') {
+    unsafe { if ((dir.data[i] as i32) == '/') {
       let prefix = dir.slice(0, i);
       let pk = pathKind(prefix.data as usize, prefix.len as usize);
       if (pk < 0) {
@@ -720,7 +720,7 @@ export function ensureDirRecursive(dir: String): bool {
       } else if (pk != FileKind.Directory) {
         return false;
       }
-    }
+    } }
     i += 1;
   }
   let rcFinal = makeDirectory(dir.data as usize, dir.len as usize);
@@ -731,11 +731,11 @@ export function ensureDirRecursive(dir: String): bool {
 }
 
 function readLeU32(base: usize): u32 {
-  let p = base as u8*;
+  unsafe { let p = base as u8*;
   return (p[0] as u32)
     | ((p[1] as u32) << (8 as u32))
     | ((p[2] as u32) << (16 as u32))
-    | ((p[3] as u32) << (24 as u32));
+    | ((p[3] as u32) << (24 as u32)); }
 }
 
 function readLeI64(base: usize): i64 {
@@ -766,7 +766,7 @@ export function removeDirRecursive(dir: String): i32 {
     while (pos + (24 as usize) <= end) {
       let nextCookie = readLeI64(buf + pos);
       let nameLen = readLeU32(buf + pos + (16 as usize)) as usize;
-      let dKind = ((buf + pos + (20 as usize)) as u8*)[0] as i32;
+      unsafe { let dKind = ((buf + pos + (20 as usize)) as u8*)[0] as i32;
       if (nameLen > bufCap - (24 as usize) || pos + (24 as usize) + nameLen > end) break;
       let namePtr = (buf + pos + (24 as usize)) as u8*;
       let isDot = nameLen == (1 as usize) && (namePtr[0] as i32) == '.';
@@ -782,7 +782,7 @@ export function removeDirRecursive(dir: String): i32 {
             removed += 1;
           }
         }
-      }
+      } }
       cookie = nextCookie;
       pos = pos + (24 as usize) + nameLen;
       progressed = true;
@@ -802,7 +802,7 @@ export function cleanCacheDir(cacheDir: String): i32 {
 
 @alloc(ManualScratch)
 function readWholeFileBytes(path: String, outLen: i32*): usize {
-  outLen[0] = 0;
+  unsafe { outLen[0] = 0; }
   if (!path.isValid() || path.len <= 0) return 0;
   let savedSc = scratchMark();
   let statBuf = scratchAlloc(40);
@@ -811,7 +811,7 @@ function readWholeFileBytes(path: String, outLen: i32*): usize {
     scratchReset(savedSc);
     return 0;
   }
-  let statArr = statBuf as i64*;
+  unsafe { let statArr = statBuf as i64*;
   let fKind = statArr[0] as i32;
   let fSize = statArr[1];
   scratchReset(savedSc);
@@ -826,7 +826,7 @@ function readWholeFileBytes(path: String, outLen: i32*): usize {
       return buf;
     }
     if (n != -2) return 0;
-  }
+  } }
   let cap: usize = CACHE_READ_INIT_BYTES;
   while (cap <= CACHE_READ_MAX_BYTES) {
     let buf = alloc(cap);
@@ -836,18 +836,18 @@ function readWholeFileBytes(path: String, outLen: i32*): usize {
       continue;
     }
     if (n < 0) return 0;
-    outLen[0] = n;
+    unsafe { outLen[0] = n; }
     return buf;
   }
   return 0;
 }
 
 function writeLeU32(base: usize, v: u32): void {
-  let p = base as u8*;
+  unsafe { let p = base as u8*;
   p[0] = (v & (0xff as u32)) as u8;
   p[1] = ((v >> (8 as u32)) & (0xff as u32)) as u8;
   p[2] = ((v >> (16 as u32)) & (0xff as u32)) as u8;
-  p[3] = ((v >> (24 as u32)) & (0xff as u32)) as u8;
+  p[3] = ((v >> (24 as u32)) & (0xff as u32)) as u8; }
 }
 
 function writeLeU64(base: usize, v: u64): void {
@@ -862,13 +862,13 @@ function readLeU64(base: usize): u64 {
 }
 
 function fnv1a32Bytes(data: usize, len: i32): u32 {
-  let raw = data as u8*;
+  unsafe { let raw = data as u8*;
   let h: u32 = 0x811c9dc5 as u32;
   for (let i: i32 = 0; i < len; i += 1) {
     h = h ^ (raw[i] as u32);
     h = h * (0x01000193 as u32);
   }
-  return h;
+  return h; }
 }
 
 // Serializes CompilerDb (per-module + per-function tables + embedded QDB1 snapshot) in QDB2 format.
@@ -879,7 +879,7 @@ export function compilerDbSaveQdb2(db: CompilerDb, outPtr: usize, maxCap: i32): 
 
   // Module entries: { srcHash: u64, sigHash: u64, pathLen: u32, pathBytes[pathLen] }
   for (let i: i32 = 0; i < db.modCount; i += 1) {
-    let pLen = db.modPathLens[i];
+    unsafe { let pLen = db.modPathLens[i];
     if (pLen < 0 || pLen > maxCap - pos - 24) return -1;
     writeLeU64(outPtr + (pos as usize), db.modSrcHashes[i]);
     pos += 8;
@@ -890,21 +890,21 @@ export function compilerDbSaveQdb2(db: CompilerDb, outPtr: usize, maxCap: i32): 
     if (pLen > 0) {
       copyBytes(outPtr + (pos as usize), db.modPathPtrs[i], pLen as usize);
       pos += pLen;
-    }
+    } }
   }
 
   // Function entries: { nameHash: u64, fileId: i32, reserved: i32, bodyHash: u64, sigHash: u64 }
   for (let i: i32 = 0; i < db.fnCount; i += 1) {
     if (32 > maxCap - pos - 4) return -1;
-    writeLeU64(outPtr + (pos as usize), db.fnNameHashes[i]);
+    unsafe { writeLeU64(outPtr + (pos as usize), db.fnNameHashes[i]); }
     pos += 8;
-    writeLeU32(outPtr + (pos as usize), db.fnFileIds[i] as u32);
+    unsafe { writeLeU32(outPtr + (pos as usize), db.fnFileIds[i] as u32); }
     pos += 4;
     writeLeU32(outPtr + (pos as usize), 0 as u32);
     pos += 4;
-    writeLeU64(outPtr + (pos as usize), db.fnBodyHashes[i]);
+    unsafe { writeLeU64(outPtr + (pos as usize), db.fnBodyHashes[i]); }
     pos += 8;
-    writeLeU64(outPtr + (pos as usize), db.fnSigHashes[i]);
+    unsafe { writeLeU64(outPtr + (pos as usize), db.fnSigHashes[i]); }
     pos += 8;
   }
 
@@ -971,7 +971,7 @@ export function compilerDbLoadQdb2(db: CompilerDb, inPtr: usize, inLen: i32): i3
     let sigHash = readLeU64(inPtr + ((pos + 8) as usize));
     let pLen = readLeU32(inPtr + ((pos + 16) as usize)) as i32;
     pos += 20;
-    let pCopy = alloc((pLen + 1) as usize) as u8*;
+    unsafe { let pCopy = alloc((pLen + 1) as usize) as u8*;
     if (pLen > 0) {
       copyBytes(pCopy as usize, inPtr + (pos as usize), pLen as usize);
       pos += pLen;
@@ -980,7 +980,7 @@ export function compilerDbLoadQdb2(db: CompilerDb, inPtr: usize, inLen: i32): i3
     db.modPathPtrs[i] = pCopy as usize;
     db.modPathLens[i] = pLen;
     db.modSrcHashes[i] = srcHash;
-    db.modSigHashes[i] = sigHash;
+    db.modSigHashes[i] = sigHash; }
   }
   db.modCount = modCount;
 
@@ -988,10 +988,10 @@ export function compilerDbLoadQdb2(db: CompilerDb, inPtr: usize, inLen: i32): i3
   db.fnCount = 0;
   if (fnCount > 0) ensureFnCap(db, fnCount);
   for (let i: i32 = 0; i < fnCount; i += 1) {
-    db.fnNameHashes[i] = readLeU64(inPtr + (pos as usize));
+    unsafe { db.fnNameHashes[i] = readLeU64(inPtr + (pos as usize));
     db.fnFileIds[i] = readLeU32(inPtr + ((pos + 8) as usize)) as i32;
     db.fnBodyHashes[i] = readLeU64(inPtr + ((pos + 16) as usize));
-    db.fnSigHashes[i] = readLeU64(inPtr + ((pos + 24) as usize));
+    db.fnSigHashes[i] = readLeU64(inPtr + ((pos + 24) as usize)); }
     pos += 32;
   }
   db.fnCount = fnCount;
@@ -1002,10 +1002,10 @@ export function compilerDbLoadQdb2(db: CompilerDb, inPtr: usize, inLen: i32): i3
 export function compilerDbLoadSnapshot(db: CompilerDb, cacheDir: String): bool {
   if ((db as usize) == 0 || !cacheDir.isValid() || cacheDir.len <= 0) return false;
   let snapPath = joinCachePath(cacheDir, "compiler.qdb2");
-  let lenBox = alloc(4) as i32*;
+  unsafe { let lenBox = alloc(4) as i32*;
   let ptr = readWholeFileBytes(snapPath, lenBox);
   if (ptr == 0 || lenBox[0] < QDB2_HEADER_BYTES + 4) return false;
-  return compilerDbLoadQdb2(db, ptr, lenBox[0]) == 0;
+  return compilerDbLoadQdb2(db, ptr, lenBox[0]) == 0; }
 }
 
 export function compilerDbSaveSnapshot(db: CompilerDb, cacheDir: String): bool {
@@ -1032,10 +1032,10 @@ export function tryLoadCachedMir(cacheDir: String, keyHex: String): MirModule? {
   nameBuf.writeView(keyHex);
   nameBuf.writeString(".mirb" as u8*);
   let mirPath = joinCachePath(mirDir, nameBuf.toView());
-  let lenBox = alloc(4) as i32*;
+  unsafe { let lenBox = alloc(4) as i32*;
   let ptr = readWholeFileBytes(mirPath, lenBox);
   if (ptr == 0 || lenBox[0] <= 0) return null;
-  return decodeMirModule(ptr, lenBox[0], null);
+  return decodeMirModule(ptr, lenBox[0], null); }
 }
 
 export function tryLoadCachedMirIndex(cacheDir: String, keyHex: String): MirModuleIndex? {
@@ -1045,10 +1045,10 @@ export function tryLoadCachedMirIndex(cacheDir: String, keyHex: String): MirModu
   nameBuf.writeView(keyHex);
   nameBuf.writeString(".mirb" as u8*);
   let mirPath = joinCachePath(mirDir, nameBuf.toView());
-  let lenBox = alloc(4) as i32*;
+  unsafe { let lenBox = alloc(4) as i32*;
   let ptr = readWholeFileBytes(mirPath, lenBox);
   if (ptr == 0 || lenBox[0] <= 0) return null;
-  return decodeMirModuleIndex(ptr, lenBox[0], null);
+  return decodeMirModuleIndex(ptr, lenBox[0], null); }
 }
 
 export function saveCachedMir(cacheDir: String, keyHex: String, mod: MirModule): bool {
@@ -1092,14 +1092,14 @@ export function readDepsManifestMirKey(cacheDir: String, entryKeyHex: String): S
   nameBuf.writeView(entryKeyHex);
   nameBuf.writeString(".deps" as u8*);
   let depsPath = joinCachePath(depsDir, nameBuf.toView());
-  let lenBox = alloc(4) as i32*;
+  unsafe { let lenBox = alloc(4) as i32*;
   let ptr = readWholeFileBytes(depsPath, lenBox);
   if (ptr == 0 || lenBox[0] < 17) return empty;
   let data = ptr as u8*;
   let pos: i32 = 0;
   while (pos < lenBox[0] && (data[pos] as i32) != 10) pos += 1;
   if (pos != 16) return empty;
-  return String.fromBytes(data, 16);
+  return String.fromBytes(data, 16); }
 }
 
 // Writes a dependency manifest for `entryKeyHex` so subsequent warm runs can
@@ -1123,10 +1123,10 @@ export function saveDepsManifest(
   out.writeView(sigHashHex);
   out.writeByte(10);
   for (let i: i32 = 0; i < modCount; i += 1) {
-    let hHex = formatHash64Hex(modHashes[i]);
-    out.writeView(hHex);
+    unsafe { let hHex = formatHash64Hex(modHashes[i]);
+    out.writeView(hHex); }
     out.writeByte(32);
-    out.writeBytes(modPathPtrs[i] as u8*, modPathLens[i] as isize);
+    unsafe { out.writeBytes(modPathPtrs[i] as u8*, modPathLens[i] as isize); }
     out.writeByte(10);
   }
   let nameBuf = new ByteBuffer(entryKeyHex.len + 8);
@@ -1147,7 +1147,7 @@ export function verifyDepsManifest(cacheDir: String, entryKeyHex: String): Strin
   nameBuf.writeView(entryKeyHex);
   nameBuf.writeString(".deps" as u8*);
   let depsPath = joinCachePath(depsDir, nameBuf.toView());
-  let lenBox = alloc(4) as i32*;
+  unsafe { let lenBox = alloc(4) as i32*;
   let ptr = readWholeFileBytes(depsPath, lenBox);
   if (ptr == 0 || lenBox[0] <= 0) return empty;
   let data = ptr as u8*;
@@ -1196,7 +1196,7 @@ export function verifyDepsManifest(cacheDir: String, entryKeyHex: String): Strin
     fileCount += 1;
   }
   if (fileCount <= 0) return empty;
-  return mirKeyHex;
+  return mirKeyHex; }
 }
 
 // Sanity helper exported for unit tests.
@@ -1244,7 +1244,7 @@ function astInternNode(
 ): i32 {
   if (node == null) return -1;
   let ptr = node as usize;
-  let cap = htCapBox[0];
+  unsafe { let cap = htCapBox[0];
   let mask = cap - 1;
   let keys = htKeysBox[0] as usize*;
   let vals = htValsBox[0] as i32*;
@@ -1321,20 +1321,20 @@ function astInternNode(
   let qp = (qPtr + (count as usize) * (sizeof(usize) as usize)) as usize*;
   qp[0] = ptr;
   countBox[0] = count + 1;
-  return count;
+  return count; }
 }
 
 function astLookupNodeId(ptr: usize, keys: usize*, vals: i32*, mask: i32): i32 {
   if (ptr == 0) return -1;
   let slot = astHashPtrSlot(ptr, mask);
   while (true) {
-    let kp = ((keys as usize) + (slot as usize) * (sizeof(usize) as usize)) as usize*;
+    unsafe { let kp = ((keys as usize) + (slot as usize) * (sizeof(usize) as usize)) as usize*;
     let kv = kp[0];
     if (kv == ptr) {
       let vp = ((vals as usize) + (slot as usize) * 4) as i32*;
       return vp[0];
     }
-    if (kv == 0) return -1;
+    if (kv == 0) return -1; }
     slot = (slot + 1) & mask;
   }
 }
@@ -1349,21 +1349,21 @@ function encodeAstStrSlice(
   outLen: i32*
 ): void {
   if (ptr == 0 || len <= 0) {
-    outOff[0] = 0;
-    outLen[0] = 0;
+    unsafe { outOff[0] = 0;
+    outLen[0] = 0; }
     return;
   }
   let sLen = srcLen as usize;
   let nLen = len as usize;
   if (ptr >= srcPtr && ptr - srcPtr <= sLen && nLen <= sLen - (ptr - srcPtr)) {
-    outOff[0] = (ptr - srcPtr) as i32;
-    outLen[0] = len;
+    unsafe { outOff[0] = (ptr - srcPtr) as i32;
+    outLen[0] = len; }
     return;
   }
   let extraOff = extraStrs.len as i32;
-  extraStrs.writeBytes(ptr as u8*, len as isize);
+  unsafe { extraStrs.writeBytes(ptr as u8*, len as isize);
   outOff[0] = -(extraOff + 1);
-  outLen[0] = len;
+  outLen[0] = len; }
 }
 
 function decodeAstStrSlice(
@@ -1378,21 +1378,21 @@ function decodeAstStrSlice(
 ): bool {
   if (len < 0) return false;
   if (len == 0) {
-    outPtr[0] = 0;
-    outLen[0] = 0;
+    unsafe { outPtr[0] = 0;
+    outLen[0] = 0; }
     return true;
   }
   if (off >= 0) {
     if (off > srcLen || len > srcLen - off) return false;
-    outPtr[0] = srcPtr + (off as usize);
-    outLen[0] = len;
+    unsafe { outPtr[0] = srcPtr + (off as usize);
+    outLen[0] = len; }
     return true;
   }
   if (off == -2147483648) return false;
   let extraOff = -(off + 1);
   if (extraOff < 0 || extraOff > strBytesLen || len > strBytesLen - extraOff) return false;
-  outPtr[0] = strBase + (extraOff as usize);
-  outLen[0] = len;
+  unsafe { outPtr[0] = strBase + (extraOff as usize);
+  outLen[0] = len; }
   return true;
 }
 
@@ -1405,12 +1405,12 @@ export function encodeAstModule(
   srcLen: i32,
   outLen: i32*
 ): usize {
-  outLen[0] = 0;
+  unsafe { outLen[0] = 0; }
   if ((prog as usize) == 0 || srcLen < 0) return 0;
 
   let savedSc = scratchMark();
   let initCap: i32 = 1024;
-  let htCapBox = alloc(4) as i32*;
+  unsafe { let htCapBox = alloc(4) as i32*;
   let qCapBox = alloc(4) as i32*;
   let countBox = alloc(4) as i32*;
   let htKeysBox = alloc(sizeof(usize) as usize) as usize*;
@@ -1522,7 +1522,7 @@ export function encodeAstModule(
   writeLeU32(out + (bodyLen as usize), sum);
   scratchReset(savedSc);
   outLen[0] = totalLen;
-  return out;
+  return out; }
 }
 
 @alloc(ManualScratch)
@@ -1564,36 +1564,40 @@ export function decodeAstModule(
 
   let savedSc = scratchMark();
   let ptrTable = scratchAlloc((nodeCount as usize) * (sizeof(usize) as usize));
-  let outPtrBox = scratchAlloc(sizeof(usize) as usize) as usize*;
+  unsafe { let outPtrBox = scratchAlloc(sizeof(usize) as usize) as usize*;
   let outLenBox = scratchAlloc(4) as i32*;
 
   // Pass 1: allocate all AstNode objects directly in the active AST pool.
   for (let i: i32 = 0; i < nodeCount; i += 1) {
     let rec = nodesBase + ((i * ASTC_NODE_BYTES) as usize);
-    let kind = readLeU32(rec + (8 as usize)) as i32;
-    let line = readLeU32(rec + (12 as usize)) as i32;
-    let col = readLeU32(rec + (16 as usize)) as i32;
+    let recU32 = rec as u32*;
+    let kind = recU32[2] as i32;
+    let line = recU32[3] as i32;
+    let col = recU32[4] as i32;
     let node = newNode(kind, line, col);
     let slot = (ptrTable + (i as usize) * (sizeof(usize) as usize)) as usize*;
     slot[0] = node as usize;
   }
 
   // Pass 2: populate all scalar fields, zero-copy string slices, and child links.
+  let ptrArr = ptrTable as usize*;
   for (let i: i32 = 0; i < nodeCount; i += 1) {
     let rec = nodesBase + ((i * ASTC_NODE_BYTES) as usize);
-    let slot = (ptrTable + (i as usize) * (sizeof(usize) as usize)) as usize*;
-    let n = slot[0] as AstNode;
+    let recU32 = rec as u32*;
+    let n = ptrArr[i] as AstNode;
 
-    n.intVal64 = readLeU64(rec) as i64;
-    n.op = readLeU32(rec + (20 as usize)) as i32;
-    n.intVal = readLeU32(rec + (24 as usize)) as i32;
-    n.resolvedType = readLeU32(rec + (28 as usize)) as i32;
-    n.resolvedIdx = readLeU32(rec + (32 as usize)) as i32;
-    n.endSpan = readLeU32(rec + (36 as usize)) as i32;
+    let ivLo = recU32[0] as u64;
+    let ivHi = recU32[1] as u64;
+    n.intVal64 = (ivLo | (ivHi << (32 as u64))) as i64;
+    n.op = recU32[5] as i32;
+    n.intVal = recU32[6] as i32;
+    n.resolvedType = recU32[7] as i32;
+    n.resolvedIdx = recU32[8] as i32;
+    n.endSpan = recU32[9] as i32;
     n.fileId = fid;
 
-    let nameOff = readLeU32(rec + (40 as usize)) as i32;
-    let nameLen = readLeU32(rec + (44 as usize)) as i32;
+    let nameOff = recU32[10] as i32;
+    let nameLen = recU32[11] as i32;
     if (!decodeAstStrSlice(nameOff, nameLen, srcPtr, srcLen, strBase, strBytesLen, outPtrBox, outLenBox)) {
       scratchReset(savedSc);
       return null;
@@ -1601,8 +1605,8 @@ export function decodeAstModule(
     n.namePtr = outPtrBox[0];
     n.nameLen = outLenBox[0];
 
-    let extOff = readLeU32(rec + (48 as usize)) as i32;
-    let extLen = readLeU32(rec + (52 as usize)) as i32;
+    let extOff = recU32[12] as i32;
+    let extLen = recU32[13] as i32;
     if (!decodeAstStrSlice(extOff, extLen, srcPtr, srcLen, strBase, strBytesLen, outPtrBox, outLenBox)) {
       scratchReset(savedSc);
       return null;
@@ -1610,13 +1614,13 @@ export function decodeAstModule(
     n.extPtr = outPtrBox[0];
     n.extLen = outLenBox[0];
 
-    let tyIdx = readLeU32(rec + (56 as usize)) as i32;
-    let lIdx = readLeU32(rec + (60 as usize)) as i32;
-    let rIdx = readLeU32(rec + (64 as usize)) as i32;
-    let exIdx = readLeU32(rec + (68 as usize)) as i32;
-    let fcIdx = readLeU32(rec + (72 as usize)) as i32;
-    let nxIdx = readLeU32(rec + (76 as usize)) as i32;
-    let thIdx = readLeU32(rec + (80 as usize)) as i32;
+    let tyIdx = recU32[14] as i32;
+    let lIdx = recU32[15] as i32;
+    let rIdx = recU32[16] as i32;
+    let exIdx = recU32[17] as i32;
+    let fcIdx = recU32[18] as i32;
+    let nxIdx = recU32[19] as i32;
+    let thIdx = recU32[20] as i32;
 
     if (tyIdx < -1 || tyIdx >= nodeCount ||
         lIdx < -1 || lIdx >= nodeCount ||
@@ -1629,41 +1633,20 @@ export function decodeAstModule(
       return null;
     }
 
-    if (tyIdx >= 0) {
-      let sp = (ptrTable + (tyIdx as usize) * (sizeof(usize) as usize)) as usize*;
-      n.typeNode = sp[0] as AstNode;
-    }
-    if (lIdx >= 0) {
-      let sp = (ptrTable + (lIdx as usize) * (sizeof(usize) as usize)) as usize*;
-      n.left = sp[0] as AstNode;
-    }
-    if (rIdx >= 0) {
-      let sp = (ptrTable + (rIdx as usize) * (sizeof(usize) as usize)) as usize*;
-      n.right = sp[0] as AstNode;
-    }
-    if (exIdx >= 0) {
-      let sp = (ptrTable + (exIdx as usize) * (sizeof(usize) as usize)) as usize*;
-      n.extra = sp[0] as AstNode;
-    }
-    if (fcIdx >= 0) {
-      let sp = (ptrTable + (fcIdx as usize) * (sizeof(usize) as usize)) as usize*;
-      n.firstChild = sp[0] as AstNode;
-    }
-    if (nxIdx >= 0) {
-      let sp = (ptrTable + (nxIdx as usize) * (sizeof(usize) as usize)) as usize*;
-      n.next = sp[0] as AstNode;
-    }
-    if (thIdx >= 0) {
-      let sp = (ptrTable + (thIdx as usize) * (sizeof(usize) as usize)) as usize*;
-      n.throwsType = sp[0] as AstNode;
-    }
+    if (tyIdx >= 0) n.typeNode = ptrArr[tyIdx] as AstNode;
+    if (lIdx >= 0) n.left = ptrArr[lIdx] as AstNode;
+    if (rIdx >= 0) n.right = ptrArr[rIdx] as AstNode;
+    if (exIdx >= 0) n.extra = ptrArr[exIdx] as AstNode;
+    if (fcIdx >= 0) n.firstChild = ptrArr[fcIdx] as AstNode;
+    if (nxIdx >= 0) n.next = ptrArr[nxIdx] as AstNode;
+    if (thIdx >= 0) n.throwsType = ptrArr[thIdx] as AstNode;
   }
 
   let rootSlot = ptrTable as usize*;
   let rootNode = rootSlot[0] as AstNode;
   scratchReset(savedSc);
   if ((outSigHash as usize) != 0) outSigHash[0] = hdrSigHash;
-  return rootNode;
+  return rootNode; }
 }
 
 export function tryLoadCachedAst(
@@ -1681,10 +1664,10 @@ export function tryLoadCachedAst(
   nameBuf.writeView(srcHashHex);
   nameBuf.writeString(".astc" as u8*);
   let astPath = joinCachePath(astDir, nameBuf.toView());
-  let lenBox = alloc(4) as i32*;
+  unsafe { let lenBox = alloc(4) as i32*;
   let ptr = readWholeFileBytes(astPath, lenBox);
   if (ptr == 0 || lenBox[0] < ASTC_HEADER_BYTES + 4) return null;
-  return decodeAstModule(ptr, lenBox[0], srcHash, srcPtr, srcLen, fid, outSigHash);
+  return decodeAstModule(ptr, lenBox[0], srcHash, srcPtr, srcLen, fid, outSigHash); }
 }
 
 export function saveCachedAst(
@@ -1699,12 +1682,12 @@ export function saveCachedAst(
   if (!cacheDir.isValid() || cacheDir.len <= 0 || srcHashHex.len <= 0) return false;
   let astDir = joinCachePath(cacheDir, "ast");
   if (!ensureDirRecursive(astDir)) return false;
-  let lenBox = alloc(4) as i32*;
+  unsafe { let lenBox = alloc(4) as i32*;
   let encoded = encodeAstModule(prog, srcHash, sigHash, srcPtr, srcLen, lenBox);
   if (encoded == 0 || lenBox[0] <= 0) return false;
   let nameBuf = new ByteBuffer(srcHashHex.len + 8);
   nameBuf.writeView(srcHashHex);
   nameBuf.writeString(".astc" as u8*);
   let astPath = joinCachePath(astDir, nameBuf.toView());
-  return writeFile(astPath.data as usize, astPath.len as usize, encoded, lenBox[0] as usize) == 0;
+  return writeFile(astPath.data as usize, astPath.len as usize, encoded, lenBox[0] as usize) == 0; }
 }

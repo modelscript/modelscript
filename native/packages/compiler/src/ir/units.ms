@@ -103,12 +103,12 @@ export function dimPow(a: i32, exp: i32): i32 {
 }
 
 function isGramUnit(ptr: usize, len: i32): bool {
-  return len == 1 && ((ptr as u8*)[0] as i32) == 'g';
+  unsafe { return len == 1 && ((ptr as u8*)[0] as i32) == 'g'; }
 }
 
 function parseSiUnitDim(ptr: usize, len: i32): i32 {
   if (len == 1) {
-    let c = (ptr as u8*)[0] as i32;
+    unsafe { let c = (ptr as u8*)[0] as i32;
     switch (c) {
       // Base SI units (mass base is kg; g is scaled by 1e-3)
       case 'm': return packDim7(1, 0, 0, 0, 0, 0, 0);
@@ -127,7 +127,7 @@ function parseSiUnitDim(ptr: usize, len: i32): i32 {
       case 'S': return packDim7(-2, -1, 3, 2, 0, 0, 0);
       case 'T': return packDim7(0, 1, -2, -1, 0, 0, 0);
       default: return -1;
-    }
+    } }
   }
   if (len == 2) {
     if (bytesSliceEqual(ptr, 2, "cd" as usize, 2)) return packDim7(0, 0, 0, 0, 0, 0, 1);
@@ -244,7 +244,7 @@ export function parseUnitDim(ptr: usize, len: i32): i32 {
   let eng = parseEngUnitDim(ptr, len);
   if (eng >= 0) return eng;
 
-  let bytes = ptr as u8*;
+  unsafe { let bytes = ptr as u8*;
   // Two-character SI prefix: "da" (deca = 10)
   if (len >= 3 && (bytes[0] as i32) == 'd' && (bytes[1] as i32) == 'a') {
     let restDim = parseSiUnitDim(ptr + (2 as usize), len - 2);
@@ -254,7 +254,7 @@ export function parseUnitDim(ptr: usize, len: i32): i32 {
   if (len >= 2 && siPrefixScale(bytes[0] as i32) != 0.0) {
     let restDim = parseSiUnitDim(ptr + (1 as usize), len - 1);
     if (restDim >= 0) return restDim;
-  }
+  } }
   return -1;
 }
 
@@ -267,7 +267,7 @@ export function parseUnitScale(ptr: usize, len: i32): f64 {
     return parseEngUnitScale(ptr, len);
   }
 
-  let bytes = ptr as u8*;
+  unsafe { let bytes = ptr as u8*;
   // Two-character SI prefix: "da" (deca = 10)
   if (len >= 3 && (bytes[0] as i32) == 'd' && (bytes[1] as i32) == 'a') {
     let restPtr = ptr + (2 as usize);
@@ -288,7 +288,7 @@ export function parseUnitScale(ptr: usize, len: i32): f64 {
         return pScale;
       }
     }
-  }
+  } }
   return 1.0;
 }
 
@@ -306,7 +306,7 @@ function isUnitDigit(c: i32): bool {
 
 function parseUnitGroup(ptr: usize, bytes: u8*, len: i32, posOut: i32*, stopOnRparen: bool, depth: i32): i32 {
   if (depth > 16) return -1;
-  let pos = posOut[0];
+  unsafe { let pos = posOut[0];
   let curDim = DIM_ZERO;
   let isDiv = false;
   let sawAny = false;
@@ -410,12 +410,12 @@ function parseUnitGroup(ptr: usize, bytes: u8*, len: i32, posOut: i32*, stopOnRp
 
   if (stopOnRparen || !sawAny) return -1;
   posOut[0] = pos;
-  return curDim;
+  return curDim; }
 }
 
 export function parseUnitExpr(ptr: usize, len: i32): i32 {
   if (ptr == 0 || len <= 0) return -1;
-  let posBuf = alloc(4) as i32*;
+  unsafe { let posBuf = alloc(4) as i32*;
   posBuf[0] = 0;
-  return parseUnitGroup(ptr, ptr as u8*, len, posBuf, false, 0);
+  return parseUnitGroup(ptr, ptr as u8*, len, posBuf, false, 0); }
 }

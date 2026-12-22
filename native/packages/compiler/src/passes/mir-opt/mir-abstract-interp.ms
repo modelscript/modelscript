@@ -97,53 +97,57 @@ import {
   rpNot,
   rpOr,
   rpRange,
+  rpReduce,
   rpRefineCmp,
   rpRem,
+  rpSext,
   rpShl,
   rpSub,
   rpTop,
+  rpTrunc,
   rpWiden,
   rpXor,
+  rpZext,
 } from "../../verify/ai-domains";
 
 function bitsToF64(bits: i64): f64 {
-  let buf = alloc(8 as usize) as i64*;
+  unsafe { let buf = alloc(8 as usize) as i64*;
   buf[0] = bits;
   let fp = buf as f64*;
-  return fp[0];
+  return fp[0]; }
 }
 
 function intTypeWidth(mod: MirModule, ty: i32): i32 {
   if (ty < 0 || ty >= mod.tyCount) return 32;
-  let k = mod.tyKind[ty];
+  unsafe { let k = mod.tyKind[ty];
   if (k == MIR_TY_BOOL) return 1;
-  if (k == MIR_TY_INT) return mod.tyBits[ty] if mod.tyBits[ty] > 0 else 32;
+  if (k == MIR_TY_INT) return mod.tyBits[ty] if mod.tyBits[ty] > 0 else 32; }
   return 32;
 }
 
 function intTypeSigned(mod: MirModule, ty: i32): bool {
   if (ty < 0 || ty >= mod.tyCount) return true;
-  let k = mod.tyKind[ty];
+  unsafe { let k = mod.tyKind[ty];
   if (k == MIR_TY_BOOL) return false;
-  if (k == MIR_TY_INT) return mod.tyLenOrRank[ty] != 0;
+  if (k == MIR_TY_INT) return mod.tyLenOrRank[ty] != 0; }
   return true;
 }
 
 function isIntOrBoolTy(mod: MirModule, ty: i32): bool {
   if (ty < 0 || ty >= mod.tyCount) return false;
-  let k = mod.tyKind[ty];
-  return k == MIR_TY_INT || k == MIR_TY_BOOL;
+  unsafe { let k = mod.tyKind[ty];
+  return k == MIR_TY_INT || k == MIR_TY_BOOL; }
 }
 
 function isFloatTy(mod: MirModule, ty: i32): bool {
   if (ty < 0 || ty >= mod.tyCount) return false;
-  let k = mod.tyKind[ty];
-  return k == MIR_TY_F32 || k == MIR_TY_F64;
+  unsafe { let k = mod.tyKind[ty];
+  return k == MIR_TY_F32 || k == MIR_TY_F64; }
 }
 
 function isStackSlotVal(fn: MirFunc, v: i32): bool {
-  let di = fn.valDefInst[v];
-  return di >= 0 && (fn.instOp[di] as i32) == MIR_OP_STACK_SLOT;
+  unsafe { let di = fn.valDefInst[v];
+  return di >= 0 && (fn.instOp[di] as i32) == MIR_OP_STACK_SLOT; }
 }
 
 export class MirAiResult {
@@ -152,6 +156,7 @@ export class MirAiResult {
   provedNoOverflowOps: i32;
   provedFiniteFloats: i32;
   provedGuards: i32;
+  reducedTightenings: i32;
   rpLo: i64*;
   rpHi: i64*;
   rpValid: u8*;
@@ -174,51 +179,52 @@ export class MirAiResult {
     this.provedNoOverflowOps = 0;
     this.provedFiniteFloats = 0;
     this.provedGuards = 0;
-    this.rpLo = alloc(u * 8) as i64*;
-    this.rpHi = alloc(u * 8) as i64*;
-    this.rpValid = alloc(u) as u8*;
-    this.rpKbZeros = alloc(u * 8) as u64*;
-    this.rpKbOnes = alloc(u * 8) as u64*;
-    this.rpCongStride = alloc(u * 8) as i64*;
-    this.rpCongOff = alloc(u * 8) as i64*;
-    this.feRealLo = alloc(u * 8) as f64*;
-    this.feRealHi = alloc(u * 8) as f64*;
-    this.feErrHi = alloc(u * 8) as f64*;
-    this.feMayBeNaN = alloc(u) as u8*;
-    this.feMayBeInf = alloc(u) as u8*;
-    this.feValid = alloc(u) as u8*;
+    this.reducedTightenings = 0;
+    unsafe { this.rpLo = alloc(u * 8) as i64*; }
+    unsafe { this.rpHi = alloc(u * 8) as i64*; }
+    unsafe { this.rpValid = alloc(u) as u8*; }
+    unsafe { this.rpKbZeros = alloc(u * 8) as u64*; }
+    unsafe { this.rpKbOnes = alloc(u * 8) as u64*; }
+    unsafe { this.rpCongStride = alloc(u * 8) as i64*; }
+    unsafe { this.rpCongOff = alloc(u * 8) as i64*; }
+    unsafe { this.feRealLo = alloc(u * 8) as f64*; }
+    unsafe { this.feRealHi = alloc(u * 8) as f64*; }
+    unsafe { this.feErrHi = alloc(u * 8) as f64*; }
+    unsafe { this.feMayBeNaN = alloc(u) as u8*; }
+    unsafe { this.feMayBeInf = alloc(u) as u8*; }
+    unsafe { this.feValid = alloc(u) as u8*; }
     for (let i = 0; i < sz; i += 1) {
-      this.rpLo[i] = 0 as i64;
-      this.rpHi[i] = 0 as i64;
-      this.rpValid[i] = 0 as u8;
-      this.rpKbZeros[i] = 0 as u64;
-      this.rpKbOnes[i] = 0 as u64;
-      this.rpCongStride[i] = 1 as i64;
-      this.rpCongOff[i] = 0 as i64;
-      this.feRealLo[i] = 0.0;
-      this.feRealHi[i] = 0.0;
-      this.feErrHi[i] = 0.0;
-      this.feMayBeNaN[i] = 1 as u8;
-      this.feMayBeInf[i] = 1 as u8;
-      this.feValid[i] = 0 as u8;
+      unsafe { this.rpLo[i] = 0 as i64; }
+      unsafe { this.rpHi[i] = 0 as i64; }
+      unsafe { this.rpValid[i] = 0 as u8; }
+      unsafe { this.rpKbZeros[i] = 0 as u64; }
+      unsafe { this.rpKbOnes[i] = 0 as u64; }
+      unsafe { this.rpCongStride[i] = 1 as i64; }
+      unsafe { this.rpCongOff[i] = 0 as i64; }
+      unsafe { this.feRealLo[i] = 0.0; }
+      unsafe { this.feRealHi[i] = 0.0; }
+      unsafe { this.feErrHi[i] = 0.0; }
+      unsafe { this.feMayBeNaN[i] = 1 as u8; }
+      unsafe { this.feMayBeInf[i] = 1 as u8; }
+      unsafe { this.feValid[i] = 0 as u8; }
     }
   }
 }
 
 function rpLoad(arr: usize*, idx: i32): ReducedProduct {
-  return arr[idx] as ReducedProduct;
+  unsafe { return arr[idx] as ReducedProduct; }
 }
 
 function rpStore(arr: usize*, idx: i32, v: ReducedProduct): void {
-  arr[idx] = v as usize;
+  unsafe { arr[idx] = v as usize; }
 }
 
 function feLoad(arr: usize*, idx: i32): FloatError {
-  return arr[idx] as FloatError;
+  unsafe { return arr[idx] as FloatError; }
 }
 
 function feStore(arr: usize*, idx: i32, v: FloatError): void {
-  arr[idx] = v as usize;
+  unsafe { arr[idx] = v as usize; }
 }
 
 export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags: bool): MirAiResult {
@@ -228,7 +234,7 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
   if (vc <= 0 || nb <= 0) return res;
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
 
-  let rpoPos = alloc(((nb + 1) as usize) * 4) as i32*;
+  unsafe { let rpoPos = alloc(((nb + 1) as usize) * 4) as i32*;
   for (let i = 0; i <= nb; i += 1) rpoPos[i] = -1;
   for (let ri = 0; ri < fn.rpoCount; ri += 1) rpoPos[fn.rpo[ri]] = ri;
 
@@ -288,6 +294,7 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
         res.provedNoOverflowOps = 0;
         res.provedFiniteFloats = 0;
         res.provedGuards = 0;
+        res.reducedTightenings = 0;
       }
 
       for (let ri = 0; ri < fn.rpoCount; ri += 1) {
@@ -366,7 +373,9 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
                 let dw = intTypeWidth(mod, ty);
                 let ds = intTypeSigned(mod, ty);
                 if (sr.isBot) rpStore(curRp, dst, rpBot(dw, ds));
-                else rpStore(curRp, dst, rpRange(sr.lo, sr.hi, dw, ds));
+                else if (ck == CAST_ZEXT) rpStore(curRp, dst, rpZext(sr, dw, ds));
+                else if (ck == CAST_SEXT) rpStore(curRp, dst, rpSext(sr, dw, ds));
+                else rpStore(curRp, dst, rpTrunc(sr, dw, ds));
               } else if (ck == CAST_SITOFP || ck == CAST_UITOFP) {
                 let sr = rpLoad(curRp, src);
                 let isF32 = mod.tyKind[ty] == MIR_TY_F32;
@@ -431,17 +440,29 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
               }
             }
           } else if (op == MIR_OP_AND && ac >= 2 && dst >= 0 && dst < vc) {
-            rpStore(curRp, dst, rpAnd(rpLoad(curRp, fn.argPool[as0]), rpLoad(curRp, fn.argPool[as0 + 1])));
+            let rr = rpReduce(rpAnd(rpLoad(curRp, fn.argPool[as0]), rpLoad(curRp, fn.argPool[as0 + 1])));
+            rpStore(curRp, dst, rr);
+            if (phase == 1 && !rr.isBot && (rr.kb.zeros != (0 as u64) || rr.kb.ones != (0 as u64))) res.reducedTightenings += 1;
           } else if (op == MIR_OP_OR && ac >= 2 && dst >= 0 && dst < vc) {
-            rpStore(curRp, dst, rpOr(rpLoad(curRp, fn.argPool[as0]), rpLoad(curRp, fn.argPool[as0 + 1])));
+            let rr = rpReduce(rpOr(rpLoad(curRp, fn.argPool[as0]), rpLoad(curRp, fn.argPool[as0 + 1])));
+            rpStore(curRp, dst, rr);
+            if (phase == 1 && !rr.isBot && (rr.kb.zeros != (0 as u64) || rr.kb.ones != (0 as u64))) res.reducedTightenings += 1;
           } else if (op == MIR_OP_XOR && ac >= 2 && dst >= 0 && dst < vc) {
-            rpStore(curRp, dst, rpXor(rpLoad(curRp, fn.argPool[as0]), rpLoad(curRp, fn.argPool[as0 + 1])));
+            let rr = rpReduce(rpXor(rpLoad(curRp, fn.argPool[as0]), rpLoad(curRp, fn.argPool[as0 + 1])));
+            rpStore(curRp, dst, rr);
+            if (phase == 1 && !rr.isBot && (rr.kb.zeros != (0 as u64) || rr.kb.ones != (0 as u64))) res.reducedTightenings += 1;
           } else if (op == MIR_OP_SHL && ac >= 2 && dst >= 0 && dst < vc) {
-            rpStore(curRp, dst, rpShl(rpLoad(curRp, fn.argPool[as0]), rpLoad(curRp, fn.argPool[as0 + 1])));
+            let rr = rpReduce(rpShl(rpLoad(curRp, fn.argPool[as0]), rpLoad(curRp, fn.argPool[as0 + 1])));
+            rpStore(curRp, dst, rr);
+            if (phase == 1 && !rr.isBot && rr.cong.stride > (1 as i64)) res.reducedTightenings += 1;
           } else if (op == MIR_OP_LSHR && ac >= 2 && dst >= 0 && dst < vc) {
-            rpStore(curRp, dst, rpLshr(rpLoad(curRp, fn.argPool[as0]), rpLoad(curRp, fn.argPool[as0 + 1])));
+            let rr = rpReduce(rpLshr(rpLoad(curRp, fn.argPool[as0]), rpLoad(curRp, fn.argPool[as0 + 1])));
+            rpStore(curRp, dst, rr);
+            if (phase == 1 && !rr.isBot && (rr.kb.zeros != (0 as u64) || rr.kb.ones != (0 as u64))) res.reducedTightenings += 1;
           } else if (op == MIR_OP_ASHR && ac >= 2 && dst >= 0 && dst < vc) {
-            rpStore(curRp, dst, rpAshr(rpLoad(curRp, fn.argPool[as0]), rpLoad(curRp, fn.argPool[as0 + 1])));
+            let rr = rpReduce(rpAshr(rpLoad(curRp, fn.argPool[as0]), rpLoad(curRp, fn.argPool[as0 + 1])));
+            rpStore(curRp, dst, rr);
+            if (phase == 1 && !rr.isBot && (rr.kb.zeros != (0 as u64) || rr.kb.ones != (0 as u64))) res.reducedTightenings += 1;
           } else if (op == MIR_OP_ICMP && ac >= 2 && dst >= 0 && dst < vc) {
             let r = rpEvalCmp(fn.instExtra[ii], rpLoad(curRp, fn.argPool[as0]), rpLoad(curRp, fn.argPool[as0 + 1]));
             rpStore(curRp, dst, r);
@@ -635,7 +656,11 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
       }
     }
     phase += 1;
-  }
+  } }
 
   return res;
+}
+
+export function mirApplyReducedProductTightening(r: ReducedProduct): ReducedProduct {
+  return rpReduce(r);
 }

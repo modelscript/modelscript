@@ -60,7 +60,7 @@ function resetLoadedModules(): void {
 function recordLoadedModule(modId: i32, path: String, srcHash: u64, sigHash: u64): void {
   if (gModCount >= gModCap) {
     let newCap = (gModCap * 2) if gModCap > 0 else 64;
-    let newPtrs = alloc((newCap as usize) * sizeof(usize)) as usize*;
+    unsafe { let newPtrs = alloc((newCap as usize) * sizeof(usize)) as usize*;
     let newLens = alloc((newCap as usize) * 4) as i32*;
     let newHashes = alloc((newCap as usize) * 8) as u64*;
     let newSigHashes = alloc((newCap as usize) * 8) as u64*;
@@ -73,22 +73,22 @@ function recordLoadedModule(modId: i32, path: String, srcHash: u64, sigHash: u64
     gModPathPtrs = newPtrs;
     gModPathLens = newLens;
     gModHashes = newHashes;
-    gModSigHashes = newSigHashes;
+    gModSigHashes = newSigHashes; }
     gModCap = newCap;
   }
   let idx = gModCount;
-  gModPathPtrs[idx] = path.data as usize;
+  unsafe { gModPathPtrs[idx] = path.data as usize;
   gModPathLens[idx] = path.len as i32;
   gModHashes[idx] = srcHash;
-  gModSigHashes[idx] = sigHash;
+  gModSigHashes[idx] = sigHash; }
   gModCount = idx + 1;
   if (gLoaderQueryDb != 0) {
-    let db = gLoaderQueryDb as CompilerDb;
+    unsafe { let db = gLoaderQueryDb as CompilerDb;
     // Record the 8-byte content digest instead of duplicating full source text in compiler.qdb2.
     let hashBox = alloc(8) as u64*;
     hashBox[0] = srcHash;
     compilerDbRecordInput(db, modId, path, hashBox as usize, 8);
-    compilerDbRecordModule(db, path, srcHash, sigHash);
+    compilerDbRecordModule(db, path, srcHash, sigHash); }
   }
 }
 
@@ -102,7 +102,7 @@ export function getLoadedModuleCount(): i32 {
 
 export function getLoadedModulePath(idx: i32): String {
   if (idx < 0 || idx >= gModCount) return String.new(0, 0);
-  return String.new(gModPathPtrs[idx], gModPathLens[idx] as isize);
+  unsafe { return String.new(gModPathPtrs[idx], gModPathLens[idx] as isize); }
 }
 
 export function getLoadedModulePathPtrs(): usize* {
@@ -125,8 +125,8 @@ export function getLoadedModulePaths(outPtrs: usize*, outLens: i32*, maxCount: i
   let n = gModCount if gModCount < maxCount else maxCount;
   if (n < 0) return 0;
   for (let i: i32 = 0; i < n; i += 1) {
-    outPtrs[i] = gModPathPtrs[i];
-    outLens[i] = gModPathLens[i];
+    unsafe { outPtrs[i] = gModPathPtrs[i];
+    outLens[i] = gModPathLens[i]; }
   }
   return n;
 }
@@ -134,8 +134,8 @@ export function getLoadedModulePaths(outPtrs: usize*, outLens: i32*, maxCount: i
 export function computeModuleGraphHash(seed: u64): u64 {
   let h = seed;
   for (let i: i32 = 0; i < gModCount; i += 1) {
-    h = hashMixBytes(h, gModPathPtrs[i], gModPathLens[i]);
-    h = hashMixU64(h, gModHashes[i]);
+    unsafe { h = hashMixBytes(h, gModPathPtrs[i], gModPathLens[i]);
+    h = hashMixU64(h, gModHashes[i]); }
   }
   return h;
 }
@@ -159,15 +159,15 @@ class LoadedPath {
 function dirnameLen(path: String): isize {
   let i = path.len - 1;
   while (i >= 0) {
-    let ch = path.data[i] as i32;
-    if (ch == '/' || ch == '\\') return i + 1;
+    unsafe { let ch = path.data[i] as i32;
+    if (ch == '/' || ch == '\\') return i + 1; }
     i -= 1;
   }
   return 0;
 }
 
 function isDotDot(data: u8*, start: isize, len: isize): bool {
-  return len == 2 && (data[start] as i32) == '.' && (data[start + 1] as i32) == '.';
+  unsafe { return len == 2 && (data[start] as i32) == '.' && (data[start + 1] as i32) == '.'; }
 }
 
 @alloc(ManualScratch)
@@ -176,7 +176,7 @@ function canonicalizePath(raw: String): String {
     return String.new(alloc(1), 0);
   }
   let scMark = scratchMark();
-  let firstCh = raw.data[0] as i32;
+  unsafe { let firstCh = raw.data[0] as i32;
   let isAbs = firstCh == '/' || firstCh == '\\';
   let maxSegs = raw.len + 1;
   let segStarts = scratchAlloc((maxSegs as usize) * 4) as i32*;
@@ -248,7 +248,7 @@ function canonicalizePath(raw: String): String {
     pos += sl;
   }
   scratchReset(scMark);
-  return String.fromBytes(outBuf, totalLen);
+  return String.fromBytes(outBuf, totalLen); }
 }
 
 @alloc(ManualScratch)
@@ -262,7 +262,7 @@ function buildImportPath(
   let scMark = scratchMark();
   let dirLen = dirnameLen(base);
   let rawLen = dirLen + rel.len + 3;
-  let rawBuf = scratchAlloc((rawLen + 1) as usize) as u8*;
+  unsafe { let rawBuf = scratchAlloc((rawLen + 1) as usize) as u8*;
   for (i in 0..dirLen) {
     rawBuf[i] = base.data[i];
   }
@@ -274,18 +274,18 @@ function buildImportPath(
   rawBuf[dirLen + rel.len + 2] = ext2 as u8;
   let res = canonicalizePath(String.fromBytes(rawBuf, rawLen));
   scratchReset(scMark);
-  return res;
+  return res; }
 }
 
 function hasCstErrorNode(arena: CstArena, nodeId: i32, depth: i32): bool {
   if ((arena as usize) == 0 || depth > 1024 || nodeId < 0) return false;
-  let n = arena.nodePtr(nodeId) as CstNode;
+  unsafe { let n = arena.nodePtr(nodeId) as CstNode;
   if (n.kind == CST_ERROR) return true;
   let ch = n.firstChild;
   while (ch >= 0) {
     if (hasCstErrorNode(arena, ch, depth + 1)) return true;
     ch = (arena.nodePtr(ch) as CstNode).nextSibling;
-  }
+  } }
   return false;
 }
 
@@ -299,21 +299,22 @@ function offsetToLineCol(src: String, offset: isize, outLine: i32*, outCol: i32*
   let line = 1;
   let col = 1;
   for (i in 0..offset) {
-    if ((src.data[i] as i32) == '\n') {
+    unsafe { if ((src.data[i] as i32) == '\n') {
       line += 1;
       col = 1;
     } else {
       col += 1;
-    }
+    } }
   }
-  outLine[0] = line;
-  outCol[0] = col;
+  unsafe { outLine[0] = line;
+  outCol[0] = col; }
 }
 
 function reportCstErrors(
   fid: i32,
   arena: CstArena,
   nodeId: i32,
+  prevEnd: i32,
   src: String,
   depth: i32,
   seenStarts: i32*,
@@ -321,13 +322,15 @@ function reportCstErrors(
   countOut: i32*,
   maxErrors: i32
 ): void {
-  if ((arena as usize) == 0 || depth > 1024 || nodeId < 0 || countOut[0] >= maxErrors) return;
+  unsafe { if ((arena as usize) == 0 || depth > 1024 || nodeId < 0 || countOut[0] >= maxErrors) return;
   let n = arena.nodePtr(nodeId) as CstNode;
+  let ns = (prevEnd + n.padLen) if n.byteLen >= 0 else -1;
+  let ne = (ns + n.byteLen) if n.byteLen >= 0 else -1;
   if (n.kind == CST_ERROR) {
-    let start: isize = n.start as isize;
+    let start: isize = ns as isize;
     if (start < 0) start = 0;
     if (start > src.len) start = src.len;
-    let end: isize = n.end as isize;
+    let end: isize = ne as isize;
     if (end < start) end = start;
     if (end > src.len) end = src.len;
     // Deduplicate identical (start, end) spans produced by recovery unwinding.
@@ -352,10 +355,13 @@ function reportCstErrors(
     return;
   }
   let ch = n.firstChild;
+  let cur = ns if ns >= 0 else 0;
   while (ch >= 0 && countOut[0] < maxErrors) {
-    reportCstErrors(fid, arena, ch, src, depth + 1, seenStarts, seenEnds, countOut, maxErrors);
-    ch = (arena.nodePtr(ch) as CstNode).nextSibling;
-  }
+    let cn = arena.nodePtr(ch) as CstNode;
+    reportCstErrors(fid, arena, ch, cur, src, depth + 1, seenStarts, seenEnds, countOut, maxErrors);
+    if (cn.byteLen >= 0) cur = cur + cn.padLen + cn.byteLen;
+    ch = cn.nextSibling;
+  } }
 }
 
 class ModuleLoader {
@@ -430,8 +436,8 @@ class ModuleLoader {
       if (expHead != 0) {
         let psPtr = findPrivateSymbol(expHead, mapped);
         if (psPtr != 0) {
-          let ps = psPtr as PrivateSymbol;
-          mapped = String.new(ps.newPtr, ps.newLen);
+          unsafe { let ps = psPtr as PrivateSymbol;
+          mapped = String.new(ps.newPtr, ps.newLen); }
         }
       }
       node.extPtr = 0;
@@ -450,8 +456,8 @@ class ModuleLoader {
           if (expHead != 0) {
             let psPtr = findPrivateSymbol(expHead, mapped);
             if (psPtr != 0) {
-              let ps = psPtr as PrivateSymbol;
-              mapped = String.new(ps.newPtr, ps.newLen);
+              unsafe { let ps = psPtr as PrivateSymbol;
+              mapped = String.new(ps.newPtr, ps.newLen); }
             }
           }
           node.kind = NodeKind.Ident;
@@ -543,8 +549,8 @@ class ModuleLoader {
         if (targetExpHead != 0) {
           let expPsPtr = findPrivateSymbol(targetExpHead, extName);
           if (expPsPtr != 0) {
-            let expPs = expPsPtr as PrivateSymbol;
-            mappedName = String.new(expPs.newPtr, expPs.newLen);
+            unsafe { let expPs = expPsPtr as PrivateSymbol;
+            mappedName = String.new(expPs.newPtr, expPs.newLen); }
           }
         }
         if (!localName.equals(mappedName)) {
@@ -578,7 +584,7 @@ class ModuleLoader {
     let srcHashHex = String.new(0, 0);
     let astCacheHit = false;
     if (gLoaderQueryDb != 0) {
-      let db = gLoaderQueryDb as CompilerDb;
+      unsafe { let db = gLoaderQueryDb as CompilerDb;
       srcHashHex = formatHash64Hex(srcHash);
       let sigBox = alloc(8) as u64*;
       let cachedProg = tryLoadCachedAst(
@@ -594,7 +600,7 @@ class ModuleLoader {
         prog = cachedProg;
         sigHash = sigBox[0];
         astCacheHit = true;
-      }
+      } }
     }
 
     if (!astCacheHit) {
@@ -611,16 +617,16 @@ class ModuleLoader {
       }
       if (hasCstErrorNode(cstArena, root, 0)) {
         let maxParseErrors = 20;
-        let seenStarts = alloc(maxParseErrors * 4) as i32*;
+        unsafe { let seenStarts = alloc(maxParseErrors * 4) as i32*;
         let seenEnds = alloc(maxParseErrors * 4) as i32*;
         let countOut = alloc(4) as i32*;
         countOut[0] = 0;
-        reportCstErrors(fid, cstArena, root, src, 0, seenStarts, seenEnds, countOut, maxParseErrors);
+        reportCstErrors(fid, cstArena, root, 0, src, 0, seenStarts, seenEnds, countOut, maxParseErrors);
         releaseAotGlrArena(cstArena);
         scratchResetPool(1, cstMark);
         if (countOut[0] == 0) {
           emitSimpleLoaderError(path, ":1:1: error: syntax error\n");
-        }
+        } }
         if (getCheckerExitOnError()) {
           diagFlushStructured();
           exit(1);
@@ -639,7 +645,7 @@ class ModuleLoader {
       prog = lowered;
       sigHash = computeFileExportedSignatureHash(lowered, -1);
       if (gLoaderQueryDb != 0) {
-        let db = gLoaderQueryDb as CompilerDb;
+        unsafe { let db = gLoaderQueryDb as CompilerDb;
         saveCachedAst(
           db.cacheDir,
           srcHashHex,
@@ -648,7 +654,7 @@ class ModuleLoader {
           lowered,
           src.data as usize,
           src.len as i32
-        );
+        ); }
       }
     }
     if (prog == null) return lp;
@@ -702,9 +708,9 @@ class ModuleLoader {
           // so multiple `export function foo(...)` overloads share one base family name.
           let prevPs = findPrivateSymbol(expHead, origName);
           if (prevPs != 0) {
-            let ps = prevPs as PrivateSymbol;
+            unsafe { let ps = prevPs as PrivateSymbol;
             md.namePtr = ps.newPtr;
-            md.nameLen = ps.newLen;
+            md.nameLen = ps.newLen; }
             if (md.kind == NodeKind.Fn) {
               md.op = md.op & (~DECL_FLAG_EXPORT);
             }
@@ -746,13 +752,13 @@ class ModuleLoader {
       if (decl.kind == NodeKind.Import) {
         let targetLp = 0 as LoadedPath;
         let importSpec = decl.nameView();
-        let firstCh = (importSpec.data[0] as i32) if importSpec.len > 0 else 0;
+        unsafe { let firstCh = (importSpec.data[0] as i32) if importSpec.len > 0 else 0;
         if (firstCh != '.' && firstCh != '/' && firstCh != 0) {
           let pkgRes = resolvePackageImport(path, importSpec);
           if (pkgRes.isValid() && pkgRes.len > 0) {
             targetLp = this.loadModule(canonicalizePath(pkgRes), mergedProg);
           }
-        }
+        } }
         if ((targetLp as usize) == 0) {
           let probeBuf = this.probeBuf;
           let msPath = buildImportPath(path, importSpec, '.', 'm', 's');
@@ -765,28 +771,28 @@ class ModuleLoader {
           }
         }
         if ((targetLp as usize) != 0 && targetLp.modId >= 0 && gLoaderQueryDb != 0) {
-          compilerDbRecordImport(gLoaderQueryDb as CompilerDb, modId, targetLp.modId);
+          unsafe { compilerDbRecordImport(gLoaderQueryDb as CompilerDb, modId, targetLp.modId); }
         }
         let targetExpHead: usize = targetLp.expHead if (targetLp as usize) != 0 else 0;
         if (decl.intVal == 1) {
           if (decl.firstChild == null) {
             let te = targetExpHead;
             while (te != 0) {
-              let ten = te as PrivateSymbol;
+              unsafe { let ten = te as PrivateSymbol;
               lp.expHead = this.pushPrivateSymbol(
                 lp.expHead,
                 String.new(ten.oldPtr, ten.oldLen),
                 String.new(ten.newPtr, ten.newLen)
               );
-              te = ten.next;
+              te = ten.next; }
             }
             if ((targetLp as usize) != 0) {
               let ae = targetLp.allExportsHead;
               while (ae != 0) {
-                let aen = ae as ShadowedSymbol;
+                unsafe { let aen = ae as ShadowedSymbol;
                 let copySym = ShadowedSymbol { ptr: aen.ptr, len: aen.len, next: lp.allExportsHead };
                 lp.allExportsHead = copySym as usize;
-                ae = aen.next;
+                ae = aen.next; }
               }
             }
           } else {

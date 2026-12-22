@@ -74,10 +74,12 @@ import { getSimdWidth, mirRunVectorize, setSimdWidth } from "../../src/passes/mi
 function countVecSub(fn: MirFunc, sub: i32): i32 {
   let c = 0;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
-    let ii = fn.blkFirstInst[bi];
-    while (ii >= 0) {
-      if ((fn.instOp[ii] as i32) == MIR_OP_VEC_OP && fn.instExtra[ii] == sub) c += 1;
-      ii = fn.instNext[ii];
+    unsafe {
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        if ((fn.instOp[ii] as i32) == MIR_OP_VEC_OP && fn.instExtra[ii] == sub) c += 1;
+        ii = fn.instNext[ii];
+      }
     }
   }
   return c;
@@ -85,7 +87,7 @@ function countVecSub(fn: MirFunc, sub: i32): i32 {
 
 function hasVecTy(fn: MirFunc, ty: i32): bool {
   for (let v = 0; v < fn.valCount; v += 1) {
-    if (fn.valTy[v] == ty) return true;
+    unsafe { if (fn.valTy[v] == ty) return true; }
   }
   return false;
 }
@@ -93,10 +95,12 @@ function hasVecTy(fn: MirFunc, ty: i32): bool {
 function countOp(fn: MirFunc, op: i32): i32 {
   let c = 0;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
-    let ii = fn.blkFirstInst[bi];
-    while (ii >= 0) {
-      if ((fn.instOp[ii] as i32) == op) c += 1;
-      ii = fn.instNext[ii];
+    unsafe {
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        if ((fn.instOp[ii] as i32) == op) c += 1;
+        ii = fn.instNext[ii];
+      }
     }
   }
   return c;
@@ -104,14 +108,14 @@ function countOp(fn: MirFunc, op: i32): i32 {
 
 function bufContains(buf: ByteBuffer, needle: u8*): bool {
   let nLen = 0;
-  while (needle[nLen] != (0 as u8)) nLen += 1;
+  unsafe { while (needle[nLen] != (0 as u8)) nLen += 1; }
   let hLen = buf.len as i32;
   if (nLen <= 0 || hLen < nLen) return false;
   let hay = buf.data as u8*;
   for (let i = 0; i <= hLen - nLen; i += 1) {
     let ok = true;
     for (let j = 0; j < nLen; j += 1) {
-      if (hay[i + j] != needle[j]) { ok = false; break; }
+      unsafe { if (hay[i + j] != needle[j]) { ok = false; break; } }
     }
     if (ok) return true;
   }
@@ -122,7 +126,7 @@ function bytesContain3(buf: ByteBuffer, b0: i32, b1: i32, b2: i32): bool {
   let n = buf.len as i32;
   let p = buf.data as u8*;
   for (let i = 0; i + 2 < n; i += 1) {
-    if ((p[i] as i32) == b0 && (p[i + 1] as i32) == b1 && (p[i + 2] as i32) == b2) return true;
+    unsafe { if ((p[i] as i32) == b0 && (p[i + 1] as i32) == b1 && (p[i + 2] as i32) == b2) return true; }
   }
   return false;
 }

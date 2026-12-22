@@ -20,13 +20,13 @@ const FN_FLAG_VERIFY_META: i32 = 4;
 const FN_FLAG_UNCERT_META: i32 = 8;
 
 function fnv1a32(data: usize, len: i32): i32 {
-  let raw = data as u8*;
+  unsafe { let raw = data as u8*;
   let h: u32 = 0x811c9dc5 as u32;
   for (let i: i32 = 0; i < len; i += 1) {
     h = h ^ (raw[i] as u32);
     h = h * (0x01000193 as u32);
   }
-  return h as i32;
+  return h as i32; }
 }
 
 function writeI32(buf: ByteBuffer, v: i32): void {
@@ -41,17 +41,17 @@ function writeI64(buf: ByteBuffer, v: i64): void {
 }
 
 function patchU32At(buf: ByteBuffer, offset: isize, v: i32): void {
-  buf.data[offset] = (v & 255) as u8;
+  unsafe { buf.data[offset] = (v & 255) as u8;
   buf.data[offset + 1] = ((v >> 8) & 255) as u8;
   buf.data[offset + 2] = ((v >> 16) & 255) as u8;
-  buf.data[offset + 3] = ((v >> 24) & 255) as u8;
+  buf.data[offset + 3] = ((v >> 24) & 255) as u8; }
 }
 
 function writeBytesBlob(buf: ByteBuffer, ptr: usize, len: i32): void {
   let n = len if (len > 0 && ptr != 0) else 0;
   writeI32(buf, n);
   if (n > 0) {
-    buf.writeBytes(ptr as u8*, n as isize);
+    unsafe { buf.writeBytes(ptr as u8*, n as isize); }
   }
 }
 
@@ -62,17 +62,17 @@ function writeU8Array(buf: ByteBuffer, ptr: u8*, count: i32): void {
 
 function writeU16Array(buf: ByteBuffer, ptr: u16*, count: i32): void {
   if (count <= 0) return;
-  buf.writeBytes(ptr as u8*, (count as isize) * 2);
+  unsafe { buf.writeBytes(ptr as u8*, (count as isize) * 2); }
 }
 
 function writeI32Array(buf: ByteBuffer, ptr: i32*, count: i32): void {
   if (count <= 0) return;
-  buf.writeBytes(ptr as u8*, (count as isize) * 4);
+  unsafe { buf.writeBytes(ptr as u8*, (count as isize) * 4); }
 }
 
 function writeI64Array(buf: ByteBuffer, ptr: i64*, count: i32): void {
   if (count <= 0) return;
-  buf.writeBytes(ptr as u8*, (count as isize) * 8);
+  unsafe { buf.writeBytes(ptr as u8*, (count as isize) * 8); }
 }
 
 function setErr(errOut: ByteBuffer?, msg: u8*): void {
@@ -92,7 +92,7 @@ class MirBinReader {
   failed: i32;
 
   constructor(ptr: usize, startPos: i32, limit: i32, errOut: ByteBuffer?) {
-    this.data = ptr as u8*;
+    unsafe { this.data = ptr as u8*; }
     this.pos = startPos;
     this.limit = limit;
     this.errOut = errOut;
@@ -115,9 +115,9 @@ class MirBinReader {
       this.fail("unexpected EOF reading u8" as u8*);
       return 0;
     }
-    let v = this.data[this.pos] as i32;
+    unsafe { let v = this.data[this.pos] as i32;
     this.pos += 1;
-    return v;
+    return v; }
   }
 
   readI32(): i32 {
@@ -126,12 +126,12 @@ class MirBinReader {
       return 0;
     }
     let p = this.pos;
-    let b0 = this.data[p] as i32;
+    unsafe { let b0 = this.data[p] as i32;
     let b1 = this.data[p + 1] as i32;
     let b2 = this.data[p + 2] as i32;
     let b3 = this.data[p + 3] as i32;
     this.pos = p + 4;
-    return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+    return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24); }
   }
 
   readI64(): i64 {
@@ -153,15 +153,15 @@ class MirBinReader {
   readBytesAlloc(outLen: i32*): usize {
     let n = this.readI32();
     if (this.failed != 0) {
-      outLen[0] = 0;
+      unsafe { outLen[0] = 0; }
       return 0;
     }
     if (n < 0 || n > this.limit - this.pos) {
       this.fail("truncated byte blob" as u8*);
-      outLen[0] = 0;
+      unsafe { outLen[0] = 0; }
       return 0;
     }
-    outLen[0] = n;
+    unsafe { outLen[0] = n; }
     if (n == 0) return 0;
     let dst = alloc(n as usize);
     copyBytes(dst, (this.data as usize) + (this.pos as usize), n as usize);
@@ -179,7 +179,7 @@ class MirBinReader {
     let dst = alloc(bytes);
     copyBytes(dst, (this.data as usize) + (this.pos as usize), bytes);
     this.pos += count;
-    return dst as u8*;
+    unsafe { return dst as u8*; }
   }
 
   readU16Array(count: i32): u16* {
@@ -192,7 +192,7 @@ class MirBinReader {
     let dst = alloc(bytes);
     copyBytes(dst, (this.data as usize) + (this.pos as usize), bytes);
     this.pos += count * 2;
-    return dst as u16*;
+    unsafe { return dst as u16*; }
   }
 
   readI32Array(count: i32): i32* {
@@ -205,7 +205,7 @@ class MirBinReader {
     let dst = alloc(bytes);
     copyBytes(dst, (this.data as usize) + (this.pos as usize), bytes);
     this.pos += count * 4;
-    return dst as i32*;
+    unsafe { return dst as i32*; }
   }
 
   readI64Array(count: i32): i64* {
@@ -218,7 +218,7 @@ class MirBinReader {
     let dst = alloc(bytes);
     copyBytes(dst, (this.data as usize) + (this.pos as usize), bytes);
     this.pos += count * 8;
-    return dst as i64*;
+    unsafe { return dst as i64*; }
   }
 }
 
@@ -361,12 +361,12 @@ export function encodeMirFunc(buf: ByteBuffer, _mod: MirModule, fn: MirFunc): vo
         writeI32Array(buf, fn.vmGhostPredId, vc);
       } else {
         let cap = fn.vmCap;
-        for (let i: i32 = 0; i < vc; i += 1) writeI32(buf, fn.vmUnitDimId[i] if i < cap else 0);
+        unsafe { for (let i: i32 = 0; i < vc; i += 1) writeI32(buf, fn.vmUnitDimId[i] if i < cap else 0);
         for (let i: i32 = 0; i < vc; i += 1) writeI32(buf, fn.vmIntervalId[i] if i < cap else 0);
         for (let i: i32 = 0; i < vc; i += 1) writeI32(buf, fn.vmZonoId[i] if i < cap else 0);
         for (let i: i32 = 0; i < vc; i += 1) writeI32(buf, fn.vmDistId[i] if i < cap else 0);
         for (let i: i32 = 0; i < vc; i += 1) writeI32(buf, fn.vmCertId[i] if i < cap else 0);
-        for (let i: i32 = 0; i < vc; i += 1) writeI32(buf, fn.vmGhostPredId[i] if i < cap else 0);
+        for (let i: i32 = 0; i < vc; i += 1) writeI32(buf, fn.vmGhostPredId[i] if i < cap else 0); }
       }
     }
     if (fn.hasUncertMeta != 0) {
@@ -376,9 +376,9 @@ export function encodeMirFunc(buf: ByteBuffer, _mod: MirModule, fn: MirFunc): vo
         writeU8Array(buf, fn.umDistKind, vc);
       } else {
         let cap = fn.umCap;
-        for (let i: i32 = 0; i < vc; i += 1) writeI64(buf, fn.umLoBits[i] if i < cap else (0 as i64));
+        unsafe { for (let i: i32 = 0; i < vc; i += 1) writeI64(buf, fn.umLoBits[i] if i < cap else (0 as i64));
         for (let i: i32 = 0; i < vc; i += 1) writeI64(buf, fn.umHiBits[i] if i < cap else (0 as i64));
-        for (let i: i32 = 0; i < vc; i += 1) buf.writeByte((fn.umDistKind[i] as i32) if i < cap else 0);
+        for (let i: i32 = 0; i < vc; i += 1) buf.writeByte((fn.umDistKind[i] as i32) if i < cap else 0); }
       }
     }
   }
@@ -399,7 +399,7 @@ export function decodeMirFunc(
     setErr(errOut, "null or negative buffer" as u8*);
     return null;
   }
-  let startPos = posOut[0] if (posOut as usize) != 0 else 0;
+  unsafe { let startPos = posOut[0] if (posOut as usize) != 0 else 0;
   if (startPos < 0 || startPos > len) {
     setErr(errOut, "invalid function start offset" as u8*);
     return null;
@@ -598,7 +598,7 @@ export function decodeMirFunc(
     posOut[0] = bodyEnd;
   }
   fn.cfgDirty = 1;
-  return fn;
+  return fn; }
 }
 
 export class MirModuleIndex {
@@ -664,37 +664,37 @@ export function encodeMirModuleWithHashes(
   let sc = mod.structCount;
   writeI32(buf, sc);
   for (let i: i32 = 0; i < sc; i += 1) {
-    writeBytesBlob(buf, mod.structNamePtr[i], mod.structNameLen[i]);
+    unsafe { writeBytesBlob(buf, mod.structNamePtr[i], mod.structNameLen[i]);
     writeI32(buf, mod.structSize[i]);
     writeI32(buf, mod.structAlign[i]);
     writeI32(buf, mod.structRepr[i]);
     buf.writeByte(mod.structIsValue[i] as i32);
     buf.writeByte(mod.structIsManaged[i] as i32);
     writeI32(buf, mod.structFieldStart[i]);
-    writeI32(buf, mod.structFieldCount[i]);
+    writeI32(buf, mod.structFieldCount[i]); }
   }
 
   // Struct fields
   let fc = mod.fieldCount;
   writeI32(buf, fc);
   for (let i: i32 = 0; i < fc; i += 1) {
-    writeBytesBlob(buf, mod.fieldNamePtr[i], mod.fieldNameLen[i]);
+    unsafe { writeBytesBlob(buf, mod.fieldNamePtr[i], mod.fieldNameLen[i]);
     writeI32(buf, mod.fieldTy[i]);
     writeI32(buf, mod.fieldOffset[i]);
-    writeI32(buf, mod.fieldSize[i]);
+    writeI32(buf, mod.fieldSize[i]); }
   }
 
   // Globals
   let gc = mod.globalCount;
   writeI32(buf, gc);
   for (let i: i32 = 0; i < gc; i += 1) {
-    writeBytesBlob(buf, mod.globalNamePtr[i], mod.globalNameLen[i]);
+    unsafe { writeBytesBlob(buf, mod.globalNamePtr[i], mod.globalNameLen[i]);
     writeI32(buf, mod.globalTy[i]);
     buf.writeByte(mod.globalInitKind[i] as i32);
     writeI64(buf, mod.globalInitBits[i]);
     buf.writeByte(mod.globalAddrSpace[i] as i32);
     buf.writeByte(mod.globalLinkage[i] as i32);
-    buf.writeByte(mod.globalIsConst[i] as i32);
+    buf.writeByte(mod.globalIsConst[i] as i32); }
   }
 
   // Strings
@@ -702,8 +702,8 @@ export function encodeMirModuleWithHashes(
   let stc = mod.strCount;
   writeI32(buf, stc);
   for (let i: i32 = 0; i < stc; i += 1) {
-    writeI32(buf, mod.strOffset[i]);
-    writeBytesBlob(buf, mod.strPtr[i], mod.strLen[i]);
+    unsafe { writeI32(buf, mod.strOffset[i]);
+    writeBytesBlob(buf, mod.strPtr[i], mod.strLen[i]); }
   }
 
   // Certs
@@ -730,8 +730,8 @@ export function encodeMirModuleWithHashes(
   writeI32(buf, fnc);
   let hasHashes = (fnBodyHashes as usize) != 0 && fnHashCount > 0;
   for (let fi: i32 = 0; fi < fnc; fi += 1) {
-    let hv: u64 = fnBodyHashes[fi] if (hasHashes && fi < fnHashCount) else (0 as u64);
-    writeI64(buf, hv as i64);
+    unsafe { let hv: u64 = fnBodyHashes[fi] if (hasHashes && fi < fnHashCount) else (0 as u64);
+    writeI64(buf, hv as i64); }
   }
   let offsetsTablePos = buf.len;
   for (let fi: i32 = 0; fi < fnc; fi += 1) {
@@ -781,7 +781,7 @@ export function decodeMirFuncAt(
     return null;
   }
   let endOff = (offU + lenU) as i32;
-  let posBox = alloc(4) as i32*;
+  unsafe { let posBox = alloc(4) as i32*;
   posBox[0] = offU as i32;
   let fnOpt = decodeMirFunc(data, endOff, posBox, mod, fnId, errOut);
   if (fnOpt == null) return null;
@@ -789,7 +789,7 @@ export function decodeMirFuncAt(
     setErr(errOut, "function chunk length mismatch" as u8*);
     return null;
   }
-  return fnOpt;
+  return fnOpt; }
 }
 
 export function decodeMirFuncByIndex(
@@ -801,7 +801,7 @@ export function decodeMirFuncByIndex(
     setErr(errOut, "function index out of bounds" as u8*);
     return null;
   }
-  return decodeMirFuncAt(
+  unsafe { return decodeMirFuncAt(
     idx.dataPtr,
     idx.dataLen,
     idx.fnOffsets[fnId],
@@ -809,7 +809,7 @@ export function decodeMirFuncByIndex(
     idx.mod,
     fnId,
     errOut
-  );
+  ); }
 }
 
 function decodeMirModuleTables(
@@ -847,7 +847,7 @@ function decodeMirModuleTables(
     setErr(errOut, "MIRB2 checksum mismatch" as u8*);
     return null;
   }
-  outFlags[0] = flags;
+  unsafe { outFlags[0] = flags; }
 
   let r = new MirBinReader(data, MIRB_HEADER_BYTES, len, errOut);
   let mod = new MirModule();
@@ -856,7 +856,7 @@ function decodeMirModuleTables(
   mod.tyExtraUsed = 0;
   mod.locCount = 0;
 
-  let tmpLenPtr = alloc(4) as i32*;
+  unsafe { let tmpLenPtr = alloc(4) as i32*;
 
   // Types
   let tc = r.readCount("negative tyCount" as u8*);
@@ -972,7 +972,7 @@ function decodeMirModuleTables(
     if (r.failed != 0) return null;
     mod.addStringWithOffset(sPtr, sLen, sOff);
   }
-  mod.dataLen = dataLen;
+  mod.dataLen = dataLen; }
 
   // Certs
   let cc = r.readCount("negative certCount" as u8*);
@@ -997,7 +997,7 @@ function decodeMirModuleTables(
   }
   if (r.failed != 0) return null;
 
-  outPos[0] = r.pos;
+  unsafe { outPos[0] = r.pos; }
   return mod;
 }
 
@@ -1006,7 +1006,7 @@ export function decodeMirModuleIndex(
   len: i32,
   errOut: ByteBuffer?
 ): MirModuleIndex? {
-  let flagsBox = alloc(4) as i32*;
+  unsafe { let flagsBox = alloc(4) as i32*;
   let posBox = alloc(4) as i32*;
   let modOpt = decodeMirModuleTables(data, len, flagsBox, posBox, errOut);
   if (modOpt == null) return null;
@@ -1060,7 +1060,7 @@ export function decodeMirModuleIndex(
       }
     }
   }
-  return new MirModuleIndex(mod, fnc, fnHashes, fnOffsets, fnLengths, data, len);
+  return new MirModuleIndex(mod, fnc, fnHashes, fnOffsets, fnLengths, data, len); }
 }
 
 export function decodeMirModule(data: usize, len: i32, errOut: ByteBuffer?): MirModule? {
@@ -1074,13 +1074,13 @@ export function decodeMirModule(data: usize, len: i32, errOut: ByteBuffer?): Mir
   }
   let maxEnd: i32 = 0;
   for (let fi: i32 = 0; fi < fnc; fi += 1) {
-    let off = idx.fnOffsets[fi];
+    unsafe { let off = idx.fnOffsets[fi];
     let flen = idx.fnLengths[fi];
     let fnOpt = decodeMirFuncAt(data, len, off, flen, mod, fi, errOut);
     if (fnOpt == null) return null;
     mod.addFunc(fnOpt);
     let endOff = (off as i32) + (flen as i32);
-    if (endOff > maxEnd) maxEnd = endOff;
+    if (endOff > maxEnd) maxEnd = endOff; }
   }
   if (maxEnd != len) {
     setErr(errOut, "trailing bytes in MIRB2 module" as u8*);

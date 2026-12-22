@@ -370,11 +370,11 @@ class VirtualDispatchPass {
   }
 
   private startsWithNameAndChar(hay: String, prefix: String, sep: u8): bool {
-    return hay.len > prefix.len + 1 && hay.startsWith(prefix) && hay.data[prefix.len] == sep;
+    unsafe { return hay.len > prefix.len + 1 && hay.startsWith(prefix) && hay.data[prefix.len] == sep; }
   }
 
   private startsWithNameAndSep2(hay: String, prefix: String, s1: u8, s2: u8): bool {
-    return hay.len >= prefix.len + 2 && hay.startsWith(prefix) && hay.data[prefix.len] == s1 && hay.data[prefix.len + 1] == s2;
+    unsafe { return hay.len >= prefix.len + 2 && hay.startsWith(prefix) && hay.data[prefix.len] == s1 && hay.data[prefix.len + 1] == s2; }
   }
 
   private matchMethodOwner(fn: AstNode): ClassInfo? {

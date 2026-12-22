@@ -64,7 +64,7 @@ export function fnvHash256(namePtr: usize, nameLen: i32): i32 {
   let h = -2128831035; // 0x811c9dc5
   let i = 0;
   while (i < nameLen) {
-    h = (h ^ ((namePtr as u8*)[i] as i32)) * 16777619;
+    unsafe { h = (h ^ ((namePtr as u8*)[i] as i32)) * 16777619; }
     i += 1;
   }
   return h & 255;
@@ -174,7 +174,7 @@ export class CheckContext {
     let id = ty - TY_NEWTYPE_BASE;
     let cur = this.firstNewtype;
     while (cur != 0) {
-      let nt = (cur as NewtypeInfo);
+      unsafe { let nt = (cur as NewtypeInfo);
       if (nt.id == id) {
         let tn = nt.typeNode;
         if (nt.baseType == 0 && tn != null) {
@@ -184,7 +184,7 @@ export class CheckContext {
         }
         return nt.baseType if nt.baseType > 0 else TY_I32;
       }
-      cur = nt.next;
+      cur = nt.next; }
     }
     return TY_I32;
   }
@@ -228,10 +228,10 @@ export class CheckContext {
     while (curId >= 0 && steps < 32) {
       let stPtr = this.findStructById(curId);
       if (stPtr == 0) return false;
-      let baseId = (stPtr as StructInfo).baseStructId;
+      unsafe { let baseId = (stPtr as StructInfo).baseStructId;
       if (baseId < 0) return false;
       if (baseId == parentId) return true;
-      curId = baseId;
+      curId = baseId; }
       steps += 1;
     }
     return false;
@@ -333,9 +333,9 @@ export class CheckContext {
   findNewtypeById(id: i32): usize {
     let cur = this.firstNewtype;
     while (cur != 0) {
-      let nt = (cur as NewtypeInfo);
+      unsafe { let nt = (cur as NewtypeInfo);
       if (nt.id == id) return cur;
-      cur = nt.next;
+      cur = nt.next; }
     }
     return 0;
   }
@@ -343,19 +343,19 @@ export class CheckContext {
   findNewtype(namePtr: usize, nameLen: i32): usize {
     if (this.newtypeBuckets != 0) {
       let bIdx = fnvHash256(namePtr, nameLen);
-      let cur = (this.newtypeBuckets as usize*)[bIdx];
+      unsafe { let cur = (this.newtypeBuckets as usize*)[bIdx];
       while (cur != 0) {
         let nt = (cur as NewtypeInfo);
         if (bytesSliceEqual(nt.namePtr, nt.nameLen, namePtr, nameLen)) return cur;
         cur = nt.hashNext;
-      }
+      } }
       return 0;
     }
     let cur = this.firstNewtype;
     while (cur != 0) {
-      let nt = (cur as NewtypeInfo);
+      unsafe { let nt = (cur as NewtypeInfo);
       if (bytesSliceEqual(nt.namePtr, nt.nameLen, namePtr, nameLen)) return cur;
-      cur = nt.next;
+      cur = nt.next; }
     }
     return 0;
   }
@@ -363,19 +363,19 @@ export class CheckContext {
   findStruct(namePtr: usize, nameLen: i32): usize {
     if (this.structBuckets != 0) {
       let bIdx = fnvHash256(namePtr, nameLen);
-      let cur = (this.structBuckets as usize*)[bIdx];
+      unsafe { let cur = (this.structBuckets as usize*)[bIdx];
       while (cur != 0) {
         let st = (cur as StructInfo);
         if (bytesSliceEqual(st.namePtr, st.nameLen, namePtr, nameLen)) return cur;
         cur = st.hashNext;
-      }
+      } }
       return 0;
     }
     let cur = this.firstStruct;
     while (cur != 0) {
-      let st = (cur as StructInfo);
+      unsafe { let st = (cur as StructInfo);
       if (bytesSliceEqual(st.namePtr, st.nameLen, namePtr, nameLen)) return cur;
-      cur = st.next;
+      cur = st.next; }
     }
     return 0;
   }
@@ -383,9 +383,9 @@ export class CheckContext {
   findStructById(id: i32): usize {
     let cur = this.firstStruct;
     while (cur != 0) {
-      let st = (cur as StructInfo);
+      unsafe { let st = (cur as StructInfo);
       if (st.id == id) return cur;
-      cur = st.next;
+      cur = st.next; }
     }
     return 0;
   }
@@ -393,19 +393,19 @@ export class CheckContext {
   findFunction(namePtr: usize, nameLen: i32): usize {
     if (this.fnBuckets != 0) {
       let bIdx = fnvHash256(namePtr, nameLen);
-      let cur = (this.fnBuckets as usize*)[bIdx];
+      unsafe { let cur = (this.fnBuckets as usize*)[bIdx];
       while (cur != 0) {
         let f = (cur as FunctionInfo);
         if (bytesSliceEqual(f.namePtr, f.nameLen, namePtr, nameLen)) return cur;
         cur = f.hashNext;
-      }
+      } }
       return 0;
     }
     let cur = this.firstFn;
     while (cur != 0) {
-      let f = (cur as FunctionInfo);
+      unsafe { let f = (cur as FunctionInfo);
       if (bytesSliceEqual(f.namePtr, f.nameLen, namePtr, nameLen)) return cur;
-      cur = f.next;
+      cur = f.next; }
     }
     return 0;
   }
@@ -413,19 +413,19 @@ export class CheckContext {
   findGlobal(namePtr: usize, nameLen: i32): usize {
     if (this.globalBuckets != 0) {
       let bIdx = fnvHash256(namePtr, nameLen);
-      let cur = (this.globalBuckets as usize*)[bIdx];
+      unsafe { let cur = (this.globalBuckets as usize*)[bIdx];
       while (cur != 0) {
         let g = (cur as GlobalInfo);
         if (bytesSliceEqual(g.namePtr, g.nameLen, namePtr, nameLen)) return cur;
         cur = g.hashNext;
-      }
+      } }
       return 0;
     }
     let cur = this.firstGlobal;
     while (cur != 0) {
-      let g = (cur as GlobalInfo);
+      unsafe { let g = (cur as GlobalInfo);
       if (bytesSliceEqual(g.namePtr, g.nameLen, namePtr, nameLen)) return cur;
-      cur = g.next;
+      cur = g.next; }
     }
     return 0;
   }
@@ -433,9 +433,9 @@ export class CheckContext {
   findLocal(namePtr: usize, nameLen: i32): usize {
     let cur = this.firstLocal;
     while (cur != 0) {
-      let l = (cur as LocalInfo);
+      unsafe { let l = (cur as LocalInfo);
       if (bytesSliceEqual(l.namePtr, l.nameLen, namePtr, nameLen)) return cur;
-      cur = l.next;
+      cur = l.next; }
     }
     return 0;
   }
@@ -443,9 +443,9 @@ export class CheckContext {
   findLocalByIdx(idx: i32): usize {
     let cur = this.firstLocal;
     while (cur != 0) {
-      let l = (cur as LocalInfo);
+      unsafe { let l = (cur as LocalInfo);
       if (l.localIdx == idx) return cur;
-      cur = l.next;
+      cur = l.next; }
     }
     return 0;
   }
@@ -543,7 +543,7 @@ export class CheckContext {
       let pi = 0;
       a = fc;
       while (a != null) {
-        (ptPtr as i32*)[pi] = this.resolveTypeNode(a);
+        unsafe { (ptPtr as i32*)[pi] = this.resolveTypeNode(a); }
         pi += 1;
         a = a.next;
       }
@@ -554,7 +554,7 @@ export class CheckContext {
 
     let ntPtr = this.findNewtype(p, l);
     if (ntPtr != 0) {
-      let nt = (ntPtr as NewtypeInfo);
+      unsafe { let nt = (ntPtr as NewtypeInfo);
       let tn = nt.typeNode;
       if (nt.baseType == 0 && tn != null) {
         nt.baseType = -1;
@@ -564,12 +564,12 @@ export class CheckContext {
       if (nt.isAlias != 0 && nt.predicate == null && nt.unitLen == 0) {
         return nt.baseType if nt.baseType != -1 else TY_ERROR;
       }
-      return TY_NEWTYPE_BASE + nt.id;
+      return TY_NEWTYPE_BASE + nt.id; }
     }
 
     let stPtr = this.findStruct(p, l);
     if (stPtr != 0) {
-      return TY_STRUCT_BASE + (stPtr as StructInfo).id;
+      unsafe { return TY_STRUCT_BASE + (stPtr as StructInfo).id; }
     }
     checkErrorCode(node, CheckError.UnknownType, 0, 0);
     return TY_ERROR;
@@ -584,13 +584,13 @@ export class CheckContext {
       let newPtr = alloc(newCap * 4);
       let ci = 0;
       while (ci < this.argTypesCap) {
-        (newPtr as i32*)[ci ] = (this.argTypesPtr as i32*)[ci ];
+        unsafe { (newPtr as i32*)[ci ] = (this.argTypesPtr as i32*)[ci ]; }
         ci += 1;
       }
       this.argTypesPtr = newPtr;
       this.argTypesCap = newCap;
     }
-    (this.argTypesPtr as i32*)[idx ] = ty;
+    unsafe { (this.argTypesPtr as i32*)[idx ] = ty; }
   }
 
   @alloc(ManualScratch)
@@ -604,16 +604,16 @@ export class CheckContext {
         let newPtr = alloc(newCap * 4);
         let ci = 0;
         while (ci < this.localTypesCap) {
-          (newPtr as i32*)[ci ] = (this.localTypesPtr as i32*)[ci ];
+          unsafe { (newPtr as i32*)[ci ] = (this.localTypesPtr as i32*)[ci ]; }
           ci += 1;
         }
         this.localTypesPtr = newPtr;
         this.localTypesCap = newCap;
       }
-      (this.localTypesPtr as i32*)[idx ] = this.unwrapPhysicalType(typeId);
+      unsafe { (this.localTypesPtr as i32*)[idx ] = this.unwrapPhysicalType(typeId); }
     }
     let lPtr = scratchAllocPool(1, sizeof(LocalInfo)) if this.usePool1 else alloc(sizeof(LocalInfo));
-    let l = (lPtr as LocalInfo);
+    unsafe { let l = (lPtr as LocalInfo);
     l.namePtr = namePtr;
     l.nameLen = nameLen;
     l.typeId = typeId;
@@ -624,7 +624,7 @@ export class CheckContext {
     l.consumed = 0;
     l.viewOwnerIdx = -1;
     // Prepend so inner scopes shadow outer scopes
-    l.next = this.firstLocal;
+    l.next = this.firstLocal; }
     this.firstLocal = lPtr;
     return idx;
   }
@@ -633,9 +633,9 @@ export class CheckContext {
     let cur = this.firstLocal;
     let origTy = TY_ERROR;
     while (cur != 0) {
-      let l = (cur as LocalInfo);
+      unsafe { let l = (cur as LocalInfo);
       if (l.localIdx == localIdx) origTy = l.typeId;
-      cur = l.next;
+      cur = l.next; }
     }
     return origTy;
   }
@@ -644,7 +644,7 @@ export class CheckContext {
   pushNarrowedLocal(namePtr: usize, nameLen: i32): void {
     let origPtr = this.findLocal(namePtr, nameLen);
     if (origPtr == 0) return;
-    let orig = (origPtr as LocalInfo);
+    unsafe { let orig = (origPtr as LocalInfo);
     if (!isNullableType(orig.typeId)) return;
     let lPtr = scratchAllocPool(1, sizeof(LocalInfo)) if this.usePool1 else alloc(sizeof(LocalInfo));
     let l = (lPtr as LocalInfo);
@@ -657,7 +657,7 @@ export class CheckContext {
     l.initialized = orig.initialized;
     l.consumed = orig.consumed;
     l.next = this.firstLocal;
-    this.firstLocal = lPtr;
+    this.firstLocal = lPtr; }
   }
 
   @alloc(ManualScratch)
@@ -667,12 +667,12 @@ export class CheckContext {
     let kBuf = scratchAllocPool(1, kLen as usize) if this.usePool1 else alloc(kLen as usize);
     copyBytes(kBuf, key.data as usize, kLen as usize);
     let ePtr = scratchAllocPool(1, sizeof(NarrowPathEntry)) if this.usePool1 else alloc(sizeof(NarrowPathEntry));
-    let e = (ePtr as NarrowPathEntry);
+    unsafe { let e = (ePtr as NarrowPathEntry);
     e.keyPtr = kBuf;
     e.keyLen = kLen;
     e.depth = this.scopeDepth;
     e.active = 1;
-    e.next = this.firstNarrowPath;
+    e.next = this.firstNarrowPath; }
     this.firstNarrowPath = ePtr;
   }
 
@@ -682,11 +682,11 @@ export class CheckContext {
     let kPtr = key.data as usize;
     let cur = this.firstNarrowPath;
     while (cur != 0) {
-      let e = (cur as NarrowPathEntry);
+      unsafe { let e = (cur as NarrowPathEntry);
       if (e.active != 0 && e.keyLen == kLen && bytesSliceEqual(e.keyPtr, kLen as usize, kPtr, kLen as usize)) {
         return true;
       }
-      cur = e.next;
+      cur = e.next; }
     }
     return false;
   }
@@ -697,7 +697,7 @@ export class CheckContext {
     let pPtr = prefix.data as usize;
     let cur = this.firstNarrowPath;
     while (cur != 0) {
-      let e = (cur as NarrowPathEntry);
+      unsafe { let e = (cur as NarrowPathEntry);
       if (e.active != 0 && e.keyLen >= pLen) {
         if (e.keyLen == pLen) {
           if (bytesSliceEqual(e.keyPtr, pLen as usize, pPtr, pLen as usize)) {
@@ -707,7 +707,7 @@ export class CheckContext {
           e.active = 0;
         }
       }
-      cur = e.next;
+      cur = e.next; }
     }
   }
 
@@ -715,7 +715,7 @@ export class CheckContext {
     if (fieldLen <= 0) return;
     let cur = this.firstNarrowPath;
     while (cur != 0) {
-      let e = (cur as NarrowPathEntry);
+      unsafe { let e = (cur as NarrowPathEntry);
       if (e.active != 0 && e.keyLen > fieldLen) {
         let ep = e.keyPtr as u8*;
         let kl = e.keyLen;
@@ -733,29 +733,29 @@ export class CheckContext {
           i += 1;
         }
       }
-      cur = e.next;
+      cur = e.next; }
     }
   }
 
   invalidateAllNarrowedPaths(): void {
     let cur = this.firstNarrowPath;
     while (cur != 0) {
-      let e = (cur as NarrowPathEntry);
+      unsafe { let e = (cur as NarrowPathEntry);
       e.active = 0;
-      cur = e.next;
+      cur = e.next; }
     }
   }
 
   popScopeLocals(depth: i32): void {
     while (this.firstLocal != 0) {
-      let l = (this.firstLocal as LocalInfo);
+      unsafe { let l = (this.firstLocal as LocalInfo);
       if (l.depth < depth) break;
-      this.firstLocal = l.next;
+      this.firstLocal = l.next; }
     }
     while (this.firstNarrowPath != 0) {
-      let np = (this.firstNarrowPath as NarrowPathEntry);
+      unsafe { let np = (this.firstNarrowPath as NarrowPathEntry);
       if (np.depth < depth) break;
-      this.firstNarrowPath = np.next;
+      this.firstNarrowPath = np.next; }
     }
   }
 }

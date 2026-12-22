@@ -170,21 +170,21 @@ function writeRela64(b: ByteBuffer, rOff: i64, symIdx: i32, rType: i32, rAddend:
 }
 
 function growI32E(oldPtr: i32*, oldCnt: i32, newCap: i32): i32* {
-  let np = alloc((newCap as usize) * 4) as i32*;
+  unsafe { let np = alloc((newCap as usize) * 4) as i32*;
   if (oldCnt > 0 && (oldPtr as usize) != 0) copyBytes(np as usize, oldPtr as usize, (oldCnt as usize) * 4);
-  return np;
+  return np; }
 }
 
 function growI64E(oldPtr: i64*, oldCnt: i32, newCap: i32): i64* {
-  let np = alloc((newCap as usize) * 8) as i64*;
+  unsafe { let np = alloc((newCap as usize) * 8) as i64*;
   if (oldCnt > 0 && (oldPtr as usize) != 0) copyBytes(np as usize, oldPtr as usize, (oldCnt as usize) * 8);
-  return np;
+  return np; }
 }
 
 function growU8E(oldPtr: u8*, oldCnt: i32, newCap: i32): u8* {
-  let np = alloc(newCap as usize) as u8*;
+  unsafe { let np = alloc(newCap as usize) as u8*;
   if (oldCnt > 0 && (oldPtr as usize) != 0) copyBytes(np as usize, oldPtr as usize, oldCnt as usize);
-  return np;
+  return np; }
 }
 
 // ─── Standalone ET_EXEC Layout ───────────────────────────────────────────────
@@ -328,32 +328,32 @@ export class Elf64ObjBuilder {
 
     this.symCap = 64;
     this.symCount = 0;
-    this.symName = alloc(64 * 4) as i32*;
+    unsafe { this.symName = alloc(64 * 4) as i32*;
     this.symBind = alloc(64) as u8*;
     this.symType = alloc(64) as u8*;
     this.symShndx = alloc(64 * 4) as i32*;
     this.symValue = alloc(64 * 8) as i64*;
-    this.symSize = alloc(64 * 8) as i64*;
+    this.symSize = alloc(64 * 8) as i64*; }
 
     this.rtCap = 64;
     this.rtCount = 0;
-    this.rtOff = alloc(64 * 8) as i64*;
+    unsafe { this.rtOff = alloc(64 * 8) as i64*;
     this.rtSym = alloc(64 * 4) as i32*;
     this.rtType = alloc(64 * 4) as i32*;
-    this.rtAddend = alloc(64 * 8) as i64*;
+    this.rtAddend = alloc(64 * 8) as i64*; }
 
     this.rdCap = 32;
     this.rdCount = 0;
-    this.rdOff = alloc(32 * 8) as i64*;
+    unsafe { this.rdOff = alloc(32 * 8) as i64*;
     this.rdSym = alloc(32 * 4) as i32*;
     this.rdType = alloc(32 * 4) as i32*;
-    this.rdAddend = alloc(32 * 8) as i64*;
+    this.rdAddend = alloc(32 * 8) as i64*; }
   }
 
   addStr(ptr: usize, len: i32): i32 {
     if (len <= 0 || ptr == 0) return 0;
     let off = this.strtab.len as i32;
-    this.strtab.writeBytes(ptr as u8*, len as isize);
+    unsafe { this.strtab.writeBytes(ptr as u8*, len as isize); }
     this.strtab.writeByte(0);
     return off;
   }
@@ -378,21 +378,21 @@ export class Elf64ObjBuilder {
       this.symSize = growI64E(this.symSize, this.symCount, nc);
       this.symCap = nc;
     }
-    this.symName[id] = nameOff;
+    unsafe { this.symName[id] = nameOff;
     this.symBind[id] = bind as u8;
     this.symType[id] = ty as u8;
     this.symShndx[id] = shndx;
     this.symValue[id] = value;
-    this.symSize[id] = size;
+    this.symSize[id] = size; }
     this.symCount = id + 1;
     return id;
   }
 
   setSymDef(symId: i32, shndx: i32, value: i64, size: i64): void {
     if (symId < 0 || symId >= this.symCount) return;
-    this.symShndx[symId] = shndx;
+    unsafe { this.symShndx[symId] = shndx;
     this.symValue[symId] = value;
-    this.symSize[symId] = size;
+    this.symSize[symId] = size; }
   }
 
   addTextReloc(off: i64, symId: i32, relType: i32, addend: i64): void {
@@ -405,10 +405,10 @@ export class Elf64ObjBuilder {
       this.rtAddend = growI64E(this.rtAddend, this.rtCount, nc);
       this.rtCap = nc;
     }
-    this.rtOff[i] = off;
+    unsafe { this.rtOff[i] = off;
     this.rtSym[i] = symId;
     this.rtType[i] = relType;
-    this.rtAddend[i] = addend;
+    this.rtAddend[i] = addend; }
     this.rtCount = i + 1;
   }
 
@@ -422,10 +422,10 @@ export class Elf64ObjBuilder {
       this.rdAddend = growI64E(this.rdAddend, this.rdCount, nc);
       this.rdCap = nc;
     }
-    this.rdOff[i] = off;
+    unsafe { this.rdOff[i] = off;
     this.rdSym[i] = symId;
     this.rdType[i] = relType;
-    this.rdAddend[i] = addend;
+    this.rdAddend[i] = addend; }
     this.rdCount = i + 1;
   }
 
@@ -445,7 +445,7 @@ export class Elf64ObjBuilder {
     let shNameShstrtab = shstr.len as i32; shstr.writeString(".shstrtab" as u8*); shstr.writeByte(0);
 
     // 2. Build sorted .symtab (STN_UNDEF, locals, globals) and remap table
-    let remap = alloc(((this.symCount + 1) as usize) * 4) as i32*;
+    unsafe { let remap = alloc(((this.symCount + 1) as usize) * 4) as i32*;
     for (let i = 0; i <= this.symCount; i += 1) remap[i] = 0;
 
     let symtabBuf = new ByteBuffer(((this.symCount + 1) * 24) as isize);
@@ -590,6 +590,6 @@ export class Elf64ObjBuilder {
     writeU16(hdr, ELF_SEC_SHSTRTAB);    // e_shstrndx
     copyBytes(out.data as usize, hdr.data as usize, 64);
 
-    return out;
+    return out; }
   }
 }

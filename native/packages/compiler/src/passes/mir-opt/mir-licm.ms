@@ -16,7 +16,7 @@ export function mirRunLicm(mod: MirModule, fn: MirFunc): i32 {
   let scMark = scratchMark();
   let n = fn.blkCount;
   let hoisted = 0;
-  let inLoop = scratchAlloc(n as usize) as u8*;
+  unsafe { let inLoop = scratchAlloc(n as usize) as u8*;
 
   for (let hi = 0; hi < fn.rpoCount; hi += 1) {
     let h = fn.rpo[hi];
@@ -84,7 +84,7 @@ export function mirRunLicm(mod: MirModule, fn: MirFunc): i32 {
         }
       }
     }
-  }
+  } }
   scratchReset(scMark);
   if (mod.tyCount < 0) return 0;
   return hoisted;

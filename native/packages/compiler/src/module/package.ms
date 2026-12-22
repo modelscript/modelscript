@@ -26,7 +26,7 @@ function manifestHash64(s: String): i32 {
   let data = s.data;
   let n = s.len;
   for (let i: isize = 0; i < n; i += 1) {
-    h = (h ^ (data[i] as i32)) * (16777619 as i32);
+    unsafe { h = (h ^ (data[i] as i32)) * (16777619 as i32); }
   }
   return h & 63;
 }
@@ -36,7 +36,7 @@ function readCachedManifest(path: String): String {
   if (gManifestBuckets == 0) {
     gManifestBuckets = alloc(64 * 8);
   }
-  let buckets = gManifestBuckets as usize*;
+  unsafe { let buckets = gManifestBuckets as usize*;
   let idx = manifestHash64(path);
   let curPtr = buckets[idx];
   while (curPtr != 0) {
@@ -52,7 +52,7 @@ function readCachedManifest(path: String): String {
   let val = content if (content.isValid() && content.len > 0) else emptyStr();
   let entry = new ManifestCacheEntry(key, val, buckets[idx]);
   buckets[idx] = entry as usize;
-  return val;
+  return val; }
 }
 
 struct PackageSpecifier {
@@ -67,39 +67,39 @@ function emptyStr(): String {
 function joinPaths(dir: String, rel: String): String {
   // Strip leading "./" from rel if present
   let rStart: isize = 0;
-  if (rel.len >= 2 && rel.data[0] == ASCII_DOT && rel.data[1] == ASCII_SLASH) {
+  unsafe { if (rel.len >= 2 && rel.data[0] == ASCII_DOT && rel.data[1] == ASCII_SLASH) {
     rStart = 2;
-  }
+  } }
   let rLen = rel.len - rStart;
-  let needSlash: isize = 1 if (dir.len > 0 && dir.data[dir.len - 1] != ASCII_SLASH) else 0;
+  unsafe { let needSlash: isize = 1 if (dir.len > 0 && dir.data[dir.len - 1] != ASCII_SLASH) else 0;
   let total = dir.len + needSlash + rLen;
   let out = alloc(total + 1) as u8*;
   if (dir.len > 0) copyBytes(out as usize, dir.data as usize, dir.len);
   if (needSlash != 0) out[dir.len] = ASCII_SLASH;
   if (rLen > 0) copyBytes((out as usize) + ((dir.len + needSlash) as usize), (rel.data as usize) + (rStart as usize), rLen);
   out[total] = 0 as u8;
-  return String.fromBytes(out, total);
+  return String.fromBytes(out, total); }
 }
 
 function skipJsonWs(json: String, pos: isize): isize {
-  while (pos < json.len && isAsciiSpace(json.data[pos])) {
+  unsafe { while (pos < json.len && isAsciiSpace(json.data[pos])) {
     pos += 1;
-  }
+  } }
   return pos;
 }
 
 function skipJsonString(json: String, pos: isize): isize {
-  if (pos >= json.len || json.data[pos] != ASCII_QUOTE) return pos;
+  unsafe { if (pos >= json.len || json.data[pos] != ASCII_QUOTE) return pos; }
   pos += 1;
   while (pos < json.len) {
-    let ch = json.data[pos];
+    unsafe { let ch = json.data[pos];
     if (ch == ASCII_BACKSLASH) {
       pos += 2;
     } else if (ch == ASCII_QUOTE) {
       return pos + 1;
     } else {
       pos += 1;
-    }
+    } }
   }
   return pos;
 }
@@ -107,7 +107,7 @@ function skipJsonString(json: String, pos: isize): isize {
 function skipJsonValue(json: String, pos: isize): isize {
   pos = skipJsonWs(json, pos);
   if (pos >= json.len) return pos;
-  let ch = json.data[pos] as i32;
+  unsafe { let ch = json.data[pos] as i32;
   switch (ch) {
     case '"':
       return skipJsonString(json, pos);
@@ -131,9 +131,9 @@ function skipJsonValue(json: String, pos: isize): isize {
     }
     default:
       break;
-  }
+  } }
   while (pos < json.len) {
-    switch (json.data[pos] as i32) {
+    unsafe { switch (json.data[pos] as i32) {
       case ',':
       case '}':
       case ']':
@@ -144,7 +144,7 @@ function skipJsonValue(json: String, pos: isize): isize {
         return pos;
       default:
         break;
-    }
+    } }
     pos += 1;
   }
   return pos;
@@ -153,23 +153,23 @@ function skipJsonValue(json: String, pos: isize): isize {
 // Find a key in a JSON object starting at objStart ('{'). Returns value start offset, or -1.
 function findJsonObjKey(json: String, objStart: isize, key: String): isize {
   let pos = skipJsonWs(json, objStart);
-  if (pos >= json.len || (json.data[pos] as i32) != '{') return -1;
+  unsafe { if (pos >= json.len || (json.data[pos] as i32) != '{') return -1; }
   pos += 1;
   while (pos < json.len) {
     pos = skipJsonWs(json, pos);
     if (pos >= json.len) return -1;
-    let ch = json.data[pos] as i32;
+    unsafe { let ch = json.data[pos] as i32;
     if (ch == '}') return -1;
     if (ch == ',') {
       pos += 1;
       continue;
     }
-    if (ch != '"') return -1;
+    if (ch != '"') return -1; }
     let kStart = pos + 1;
     let kEnd = skipJsonString(json, pos);
     let kLen = (kEnd - 1) - kStart;
     pos = skipJsonWs(json, kEnd);
-    if (pos >= json.len || (json.data[pos] as i32) != ':') return -1;
+    unsafe { if (pos >= json.len || (json.data[pos] as i32) != ':') return -1; }
     pos = skipJsonWs(json, pos + 1);
     if (kLen == key.len && bytesSliceEqual((json.data as usize) + (kStart as usize), kLen, key.data as usize, key.len)) {
       return pos;
@@ -181,7 +181,7 @@ function findJsonObjKey(json: String, objStart: isize, key: String): isize {
 
 function readJsonStringAt(json: String, valPos: isize): String {
   let pos = skipJsonWs(json, valPos);
-  if (pos >= json.len || (json.data[pos] as i32) != '"') return emptyStr();
+  unsafe { if (pos >= json.len || (json.data[pos] as i32) != '"') return emptyStr(); }
   let sStart = pos + 1;
   let sEnd = skipJsonString(json, pos);
   let sLen = (sEnd - 1) - sStart;
@@ -207,10 +207,10 @@ function getPackageTargetState(): PackageTargetState {
 export function setPkgTarget(target: String): void {
   let state = getPackageTargetState();
   if (target.isValid() && target.len > 0) {
-    let copy = alloc(target.len + 1) as u8*;
+    unsafe { let copy = alloc(target.len + 1) as u8*;
     copyBytes(copy as usize, target.data as usize, target.len);
     copy[target.len] = 0 as u8;
-    state.target = String.fromBytes(copy, target.len);
+    state.target = String.fromBytes(copy, target.len); }
   } else {
     state.target = String.new(0, 0);
   }
@@ -224,7 +224,7 @@ export function getPkgTarget(): String {
 function resolveExportTarget(json: String, valPos: isize): String {
   let pos = skipJsonWs(json, valPos);
   if (pos >= json.len) return emptyStr();
-  let ch = json.data[pos] as i32;
+  unsafe { let ch = json.data[pos] as i32;
   if (ch == '"') {
     return readJsonStringAt(json, pos);
   }
@@ -241,30 +241,30 @@ function resolveExportTarget(json: String, valPos: isize): String {
     if (v >= 0) {
       return resolveExportTarget(json, v);
     }
-  }
+  } }
   return emptyStr();
 }
 
 // Match wildcard export pattern like "./std/*" against subpath "./std/data/json"
 function matchWildcardExport(json: String, exportsPos: isize, sub: String): String {
   let pos = skipJsonWs(json, exportsPos);
-  if (pos >= json.len || (json.data[pos] as i32) != '{') return emptyStr();
+  unsafe { if (pos >= json.len || (json.data[pos] as i32) != '{') return emptyStr(); }
   pos += 1;
   while (pos < json.len) {
     pos = skipJsonWs(json, pos);
     if (pos >= json.len) return emptyStr();
-    let ch = json.data[pos] as i32;
+    unsafe { let ch = json.data[pos] as i32;
     if (ch == '}') return emptyStr();
     if (ch == ',') {
       pos += 1;
       continue;
     }
-    if (ch != '"') return emptyStr();
+    if (ch != '"') return emptyStr(); }
     let kStart = pos + 1;
     let kEnd = skipJsonString(json, pos);
     let kLen = (kEnd - 1) - kStart;
     pos = skipJsonWs(json, kEnd);
-    if (pos >= json.len || (json.data[pos] as i32) != ':') return emptyStr();
+    unsafe { if (pos >= json.len || (json.data[pos] as i32) != ':') return emptyStr(); }
     pos = skipJsonWs(json, pos + 1);
 
     let kView = json.slice(kStart, kStart + kLen);
@@ -288,7 +288,7 @@ function matchWildcardExport(json: String, exportsPos: isize, sub: String): Stri
             let tStar = target.indexOf('*' as u8);
             if (tStar < 0) return target;
             let outLen = target.len - 1 + capLen;
-            let outBuf = alloc(outLen + 1) as u8*;
+            unsafe { let outBuf = alloc(outLen + 1) as u8*;
             if (tStar > 0) copyBytes(outBuf as usize, target.data as usize, tStar);
             if (capLen > 0) copyBytes((outBuf as usize) + (tStar as usize), capPtr, capLen);
             let tailLen = target.len - (tStar + 1);
@@ -296,7 +296,7 @@ function matchWildcardExport(json: String, exportsPos: isize, sub: String): Stri
               copyBytes((outBuf as usize) + ((tStar + capLen) as usize), (target.data as usize) + ((tStar + 1) as usize), tailLen);
             }
             outBuf[outLen] = 0 as u8;
-            return String.fromBytes(outBuf, outLen);
+            return String.fromBytes(outBuf, outLen); }
           }
         }
       }
@@ -311,7 +311,7 @@ function resolveInPackageDir(pkgDir: String, pkgJson: String, sub: String): Stri
   if (exportsPos >= 0) {
     let wsPos = skipJsonWs(pkgJson, exportsPos);
     if (wsPos < pkgJson.len) {
-      let ch = pkgJson.data[wsPos] as i32;
+      unsafe { let ch = pkgJson.data[wsPos] as i32;
       if (ch == '"' && sub == ".") {
         let t = readJsonStringAt(pkgJson, exportsPos);
         if (t.isValid() && t.len > 0) {
@@ -329,7 +329,7 @@ function resolveInPackageDir(pkgDir: String, pkgJson: String, sub: String): Stri
         if (wild.isValid() && wild.len > 0) {
           return joinPaths(pkgDir, wild);
         }
-      }
+      } }
     }
   }
   // Fallback: main when subpath == "."
@@ -349,7 +349,7 @@ function resolveInPackageDir(pkgDir: String, pkgJson: String, sub: String): Stri
 function splitPackageSpecifierifier(spec: String): PackageSpecifier {
   let slashCount = 0;
   let splitIdx: isize = -1;
-  let isScoped = spec.len > 0 && (spec.data[0] as i32) == '@';
+  unsafe { let isScoped = spec.len > 0 && (spec.data[0] as i32) == '@';
   let targetSlashes = 2 if isScoped else 1;
   for (i in 0..spec.len) {
     if ((spec.data[i] as i32) == '/') {
@@ -359,19 +359,19 @@ function splitPackageSpecifierifier(spec: String): PackageSpecifier {
         break;
       }
     }
-  }
+  } }
   if (splitIdx < 0) {
     return PackageSpecifier { pkgName: spec, subpath: "." };
   }
   let restLen = spec.len - splitIdx; // includes leading '/'
-  let subBuf = alloc(restLen + 2) as u8*;
+  unsafe { let subBuf = alloc(restLen + 2) as u8*;
   subBuf[0] = '.' as u8;
   copyBytes((subBuf as usize) + 1, (spec.data as usize) + (splitIdx as usize), restLen);
   subBuf[1 + restLen] = 0 as u8;
   return PackageSpecifier {
     pkgName: String.fromBytes(spec.data, splitIdx),
     subpath: String.fromBytes(subBuf, restLen + 1),
-  };
+  }; }
 }
 
 function fileExists(path: String): bool {
@@ -383,17 +383,17 @@ function fileExists(path: String): bool {
 
 function concatPrefix(prefix: String, rest: String): String {
   let total = prefix.len + rest.len;
-  let out = alloc(total + 1) as u8*;
+  unsafe { let out = alloc(total + 1) as u8*;
   if (prefix.len > 0) copyBytes(out as usize, prefix.data as usize, prefix.len);
   if (rest.len > 0) copyBytes((out as usize) + (prefix.len as usize), rest.data as usize, rest.len);
   out[total] = 0 as u8;
-  return String.fromBytes(out, total);
+  return String.fromBytes(out, total); }
 }
 
 function buildScopedFromColon(scope: String, rest: String, withAt: bool): String {
   let lead: isize = 1 if withAt else 0;
   let total = lead + scope.len + 1 + rest.len;
-  let out = alloc(total + 1) as u8*;
+  unsafe { let out = alloc(total + 1) as u8*;
   let pos: isize = 0;
   if (withAt) {
     out[0] = '@' as u8;
@@ -405,7 +405,7 @@ function buildScopedFromColon(scope: String, rest: String, withAt: bool): String
   pos += 1;
   if (rest.len > 0) copyBytes((out as usize) + (pos as usize), rest.data as usize, rest.len);
   out[total] = 0 as u8;
-  return String.fromBytes(out, total);
+  return String.fromBytes(out, total); }
 }
 
 function resolvePackageImportDirect(fromFile: String, spec: String): String {
@@ -414,11 +414,11 @@ function resolvePackageImportDirect(fromFile: String, spec: String): String {
   // Compute starting directory from fromFile
   let dirLen = fromFile.len;
   while (dirLen > 0) {
-    let ch = fromFile.data[dirLen - 1] as i32;
+    unsafe { let ch = fromFile.data[dirLen - 1] as i32;
     if (ch == '/' || ch == '\\') {
       dirLen -= 1;
       break;
-    }
+    } }
     dirLen -= 1;
   }
 
@@ -494,14 +494,14 @@ function resolvePackageImportDirect(fromFile: String, spec: String): String {
       }
     }
 
-    if (curDirLen <= 0 || (curDirLen == 1 && (curDirData[0] as i32) == '/')) break;
+    unsafe { if (curDirLen <= 0 || (curDirLen == 1 && (curDirData[0] as i32) == '/')) break; }
     let nextLen = curDirLen;
-    while (nextLen > 0 && (curDirData[nextLen - 1] as i32) != '/') {
+    unsafe { while (nextLen > 0 && (curDirData[nextLen - 1] as i32) != '/') {
       nextLen -= 1;
     }
     if (nextLen > 1 && (curDirData[nextLen - 1] as i32) == '/') {
       nextLen -= 1;
-    }
+    } }
     if (nextLen == curDirLen) break;
     curDirLen = nextLen;
   }
@@ -514,7 +514,7 @@ export function resolvePackageImport(fromFile: String, spec: String): String {
 
   // Handle `scope:rest` shorthand (e.g. `std:mem`, `thirdparty:lib`)
   let colonIdx = spec.indexOf(':' as u8);
-  if (colonIdx > 0 && colonIdx + 1 < spec.len && (spec.data[0] as i32) != '@') {
+  unsafe { if (colonIdx > 0 && colonIdx + 1 < spec.len && (spec.data[0] as i32) != '@') {
     let scope = spec.slice(0, colonIdx);
     let rest = spec.slice(colonIdx + 1, spec.len);
     let stdName: String = "std";
@@ -543,7 +543,7 @@ export function resolvePackageImport(fromFile: String, spec: String): String {
     if (stdRes.isValid() && stdRes.len > 0 && fileExists(stdRes)) {
       return stdRes;
     }
-  }
+  } }
 
   return resolvePackageImportDirect(fromFile, spec);
 }

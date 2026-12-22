@@ -57,10 +57,10 @@ const MAX_EXTRA_FLAGS: i32 = 32;
 
 function cloneCStrBytes(s: String): String {
   if (s.len <= 0) return String.new(0, 0);
-  let buf = alloc((s.len + 1) as usize) as u8*;
+  unsafe { let buf = alloc((s.len + 1) as usize) as u8*;
   copyBytes(buf as usize, s.data as usize, s.len as usize);
   buf[s.len] = 0u8;
-  return String.fromBytes(buf, s.len);
+  return String.fromBytes(buf, s.len); }
 }
 
 function readCliArg(idx: i32): String {
@@ -74,19 +74,19 @@ function parsePosInt(sv: String): i32 {
   let acc: i32 = 0;
   let i: isize = 0;
   while (i < sv.len) {
-    let c = sv.data[i] as i32;
+    unsafe { let c = sv.data[i] as i32;
     if (c < 48 || c > 57) return -1;
-    acc = acc * 10 + (c - 48);
+    acc = acc * 10 + (c - 48); }
     i += 1;
   }
   return acc;
 }
 
 function nowNs(): i64 {
-  let slot = alloc(8) as i64*;
+  unsafe { let slot = alloc(8) as i64*;
   slot[0] = 0 as i64;
   let _ = wasiClockTimeGet(1, 0 as i64, slot as usize);
-  return slot[0];
+  return slot[0]; }
 }
 
 function printErrStr(s: String): void {
@@ -99,13 +99,13 @@ function printOutStr(s: String): void {
 
 function pushArg(argvBuf: u32*, argc: i32, s: String): i32 {
   if (argc >= MAX_ARGS_CAP) return argc;
-  argvBuf[argc * 2] = (s.data as usize) as u32;
-  argvBuf[argc * 2 + 1] = s.len as u32;
+  unsafe { argvBuf[argc * 2] = (s.data as usize) as u32;
+  argvBuf[argc * 2 + 1] = s.len as u32; }
   return argc + 1;
 }
 
 function spawnAndWait(exe: String, argvBuf: u32*, argc: i32): i32 {
-  let pid = msPosixSpawnIo(
+  unsafe { let pid = msPosixSpawnIo(
     exe.data as usize,
     exe.len as i32,
     argvBuf as usize,
@@ -126,32 +126,32 @@ function spawnAndWait(exe: String, argvBuf: u32*, argc: i32): i32 {
     if (r < 0) return -1;
     break;
   }
-  return statusSlot[0];
+  return statusSlot[0]; }
 }
 
 function runMkdirP(dirPath: String): i32 {
-  let argv = alloc((4 * 8) as usize) as u32*;
+  unsafe { let argv = alloc((4 * 8) as usize) as u32*;
   let argc = 0;
   argc = pushArg(argv, argc, "mkdir");
   argc = pushArg(argv, argc, "-p");
   argc = pushArg(argv, argc, dirPath);
-  return spawnAndWait("mkdir", argv, argc);
+  return spawnAndWait("mkdir", argv, argc); }
 }
 
 function runRmRf(dirPath: String): i32 {
-  let argv = alloc((4 * 8) as usize) as u32*;
+  unsafe { let argv = alloc((4 * 8) as usize) as u32*;
   let argc = 0;
   argc = pushArg(argv, argc, "rm");
   argc = pushArg(argv, argc, "-rf");
   argc = pushArg(argv, argc, dirPath);
-  return spawnAndWait("rm", argv, argc);
+  return spawnAndWait("rm", argv, argc); }
 }
 
 function pathJoin(a: String, b: String): String {
   if (a.len <= 0) return cloneCStrBytes(b);
   let bb = new ByteBuffer(a.len + b.len + 2);
   bb.writeView(a);
-  if (a.data[a.len - 1] != 47u8) bb.writeByte(47);
+  unsafe { if (a.data[a.len - 1] != 47u8) bb.writeByte(47); }
   bb.writeView(b);
   return cloneCStrBytes(bb.toView());
 }
@@ -160,7 +160,7 @@ function pathBaseNameNoExt(filePath: String): String {
   let start: isize = 0;
   let i: isize = 0;
   while (i < filePath.len) {
-    if (filePath.data[i] == 47u8) start = i + 1;
+    unsafe { if (filePath.data[i] == 47u8) start = i + 1; }
     i += 1;
   }
   let end = filePath.len;
@@ -171,12 +171,12 @@ function pathBaseNameNoExt(filePath: String): String {
   let bb = new ByteBuffer(end - start + 2);
   let j = start;
   while (j < end) {
-    let c = filePath.data[j] as i32;
+    unsafe { let c = filePath.data[j] as i32;
     if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95) {
       bb.writeByte(c);
     } else {
       bb.writeByte(95);
-    }
+    } }
     j += 1;
   }
   if (bb.len == 0) bb.writeByte(116);
@@ -218,10 +218,10 @@ function strContains(hay: String, needle: String): bool {
     let ok = true;
     let j: isize = 0;
     while (j < needle.len) {
-      if (hay.data[i + j] != needle.data[j]) {
+      unsafe { if (hay.data[i + j] != needle.data[j]) {
         ok = false;
         break;
-      }
+      } }
       j += 1;
     }
     if (ok) return true;
@@ -234,14 +234,14 @@ function strTrim(s: String): String {
   let a: isize = 0;
   let b: isize = s.len;
   while (a < b) {
-    let c = s.data[a] as i32;
+    unsafe { let c = s.data[a] as i32;
     if (c == 32 || c == 9 || c == 13 || c == 10) a += 1;
-    else break;
+    else break; }
   }
   while (b > a) {
-    let c = s.data[b - 1] as i32;
+    unsafe { let c = s.data[b - 1] as i32;
     if (c == 32 || c == 9 || c == 13 || c == 10) b -= 1;
-    else break;
+    else break; }
   }
   return s.slice(a, b);
 }
@@ -306,7 +306,7 @@ class TestRunnerState {
   constructor() {
     this.testCount = 0;
     this.testCap = 512;
-    this.testPathPtr = alloc((512 * sizeof(usize)) as usize) as usize*;
+    unsafe { this.testPathPtr = alloc((512 * sizeof(usize)) as usize) as usize*;
     this.testPathLen = alloc((512 * 4) as usize) as i32*;
     this.testCPathPtr = alloc((512 * sizeof(usize)) as usize) as usize*;
     this.testCPathLen = alloc((512 * 4) as usize) as i32*;
@@ -326,27 +326,27 @@ class TestRunnerState {
     this.testExpectTrap = alloc(512) as u8*;
     this.testIsBaremetal = alloc(512) as u8*;
     this.testFlagsStart = alloc((512 * 4) as usize) as i32*;
-    this.testFlagsCount = alloc((512 * 4) as usize) as i32*;
+    this.testFlagsCount = alloc((512 * 4) as usize) as i32*; }
 
     this.flagCount = 0;
     this.flagCap = 2048;
-    this.flagPtr = alloc((2048 * sizeof(usize)) as usize) as usize*;
-    this.flagLen = alloc((2048 * 4) as usize) as i32*;
+    unsafe { this.flagPtr = alloc((2048 * sizeof(usize)) as usize) as usize*;
+    this.flagLen = alloc((2048 * 4) as usize) as i32*; }
 
     this.qCap = 2048;
     this.qHead = 0;
     this.qTail = 0;
     this.qCount = 0;
-    this.qIdx = alloc((2048 * 4) as usize) as i32*;
+    unsafe { this.qIdx = alloc((2048 * 4) as usize) as i32*;
     this.qStage = alloc((2048 * 4) as usize) as i32*;
 
     this.slotPid = alloc((MAX_ACTIVE_SLOTS * 4) as usize) as i32*;
     this.slotTestIdx = alloc((MAX_ACTIVE_SLOTS * 4) as usize) as i32*;
-    this.slotStage = alloc((MAX_ACTIVE_SLOTS * 4) as usize) as i32*;
+    this.slotStage = alloc((MAX_ACTIVE_SLOTS * 4) as usize) as i32*; }
     for (let i = 0; i < MAX_ACTIVE_SLOTS; i += 1) {
-      this.slotPid[i] = -1;
+      unsafe { this.slotPid[i] = -1;
       this.slotTestIdx[i] = -1;
-      this.slotStage[i] = STAGE_DONE;
+      this.slotStage[i] = STAGE_DONE; }
     }
     this.activeCount = 0;
 
@@ -361,7 +361,7 @@ class TestRunnerState {
     let newCap = oldCap * 2;
     let pSz = sizeof(usize);
 
-    let npp = alloc((newCap as usize) * pSz) as usize*;
+    unsafe { let npp = alloc((newCap as usize) * pSz) as usize*;
     copyBytes(npp as usize, this.testPathPtr as usize, (oldCap as usize) * pSz);
     this.testPathPtr = npp;
     let npl = alloc((newCap * 4) as usize) as i32*;
@@ -434,7 +434,7 @@ class TestRunnerState {
     this.testFlagsStart = nfs;
     let nfc = alloc((newCap * 4) as usize) as i32*;
     copyBytes(nfc as usize, this.testFlagsCount as usize, (oldCap * 4) as usize);
-    this.testFlagsCount = nfc;
+    this.testFlagsCount = nfc; }
 
     this.testCap = newCap;
   }
@@ -444,17 +444,17 @@ class TestRunnerState {
       let oldCap = this.flagCap;
       let newCap = oldCap * 2;
       let pSz = sizeof(usize);
-      let np = alloc((newCap as usize) * pSz) as usize*;
+      unsafe { let np = alloc((newCap as usize) * pSz) as usize*;
       copyBytes(np as usize, this.flagPtr as usize, (oldCap as usize) * pSz);
       this.flagPtr = np;
       let nl = alloc((newCap * 4) as usize) as i32*;
       copyBytes(nl as usize, this.flagLen as usize, (oldCap * 4) as usize);
-      this.flagLen = nl;
+      this.flagLen = nl; }
       this.flagCap = newCap;
     }
     let c = cloneCStrBytes(s);
-    this.flagPtr[this.flagCount] = c.data as usize;
-    this.flagLen[this.flagCount] = c.len as i32;
+    unsafe { this.flagPtr[this.flagCount] = c.data as usize;
+    this.flagLen[this.flagCount] = c.len as i32; }
     this.flagCount += 1;
   }
 
@@ -462,7 +462,7 @@ class TestRunnerState {
     if (this.testCount >= this.testCap) this.growTests();
     let idx = this.testCount;
     let c = cloneCStrBytes(p);
-    this.testPathPtr[idx] = c.data as usize;
+    unsafe { this.testPathPtr[idx] = c.data as usize;
     this.testPathLen[idx] = c.len as i32;
     this.testExpectErr[idx] = 0u8;
     this.testExpectErrMsgPtr[idx] = 0;
@@ -470,14 +470,14 @@ class TestRunnerState {
     this.testExpectTrap[idx] = 0u8;
     this.testIsBaremetal[idx] = 0u8;
     this.testFlagsStart[idx] = 0;
-    this.testFlagsCount[idx] = 0;
+    this.testFlagsCount[idx] = 0; }
     this.testCount += 1;
   }
 
   public enqueue(testIdx: i32, stage: i32): void {
     if (this.qCount >= this.qCap) {
       let newCap = this.qCap * 2;
-      let ni = alloc((newCap * 4) as usize) as i32*;
+      unsafe { let ni = alloc((newCap * 4) as usize) as i32*;
       let ns = alloc((newCap * 4) as usize) as i32*;
       for (let i = 0; i < this.qCount; i += 1) {
         let pos = (this.qHead + i) % this.qCap;
@@ -485,21 +485,21 @@ class TestRunnerState {
         ns[i] = this.qStage[pos];
       }
       this.qIdx = ni;
-      this.qStage = ns;
+      this.qStage = ns; }
       this.qHead = 0;
       this.qTail = this.qCount;
       this.qCap = newCap;
     }
-    this.qIdx[this.qTail] = testIdx;
-    this.qStage[this.qTail] = stage;
+    unsafe { this.qIdx[this.qTail] = testIdx;
+    this.qStage[this.qTail] = stage; }
     this.qTail = (this.qTail + 1) % this.qCap;
     this.qCount += 1;
   }
 
   public dequeue(outSlot: i32*): bool {
     if (this.qCount <= 0) return false;
-    outSlot[0] = this.qIdx[this.qHead];
-    outSlot[1] = this.qStage[this.qHead];
+    unsafe { outSlot[0] = this.qIdx[this.qHead];
+    outSlot[1] = this.qStage[this.qHead]; }
     this.qHead = (this.qHead + 1) % this.qCap;
     this.qCount -= 1;
     return true;
@@ -534,7 +534,7 @@ function discoverRecursive(st: TestRunnerState, dirPath: String, depth: i32): vo
   if (fd < 0) return;
 
   let bufCap = 16384;
-  let buf = alloc(bufCap as usize) as u8*;
+  unsafe { let buf = alloc(bufCap as usize) as u8*;
   let cookie: i64 = 0 as i64;
   let subPathsPtr = alloc((256 * sizeof(usize)) as usize) as usize*;
   let subPathsLen = alloc((256 * 4) as usize) as i32*;
@@ -587,7 +587,7 @@ function discoverRecursive(st: TestRunnerState, dirPath: String, depth: i32): vo
   for (let i = 0; i < subCount; i += 1) {
     let sp = String.new(subPathsPtr[i], subPathsLen[i] as isize);
     discoverRecursive(st, sp, depth + 1);
-  }
+  } }
 }
 
 function parseTestDirectives(
@@ -598,7 +598,7 @@ function parseTestDirectives(
   forceFreestanding: bool,
   verifyFlag: String
 ): void {
-  let filePath = String.new(st.testPathPtr[idx], st.testPathLen[idx] as isize);
+  unsafe { let filePath = String.new(st.testPathPtr[idx], st.testPathLen[idx] as isize);
   let base = pathBaseNameNoExt(filePath);
   let cPath = buildIndexedPath(tmpDir, idx, base, ".c");
   let objPath = buildIndexedPath(tmpDir, idx, base, ".o");
@@ -672,7 +672,7 @@ function parseTestDirectives(
     st.addFlag(verifyFlag);
   }
   st.testFlagsStart[idx] = fStart;
-  st.testFlagsCount[idx] = st.flagCount - fStart;
+  st.testFlagsCount[idx] = st.flagCount - fStart; }
 }
 
 function spawnStage(
@@ -685,7 +685,7 @@ function spawnStage(
   extraFlagsLen: i32*,
   extraFlagCount: i32
 ): i32 {
-  let filePath = String.new(st.testPathPtr[idx], st.testPathLen[idx] as isize);
+  unsafe { let filePath = String.new(st.testPathPtr[idx], st.testPathLen[idx] as isize);
   let cPath = String.new(st.testCPathPtr[idx], st.testCPathLen[idx] as isize);
   let objPath = String.new(st.testObjPathPtr[idx], st.testObjPathLen[idx] as isize);
   let binPath = String.new(st.testBinPathPtr[idx], st.testBinPathLen[idx] as isize);
@@ -798,13 +798,13 @@ function spawnStage(
       errPath.data as usize,
       errPath.len as i32
     );
-  }
+  } }
 
   return -1;
 }
 
 function handleStageComplete(st: TestRunnerState, idx: i32, stage: i32, exitCode: i32, verbose: bool): void {
-  let filePath = String.new(st.testPathPtr[idx], st.testPathLen[idx] as isize);
+  unsafe { let filePath = String.new(st.testPathPtr[idx], st.testPathLen[idx] as isize);
   let errPath = String.new(st.testErrPathPtr[idx], st.testErrPathLen[idx] as isize);
   let outPath = String.new(st.testOutPathPtr[idx], st.testOutPathLen[idx] as isize);
 
@@ -891,12 +891,12 @@ function handleStageComplete(st: TestRunnerState, idx: i32, stage: i32, exitCode
       lb.writeByte(10);
       printOutStr(lb.toView());
     }
-  }
+  } }
 }
 
 export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
   let exeBuf = alloc(4097);
-  let exeLen = msPosixSelfExe(exeBuf, 4096);
+  unsafe { let exeLen = msPosixSelfExe(exeBuf, 4096);
   if (exeLen <= 0) {
     printErrStr("error: 'msc test' requires native msc_native (run 'make build-native' first)\n");
     return 1;
@@ -1073,5 +1073,5 @@ export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
   sum.writeString(")\n" as u8*);
   printOutStr(sum.toView());
 
-  return 1 if st.failed > 0 else 0;
+  return 1 if st.failed > 0 else 0; }
 }

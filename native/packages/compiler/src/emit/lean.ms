@@ -86,16 +86,16 @@ function writeIndent(b: ByteBuffer, n: i32): void {
 // Strip internal module mangling prefix `_m<digits>_` for readable Lean 4 identifiers.
 function stripModulePrefix(sv: String): String {
   if (sv.len < 4) return sv;
-  if (sv.data[0] != ('_' as u8) || sv.data[1] != ('m' as u8)) return sv;
+  unsafe { if (sv.data[0] != ('_' as u8) || sv.data[1] != ('m' as u8)) return sv; }
   let i: isize = 2;
   let sawDigit = false;
-  while (i < sv.len && sv.data[i] >= ('0' as u8) && sv.data[i] <= ('9' as u8)) {
+  unsafe { while (i < sv.len && sv.data[i] >= ('0' as u8) && sv.data[i] <= ('9' as u8)) {
     sawDigit = true;
     i += 1;
   }
   if (sawDigit && i < sv.len - 1 && sv.data[i] == ('_' as u8)) {
     return sv.slice(i + 1, sv.len);
-  }
+  } }
   return sv;
 }
 
@@ -287,7 +287,7 @@ function writeLeanExpr(b: ByteBuffer, e: AstNode?, isProp: bool, depth: i32): vo
 }
 
 function isInternalCompilerName(sv: String): bool {
-  if (sv.len >= 2 && sv.data[0] == ('_' as u8) && sv.data[1] == ('_' as u8)) return true;
+  unsafe { if (sv.len >= 2 && sv.data[0] == ('_' as u8) && sv.data[1] == ('_' as u8)) return true; }
   if (sv.startsWith(String.fromCString("test_" as usize))) return true;
   return false;
 }

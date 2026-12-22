@@ -90,30 +90,30 @@ export const REL_INF: i32 = 1000000000;
 
 function relAllocI32(n: i32, initVal: i32): i32* {
   let sz = n if n > 0 else 1;
-  let p = alloc((sz as usize) * 4) as i32*;
+  unsafe { let p = alloc((sz as usize) * 4) as i32*;
   for (let i = 0; i < sz; i += 1) p[i] = initVal;
-  return p;
+  return p; }
 }
 
 function relGrowI32(old: i32*, count: i32, newCap: i32, initVal: i32): i32* {
-  let p = alloc((newCap as usize) * 4) as i32*;
+  unsafe { let p = alloc((newCap as usize) * 4) as i32*;
   for (let i = 0; i < count; i += 1) p[i] = old[i];
   for (let i = count; i < newCap; i += 1) p[i] = initVal;
-  return p;
+  return p; }
 }
 
 function relAllocU8(n: i32, initVal: i32): u8* {
   let sz = n if n > 0 else 1;
-  let p = alloc(sz as usize) as u8*;
+  unsafe { let p = alloc(sz as usize) as u8*;
   for (let i = 0; i < sz; i += 1) p[i] = initVal as u8;
-  return p;
+  return p; }
 }
 
 function relGrowU8(old: u8*, count: i32, newCap: i32, initVal: i32): u8* {
-  let p = alloc(newCap as usize) as u8*;
+  unsafe { let p = alloc(newCap as usize) as u8*;
   for (let i = 0; i < count; i += 1) p[i] = old[i];
   for (let i = count; i < newCap; i += 1) p[i] = initVal as u8;
-  return p;
+  return p; }
 }
 
 function relNextPow2(v: i32): i32 {
@@ -215,49 +215,49 @@ export class WcojTrie {
   addTuple(c0: i32, c1: i32, c2: i32, v: i32): i32 {
     let idx = this.count;
     this.ensureCap(idx + 1);
-    this.k0[idx] = c0;
-    this.k1[idx] = c1 if this.arity >= 2 else 0;
-    this.k2[idx] = c2 if this.arity >= 3 else 0;
-    this.val[idx] = v;
+    unsafe { this.k0[idx] = c0; }
+    unsafe { this.k1[idx] = c1 if this.arity >= 2 else 0; }
+    unsafe { this.k2[idx] = c2 if this.arity >= 3 else 0; }
+    unsafe { this.val[idx] = v; }
     this.count = idx + 1;
     this.sorted = 0;
     return idx;
   }
 
   private cmpIdx(i: i32, j: i32): i32 {
-    let a0 = this.k0[i]; let b0 = this.k0[j];
-    if (a0 != b0) return -1 if a0 < b0 else 1;
+    unsafe { let a0 = this.k0[i]; let b0 = this.k0[j];
+    if (a0 != b0) return -1 if a0 < b0 else 1; }
     if (this.arity >= 2) {
-      let a1 = this.k1[i]; let b1 = this.k1[j];
-      if (a1 != b1) return -1 if a1 < b1 else 1;
+      unsafe { let a1 = this.k1[i]; let b1 = this.k1[j];
+      if (a1 != b1) return -1 if a1 < b1 else 1; }
     }
     if (this.arity >= 3) {
-      let a2 = this.k2[i]; let b2 = this.k2[j];
-      if (a2 != b2) return -1 if a2 < b2 else 1;
+      unsafe { let a2 = this.k2[i]; let b2 = this.k2[j];
+      if (a2 != b2) return -1 if a2 < b2 else 1; }
     }
     return 0;
   }
 
   private cmpKey(i: i32, p0: i32, p1: i32, p2: i32): i32 {
-    let a0 = this.k0[i];
-    if (a0 != p0) return -1 if a0 < p0 else 1;
+    unsafe { let a0 = this.k0[i];
+    if (a0 != p0) return -1 if a0 < p0 else 1; }
     if (this.arity >= 2) {
-      let a1 = this.k1[i];
-      if (a1 != p1) return -1 if a1 < p1 else 1;
+      unsafe { let a1 = this.k1[i];
+      if (a1 != p1) return -1 if a1 < p1 else 1; }
     }
     if (this.arity >= 3) {
-      let a2 = this.k2[i];
-      if (a2 != p2) return -1 if a2 < p2 else 1;
+      unsafe { let a2 = this.k2[i];
+      if (a2 != p2) return -1 if a2 < p2 else 1; }
     }
     return 0;
   }
 
   private swapIdx(i: i32, j: i32): void {
     if (i == j) return;
-    let t0 = this.k0[i]; this.k0[i] = this.k0[j]; this.k0[j] = t0;
-    let t1 = this.k1[i]; this.k1[i] = this.k1[j]; this.k1[j] = t1;
-    let t2 = this.k2[i]; this.k2[i] = this.k2[j]; this.k2[j] = t2;
-    let tv = this.val[i]; this.val[i] = this.val[j]; this.val[j] = tv;
+    unsafe { let t0 = this.k0[i]; this.k0[i] = this.k0[j]; this.k0[j] = t0; }
+    unsafe { let t1 = this.k1[i]; this.k1[i] = this.k1[j]; this.k1[j] = t1; }
+    unsafe { let t2 = this.k2[i]; this.k2[i] = this.k2[j]; this.k2[j] = t2; }
+    unsafe { let tv = this.val[i]; this.val[i] = this.val[j]; this.val[j] = tv; }
   }
 
   private qsort(lo: i32, hi: i32): void {
@@ -286,13 +286,13 @@ export class WcojTrie {
     let out = 0;
     for (let i = 0; i < this.count; i += 1) {
       if (out > 0 && this.cmpIdx(i, out - 1) == 0) {
-        this.val[out - 1] = latticeMerge(this.latticeKind, this.val[out - 1], this.val[i]);
+        unsafe { this.val[out - 1] = latticeMerge(this.latticeKind, this.val[out - 1], this.val[i]); }
       } else {
         if (out != i) {
-          this.k0[out] = this.k0[i];
-          this.k1[out] = this.k1[i];
-          this.k2[out] = this.k2[i];
-          this.val[out] = this.val[i];
+          unsafe { this.k0[out] = this.k0[i]; }
+          unsafe { this.k1[out] = this.k1[i]; }
+          unsafe { this.k2[out] = this.k2[i]; }
+          unsafe { this.val[out] = this.val[i]; }
         }
         out += 1;
       }
@@ -309,8 +309,8 @@ export class WcojTrie {
     else if (col == 2) arr = this.k2;
     while (l < h) {
       let m = l + ((h - l) >> 1);
-      if (arr[m] < key) l = m + 1;
-      else h = m;
+      unsafe { if (arr[m] < key) l = m + 1;
+      else h = m; }
     }
     return l;
   }
@@ -323,8 +323,8 @@ export class WcojTrie {
     else if (col == 2) arr = this.k2;
     while (l < h) {
       let m = l + ((h - l) >> 1);
-      if (arr[m] <= key) l = m + 1;
-      else h = m;
+      unsafe { if (arr[m] <= key) l = m + 1;
+      else h = m; }
     }
     return l;
   }
@@ -339,21 +339,21 @@ export class WcojTrie {
       let m = l + ((h - l) >> 1);
       let c = this.cmpKey(m, c0, p1, p2);
       if (c == 0) {
-        foundOut[0] = 1;
-        return this.val[m];
+        unsafe { foundOut[0] = 1; }
+        unsafe { return this.val[m]; }
       }
       if (c < 0) l = m + 1;
       else h = m;
     }
-    foundOut[0] = 0;
+    unsafe { foundOut[0] = 0; }
     return 0;
   }
 
   contains(c0: i32, c1: i32, c2: i32): bool {
-    let found = alloc(4) as i32*;
+    unsafe { let found = alloc(4) as i32*;
     found[0] = 0;
     let _v = this.lookupVal(c0, c1, c2, found);
-    return found[0] != 0;
+    return found[0] != 0; }
   }
 }
 
@@ -365,7 +365,7 @@ export function wcojBinaryJoin(a: WcojTrie, b: WcojTrie, out: WcojTrie, combOp: 
   let ib = 0;
   let emitted = 0;
   while (ia < a.count && ib < b.count) {
-    let ka = a.k0[ia];
+    unsafe { let ka = a.k0[ia];
     let kb = b.k0[ib];
     if (ka < kb) {
       ia = a.seekCol(ia + 1, a.count, 0, kb);
@@ -386,7 +386,7 @@ export function wcojBinaryJoin(a: WcojTrie, b: WcojTrie, out: WcojTrie, combOp: 
       }
       ia = endA;
       ib = endB;
-    }
+    } }
   }
   out.sortAndDedup();
   return emitted;
@@ -403,7 +403,7 @@ export function wcojTriangleJoin(r: WcojTrie, s: WcojTrie, t: WcojTrie, out: Wco
   let ir = 0;
   let it = 0;
   while (ir < r.count && it < t.count) {
-    let xr = r.k0[ir];
+    unsafe { let xr = r.k0[ir];
     let xt = t.k0[it];
     if (xr < xt) {
       ir = r.seekCol(ir + 1, r.count, 0, xt);
@@ -456,7 +456,7 @@ export function wcojTriangleJoin(r: WcojTrie, s: WcojTrie, t: WcojTrie, out: Wco
       }
       ir = rEnd;
       it = tEnd;
-    }
+    } }
   }
   if (out != null) {
     let o = out;
@@ -524,16 +524,16 @@ export class HornCert {
   ): i32 {
     let idx = this.stepCount;
     this.ensureCap(idx + 1);
-    this.stepFactId[idx] = factId;
-    this.stepRel[idx] = rel;
-    this.stepK0[idx] = k0;
-    this.stepK1[idx] = k1;
-    this.stepK2[idx] = k2;
-    this.stepVal[idx] = val;
-    this.stepIsEdb[idx] = isEdb;
-    this.stepRuleId[idx] = ruleId;
-    this.stepP1Idx[idx] = p1Idx;
-    this.stepP2Idx[idx] = p2Idx;
+    unsafe { this.stepFactId[idx] = factId; }
+    unsafe { this.stepRel[idx] = rel; }
+    unsafe { this.stepK0[idx] = k0; }
+    unsafe { this.stepK1[idx] = k1; }
+    unsafe { this.stepK2[idx] = k2; }
+    unsafe { this.stepVal[idx] = val; }
+    unsafe { this.stepIsEdb[idx] = isEdb; }
+    unsafe { this.stepRuleId[idx] = ruleId; }
+    unsafe { this.stepP1Idx[idx] = p1Idx; }
+    unsafe { this.stepP2Idx[idx] = p2Idx; }
     this.stepCount = idx + 1;
     return idx;
   }
@@ -634,8 +634,8 @@ export class RelProgram {
       this.relLattice = relGrowI32(this.relLattice, this.relCount, nc, LATTICE_NONE);
       this.relCap = nc;
     }
-    this.relArity[id] = 1 if arity < 1 else (3 if arity > 3 else arity);
-    this.relLattice[id] = latticeKind;
+    unsafe { this.relArity[id] = 1 if arity < 1 else (3 if arity > 3 else arity); }
+    unsafe { this.relLattice[id] = latticeKind; }
     this.relCount = id + 1;
     return id;
   }
@@ -644,9 +644,9 @@ export class RelProgram {
     let nb = relAllocI32(newCap, 0);
     let mask = newCap - 1;
     for (let i = 0; i < this.factCount; i += 1) {
-      let h = relHash4(this.factRel[i], this.factK0[i], this.factK1[i], this.factK2[i]) & mask;
+      unsafe { let h = relHash4(this.factRel[i], this.factK0[i], this.factK1[i], this.factK2[i]) & mask;
       while (nb[h] != 0) h = (h + 1) & mask;
-      nb[h] = i + 1;
+      nb[h] = i + 1; }
     }
     this.hashBuckets = nb;
     this.hashCap = newCap;
@@ -672,7 +672,7 @@ export class RelProgram {
 
   findFact(relId: i32, k0: i32, k1: i32, k2: i32): i32 {
     if (relId < 0 || relId >= this.relCount) return -1;
-    let ar = this.relArity[relId];
+    unsafe { let ar = this.relArity[relId];
     let p1 = k1 if ar >= 2 else 0;
     let p2 = k2 if ar >= 3 else 0;
     let mask = this.hashCap - 1;
@@ -690,18 +690,18 @@ export class RelProgram {
         return fid;
       }
       h = (h + 1) & mask;
-    }
+    } }
   }
 
   getFactVal(fid: i32): i32 {
     if (fid < 0 || fid >= this.factCount) return 0;
-    return this.factVal[fid];
+    unsafe { return this.factVal[fid]; }
   }
 
   countRelFacts(relId: i32): i32 {
     let n = 0;
     for (let i = 0; i < this.factCount; i += 1) {
-      if (this.factRel[i] == relId) n += 1;
+      unsafe { if (this.factRel[i] == relId) n += 1; }
     }
     return n;
   }
@@ -711,7 +711,7 @@ export class RelProgram {
     isAsserted: i32, provRule: i32, provP1: i32, provP2: i32, provMask: i32,
     iterStamp: i32, changedOut: i32*
   ): i32 {
-    let ar = this.relArity[relId];
+    unsafe { let ar = this.relArity[relId];
     let p1 = k1 if ar >= 2 else 0;
     let p2 = k2 if ar >= 3 else 0;
     let lat = this.relLattice[relId];
@@ -758,13 +758,13 @@ export class RelProgram {
     while (this.hashBuckets[h] != 0) h = (h + 1) & mask;
     this.hashBuckets[h] = fid + 1;
     changedOut[0] = 1;
-    return fid;
+    return fid; }
   }
 
   addFact(relId: i32, k0: i32, k1: i32, k2: i32, val: i32, provMask: i32): i32 {
     if (relId < 0 || relId >= this.relCount) return -1;
-    let ch = alloc(4) as i32*;
-    return this.upsertFact(relId, k0, k1, k2, val, 1, -1, -1, -1, provMask, 0, ch);
+    unsafe { let ch = alloc(4) as i32*;
+    return this.upsertFact(relId, k0, k1, k2, val, 1, -1, -1, -1, provMask, 0, ch); }
   }
 
   private pushRule(
@@ -789,18 +789,18 @@ export class RelProgram {
       this.ruleCap = nc;
     }
     let s = stratum if stratum >= 0 else 0;
-    this.ruleKind[id] = kind;
-    this.ruleStratum[id] = s;
-    this.ruleHead[id] = headRel;
-    this.ruleB1[id] = b1;
-    this.ruleB2[id] = b2;
-    this.ruleB3[id] = b3;
-    this.ruleJ1[id] = j1;
-    this.ruleJ2[id] = j2;
-    this.ruleH0Src[id] = h0;
-    this.ruleH1Src[id] = h1;
-    this.ruleH2Src[id] = h2;
-    this.ruleCombOp[id] = combOp;
+    unsafe { this.ruleKind[id] = kind; }
+    unsafe { this.ruleStratum[id] = s; }
+    unsafe { this.ruleHead[id] = headRel; }
+    unsafe { this.ruleB1[id] = b1; }
+    unsafe { this.ruleB2[id] = b2; }
+    unsafe { this.ruleB3[id] = b3; }
+    unsafe { this.ruleJ1[id] = j1; }
+    unsafe { this.ruleJ2[id] = j2; }
+    unsafe { this.ruleH0Src[id] = h0; }
+    unsafe { this.ruleH1Src[id] = h1; }
+    unsafe { this.ruleH2Src[id] = h2; }
+    unsafe { this.ruleCombOp[id] = combOp; }
     this.ruleCount = id + 1;
     if (s > this.maxStratum) this.maxStratum = s;
     return id;
@@ -837,7 +837,7 @@ export class RelProgram {
     // Direct dependency matrix: 0 = none, 1 = positive, 2 = negative
     let mat = relAllocI32(n * n, 0);
     for (let ri = 0; ri < this.ruleCount; ri += 1) {
-      let head = this.ruleHead[ri];
+      unsafe { let head = this.ruleHead[ri];
       let rs = this.ruleStratum[ri];
       let rk = this.ruleKind[ri];
       let b1 = this.ruleB1[ri];
@@ -858,42 +858,42 @@ export class RelProgram {
       }
       if (b3 >= 0 && b3 < n) {
         if (mat[b3 * n + head] == 0) mat[b3 * n + head] = 1;
-      }
+      } }
     }
     // Floyd-Warshall tracking whether a path contains a negative edge (value 2)
     for (let k = 0; k < n; k += 1) {
       for (let i = 0; i < n; i += 1) {
-        let aik = mat[i * n + k];
+        unsafe { let aik = mat[i * n + k];
         if (aik == 0) continue;
         for (let j = 0; j < n; j += 1) {
           let akj = mat[k * n + j];
           if (akj == 0) continue;
           let nv = 2 if (aik == 2 || akj == 2) else 1;
           if (nv > mat[i * n + j]) mat[i * n + j] = nv;
-        }
+        } }
       }
     }
     for (let i = 0; i < n; i += 1) {
-      if (mat[i * n + i] == 2) return false;
+      unsafe { if (mat[i * n + i] == 2) return false; }
     }
     return true;
   }
 
   private buildTrieForRel(relId: i32): WcojTrie {
-    let tr = new WcojTrie(this.relArity[relId], this.relLattice[relId], 32);
+    unsafe { let tr = new WcojTrie(this.relArity[relId], this.relLattice[relId], 32);
     for (let i = 0; i < this.factCount; i += 1) {
       if (this.factRel[i] == relId) {
         tr.addTuple(this.factK0[i], this.factK1[i], this.factK2[i], this.factVal[i]);
       }
     }
     tr.sortAndDedup();
-    return tr;
+    return tr; }
   }
 
   evalFixpoint(): i32 {
     if (!this.validateStratification()) return -1;
     let totalDerived = 0;
-    let ch = alloc(4) as i32*;
+    unsafe { let ch = alloc(4) as i32*;
     let iter = 1;
     for (let stratum = 0; stratum <= this.maxStratum; stratum += 1) {
       let hasRules = false;
@@ -999,16 +999,16 @@ export class RelProgram {
         if (roundChanged == 0) break;
       }
     }
-    this.curIter = iter;
+    this.curIter = iter; }
     return totalDerived;
   }
 
   private extractDfs(fid: i32, cert: HornCert, state: i32*, factToStep: i32*): i32 {
     if (fid < 0 || fid >= this.factCount) return -1;
-    if (state[fid] == 2) return factToStep[fid];
-    if (state[fid] == 1) return -1; // cycle guard
-    state[fid] = 1;
-    let isEdb = this.factAsserted[fid];
+    unsafe { if (state[fid] == 2) return factToStep[fid]; }
+    unsafe { if (state[fid] == 1) return -1; } // cycle guard
+    unsafe { state[fid] = 1; }
+    unsafe { let isEdb = this.factAsserted[fid];
     let p1Idx = -1;
     let p2Idx = -1;
     let ruleId = this.factProvRule[fid];
@@ -1041,7 +1041,7 @@ export class RelProgram {
     );
     state[fid] = 2;
     factToStep[fid] = idx;
-    return idx;
+    return idx; }
   }
 
   extractHornCert(factId: i32): HornCert {
@@ -1062,7 +1062,7 @@ export class RelProgram {
 export function verifyHornCert(prog: RelProgram, cert: HornCert): bool {
   if (cert.valid == 0 || cert.stepCount <= 0) return false;
   for (let i = 0; i < cert.stepCount; i += 1) {
-    let fid = cert.stepFactId[i];
+    unsafe { let fid = cert.stepFactId[i];
     let rel = cert.stepRel[i];
     let k0 = cert.stepK0[i];
     let k1 = cert.stepK1[i];
@@ -1124,9 +1124,9 @@ export function verifyHornCert(prog: RelProgram, cert: HornCert): bool {
       } else if (lat == LATTICE_NONE) {
         if (ev != v) return false;
       }
-    }
+    } }
   }
-  return cert.stepFactId[cert.stepCount - 1] == cert.targetFactId;
+  unsafe { return cert.stepFactId[cert.stepCount - 1] == cert.targetFactId; }
 }
 
 export function recordHornMirCert(mod: MirModule, prog: RelProgram, cert: HornCert, locId: i32): i32 {
@@ -1179,8 +1179,8 @@ export class RelEGraph {
       this.ufRank = relGrowI32(this.ufRank, this.ufCount, nc, 0);
       this.ufCap = nc;
     }
-    this.ufParent[id] = id;
-    this.ufRank[id] = 0;
+    unsafe { this.ufParent[id] = id; }
+    unsafe { this.ufRank[id] = 0; }
     this.ufCount = id + 1;
     return id;
   }
@@ -1188,13 +1188,13 @@ export class RelEGraph {
   find(x: i32): i32 {
     if (x < 0 || x >= this.ufCount) return x;
     let r = x;
-    while (this.ufParent[r] != r) r = this.ufParent[r];
+    unsafe { while (this.ufParent[r] != r) r = this.ufParent[r]; }
     let cur = x;
-    while (this.ufParent[cur] != r) {
+    unsafe { while (this.ufParent[cur] != r) {
       let nxt = this.ufParent[cur];
       this.ufParent[cur] = r;
       cur = nxt;
-    }
+    } }
     return r;
   }
 
@@ -1202,16 +1202,16 @@ export class RelEGraph {
     let ra = this.find(a);
     let rb = this.find(b);
     if (ra == rb) return ra;
-    if (this.ufRank[ra] < this.ufRank[rb]) {
+    unsafe { if (this.ufRank[ra] < this.ufRank[rb]) {
       this.ufParent[ra] = rb;
       return rb;
-    }
-    if (this.ufRank[ra] > this.ufRank[rb]) {
+    } }
+    unsafe { if (this.ufRank[ra] > this.ufRank[rb]) {
       this.ufParent[rb] = ra;
       return ra;
-    }
-    this.ufParent[rb] = ra;
-    this.ufRank[ra] = this.ufRank[ra] + 1;
+    } }
+    unsafe { this.ufParent[rb] = ra; }
+    unsafe { this.ufRank[ra] = this.ufRank[ra] + 1; }
     return ra;
   }
 
@@ -1223,9 +1223,9 @@ export class RelEGraph {
     let nb = relAllocI32(newCap, 0);
     let mask = newCap - 1;
     for (let i = 0; i < this.enCount; i += 1) {
-      let h = relHash3(this.enOp[i], this.enArg0[i], this.enArg1[i]) & mask;
+      unsafe { let h = relHash3(this.enOp[i], this.enArg0[i], this.enArg1[i]) & mask;
       while (nb[h] != 0) h = (h + 1) & mask;
-      nb[h] = i + 1;
+      nb[h] = i + 1; }
     }
     this.hashBuckets = nb;
     this.hashCap = newCap;
@@ -1235,10 +1235,10 @@ export class RelEGraph {
     let mask = this.hashCap - 1;
     let h = relHash3(op, c0, c1) & mask;
     while (true) {
-      let s = this.hashBuckets[h];
+      unsafe { let s = this.hashBuckets[h];
       if (s == 0) return -1;
       let idx = s - 1;
-      if (this.enOp[idx] == op && this.enArg0[idx] == c0 && this.enArg1[idx] == c1) return idx;
+      if (this.enOp[idx] == op && this.enArg0[idx] == c0 && this.enArg1[idx] == c1) return idx; }
       h = (h + 1) & mask;
     }
   }
@@ -1247,7 +1247,7 @@ export class RelEGraph {
     let c0 = this.find(arg0) if arg0 >= 0 else -1;
     let c1 = this.find(arg1) if arg1 >= 0 else -1;
     let existing = this.lookupCanonical(op, c0, c1);
-    if (existing >= 0) return this.find(this.enClass[existing]);
+    if (existing >= 0) unsafe { return this.find(this.enClass[existing]); }
 
     if ((this.enCount + 1) * 2 >= this.hashCap) this.rehashNodes(this.hashCap * 2);
     let idx = this.enCount;
@@ -1260,16 +1260,16 @@ export class RelEGraph {
       this.enCap = nc;
     }
     let cid = this.makeClass();
-    this.enOp[idx] = op;
-    this.enArg0[idx] = c0;
-    this.enArg1[idx] = c1;
-    this.enClass[idx] = cid;
+    unsafe { this.enOp[idx] = op; }
+    unsafe { this.enArg0[idx] = c0; }
+    unsafe { this.enArg1[idx] = c1; }
+    unsafe { this.enClass[idx] = cid; }
     this.enCount = idx + 1;
 
     let mask = this.hashCap - 1;
     let h = relHash3(op, c0, c1) & mask;
-    while (this.hashBuckets[h] != 0) h = (h + 1) & mask;
-    this.hashBuckets[h] = idx + 1;
+    unsafe { while (this.hashBuckets[h] != 0) h = (h + 1) & mask; }
+    unsafe { this.hashBuckets[h] = idx + 1; }
     return cid;
   }
 
@@ -1281,7 +1281,7 @@ export class RelEGraph {
       let nb = relAllocI32(this.hashCap, 0);
       let mask = this.hashCap - 1;
       for (let i = 0; i < this.enCount; i += 1) {
-        let op = this.enOp[i];
+        unsafe { let op = this.enOp[i];
         let c0 = this.find(this.enArg0[i]) if this.enArg0[i] >= 0 else -1;
         let c1 = this.find(this.enArg1[i]) if this.enArg1[i] >= 0 else -1;
         let cid = this.find(this.enClass[i]);
@@ -1307,7 +1307,7 @@ export class RelEGraph {
           }
           h = (h + 1) & mask;
         }
-        if (!merged) nb[h] = i + 1;
+        if (!merged) nb[h] = i + 1; }
       }
       this.hashBuckets = nb;
       iters += 1;
@@ -1338,16 +1338,16 @@ export class TaxonomyTable {
     if (subId < 0 || subId >= this.numClasses || supId < 0 || supId >= this.numClasses) return false;
     let byteIdx = subId * this.rowBytes + (supId >> 3);
     let mask = 1 << (supId & 7);
-    let old = this.bits[byteIdx] as i32;
+    unsafe { let old = this.bits[byteIdx] as i32;
     if ((old & mask) != 0) return false;
-    this.bits[byteIdx] = (old | mask) as u8;
+    this.bits[byteIdx] = (old | mask) as u8; }
     return true;
   }
 
   isSubClass(subId: i32, supId: i32): bool {
     if (subId < 0 || subId >= this.numClasses || supId < 0 || supId >= this.numClasses) return false;
     let byteIdx = subId * this.rowBytes + (supId >> 3);
-    return ((this.bits[byteIdx] as i32) & (1 << (supId & 7))) != 0;
+    unsafe { return ((this.bits[byteIdx] as i32) & (1 << (supId & 7))) != 0; }
   }
 
   isUnsatisfiable(c: i32): bool {
@@ -1391,8 +1391,8 @@ export class ElppTBox {
       this.scB = relGrowI32(this.scB, this.scCount, nc, 0);
       this.scCap = nc;
     }
-    this.scA[this.scCount] = a;
-    this.scB[this.scCount] = b;
+    unsafe { this.scA[this.scCount] = a; }
+    unsafe { this.scB[this.scCount] = b; }
     this.scCount += 1;
   }
 
@@ -1404,9 +1404,9 @@ export class ElppTBox {
       this.cjB = relGrowI32(this.cjB, this.cjCount, nc, 0);
       this.cjCap = nc;
     }
-    this.cjA1[this.cjCount] = a1;
-    this.cjA2[this.cjCount] = a2;
-    this.cjB[this.cjCount] = b;
+    unsafe { this.cjA1[this.cjCount] = a1; }
+    unsafe { this.cjA2[this.cjCount] = a2; }
+    unsafe { this.cjB[this.cjCount] = b; }
     this.cjCount += 1;
   }
 
@@ -1422,9 +1422,9 @@ export class ElppTBox {
       this.erB = relGrowI32(this.erB, this.erCount, nc, 0);
       this.erCap = nc;
     }
-    this.erA[this.erCount] = a;
-    this.erR[this.erCount] = r;
-    this.erB[this.erCount] = b;
+    unsafe { this.erA[this.erCount] = a; }
+    unsafe { this.erR[this.erCount] = r; }
+    unsafe { this.erB[this.erCount] = b; }
     this.erCount += 1;
   }
 
@@ -1436,9 +1436,9 @@ export class ElppTBox {
       this.elB = relGrowI32(this.elB, this.elCount, nc, 0);
       this.elCap = nc;
     }
-    this.elR[this.elCount] = r;
-    this.elA[this.elCount] = a;
-    this.elB[this.elCount] = b;
+    unsafe { this.elR[this.elCount] = r; }
+    unsafe { this.elA[this.elCount] = a; }
+    unsafe { this.elB[this.elCount] = b; }
     this.elCount += 1;
   }
 
@@ -1449,8 +1449,8 @@ export class ElppTBox {
       this.rsS = relGrowI32(this.rsS, this.rsCount, nc, 0);
       this.rsCap = nc;
     }
-    this.rsR[this.rsCount] = r;
-    this.rsS[this.rsCount] = s;
+    unsafe { this.rsR[this.rsCount] = r; }
+    unsafe { this.rsS[this.rsCount] = s; }
     this.rsCount += 1;
   }
 
@@ -1462,9 +1462,9 @@ export class ElppTBox {
       this.rcS = relGrowI32(this.rcS, this.rcCount, nc, 0);
       this.rcCap = nc;
     }
-    this.rcR1[this.rcCount] = r1;
-    this.rcR2[this.rcCount] = r2;
-    this.rcS[this.rcCount] = s;
+    unsafe { this.rcR1[this.rcCount] = r1; }
+    unsafe { this.rcR2[this.rcCount] = r2; }
+    unsafe { this.rcS[this.rcCount] = s; }
     this.rcCount += 1;
   }
 
@@ -1490,30 +1490,30 @@ export class ElppTBox {
 
       // CR1: A in S(X) /\ A <= B => B in S(X)
       for (let i = 0; i < this.scCount; i += 1) {
-        let a = this.scA[i];
+        unsafe { let a = this.scA[i];
         let b = this.scB[i];
         for (let x = 0; x < n; x += 1) {
           if (tax.isSubClass(x, a)) {
             if (tax.setSubClass(x, b)) changed = true;
           }
-        }
+        } }
       }
 
       // CR2 (+ Disjoint): A1, A2 in S(X) /\ A1 /\ A2 <= B => B in S(X)
       for (let i = 0; i < this.cjCount; i += 1) {
-        let a1 = this.cjA1[i];
+        unsafe { let a1 = this.cjA1[i];
         let a2 = this.cjA2[i];
         let b = this.cjB[i];
         for (let x = 0; x < n; x += 1) {
           if (tax.isSubClass(x, a1) && tax.isSubClass(x, a2)) {
             if (tax.setSubClass(x, b)) changed = true;
           }
-        }
+        } }
       }
 
       // CR3: A in S(X) /\ A <= exists r.B => (X, B) in R(r)
       for (let i = 0; i < this.erCount; i += 1) {
-        let a = this.erA[i];
+        unsafe { let a = this.erA[i];
         let r = this.erR[i];
         let b = this.erB[i];
         if (r < 0 || r >= nr || b < 0 || b >= n) continue;
@@ -1528,12 +1528,12 @@ export class ElppTBox {
               changed = true;
             }
           }
-        }
+        } }
       }
 
       // CR4: (X, Y) in R(r) /\ A in S(Y) /\ exists r.A <= B => B in S(X)
       for (let i = 0; i < this.elCount; i += 1) {
-        let r = this.elR[i];
+        unsafe { let r = this.elR[i];
         let a = this.elA[i];
         let b = this.elB[i];
         if (r < 0 || r >= nr) continue;
@@ -1546,7 +1546,7 @@ export class ElppTBox {
               }
             }
           }
-        }
+        } }
       }
 
       // CR5: (X, Y) in R(r) /\ BOT in S(Y) => BOT in S(X)
@@ -1554,18 +1554,18 @@ export class ElppTBox {
         for (let x = 0; x < n; x += 1) {
           let rowOff = r * rStride + x * rb;
           for (let y = 0; y < n; y += 1) {
-            if (((rBits[rowOff + (y >> 3)] as i32) & (1 << (y & 7))) != 0) {
+            unsafe { if (((rBits[rowOff + (y >> 3)] as i32) & (1 << (y & 7))) != 0) {
               if (tax.isSubClass(y, CLASS_BOT)) {
                 if (tax.setSubClass(x, CLASS_BOT)) changed = true;
               }
-            }
+            } }
           }
         }
       }
 
       // CR6a: (X, Y) in R(r) /\ r <= s => (X, Y) in R(s)
       for (let i = 0; i < this.rsCount; i += 1) {
-        let r = this.rsR[i];
+        unsafe { let r = this.rsR[i];
         let s = this.rsS[i];
         if (r < 0 || r >= nr || s < 0 || s >= nr) continue;
         let rOff = r * rStride;
@@ -1577,12 +1577,12 @@ export class ElppTBox {
             rBits[sOff + k] = nv as u8;
             changed = true;
           }
-        }
+        } }
       }
 
       // CR6b: (X, Y) in R(r1) /\ (Y, Z) in R(r2) /\ r1 o r2 <= s => (X, Z) in R(s)
       for (let i = 0; i < this.rcCount; i += 1) {
-        let r1 = this.rcR1[i];
+        unsafe { let r1 = this.rcR1[i];
         let r2 = this.rcR2[i];
         let s = this.rcS[i];
         if (r1 < 0 || r1 >= nr || r2 < 0 || r2 >= nr || s < 0 || s >= nr) continue;
@@ -1602,7 +1602,7 @@ export class ElppTBox {
               }
             }
           }
-        }
+        } }
       }
     }
 
@@ -1653,31 +1653,31 @@ export class StandoffIndex {
       this.maxEnd = relGrowI32(this.maxEnd, this.count, nc, 0);
       this.cap = nc;
     }
-    this.docId[id] = doc;
-    this.start[id] = s;
-    this.end[id] = e;
-    this.tagId[id] = tag;
-    this.origId[id] = id;
-    this.maxEnd[id] = e;
+    unsafe { this.docId[id] = doc; }
+    unsafe { this.start[id] = s; }
+    unsafe { this.end[id] = e; }
+    unsafe { this.tagId[id] = tag; }
+    unsafe { this.origId[id] = id; }
+    unsafe { this.maxEnd[id] = e; }
     this.count = id + 1;
     this.built = 0;
     return id;
   }
 
   private cmpIdx(i: i32, j: i32): i32 {
-    if (this.docId[i] != this.docId[j]) return -1 if this.docId[i] < this.docId[j] else 1;
-    if (this.start[i] != this.start[j]) return -1 if this.start[i] < this.start[j] else 1;
-    if (this.end[i] != this.end[j]) return -1 if this.end[i] < this.end[j] else 1;
-    return -1 if this.origId[i] < this.origId[j] else (1 if this.origId[i] > this.origId[j] else 0);
+    unsafe { if (this.docId[i] != this.docId[j]) return -1 if this.docId[i] < this.docId[j] else 1; }
+    unsafe { if (this.start[i] != this.start[j]) return -1 if this.start[i] < this.start[j] else 1; }
+    unsafe { if (this.end[i] != this.end[j]) return -1 if this.end[i] < this.end[j] else 1; }
+    unsafe { return -1 if this.origId[i] < this.origId[j] else (1 if this.origId[i] > this.origId[j] else 0); }
   }
 
   private swapIdx(i: i32, j: i32): void {
     if (i == j) return;
-    let td = this.docId[i]; this.docId[i] = this.docId[j]; this.docId[j] = td;
-    let ts = this.start[i]; this.start[i] = this.start[j]; this.start[j] = ts;
-    let te = this.end[i]; this.end[i] = this.end[j]; this.end[j] = te;
-    let tt = this.tagId[i]; this.tagId[i] = this.tagId[j]; this.tagId[j] = tt;
-    let to = this.origId[i]; this.origId[i] = this.origId[j]; this.origId[j] = to;
+    unsafe { let td = this.docId[i]; this.docId[i] = this.docId[j]; this.docId[j] = td; }
+    unsafe { let ts = this.start[i]; this.start[i] = this.start[j]; this.start[j] = ts; }
+    unsafe { let te = this.end[i]; this.end[i] = this.end[j]; this.end[j] = te; }
+    unsafe { let tt = this.tagId[i]; this.tagId[i] = this.tagId[j]; this.tagId[j] = tt; }
+    unsafe { let to = this.origId[i]; this.origId[i] = this.origId[j]; this.origId[j] = to; }
   }
 
   private qsort(lo: i32, hi: i32): void {
@@ -1702,13 +1702,13 @@ export class StandoffIndex {
     let curDoc = -1;
     let runningMax = 0;
     for (let i = 0; i < this.count; i += 1) {
-      if (i == 0 || this.docId[i] != curDoc) {
+      unsafe { if (i == 0 || this.docId[i] != curDoc) {
         curDoc = this.docId[i];
         runningMax = this.end[i];
       } else if (this.end[i] > runningMax) {
         runningMax = this.end[i];
-      }
-      this.maxEnd[i] = runningMax;
+      } }
+      unsafe { this.maxEnd[i] = runningMax; }
     }
     this.built = 1;
   }
@@ -1717,8 +1717,8 @@ export class StandoffIndex {
     let l = 0; let h = this.count;
     while (l < h) {
       let m = l + ((h - l) >> 1);
-      if (this.docId[m] < doc) l = m + 1;
-      else h = m;
+      unsafe { if (this.docId[m] < doc) l = m + 1;
+      else h = m; }
     }
     return l;
   }
@@ -1727,8 +1727,8 @@ export class StandoffIndex {
     let l = lo; let h = this.count;
     while (l < h) {
       let m = l + ((h - l) >> 1);
-      if (this.docId[m] <= doc) l = m + 1;
-      else h = m;
+      unsafe { if (this.docId[m] <= doc) l = m + 1;
+      else h = m; }
     }
     return l;
   }
@@ -1739,13 +1739,13 @@ export class StandoffIndex {
     let hi = this.docUpper(lo, doc);
     let found = 0;
     for (let i = lo; i < hi; i += 1) {
-      let s = this.start[i];
-      if (s >= qEnd) break;
-      if (this.maxEnd[i] <= qStart) continue;
-      if (this.end[i] > qStart) {
+      unsafe { let s = this.start[i];
+      if (s >= qEnd) break; }
+      unsafe { if (this.maxEnd[i] <= qStart) continue; }
+      unsafe { if (this.end[i] > qStart) {
         if (found < maxOut) outIds[found] = this.origId[i];
         found += 1;
-      }
+      } }
     }
     return found;
   }
@@ -1756,12 +1756,12 @@ export class StandoffIndex {
     let hi = this.docUpper(lo, doc);
     let found = 0;
     for (let i = lo; i < hi; i += 1) {
-      let s = this.start[i];
+      unsafe { let s = this.start[i];
       if (s > qEnd) break;
       if (s >= qStart && this.end[i] <= qEnd) {
         if (found < maxOut) outIds[found] = this.origId[i];
         found += 1;
-      }
+      } }
     }
     return found;
   }
@@ -1772,13 +1772,13 @@ export class StandoffIndex {
     let hi = this.docUpper(lo, doc);
     let found = 0;
     for (let i = lo; i < hi; i += 1) {
-      let s = this.start[i];
-      if (s > qStart) break;
-      if (this.maxEnd[i] < qEnd) continue;
-      if (this.end[i] >= qEnd) {
+      unsafe { let s = this.start[i];
+      if (s > qStart) break; }
+      unsafe { if (this.maxEnd[i] < qEnd) continue; }
+      unsafe { if (this.end[i] >= qEnd) {
         if (found < maxOut) outIds[found] = this.origId[i];
         found += 1;
-      }
+      } }
     }
     return found;
   }
@@ -1789,12 +1789,12 @@ export class StandoffIndex {
     let hi = this.docUpper(lo, doc);
     let found = 0;
     for (let i = lo; i < hi; i += 1) {
-      let s = this.start[i];
+      unsafe { let s = this.start[i];
       if (s > pos) break;
       if (this.end[i] == pos || s == pos) {
         if (found < maxOut) outIds[found] = this.origId[i];
         found += 1;
-      }
+      } }
     }
     return found;
   }
@@ -1891,9 +1891,9 @@ export class RelDredEngine {
     let nb = relAllocI32(newCap, 0);
     let mask = newCap - 1;
     for (let i = 0; i < this.factCount; i += 1) {
-      let h = relHash3(this.factS[i], this.factP[i], this.factO[i]) & mask;
+      unsafe { let h = relHash3(this.factS[i], this.factP[i], this.factO[i]) & mask;
       while (nb[h] != 0) h = (h + 1) & mask;
-      nb[h] = i + 1;
+      nb[h] = i + 1; }
     }
     this.hashBuckets = nb;
     this.hashCap = newCap;
@@ -1903,10 +1903,10 @@ export class RelDredEngine {
     let mask = this.hashCap - 1;
     let h = relHash3(s, p, o) & mask;
     while (true) {
-      let sl = this.hashBuckets[h];
+      unsafe { let sl = this.hashBuckets[h];
       if (sl == 0) return -1;
       let id = sl - 1;
-      if (this.factS[id] == s && this.factP[id] == p && this.factO[id] == o) return id;
+      if (this.factS[id] == s && this.factP[id] == p && this.factO[id] == o) return id; }
       h = (h + 1) & mask;
     }
   }
@@ -1926,18 +1926,18 @@ export class RelDredEngine {
       this.supHeadOcc = relGrowI32(this.supHeadOcc, this.factCount, nc, -1);
       this.factCap = nc;
     }
-    this.factS[id] = s;
-    this.factP[id] = p;
-    this.factO[id] = o;
-    this.factState[id] = DRED_ABSENT;
-    this.assertCount[id] = 0;
-    this.supHeadOcc[id] = -1;
+    unsafe { this.factS[id] = s; }
+    unsafe { this.factP[id] = p; }
+    unsafe { this.factO[id] = o; }
+    unsafe { this.factState[id] = DRED_ABSENT; }
+    unsafe { this.assertCount[id] = 0; }
+    unsafe { this.supHeadOcc[id] = -1; }
     this.factCount = id + 1;
 
     let mask = this.hashCap - 1;
     let h = relHash3(s, p, o) & mask;
-    while (this.hashBuckets[h] != 0) h = (h + 1) & mask;
-    this.hashBuckets[h] = id + 1;
+    unsafe { while (this.hashBuckets[h] != 0) h = (h + 1) & mask; }
+    unsafe { this.hashBuckets[h] = id + 1; }
     return id;
   }
 
@@ -1949,22 +1949,22 @@ export class RelDredEngine {
       this.occNext = relGrowI32(this.occNext, this.occCount, nc, -1);
       this.occCap = nc;
     }
-    this.occEdge[oid] = edgeId;
-    this.occNext[oid] = this.supHeadOcc[supFact];
-    this.supHeadOcc[supFact] = oid;
+    unsafe { this.occEdge[oid] = edgeId; }
+    unsafe { this.occNext[oid] = this.supHeadOcc[supFact]; }
+    unsafe { this.supHeadOcc[supFact] = oid; }
     this.occCount = oid + 1;
   }
 
   private addHyperedge(derived: i32, sup1: i32, sup2: i32): void {
     // Avoid duplicating an identical active hyperedge
-    let cur = this.supHeadOcc[sup1];
+    unsafe { let cur = this.supHeadOcc[sup1];
     while (cur >= 0) {
       let eid = this.occEdge[cur];
       if (this.edgeActive[eid] != 0u8 && this.edgeDerived[eid] == derived && this.edgeSup1[eid] == sup1 && this.edgeSup2[eid] == sup2) {
         return;
       }
       cur = this.occNext[cur];
-    }
+    } }
     let eid = this.edgeCount;
     if (eid + 1 > this.edgeCap) {
       let nc = this.edgeCap * 2;
@@ -1974,10 +1974,10 @@ export class RelDredEngine {
       this.edgeActive = relGrowU8(this.edgeActive, this.edgeCount, nc, 0);
       this.edgeCap = nc;
     }
-    this.edgeDerived[eid] = derived;
-    this.edgeSup1[eid] = sup1;
-    this.edgeSup2[eid] = sup2;
-    this.edgeActive[eid] = 1u8;
+    unsafe { this.edgeDerived[eid] = derived; }
+    unsafe { this.edgeSup1[eid] = sup1; }
+    unsafe { this.edgeSup2[eid] = sup2; }
+    unsafe { this.edgeActive[eid] = 1u8; }
     this.edgeCount = eid + 1;
     if (sup1 >= 0) this.addOcc(sup1, eid);
     if (sup2 >= 0 && sup2 != sup1) this.addOcc(sup2, eid);
@@ -1997,42 +1997,42 @@ export class RelDredEngine {
       this.ruleH3 = relGrowI32(this.ruleH3, this.ruleCount, nc, 0);
       this.ruleCap = nc;
     }
-    this.ruleHead[id] = headP;
-    this.ruleB1[id] = b1P;
-    this.ruleB2[id] = b2P;
-    this.ruleJ1[id] = j1;
-    this.ruleJ2[id] = j2;
-    this.ruleH1[id] = h1Src;
-    this.ruleH2[id] = h2Src;
-    this.ruleH3[id] = h3Src;
+    unsafe { this.ruleHead[id] = headP; }
+    unsafe { this.ruleB1[id] = b1P; }
+    unsafe { this.ruleB2[id] = b2P; }
+    unsafe { this.ruleJ1[id] = j1; }
+    unsafe { this.ruleJ2[id] = j2; }
+    unsafe { this.ruleH1[id] = h1Src; }
+    unsafe { this.ruleH2[id] = h2Src; }
+    unsafe { this.ruleH3[id] = h3Src; }
     this.ruleCount = id + 1;
     return id;
   }
 
   private slotVal(fid: i32, slot: i32): i32 {
-    if (slot == 1) return this.factS[fid];
-    if (slot == 2) return this.factP[fid];
-    if (slot == 3) return this.factO[fid];
+    if (slot == 1) unsafe { return this.factS[fid]; }
+    if (slot == 2) unsafe { return this.factP[fid]; }
+    if (slot == 3) unsafe { return this.factO[fid]; }
     return 0;
   }
 
   private isActiveFact(fid: i32): bool {
-    let st = this.factState[fid];
-    return st == DRED_ASSERTED || st == DRED_DERIVED;
+    unsafe { let st = this.factState[fid];
+    return st == DRED_ASSERTED || st == DRED_DERIVED; }
   }
 
   assertFact(s: i32, p: i32, o: i32): i32 {
     let fid = this.internFact(s, p, o);
-    this.assertCount[fid] = this.assertCount[fid] + 1;
-    this.factState[fid] = DRED_ASSERTED;
+    unsafe { this.assertCount[fid] = this.assertCount[fid] + 1; }
+    unsafe { this.factState[fid] = DRED_ASSERTED; }
     return fid;
   }
 
   retractFact(s: i32, p: i32, o: i32): bool {
     let fid = this.findFactId(s, p, o);
-    if (fid < 0 || this.assertCount[fid] <= 0) return false;
-    this.assertCount[fid] = this.assertCount[fid] - 1;
-    if (this.assertCount[fid] == 0) {
+    unsafe { if (fid < 0 || this.assertCount[fid] <= 0) return false; }
+    unsafe { this.assertCount[fid] = this.assertCount[fid] - 1; }
+    unsafe { if (this.assertCount[fid] == 0) {
       this.factState[fid] = DRED_OVER_DELETED;
       if (this.retractCount + 1 > this.retractCap) {
         let nc = this.retractCap * 2;
@@ -2041,7 +2041,7 @@ export class RelDredEngine {
       }
       this.retractQ[this.retractCount] = fid;
       this.retractCount += 1;
-    }
+    } }
     return true;
   }
 
@@ -2060,8 +2060,8 @@ export class RelDredEngine {
   }
 
   private hasOneStepSupport(fid: i32): bool {
-    if (this.assertCount[fid] > 0) return true;
-    let fs = this.factS[fid];
+    unsafe { if (this.assertCount[fid] > 0) return true; }
+    unsafe { let fs = this.factS[fid];
     let fp = this.factP[fid];
     let fo = this.factO[fid];
     for (let ri = 0; ri < this.ruleCount; ri += 1) {
@@ -2095,7 +2095,7 @@ export class RelDredEngine {
           }
         }
       }
-    }
+    } }
     return false;
   }
 
@@ -2106,7 +2106,7 @@ export class RelDredEngine {
     // Phase 1: Over-delete transitive consequences of retracted facts
     let head = 0;
     while (head < this.retractCount) {
-      let cur = this.retractQ[head];
+      unsafe { let cur = this.retractQ[head];
       head += 1;
       if (odCount >= this.factCount + 16) {
         overDeleted = relGrowI32(overDeleted, odCount, odCount * 2 + 16, 0);
@@ -2132,7 +2132,7 @@ export class RelDredEngine {
           }
         }
         oid = this.occNext[oid];
-      }
+      } }
     }
     this.retractCount = 0;
 
@@ -2141,7 +2141,7 @@ export class RelDredEngine {
     while (rdChanged) {
       rdChanged = false;
       for (let i = 0; i < odCount; i += 1) {
-        let fid = overDeleted[i];
+        unsafe { let fid = overDeleted[i];
         if (this.factState[fid] != DRED_OVER_DELETED) continue;
         if (this.assertCount[fid] > 0) {
           this.factState[fid] = DRED_ASSERTED;
@@ -2149,16 +2149,16 @@ export class RelDredEngine {
         } else if (this.hasOneStepSupport(fid)) {
           this.factState[fid] = DRED_DERIVED;
           rdChanged = true;
-        }
+        } }
       }
     }
 
     // Finalize deletions
     for (let i = 0; i < odCount; i += 1) {
-      let fid = overDeleted[i];
+      unsafe { let fid = overDeleted[i];
       if (this.factState[fid] == DRED_OVER_DELETED) {
         this.factState[fid] = DRED_ABSENT;
-      }
+      } }
     }
 
     // Phase 3: Forward rule closure & hyperedge recording
@@ -2170,7 +2170,7 @@ export class RelDredEngine {
       rounds += 1;
       let snap = this.factCount;
       for (let ri = 0; ri < this.ruleCount; ri += 1) {
-        let hp = this.ruleHead[ri];
+        unsafe { let hp = this.ruleHead[ri];
         let b1p = this.ruleB1[ri];
         let b2p = this.ruleB2[ri];
         let j1 = this.ruleJ1[ri];
@@ -2211,7 +2211,7 @@ export class RelDredEngine {
               this.addHyperedge(df, i, j);
             }
           }
-        }
+        } }
       }
     }
     return changes;
@@ -2255,7 +2255,7 @@ function relStI32At(bld: MirBuilder, basePtr: i32, idx: i32, strideBytes: i32, f
 
 function relMakeSig(mod: MirModule, params: i32*, count: i32, retTy: i32, eff: i32): i32 {
   let s = mod.tyExtraUsed;
-  for (let i = 0; i < count; i += 1) mod.pushTypeExtra(params[i]);
+  for (let i = 0; i < count; i += 1) unsafe { mod.pushTypeExtra(params[i]); }
   return mod.internFnType(retTy, s, count, CC_DEFAULT, eff);
 }
 
@@ -2335,7 +2335,7 @@ export function mirLowerTaxonomySubsumes(
 // Emits (k0, a.k1, b.k1) triples (stride 12 B) into outPtr; returns total match count.
 export function mirLowerRelWcojJoin2(mod: MirModule, namePtr: usize, nameLen: i32): MirFunc {
   let pt = relAllocI32(6, TY_MIR_I32);
-  pt[0] = TY_MIR_PTR_U8; pt[2] = TY_MIR_PTR_U8; pt[4] = TY_MIR_PTR_U8;
+  unsafe { pt[0] = TY_MIR_PTR_U8; } unsafe { pt[2] = TY_MIR_PTR_U8; } unsafe { pt[4] = TY_MIR_PTR_U8; }
   let eff = EFF_MEM_READ | EFF_MEM_WRITE;
   let sig = relMakeSig(mod, pt, 6, TY_MIR_I32, eff);
   let fn = new MirFunc(-1, namePtr, nameLen, sig, TY_MIR_I32, LINK_EXPORT, CC_DEFAULT, eff);
@@ -2507,7 +2507,7 @@ export function mirLowerRelWcojJoin2(mod: MirModule, namePtr: usize, nameLen: i3
 // Uses nested REG_PAR_FOR region over outer edges.
 export function mirLowerRelTriangleWcoj(mod: MirModule, namePtr: usize, nameLen: i32): MirFunc {
   let pt = relAllocI32(2, TY_MIR_I32);
-  pt[0] = TY_MIR_PTR_U8;
+  unsafe { pt[0] = TY_MIR_PTR_U8; }
   let eff = EFF_MEM_READ | EFF_MEM_WRITE;
   let sig = relMakeSig(mod, pt, 2, TY_MIR_I32, eff);
   let fn = new MirFunc(-1, namePtr, nameLen, sig, TY_MIR_I32, LINK_EXPORT, CC_DEFAULT, eff);
@@ -2681,7 +2681,7 @@ export function mirLowerRelTriangleWcoj(mod: MirModule, namePtr: usize, nameLen:
 // 7.4: Compiled standoff overlap query over sorted (docId, start, end, id) spans (stride 16 B)
 export function mirLowerStandoffOverlap(mod: MirModule, namePtr: usize, nameLen: i32): MirFunc {
   let pt = relAllocI32(7, TY_MIR_I32);
-  pt[0] = TY_MIR_PTR_U8; pt[5] = TY_MIR_PTR_U8;
+  unsafe { pt[0] = TY_MIR_PTR_U8; } unsafe { pt[5] = TY_MIR_PTR_U8; }
   let eff = EFF_MEM_READ | EFF_MEM_WRITE;
   let sig = relMakeSig(mod, pt, 7, TY_MIR_I32, eff);
   let fn = new MirFunc(-1, namePtr, nameLen, sig, TY_MIR_I32, LINK_EXPORT, CC_DEFAULT, eff);
@@ -2797,7 +2797,7 @@ export function mirLowerStandoffOverlap(mod: MirModule, namePtr: usize, nameLen:
 // Returns number of fixpoint iterations until convergence.
 export function mirLowerRelShortestPathFixpoint(mod: MirModule, namePtr: usize, nameLen: i32): MirFunc {
   let pt = relAllocI32(2, TY_MIR_I32);
-  pt[1] = TY_MIR_PTR_U8;
+  unsafe { pt[1] = TY_MIR_PTR_U8; }
   let eff = EFF_MEM_READ | EFF_MEM_WRITE;
   let sig = relMakeSig(mod, pt, 2, TY_MIR_I32, eff);
   let fn = new MirFunc(-1, namePtr, nameLen, sig, TY_MIR_I32, LINK_EXPORT, CC_DEFAULT, eff);

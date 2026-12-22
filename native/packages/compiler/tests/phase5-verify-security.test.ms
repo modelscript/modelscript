@@ -49,10 +49,12 @@ import { snapshotMirBeforeOpt, verifyMirAfterOpt } from "../src/passes/mir-opt/m
 function countMirOp(fn: MirFunc, op: i32): i32 {
   let c = 0;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
-    let ii = fn.blkFirstInst[bi];
-    while (ii >= 0) {
-      if ((fn.instOp[ii] as i32) == op) c += 1;
-      ii = fn.instNext[ii];
+    unsafe {
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        if ((fn.instOp[ii] as i32) == op) c += 1;
+        ii = fn.instNext[ii];
+      }
     }
   }
   return c;
@@ -70,13 +72,15 @@ export function test_octagon_full_cert_extraction(): i32 {
   oct.addDiff(vc, vd, -1);
   oct.addDiff(vd, va, 0);
   if (oct.close()) return 1;
-  let rhsBox = alloc(4 as usize) as i32*;
-  let terms = oct.extractVerifiedFarkas(rhsBox);
-  if (terms == null) return 2;
-  if (oct.lastSlack != 0) return 3;
-  if (rhsBox[0] >= 0) return 4;
-  if (!verifyOctFarkasCert(oct.hypI, oct.hypJ, oct.hypC, oct.hypCount, oct.varCount, terms, oct.lastSlack, rhsBox)) {
-    return 5;
+  unsafe {
+    let rhsBox = alloc(4 as usize) as i32*;
+    let terms = oct.extractVerifiedFarkas(rhsBox);
+    if (terms == null) return 2;
+    if (oct.lastSlack != 0) return 3;
+    if (rhsBox[0] >= 0) return 4;
+    if (!verifyOctFarkasCert(oct.hypI, oct.hypJ, oct.hypC, oct.hypCount, oct.varCount, terms, oct.lastSlack, rhsBox)) {
+      return 5;
+    }
   }
   return 0;
 }
@@ -87,15 +91,17 @@ export function test_lra_int_farkas_cert_extraction(): i32 {
   let ia = tab1.internVar("a");
   let ib = tab1.internVar("b");
   let ic = tab1.internVar("c");
-  let c1 = alloc(24 as usize) as f64*;
-  c1[0] = 1.0; c1[1] = 0.0; c1[2] = 0.0;
-  if (!tab1.addConstraint(c1, 3, LRA_OP_GE, 1.0)) return 1;
-  c1[0] = 0.0; c1[1] = 1.0; c1[2] = 0.0;
-  if (!tab1.addConstraint(c1, 3, LRA_OP_GE, 2.0)) return 2;
-  c1[0] = 0.0; c1[1] = 0.0; c1[2] = 1.0;
-  if (!tab1.addConstraint(c1, 3, LRA_OP_GE, 3.0)) return 3;
-  c1[0] = -1.0; c1[1] = -1.0; c1[2] = -1.0;
-  if (!tab1.addConstraint(c1, 3, LRA_OP_GE, -5.0)) return 4;
+  unsafe {
+    let c1 = alloc(24 as usize) as f64*;
+    c1[0] = 1.0; c1[1] = 0.0; c1[2] = 0.0;
+    if (!tab1.addConstraint(c1, 3, LRA_OP_GE, 1.0)) return 1;
+    c1[0] = 0.0; c1[1] = 1.0; c1[2] = 0.0;
+    if (!tab1.addConstraint(c1, 3, LRA_OP_GE, 2.0)) return 2;
+    c1[0] = 0.0; c1[1] = 0.0; c1[2] = 1.0;
+    if (!tab1.addConstraint(c1, 3, LRA_OP_GE, 3.0)) return 3;
+    c1[0] = -1.0; c1[1] = -1.0; c1[2] = -1.0;
+    if (!tab1.addConstraint(c1, 3, LRA_OP_GE, -5.0)) return 4;
+  }
   if (tab1.check(64) != LRA_UNSAT) return 5;
   if (!tab1.verifyUnsatCert()) return 6;
   let d1 = tab1.extractIntFarkasCert();
@@ -107,13 +113,15 @@ export function test_lra_int_farkas_cert_extraction(): i32 {
   let tab2 = new LraTableau();
   tab2.internVar("x");
   tab2.internVar("y");
-  let c2 = alloc(16 as usize) as f64*;
-  c2[0] = 1.0; c2[1] = 0.0;
-  if (!tab2.addConstraint(c2, 2, LRA_OP_GE, 2.0)) return 10;
-  c2[0] = 0.0; c2[1] = 1.0;
-  if (!tab2.addConstraint(c2, 2, LRA_OP_GE, 3.0)) return 11;
-  c2[0] = -2.0; c2[1] = -3.0;
-  if (!tab2.addConstraint(c2, 2, LRA_OP_GE, -12.0)) return 12;
+  unsafe {
+    let c2 = alloc(16 as usize) as f64*;
+    c2[0] = 1.0; c2[1] = 0.0;
+    if (!tab2.addConstraint(c2, 2, LRA_OP_GE, 2.0)) return 10;
+    c2[0] = 0.0; c2[1] = 1.0;
+    if (!tab2.addConstraint(c2, 2, LRA_OP_GE, 3.0)) return 11;
+    c2[0] = -2.0; c2[1] = -3.0;
+    if (!tab2.addConstraint(c2, 2, LRA_OP_GE, -12.0)) return 12;
+  }
   if (tab2.check(64) != LRA_UNSAT) return 13;
   if (!tab2.verifyUnsatCert()) return 14;
   let d2 = tab2.extractIntFarkasCert();
@@ -237,8 +245,10 @@ export function test_mir_translation_validation(): i32 {
 
   let snap2 = snapshotMirBeforeOpt(modBad);
   // Mutate the ADD instruction opcode to SUB
-  let mutIi = fBad.valDefInst[addInst];
-  fBad.instOp[mutIi] = MIR_OP_SUB as u8;
+  unsafe {
+    let mutIi = fBad.valDefInst[addInst];
+    fBad.instOp[mutIi] = MIR_OP_SUB as u8;
+  }
   if (verifyMirAfterOpt(modBad, snap2, null) != 1) return 4;
   if (snap2.mismatchCount != 1) return 5;
 
@@ -257,9 +267,11 @@ export function test_mir_translation_validation(): i32 {
   mirAnalyzeFunc(fNl);
 
   let snap3 = snapshotMirBeforeOpt(modNl);
-  let prodIi = fNl.valDefInst[prod];
-  let as0 = fNl.instArgStart[prodIi];
-  fNl.argPool[as0 + 1] = nx; // change x * y -> x * x
+  unsafe {
+    let prodIi = fNl.valDefInst[prod];
+    let as0 = fNl.instArgStart[prodIi];
+    fNl.argPool[as0 + 1] = nx; // change x * y -> x * x
+  }
   if (verifyMirAfterOpt(modNl, snap3, null) != 0) return 6;
   if (snap3.unvalidatedCount != 1 || snap3.provedCount != 0) return 7;
 

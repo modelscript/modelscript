@@ -151,11 +151,11 @@ function isFfiName(head: usize, namePtr: usize, nameLen: i32): bool {
   if (namePtr == 0 || nameLen <= 0) return false;
   let cur = head;
   while (cur != 0) {
-    let e = cur as FfiNameEntry;
+    unsafe { let e = cur as FfiNameEntry;
     if (e.nameLen == nameLen && bytesSliceEqual(e.namePtr, nameLen, namePtr, nameLen)) {
       return true;
     }
-    cur = e.next;
+    cur = e.next; }
   }
   return false;
 }
@@ -174,16 +174,16 @@ function extractStdPkg(fileId: i32, outPtr: usize*, outLen: i32*): bool {
     if (bytesSliceEqual(base + (i as usize), nLen, needle as usize, nLen)) {
       let start = i + nLen;
       let end = start;
-      let bytes = base as u8*;
+      unsafe { let bytes = base as u8*;
       while (end < pLen && bytes[end] != ('/' as u8)) {
         end += 1;
-      }
+      } }
       if (end > start) {
-        outPtr[0] = base + (start as usize);
-        outLen[0] = end - start;
+        unsafe { outPtr[0] = base + (start as usize);
+        outLen[0] = end - start; }
       } else {
-        outPtr[0] = "(root)" as usize;
-        outLen[0] = 6;
+        unsafe { outPtr[0] = "(root)" as usize;
+        outLen[0] = 6; }
       }
       return true;
     }
@@ -193,7 +193,7 @@ function extractStdPkg(fileId: i32, outPtr: usize*, outLen: i32*): bool {
 }
 
 function findOrCreateStdPkg(headPtr: usize*, pkgPtr: usize, pkgLen: i32): StdPkgCounters {
-  let cur = headPtr[0];
+  unsafe { let cur = headPtr[0];
   let tail: usize = 0;
   while (cur != 0) {
     let e = cur as StdPkgCounters;
@@ -215,7 +215,7 @@ function findOrCreateStdPkg(headPtr: usize*, pkgPtr: usize, pkgLen: i32): StdPkg
   n.next = 0;
   if (tail == 0) headPtr[0] = nPtr;
   else (tail as StdPkgCounters).next = nPtr;
-  return n;
+  return n; }
 }
 
 function scanStdAuditNode(node: AstNode?, pkg: StdPkgCounters, ffiHead: usize, depth: i32): void {
@@ -259,16 +259,16 @@ export function auditSafetyStdReport(prog: AstNode?): void {
   while (cur != null) {
     if (cur.kind == NodeKind.Fn && (cur.op & DECL_FLAG_DECLARE) != 0 && nodeHasExternalAnn(cur)) {
       let ePtr = alloc(sizeof(FfiNameEntry) as usize);
-      let e = ePtr as FfiNameEntry;
+      unsafe { let e = ePtr as FfiNameEntry;
       e.namePtr = cur.namePtr;
       e.nameLen = cur.nameLen;
-      e.next = ffiHead;
+      e.next = ffiHead; }
       ffiHead = ePtr;
     }
     cur = cur.next;
   }
 
-  let headPtr = alloc(8) as usize*;
+  unsafe { let headPtr = alloc(8) as usize*;
   headPtr[0] = 0;
   let outPtr = alloc(8) as usize*;
   let outLen = alloc(4) as i32*;
@@ -307,7 +307,7 @@ export function auditSafetyStdReport(prog: AstNode?): void {
     b.writeDecimalI32(e.ffiCalls);
     b.writeByte(125); // '}'
     pCur = e.next;
-  }
+  } }
   b.writeString("]}\n" as u8*);
   print(b.data as usize, b.len as usize);
 }

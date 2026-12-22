@@ -150,16 +150,16 @@ import {
 } from "../ir/mir-types";
 
 function bitsToF64W(bits: i64): f64 {
-  let p = alloc(8) as i64*;
+  unsafe { let p = alloc(8) as i64*;
   p[0] = bits;
-  return (p as f64*)[0];
+  return (p as f64*)[0]; }
 }
 
 function f64BitsToF32BitsW(bits: i64): u32 {
   let f: f32 = bitsToF64W(bits) as f32;
-  let p = alloc(4) as f32*;
+  unsafe { let p = alloc(4) as f32*;
   p[0] = f;
-  return (p as u32*)[0];
+  return (p as u32*)[0]; }
 }
 
 export class GpuProgramInfo {
@@ -178,26 +178,26 @@ export class GpuProgramInfo {
   constructor(mod: MirModule) {
     let fcap = (mod.fnCount + 1) as usize;
     let gcap = (mod.globalCount + 1) as usize;
-    this.kernelIds = alloc(fcap * 4) as i32*;
+    unsafe { this.kernelIds = alloc(fcap * 4) as i32*; }
     this.kernelCount = 0;
-    this.deviceIds = alloc(fcap * 4) as i32*;
+    unsafe { this.deviceIds = alloc(fcap * 4) as i32*; }
     this.deviceCount = 0;
-    this.sharedGlobalIds = alloc(gcap * 4) as i32*;
+    unsafe { this.sharedGlobalIds = alloc(gcap * 4) as i32*;
     this.sharedElemKind = alloc(gcap * 4) as i32*;
     this.sharedSizes = alloc(gcap * 4) as i32*;
-    this.sharedIsAtomic = alloc(gcap) as u8*;
+    this.sharedIsAtomic = alloc(gcap) as u8*; }
     this.sharedCount = 0;
-    this.sharedSlotByGlobal = alloc(gcap * 4) as i32*;
+    unsafe { this.sharedSlotByGlobal = alloc(gcap * 4) as i32*; }
     for (let i = 0; i < mod.globalCount; i += 1) {
-      this.sharedSlotByGlobal[i] = -1;
-      this.sharedIsAtomic[i] = 0 as u8;
+      unsafe { this.sharedSlotByGlobal[i] = -1;
+      this.sharedIsAtomic[i] = 0 as u8; }
     }
     this.maxWgF32 = 256;
   }
 }
 
 function gpuElemKindOfPtr(mod: MirModule, ptrTy: i32, prefix: u8*): i32 {
-  if (ptrTy >= 0 && ptrTy < mod.tyCount && mod.tyKind[ptrTy] == MIR_TY_PTR) {
+  unsafe { if (ptrTy >= 0 && ptrTy < mod.tyCount && mod.tyKind[ptrTy] == MIR_TY_PTR) {
     let e = mod.tyElem[ptrTy];
     if (e >= 0 && e < mod.tyCount) {
       let ek = mod.tyKind[e];
@@ -205,7 +205,7 @@ function gpuElemKindOfPtr(mod: MirModule, ptrTy: i32, prefix: u8*): i32 {
       if (ek == MIR_TY_INT && mod.tyBits[e] == 32 && mod.tyLenOrRank[e] == 0) return 1;
       if (ek == MIR_TY_INT && mod.tyBits[e] == 32) return 0;
     }
-  }
+  } }
   failGpuEmit(prefix, "unsupported buffer element type (only f32/i32/u32 supported)" as u8*, 0 as u8*);
   return 0;
 }
@@ -218,7 +218,7 @@ export function collectGpuProgram(mod: MirModule, prefix: u8*): GpuProgramInfo {
     let f = mod.getFunc(i);
     if (f.linkage == LINK_IMPORT) continue;
     if (f.cc == CC_KERNEL) {
-      info.kernelIds[info.kernelCount] = i;
+      unsafe { info.kernelIds[info.kernelCount] = i; }
       info.kernelCount += 1;
       let wx = f.wgSizeX if f.wgSizeX > 0 else 64;
       let wy = f.wgSizeY if f.wgSizeY > 0 else 1;
@@ -233,7 +233,7 @@ export function collectGpuProgram(mod: MirModule, prefix: u8*): GpuProgramInfo {
   if (info.kernelCount == 0) {
     let fallback = firstExp if firstExp >= 0 else firstDef;
     if (fallback >= 0) {
-      info.kernelIds[0] = fallback;
+      unsafe { info.kernelIds[0] = fallback; }
       info.kernelCount = 1;
       let ff = mod.getFunc(fallback);
       let wx = ff.wgSizeX if ff.wgSizeX > 0 else 64;
@@ -245,10 +245,10 @@ export function collectGpuProgram(mod: MirModule, prefix: u8*): GpuProgramInfo {
   }
 
   // DFS post-order collection of reachable @device helper functions (callees before callers).
-  let state = alloc(((mod.fnCount + 1) as usize)) as u8*;
+  unsafe { let state = alloc(((mod.fnCount + 1) as usize)) as u8*;
   for (let i = 0; i <= mod.fnCount; i += 1) state[i] = 0 as u8;
   let visitFn = (fi: i32, isRoot: bool): void => {
-    let f = mod.getFunc(fi);
+    unsafe { let f = mod.getFunc(fi);
     let cap = 64;
     let stFn = alloc((cap as usize) * 4) as i32*;
     let stBlk = alloc((cap as usize) * 4) as i32*;
@@ -320,15 +320,15 @@ export function collectGpuProgram(mod: MirModule, prefix: u8*): GpuProgramInfo {
           }
         }
       }
-    }
+    } }
   };
   for (let ki = 0; ki < info.kernelCount; ki += 1) {
     visitFn(info.kernelIds[ki], true);
-  }
+  } }
 
   // Mark any @shared globals accessed by atomic ops across kernels.
   for (let ki = 0; ki < info.kernelCount; ki += 1) {
-    let kf = mod.getFunc(info.kernelIds[ki]);
+    unsafe { let kf = mod.getFunc(info.kernelIds[ki]);
     let vc = kf.valCount + 1;
     let valShared = alloc((vc as usize) * 4) as i32*;
     let slotShared = alloc((vc as usize) * 4) as i32*;
@@ -365,7 +365,7 @@ export function collectGpuProgram(mod: MirModule, prefix: u8*): GpuProgramInfo {
         }
         ii = kf.instNext[ii];
       }
-    }
+    } }
   }
   return info;
 }
@@ -404,19 +404,19 @@ export class GpuCfgInfo {
     this.n = n;
     this.reducible = true;
     let sz = (n + 1) as usize;
-    this.ipdom = alloc(sz * 4) as i32*;
+    unsafe { this.ipdom = alloc(sz * 4) as i32*;
     this.isLoopHdr = alloc(sz) as u8*;
     this.loopMerge = alloc(sz * 4) as i32*;
     this.loopContBlk = alloc(sz * 4) as i32*;
     this.loopDepth = alloc(sz * 4) as i32*;
-    this.hasBarrierOrSg = alloc(sz) as u8*;
+    this.hasBarrierOrSg = alloc(sz) as u8*; }
     for (let i = 0; i <= n; i += 1) {
-      this.ipdom[i] = -1;
+      unsafe { this.ipdom[i] = -1;
       this.isLoopHdr[i] = 0 as u8;
       this.loopMerge[i] = -1;
       this.loopContBlk[i] = -1;
       this.loopDepth[i] = 0;
-      this.hasBarrierOrSg[i] = 0 as u8;
+      this.hasBarrierOrSg[i] = 0 as u8; }
     }
   }
 }
@@ -430,7 +430,7 @@ export function analyzeGpuCfg(fn: MirFunc): GpuCfgInfo {
   info.ipdom = mirComputePostDoms(fn);
 
   for (let bi = 0; bi < n; bi += 1) {
-    info.loopDepth[bi] = fn.blkLoopDepth[bi];
+    unsafe { info.loopDepth[bi] = fn.blkLoopDepth[bi];
     let ii = fn.blkFirstInst[bi];
     while (ii >= 0) {
       let op = fn.instOp[ii] as i32;
@@ -439,12 +439,12 @@ export function analyzeGpuCfg(fn: MirFunc): GpuCfgInfo {
         break;
       }
       ii = fn.instNext[ii];
-    }
+    } }
   }
 
   // Exact reducibility test: in DFS from entry 0, every back-edge u -> v
   // (where v is currently on the DFS stack) must satisfy dom(v, u).
-  let color = alloc(((n + 1) as usize)) as u8*;
+  unsafe { let color = alloc(((n + 1) as usize)) as u8*;
   for (let i = 0; i <= n; i += 1) color[i] = 0 as u8;
   let maxSucc = 2 + fn.switchCount;
   let succBuf = alloc((maxSucc as usize) * 4) as i32*;
@@ -576,7 +576,7 @@ export function analyzeGpuCfg(fn: MirFunc): GpuCfgInfo {
     ) {
       info.loopContBlk[h] = singleBack;
     }
-  }
+  } }
   return info;
 }
 
@@ -584,7 +584,7 @@ export function analyzeGpuCfg(fn: MirFunc): GpuCfgInfo {
 // (the frontend emits `0.0 as f32` as `const.float f64; cast fptrunc f32`).
 export function computeGpuF64ConstOkMask(mod: MirModule, fn: MirFunc): u8* {
   let vc = fn.valCount;
-  let mask = alloc(((vc + 1) as usize)) as u8*;
+  unsafe { let mask = alloc(((vc + 1) as usize)) as u8*;
   for (let v = 0; v <= vc; v += 1) mask[v] = 0 as u8;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
     let ii = fn.blkFirstInst[bi];
@@ -627,14 +627,21 @@ export function computeGpuF64ConstOkMask(mod: MirModule, fn: MirFunc): u8* {
       if (av >= 0 && av < vc) mask[av] = 0 as u8;
     }
   }
-  return mask;
+  return mask; }
 }
 
-export function validateGpuTypesAndOps(mod: MirModule, fn: MirFunc, prefix: u8*, f64ConstOk: u8*): void {
+export function validateGpuTypesAndOpsEx(
+  mod: MirModule,
+  fn: MirFunc,
+  prefix: u8*,
+  f64ConstOk: u8*,
+  allowF64: bool,
+  allowI64: bool
+): void {
   let isDev = fn.wgSizeX == -1 && fn.cc != CC_KERNEL;
   // 1. Validate kernel / device helper parameter types (storage buffers & uniform scalars).
   for (let p = 0; p < fn.paramCount; p += 1) {
-    let pTy = fn.valTy[fn.paramValStart + p];
+    unsafe { let pTy = fn.valTy[fn.paramValStart + p];
     if (pTy < 0 || pTy >= mod.tyCount) {
       failGpuEmit(prefix, "invalid kernel parameter type" as u8*, 0 as u8*);
     }
@@ -649,35 +656,41 @@ export function validateGpuTypesAndOps(mod: MirModule, fn: MirFunc, prefix: u8*,
       }
       let ek = mod.tyKind[eTy];
       if (ek == MIR_TY_F64) {
-        failGpuEmit(prefix, "unsupported storage buffer element type 'f64' (only f32/i32/u32 supported)" as u8*, 0 as u8*);
-      } else if (ek == MIR_TY_INT && mod.tyBits[eTy] != 32) {
+        if (!allowF64) {
+          failGpuEmit(prefix, "unsupported storage buffer element type 'f64' (only f32/i32/u32 supported)" as u8*, 0 as u8*);
+        }
+      } else if (ek == MIR_TY_INT && mod.tyBits[eTy] != 32 && !(allowI64 && mod.tyBits[eTy] == 64)) {
         failGpuEmit(prefix, "unsupported storage buffer integer width (only 32-bit i32/u32 supported)" as u8*, 0 as u8*);
       } else if (ek != MIR_TY_F32 && ek != MIR_TY_INT) {
         failGpuEmit(prefix, "unsupported storage buffer element type (only f32/i32/u32 supported)" as u8*, 0 as u8*);
       }
     } else if (pk == MIR_TY_F64) {
-      failGpuEmit(prefix, "unsupported kernel parameter type 'f64' (only bool/f32/i32/u32 supported)" as u8*, 0 as u8*);
-    } else if (pk == MIR_TY_INT && mod.tyBits[pTy] != 32) {
+      if (!allowF64) {
+        failGpuEmit(prefix, "unsupported kernel parameter type 'f64' (only bool/f32/i32/u32 supported)" as u8*, 0 as u8*);
+      }
+    } else if (pk == MIR_TY_INT && mod.tyBits[pTy] != 32 && !(allowI64 && mod.tyBits[pTy] == 64)) {
       failGpuEmit(prefix, "unsupported kernel parameter integer width (only 32-bit i32/u32 supported)" as u8*, 0 as u8*);
     } else if (pk != MIR_TY_BOOL && pk != MIR_TY_F32 && pk != MIR_TY_INT) {
       failGpuEmit(prefix, "unsupported kernel parameter type (only bool/f32/i32/u32 supported)" as u8*, 0 as u8*);
-    }
+    } }
   }
   if (isDev && fn.retTy != TY_MIR_VOID && fn.retTy >= 0 && fn.retTy < mod.tyCount) {
-    let rk = mod.tyKind[fn.retTy];
+    unsafe { let rk = mod.tyKind[fn.retTy];
     if (rk == MIR_TY_F64) {
-      failGpuEmit(prefix, "unsupported @device helper return type 'f64'" as u8*, 0 as u8*);
-    } else if (rk == MIR_TY_INT && mod.tyBits[fn.retTy] != 32) {
+      if (!allowF64) {
+        failGpuEmit(prefix, "unsupported @device helper return type 'f64'" as u8*, 0 as u8*);
+      }
+    } else if (rk == MIR_TY_INT && mod.tyBits[fn.retTy] != 32 && !(allowI64 && mod.tyBits[fn.retTy] == 64)) {
       failGpuEmit(prefix, "unsupported @device helper return integer width (only 32-bit i32/u32 supported)" as u8*, 0 as u8*);
     } else if (rk != MIR_TY_VOID && rk != MIR_TY_BOOL && rk != MIR_TY_F32 && rk != MIR_TY_INT) {
       failGpuEmit(prefix, "unsupported @device helper return type (only void/bool/f32/i32/u32 supported)" as u8*, 0 as u8*);
-    }
+    } }
   }
 
   // 2. Validate instruction result types (no silent f64/i64/sub-32-bit truncation).
   let vc = fn.valCount;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
-    let ii = fn.blkFirstInst[bi];
+    unsafe { let ii = fn.blkFirstInst[bi];
     while (ii >= 0) {
       let op = fn.instOp[ii] as i32;
       let ty = fn.instTy[ii];
@@ -725,11 +738,11 @@ export function validateGpuTypesAndOps(mod: MirModule, fn: MirFunc, prefix: u8*,
       if (ty >= 0 && ty < mod.tyCount) {
         let tk = mod.tyKind[ty];
         if (tk == MIR_TY_F64) {
-          let ok = op == MIR_OP_CONST_FLOAT && dst >= 0 && dst < vc && f64ConstOk[dst] == (1 as u8);
+          let ok = allowF64 || (op == MIR_OP_CONST_FLOAT && dst >= 0 && dst < vc && f64ConstOk[dst] == (1 as u8));
           if (!ok) {
             failGpuEmit(prefix, "unsupported type 'f64' in GPU kernel (no silent truncation to f32)" as u8*, 0 as u8*);
           }
-        } else if (tk == MIR_TY_INT && mod.tyBits[ty] != 32) {
+        } else if (tk == MIR_TY_INT && mod.tyBits[ty] != 32 && !(allowI64 && mod.tyBits[ty] == 64)) {
           failGpuEmit(prefix, "unsupported integer width in GPU kernel (only 32-bit i32/u32 supported)" as u8*, 0 as u8*);
         } else if (tk == MIR_TY_VEC) {
           failGpuEmit(prefix, "unsupported vector type in GPU kernel" as u8*, 0 as u8*);
@@ -738,34 +751,124 @@ export function validateGpuTypesAndOps(mod: MirModule, fn: MirFunc, prefix: u8*,
         }
       }
       ii = fn.instNext[ii];
+    } }
+  }
+}
+
+export function validateGpuTypesAndOps(mod: MirModule, fn: MirFunc, prefix: u8*, f64ConstOk: u8*): void {
+  validateGpuTypesAndOpsEx(mod, fn, prefix, f64ConstOk, false, false);
+}
+
+// Detect whether a kernel runs a subgroup collective/barrier inside a branch whose
+// condition derives from a subgroup op result (proven subgroup-uniform by MIR uniformity,
+// but rejected conservatively by Tint's WGSL subgroup_uniformity rule).
+function gpuFuncNeedsSubgroupUnifDiag(fn: MirFunc, cfg: GpuCfgInfo): bool {
+  let vc = fn.valCount;
+  let n = fn.blkCount;
+  if (n <= 0 || vc <= 0) return false;
+  unsafe { let fromSg = alloc((vc + 1) as usize) as u8*;
+  let slotSg = alloc((vc + 1) as usize) as u8*;
+  let blkSgGuard = alloc((n + 1) as usize) as u8*;
+  for (let i = 0; i <= vc; i += 1) { fromSg[i] = 0 as u8; slotSg[i] = 0 as u8; }
+  for (let i = 0; i <= n; i += 1) blkSgGuard[i] = 0 as u8;
+
+  let changed = true;
+  let iters = 0;
+  while (changed && iters < 8) {
+    changed = false;
+    iters += 1;
+    for (let bi = 0; bi < n; bi += 1) {
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        let op = fn.instOp[ii] as i32;
+        let dst = fn.instDstVal[ii];
+        let ac = fn.instArgCount[ii] as i32;
+        let ast = fn.instArgStart[ii];
+        if (op == MIR_OP_SUBGROUP_OP && dst >= 0 && dst < vc) {
+          if (fromSg[dst] == (0 as u8)) { fromSg[dst] = 1 as u8; changed = true; }
+        } else if (op == MIR_OP_STACK_STORE && ac >= 2) {
+          let sl = fn.argPool[ast];
+          let v = fn.argPool[ast + 1];
+          if (sl >= 0 && sl < vc && v >= 0 && v < vc && fromSg[v] != (0 as u8) && slotSg[sl] == (0 as u8)) {
+            slotSg[sl] = 1 as u8; changed = true;
+          }
+        } else if (op == MIR_OP_STACK_LOAD && ac >= 1 && dst >= 0 && dst < vc) {
+          let sl = fn.argPool[ast];
+          if (sl >= 0 && sl < vc && slotSg[sl] != (0 as u8) && fromSg[dst] == (0 as u8)) {
+            fromSg[dst] = 1 as u8; changed = true;
+          }
+        } else if (dst >= 0 && dst < vc && fromSg[dst] == (0 as u8)) {
+          for (let k = 0; k < ac; k += 1) {
+            let av = fn.argPool[ast + k];
+            if (av >= 0 && av < vc && fromSg[av] != (0 as u8)) {
+              fromSg[dst] = 1 as u8; changed = true;
+              break;
+            }
+          }
+        }
+        ii = fn.instNext[ii];
+      }
     }
   }
+
+  for (let bi = 0; bi < n; bi += 1) {
+    if (fn.blkTermOp[bi] == TERM_BR) {
+      let cv = fn.blkCondVal[bi];
+      if (cv >= 0 && cv < vc && fromSg[cv] != (0 as u8)) {
+        let pd = cfg.ipdom[bi];
+        let s0 = fn.blkSucc0[bi];
+        let s1 = fn.blkSucc1[bi];
+        if (s0 >= 0 && s0 < n && s0 != pd) blkSgGuard[s0] = 1 as u8;
+        if (s1 >= 0 && s1 < n && s1 != pd) blkSgGuard[s1] = 1 as u8;
+      }
+    }
+  }
+  changed = true;
+  iters = 0;
+  while (changed && iters < n) {
+    changed = false;
+    iters += 1;
+    for (let bi = 0; bi < n; bi += 1) {
+      if (blkSgGuard[bi] == (0 as u8)) continue;
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        if ((fn.instOp[ii] as i32) == MIR_OP_SUBGROUP_OP) return true;
+        ii = fn.instNext[ii];
+      }
+      let pd = cfg.ipdom[bi];
+      let s0 = fn.blkSucc0[bi];
+      let s1 = fn.blkSucc1[bi];
+      if (s0 >= 0 && s0 < n && s0 != pd && blkSgGuard[s0] == (0 as u8)) { blkSgGuard[s0] = 1 as u8; changed = true; }
+      if (fn.blkTermOp[bi] == TERM_BR && s1 >= 0 && s1 < n && s1 != pd && blkSgGuard[s1] == (0 as u8)) { blkSgGuard[s1] = 1 as u8; changed = true; }
+    }
+  } }
+  return false;
 }
 
 function wgslScalarType(mod: MirModule, ty: i32): u8* {
   if (ty <= 0 || ty >= mod.tyCount) return "i32" as u8*;
-  let k = mod.tyKind[ty];
+  unsafe { let k = mod.tyKind[ty];
   if (k == MIR_TY_BOOL) return "bool" as u8*;
   if (k == MIR_TY_F32) return "f32" as u8*;
   if (k == MIR_TY_F64) failGpuEmit("[wgsl-mir] " as u8*, "unsupported scalar type 'f64'" as u8*, 0 as u8*);
   if (k == MIR_TY_INT && mod.tyBits[ty] != 32) failGpuEmit("[wgsl-mir] " as u8*, "unsupported scalar integer width (only 32-bit supported)" as u8*, 0 as u8*);
-  if (k == MIR_TY_INT && mod.tyLenOrRank[ty] == 0) return "u32" as u8*;
+  if (k == MIR_TY_INT && mod.tyLenOrRank[ty] == 0) return "u32" as u8*; }
   return "i32" as u8*;
 }
 
 function wgslZeroExpr(mod: MirModule, ty: i32): u8* {
   if (ty <= 0 || ty >= mod.tyCount) return "0i" as u8*;
-  let k = mod.tyKind[ty];
+  unsafe { let k = mod.tyKind[ty];
   if (k == MIR_TY_BOOL) return "false" as u8*;
   if (k == MIR_TY_F32) return "0.0f" as u8*;
   if (k == MIR_TY_F64) failGpuEmit("[wgsl-mir] " as u8*, "unsupported type 'f64'" as u8*, 0 as u8*);
   if (k == MIR_TY_INT && mod.tyBits[ty] != 32) failGpuEmit("[wgsl-mir] " as u8*, "unsupported integer width (only 32-bit supported)" as u8*, 0 as u8*);
-  if (k == MIR_TY_INT && mod.tyLenOrRank[ty] == 0) return "0u" as u8*;
+  if (k == MIR_TY_INT && mod.tyLenOrRank[ty] == 0) return "0u" as u8*; }
   return "0i" as u8*;
 }
 
 function wgslBufElemType(mod: MirModule, ptrTy: i32): u8* {
-  if (ptrTy >= 0 && ptrTy < mod.tyCount && mod.tyKind[ptrTy] == MIR_TY_PTR) {
+  unsafe { if (ptrTy >= 0 && ptrTy < mod.tyCount && mod.tyKind[ptrTy] == MIR_TY_PTR) {
     let e = mod.tyElem[ptrTy];
     if (e >= 0 && e < mod.tyCount) {
       let ek = mod.tyKind[e];
@@ -773,13 +876,13 @@ function wgslBufElemType(mod: MirModule, ptrTy: i32): u8* {
       if (ek == MIR_TY_INT && mod.tyBits[e] == 32 && mod.tyLenOrRank[e] == 0) return "u32" as u8*;
       if (ek == MIR_TY_INT && mod.tyBits[e] == 32) return "i32" as u8*;
     }
-  }
+  } }
   failGpuEmit("[wgsl-mir] " as u8*, "unsupported storage buffer element type (only f32/i32/u32 supported)" as u8*, 0 as u8*);
   return "i32" as u8*;
 }
 
 function wgslIsUnsigned(mod: MirModule, ty: i32): bool {
-  return ty >= 0 && ty < mod.tyCount && mod.tyKind[ty] == MIR_TY_INT && mod.tyLenOrRank[ty] == 0;
+  unsafe { return ty >= 0 && ty < mod.tyCount && mod.tyKind[ty] == MIR_TY_INT && mod.tyLenOrRank[ty] == 0; }
 }
 
 const WGSL_SHARED_BUF_BASE: i32 = 100000;
@@ -827,35 +930,35 @@ class WgslMirWriter {
     this.isDeviceFn = isDeviceFn;
     let pc = fn.paramCount + 1;
     let vc = fn.valCount + 1;
-    this.bufIdxByParam = alloc((pc as usize) * 4) as i32*;
+    unsafe { this.bufIdxByParam = alloc((pc as usize) * 4) as i32*;
     this.bufIsAtomic = alloc(pc as usize) as u8*;
-    this.uniformIdxByParam = alloc((pc as usize) * 4) as i32*;
+    this.uniformIdxByParam = alloc((pc as usize) * 4) as i32*; }
     for (let i = 0; i < pc; i += 1) {
-      this.bufIdxByParam[i] = -1;
+      unsafe { this.bufIdxByParam[i] = -1;
       this.bufIsAtomic[i] = 0 as u8;
-      this.uniformIdxByParam[i] = -1;
+      this.uniformIdxByParam[i] = -1; }
     }
-    this.ptrBufMap = alloc((vc as usize) * 4) as i32*;
+    unsafe { this.ptrBufMap = alloc((vc as usize) * 4) as i32*;
     this.ptrIdxMap = alloc((vc as usize) * 4) as i32*;
     this.slotBufMap = alloc((vc as usize) * 4) as i32*;
-    this.slotPromoted = alloc((vc as usize) * 4) as i32*;
+    this.slotPromoted = alloc((vc as usize) * 4) as i32*; }
     for (let i = 0; i < vc; i += 1) {
-      this.ptrBufMap[i] = -1;
+      unsafe { this.ptrBufMap[i] = -1;
       this.ptrIdxMap[i] = -1;
       this.slotBufMap[i] = -1;
-      this.slotPromoted[i] = 0;
+      this.slotPromoted[i] = 0; }
     }
     this.indent = 0;
     this.depth = 0;
-    this.emittedBlocks = alloc(((fn.blkCount + 1) as usize) * 4) as i32*;
-    for (let i = 0; i <= fn.blkCount; i += 1) this.emittedBlocks[i] = 0;
+    unsafe { this.emittedBlocks = alloc(((fn.blkCount + 1) as usize) * 4) as i32*;
+    for (let i = 0; i <= fn.blkCount; i += 1) this.emittedBlocks[i] = 0; }
   }
 
   private wBufName(bIdx: i32): void {
     if (bIdx >= WGSL_SHARED_BUF_BASE) {
       let slot = bIdx - WGSL_SHARED_BUF_BASE;
       this.w("_wg_g" as u8*);
-      this.wi(this.prog.sharedGlobalIds[slot]);
+      unsafe { this.wi(this.prog.sharedGlobalIds[slot]); }
       return;
     }
     if (this.multiKernel) {
@@ -874,25 +977,25 @@ class WgslMirWriter {
   private isBufAtomic(bIdx: i32): bool {
     if (bIdx >= WGSL_SHARED_BUF_BASE) {
       let slot = bIdx - WGSL_SHARED_BUF_BASE;
-      return this.prog.sharedIsAtomic[slot] != (0 as u8);
+      unsafe { return this.prog.sharedIsAtomic[slot] != (0 as u8); }
     }
     if (bIdx >= 0 && bIdx <= this.fn.paramCount) {
-      return this.bufIsAtomic[bIdx] != (0 as u8);
+      unsafe { return this.bufIsAtomic[bIdx] != (0 as u8); }
     }
     return false;
   }
 
   private bufElemIsUnsigned(bIdx: i32): bool {
     if (bIdx >= WGSL_SHARED_BUF_BASE) {
-      return this.prog.sharedElemKind[bIdx - WGSL_SHARED_BUF_BASE] == 1;
+      unsafe { return this.prog.sharedElemKind[bIdx - WGSL_SHARED_BUF_BASE] == 1; }
     }
     for (let p = 0; p < this.fn.paramCount; p += 1) {
-      if (this.bufIdxByParam[p] == bIdx) {
+      unsafe { if (this.bufIdxByParam[p] == bIdx) {
         let pTy = this.fn.valTy[this.fn.paramValStart + p];
         if (pTy >= 0 && pTy < this.mod.tyCount && this.mod.tyKind[pTy] == MIR_TY_PTR) {
           return wgslIsUnsigned(this.mod, this.mod.tyElem[pTy]);
         }
-      }
+      } }
     }
     return false;
   }
@@ -909,7 +1012,7 @@ class WgslMirWriter {
     this.w("0x" as u8*);
     let hex = "0123456789abcdef" as u8*;
     for (let s = 28; s >= 0; s -= 4) {
-      this.wb(hex[((v >> (s as u32)) & (15 as u32)) as i32] as i32);
+      unsafe { this.wb(hex[((v >> (s as u32)) & (15 as u32)) as i32] as i32); }
     }
     this.wb('u');
   }
@@ -923,7 +1026,7 @@ class WgslMirWriter {
   }
   wCast(srcV: i32, srcTy: i32, dstTy: i32): void {
     let mod = this.mod;
-    let dk = mod.tyKind[dstTy];
+    unsafe { let dk = mod.tyKind[dstTy];
     let sk = mod.tyKind[srcTy];
     if (dk == sk && (dk != MIR_TY_INT || mod.tyLenOrRank[dstTy] == mod.tyLenOrRank[srcTy])) {
       this.wVal(srcV);
@@ -938,7 +1041,7 @@ class WgslMirWriter {
         this.w("0u)" as u8* if wgslIsUnsigned(mod, srcTy) else "0i)" as u8*);
       }
       return;
-    }
+    } }
     this.w(wgslScalarType(mod, dstTy));
     this.w("(" as u8*);
     this.wVal(srcV);
@@ -948,7 +1051,7 @@ class WgslMirWriter {
   private emitEdgeCopies(targetBlk: i32, argStart: i32, argCount: i32): void {
     let fn = this.fn;
     if (argCount <= 0 || targetBlk < 0 || targetBlk >= fn.blkCount) return;
-    let pStart = fn.blkParamStart[targetBlk];
+    unsafe { let pStart = fn.blkParamStart[targetBlk];
     let pCount = fn.blkParamCount[targetBlk];
     let n = argCount if argCount < pCount else pCount;
     if (n <= 0) return;
@@ -972,13 +1075,13 @@ class WgslMirWriter {
       let dst = fn.argPool[pStart + i];
       this.ind();
       this.wVal(dst); this.w(" = _pc_" as u8*); this.wi(i); this.w(";\n" as u8*);
-    }
+    } }
   }
 
   private emitInst(ii: i32): void {
     let mod = this.mod;
     let fn = this.fn;
-    let op = fn.instOp[ii] as i32;
+    unsafe { let op = fn.instOp[ii] as i32;
     let ty = fn.instTy[ii];
     let dst = fn.instDstVal[ii];
     let ex = fn.instExtra[ii];
@@ -1426,8 +1529,24 @@ class WgslMirWriter {
         } else if (ex == SG_REDUCE_MAX_F32 && ac >= 1) {
           this.w("subgroupMax(" as u8*); this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
         } else if (ex == SG_SHUFFLE_F32 && ac >= 2) {
-          this.w("subgroupShuffle(" as u8*); this.wVal(fn.argPool[ast]);
-          this.w(", u32(" as u8*); this.wVal(fn.argPool[ast + 1]); this.w("));\n" as u8*);
+          let laneV = fn.argPool[ast + 1];
+          let laneDef = fn.valDefInst[laneV] if (laneV >= 0 && laneV < fn.valCount) else -1;
+          let isConstLane = false;
+          let constLane = 0;
+          if (laneDef >= 0 && (fn.instOp[laneDef] as i32) == MIR_OP_CONST_INT) {
+            let lv64 = fn.instImm64[laneDef];
+            if (lv64 >= (0 as i64) && lv64 < (32 as i64)) {
+              isConstLane = true;
+              constLane = lv64 as i32;
+            }
+          }
+          if (isConstLane) {
+            this.w("subgroupBroadcast(" as u8*); this.wVal(fn.argPool[ast]);
+            this.w(", " as u8*); this.wi(constLane); this.w("u);\n" as u8*);
+          } else {
+            this.w("subgroupShuffle(" as u8*); this.wVal(fn.argPool[ast]);
+            this.w(", u32(" as u8*); this.wVal(laneV); this.w("));\n" as u8*);
+          }
         } else if (ex == SG_BALLOT && ac >= 1) {
           let p0 = fn.argPool[ast];
           this.w("i32(subgroupBallot(" as u8*);
@@ -1475,15 +1594,15 @@ class WgslMirWriter {
         failGpuEmit("[wgsl-mir] " as u8*, "unsupported MIR opcode: " as u8*, mirOpName(op));
         return;
       }
-    }
+    } }
   }
 
   private emitInstsOf(bi: i32): void {
-    let ii = this.fn.blkFirstInst[bi];
+    unsafe { let ii = this.fn.blkFirstInst[bi];
     while (ii >= 0) {
       this.emitInst(ii);
       ii = this.fn.instNext[ii];
-    }
+    } }
   }
 
   private emitEdgeAction(
@@ -1545,7 +1664,7 @@ class WgslMirWriter {
       }
 
       // Check whether `cur` starts a natural loop that we are not already inside.
-      if (cfg.isLoopHdr[cur] != (0 as u8) && !allowEnter) {
+      unsafe { if (cfg.isLoopHdr[cur] != (0 as u8) && !allowEnter) {
         let lm = cfg.loopMerge[cur];
         let lc = cfg.loopContBlk[cur];
         this.ind(); this.w("loop {\n" as u8*);
@@ -1567,19 +1686,19 @@ class WgslMirWriter {
           continue;
         }
         break;
-      }
+      } }
       allowEnter = false;
 
-      if (this.emittedBlocks[cur] > 0 && cfg.hasBarrierOrSg[cur] != (0 as u8)) {
+      unsafe { if (this.emittedBlocks[cur] > 0 && cfg.hasBarrierOrSg[cur] != (0 as u8)) {
         failGpuEmit("[wgsl-mir] " as u8*, "cannot structure CFG without duplicating barrier/subgroup block" as u8*, 0 as u8*);
       }
       if (this.emittedBlocks[cur] > 4) {
         failGpuEmit("[wgsl-mir] " as u8*, "CFG block duplication limit exceeded in structured WGSL emitter" as u8*, 0 as u8*);
       }
-      this.emittedBlocks[cur] += 1;
+      this.emittedBlocks[cur] += 1; }
 
       this.emitInstsOf(cur);
-      let top = fn.blkTermOp[cur];
+      unsafe { let top = fn.blkTermOp[cur];
       if (top == TERM_RET || top == TERM_UNREACHABLE) {
         this.ind();
         if (this.isDeviceFn && top == TERM_RET && fn.retTy != TY_MIR_VOID && this.mod.tyKind[fn.retTy] != MIR_TY_VOID && fn.blkRetVal[cur] >= 0) {
@@ -1727,7 +1846,7 @@ class WgslMirWriter {
         break;
       } else {
         break;
-      }
+      } }
     }
     this.depth -= 1;
   }
@@ -1740,7 +1859,7 @@ class WgslMirWriter {
     let uniformCount = 0;
 
     // Pre-scan which storage buffers are used with atomic operations.
-    let valBuf = alloc(((vc + 1) as usize) * 4) as i32*;
+    unsafe { let valBuf = alloc(((vc + 1) as usize) * 4) as i32*;
     let slotBuf = alloc(((vc + 1) as usize) * 4) as i32*;
     for (let v = 0; v <= vc; v += 1) { valBuf[v] = -1; slotBuf[v] = -1; }
     let curBuf = 0;
@@ -1778,12 +1897,12 @@ class WgslMirWriter {
         }
         ii = fn.instNext[ii];
       }
-    }
+    } }
 
     let localBufIdx = 0;
     for (let p = 0; p < fn.paramCount; p += 1) {
       let pv = fn.paramValStart + p;
-      let pTy = fn.valTy[pv];
+      unsafe { let pTy = fn.valTy[pv];
       if (mod.tyKind[pTy] == MIR_TY_PTR) {
         this.bufIdxByParam[p] = localBufIdx;
         this.ptrBufMap[pv] = localBufIdx;
@@ -1802,7 +1921,7 @@ class WgslMirWriter {
       } else {
         this.uniformIdxByParam[p] = uniformCount;
         uniformCount += 1;
-      }
+      } }
     }
 
     if (uniformCount > 0) {
@@ -1810,11 +1929,11 @@ class WgslMirWriter {
       if (this.multiKernel) { this.w("K" as u8*); this.wi(this.kOrdinal); }
       this.w("Params {\n" as u8*);
       for (let p = 0; p < fn.paramCount; p += 1) {
-        let uidx = this.uniformIdxByParam[p];
+        unsafe { let uidx = this.uniformIdxByParam[p];
         if (uidx < 0) continue;
         let pTy = fn.valTy[fn.paramValStart + p];
         this.w("  _p" as u8*); this.wi(uidx); this.w(": " as u8*);
-        this.w("u32" as u8* if pTy == TY_MIR_BOOL else wgslScalarType(mod, pTy));
+        this.w("u32" as u8* if pTy == TY_MIR_BOOL else wgslScalarType(mod, pTy)); }
         this.w(",\n" as u8*);
       }
       this.w("};\n@group(0) @binding(" as u8*); this.wi(bindIdx);
@@ -1831,7 +1950,7 @@ class WgslMirWriter {
     let fn = this.fn;
     let vc = fn.valCount;
     for (let bi = 0; bi < fn.blkCount; bi += 1) {
-      let ii = fn.blkFirstInst[bi];
+      unsafe { let ii = fn.blkFirstInst[bi];
       while (ii >= 0) {
         let op = fn.instOp[ii] as i32;
         if (op == MIR_OP_STACK_SLOT && fn.instImm64[ii] == (0 as i64) && fn.instExtra[ii] == 0) {
@@ -1839,10 +1958,10 @@ class WgslMirWriter {
           if (dst >= 0 && dst < vc) this.slotPromoted[dst] = 1;
         }
         ii = fn.instNext[ii];
-      }
+      } }
     }
     for (let bi = 0; bi < fn.blkCount; bi += 1) {
-      let ii = fn.blkFirstInst[bi];
+      unsafe { let ii = fn.blkFirstInst[bi];
       while (ii >= 0) {
         let op = fn.instOp[ii] as i32;
         let ac = fn.instArgCount[ii] as i32;
@@ -1855,7 +1974,7 @@ class WgslMirWriter {
           }
         }
         ii = fn.instNext[ii];
-      }
+      } }
     }
   }
 
@@ -1866,22 +1985,22 @@ class WgslMirWriter {
     this.promoteSlots();
 
     this.w("\nfn " as u8*);
-    if (fn.nameLen > 0) this.out.writeBytes(fn.namePtr as u8*, fn.nameLen);
-    else { this.w("_dev_" as u8*); this.wi(fn.id); }
+    unsafe { if (fn.nameLen > 0) this.out.writeBytes(fn.namePtr as u8*, fn.nameLen);
+    else { this.w("_dev_" as u8*); this.wi(fn.id); } }
     this.w("(" as u8*);
     for (let p = 0; p < fn.paramCount; p += 1) {
       if (p > 0) this.w(", " as u8*);
       let pv = fn.paramValStart + p;
-      this.wVal(pv); this.w(": " as u8*); this.w(wgslScalarType(mod, fn.valTy[pv]));
+      unsafe { this.wVal(pv); this.w(": " as u8*); this.w(wgslScalarType(mod, fn.valTy[pv])); }
     }
     this.w(")" as u8*);
-    if (fn.retTy != TY_MIR_VOID && mod.tyKind[fn.retTy] != MIR_TY_VOID) {
+    unsafe { if (fn.retTy != TY_MIR_VOID && mod.tyKind[fn.retTy] != MIR_TY_VOID) {
       this.w(" -> " as u8*); this.w(wgslScalarType(mod, fn.retTy));
-    }
+    } }
     this.w(" {\n" as u8*);
     this.indent = 1;
 
-    let declared = alloc(((vc + 1) as usize) * 4) as i32*;
+    unsafe { let declared = alloc(((vc + 1) as usize) * 4) as i32*;
     for (let i = 0; i <= vc; i += 1) declared[i] = 0;
     for (let p = 0; p < fn.paramCount; p += 1) declared[fn.paramValStart + p] = 1;
 
@@ -1920,7 +2039,7 @@ class WgslMirWriter {
         }
         ii = fn.instNext[ii];
       }
-    }
+    } }
 
     if (fn.blkCount > 0) {
       this.emitRegion(0, -1, -1, -1, -1, false);
@@ -1945,7 +2064,7 @@ class WgslMirWriter {
     let usesNumWg = false;
     let vc = fn.valCount;
     for (let bi = 0; bi < fn.blkCount; bi += 1) {
-      let ii = fn.blkFirstInst[bi];
+      unsafe { let ii = fn.blkFirstInst[bi];
       while (ii >= 0) {
         let op = fn.instOp[ii] as i32;
         if (op == MIR_OP_BUILTIN) {
@@ -1959,7 +2078,7 @@ class WgslMirWriter {
           else if (bid == BUILTIN_NUM_WORKGROUPS_X || bid == BUILTIN_NUM_WORKGROUPS_Y || bid == BUILTIN_NUM_WORKGROUPS_Z) usesNumWg = true;
         }
         ii = fn.instNext[ii];
-      }
+      } }
     }
     this.promoteSlots();
 
@@ -1968,7 +2087,7 @@ class WgslMirWriter {
     this.wi(wgX); this.w(", " as u8*); this.wi(wgY); this.w(", " as u8*); this.wi(wgZ);
     this.w(")\nfn " as u8*);
     if (fn.nameLen > 0) {
-      this.out.writeBytes(fn.namePtr as u8*, fn.nameLen);
+      unsafe { this.out.writeBytes(fn.namePtr as u8*, fn.nameLen); }
     } else {
       this.w("main" as u8*);
     }
@@ -2011,7 +2130,7 @@ class WgslMirWriter {
     this.indent = 1;
 
     // 3. Declare locals for uniform params, block params, SSA values, and promoted slots.
-    let declared = alloc(((vc + 1) as usize) * 4) as i32*;
+    unsafe { let declared = alloc(((vc + 1) as usize) * 4) as i32*;
     for (let i = 0; i <= vc; i += 1) declared[i] = 0;
 
     for (let p = 0; p < fn.paramCount; p += 1) {
@@ -2064,7 +2183,7 @@ class WgslMirWriter {
         }
         ii = fn.instNext[ii];
       }
-    }
+    } }
 
     // 4. Emit structured CFG body (nested if/else/loop/continuing; no _pc state machine).
     if (fn.blkCount > 0) {
@@ -2084,7 +2203,7 @@ export function emitWgslMir(mod: MirModule): ByteBuffer {
   }
 
   let multi = prog.kernelCount > 1;
-  let kFns = alloc((prog.kernelCount as usize) * 8) as usize*;
+  unsafe { let kFns = alloc((prog.kernelCount as usize) * 8) as usize*;
   let kCfgs = alloc((prog.kernelCount as usize) * 8) as usize*;
   let kMasks = alloc((prog.kernelCount as usize) * 8) as usize*;
   let dFns = alloc(((prog.deviceCount + 1) as usize) * 8) as usize*;
@@ -2092,6 +2211,7 @@ export function emitWgslMir(mod: MirModule): ByteBuffer {
   let dMasks = alloc(((prog.deviceCount + 1) as usize) * 8) as usize*;
 
   let usesSubgroup = false;
+  let needsSgUnifDiag = false;
   let usesWorkgroupMem = false;
 
   // Validate all reachable @device helpers.
@@ -2137,6 +2257,9 @@ export function emitWgslMir(mod: MirModule): ByteBuffer {
         ii = fn.instNext[ii];
       }
     }
+    if (usesSubgroup && !needsSgUnifDiag && gpuFuncNeedsSubgroupUnifDiag(fn, cfg)) {
+      needsSgUnifDiag = true;
+    }
     kFns[ki] = fn as usize;
     kCfgs[ki] = cfg as usize;
     kMasks[ki] = f64ConstOk as usize;
@@ -2145,6 +2268,7 @@ export function emitWgslMir(mod: MirModule): ByteBuffer {
   // Emit module header & feature enables.
   out.writeString("// Generated by ModelScript MIR->WGSL backend (wgsl-mir.ms)\n" as u8*);
   if (usesSubgroup) out.writeString("enable subgroups;\n" as u8*);
+  if (needsSgUnifDiag) out.writeString("diagnostic(off, subgroup_uniformity);\n" as u8*);
   out.writeString("\n" as u8*);
 
   // Emit per-kernel storage/uniform bindings.
@@ -2192,6 +2316,6 @@ export function emitWgslMir(mod: MirModule): ByteBuffer {
   for (let ki = 0; ki < prog.kernelCount; ki += 1) {
     let w = kWriters[ki] as WgslMirWriter;
     w.emitEntry();
-  }
+  } }
   return out;
 }

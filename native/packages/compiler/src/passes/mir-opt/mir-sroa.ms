@@ -35,7 +35,7 @@ function acquireSroaBuilder(mod: MirModule, fn: MirFunc): MirBuilder {
 }
 
 function markEscaped(escaped: u8*, v: i32, vc: i32): void {
-  if (v >= 0 && v < vc) escaped[v] = 1u8;
+  unsafe { if (v >= 0 && v < vc) escaped[v] = 1u8; }
 }
 
 @alloc(ManualScratch)
@@ -43,7 +43,7 @@ export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0 || fn.valCount <= 0) return 0;
   let scMark = scratchMark();
   let vc = fn.valCount;
-  let isSlot = scratchAlloc(vc as usize) as u8*;
+  unsafe { let isSlot = scratchAlloc(vc as usize) as u8*;
   let slotBad = scratchAlloc(vc as usize) as u8*;
   let isFieldAddrOf = scratchAlloc((vc as usize) * 4) as i32*;
   let faOff = scratchAlloc((vc as usize) * 4) as i32*;
@@ -270,5 +270,5 @@ export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
   }
 
   scratchReset(scMark);
-  return splitCount;
+  return splitCount; }
 }

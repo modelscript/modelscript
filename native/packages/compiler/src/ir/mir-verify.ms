@@ -138,11 +138,11 @@ class MirVerifyState {
   }
 
   private checkCertId(certId: i32, bid: i32, ii: i32): void {
-    if (certId <= 0 || certId > this.mod.certCount) {
+    unsafe { if (certId <= 0 || certId > this.mod.certCount) {
       this.emitErr("proof" as u8*, "invalid or out-of-bounds certId" as u8*, bid, ii);
     } else if (this.mod.certValid[certId - 1] == 0u8) {
       this.emitErr("proof" as u8*, "referenced certId has been invalidated" as u8*, bid, ii);
-    }
+    } }
   }
 
   private isRegionAncestor(anc: i32, desc: i32): bool {
@@ -150,7 +150,7 @@ class MirVerifyState {
     let steps = 0;
     while (cur >= 0 && cur < this.fn.regCount && steps <= this.fn.regCount) {
       if (cur == anc) return true;
-      cur = this.fn.regParent[cur];
+      unsafe { cur = this.fn.regParent[cur]; }
       steps += 1;
     }
     return false;
@@ -158,17 +158,17 @@ class MirVerifyState {
 
   private checkRegionEdge(fromBlk: i32, toBlk: i32): void {
     let fn = this.fn;
-    let r1 = fn.blkRegionId[fromBlk];
+    unsafe { let r1 = fn.blkRegionId[fromBlk];
     let r2 = fn.blkRegionId[toBlk];
     if (r1 == r2) return;
     if (this.isRegionAncestor(r2, r1)) return;
-    if (r2 >= 0 && r2 < fn.regCount && fn.regParent[r2] == r1 && fn.regFirstBlock[r2] == toBlk) return;
+    if (r2 >= 0 && r2 < fn.regCount && fn.regParent[r2] == r1 && fn.regFirstBlock[r2] == toBlk) return; }
     this.emitErr("region" as u8*, "control-flow edge illegally crosses structured region boundary" as u8*, fromBlk, -1);
   }
 
   private checkEdgeArgs(fromBlk: i32, toBlk: i32, argStart: i32, argCount: i32, instPos: i32*): void {
     let fn = this.fn;
-    let pc = fn.blkParamCount[toBlk];
+    unsafe { let pc = fn.blkParamCount[toBlk];
     if (argCount != pc) {
       this.emitErr("region" as u8*, "edge argument count does not match target block parameter count" as u8*, fromBlk, -1);
       return;
@@ -183,7 +183,7 @@ class MirVerifyState {
           this.emitErr("type" as u8*, "edge argument type does not match target block parameter type" as u8*, fromBlk, -1);
         }
       }
-    }
+    } }
   }
 
   private checkUseDom(v: i32, useBlk: i32, usePos: i32, instPos: i32*, ii: i32): void {
@@ -192,7 +192,7 @@ class MirVerifyState {
       this.emitErr("ssa" as u8*, "operand value ID out of bounds" as u8*, useBlk, ii);
       return;
     }
-    let defBlk = fn.valDefBlock[v];
+    unsafe { let defBlk = fn.valDefBlock[v];
     if (defBlk < 0 || defBlk >= fn.blkCount || fn.rpoPos[defBlk] < 0) {
       this.emitErr("ssa" as u8*, "operand defined in unreachable or invalid block" as u8*, useBlk, ii);
       return;
@@ -204,12 +204,12 @@ class MirVerifyState {
       }
     } else if (!mirDominates(fn, defBlk, useBlk)) {
       this.emitErr("ssa" as u8*, "operand defining block does not dominate use block" as u8*, useBlk, ii);
-    }
+    } }
   }
 
   private instEffectMask(ii: i32): i32 {
     let fn = this.fn;
-    let op = fn.instOp[ii] as i32;
+    unsafe { let op = fn.instOp[ii] as i32;
     let flags = fn.instFlags[ii] as i32;
     let dst = fn.instDstVal[ii];
     let eff = EFF_NONE;
@@ -277,15 +277,15 @@ class MirVerifyState {
     } else if ((op == MIR_OP_ADD || op == MIR_OP_SUB || op == MIR_OP_MUL) && instOvfMode(flags) == OVF_TRAP) {
       eff = eff | EFF_TRAP;
     }
-    return eff;
+    return eff; }
   }
 
   private isLinearValue(v: i32): bool {
     let fn = this.fn;
     if (v < 0 || v >= fn.valCount) return false;
     if ((fn.getValFlags(v) & VF_LINEAR) != 0) return true;
-    let ty = fn.valTy[v];
-    return ty >= 0 && ty < this.mod.tyCount && this.mod.tyKind[ty] == MIR_TY_LINEAR;
+    unsafe { let ty = fn.valTy[v];
+    return ty >= 0 && ty < this.mod.tyCount && this.mod.tyKind[ty] == MIR_TY_LINEAR; }
   }
 
   @alloc(ManualScratch)
@@ -294,7 +294,7 @@ class MirVerifyState {
     let mod = this.mod;
     let scMark = scratchMark();
     let linCount = 0;
-    let valToLin = scratchAlloc((fn.valCount as usize) * 4) as i32*;
+    unsafe { let valToLin = scratchAlloc((fn.valCount as usize) * 4) as i32*;
     for (let v = 0; v < fn.valCount; v += 1) {
       if (this.isLinearValue(v)) {
         valToLin[v] = linCount;
@@ -428,7 +428,7 @@ class MirVerifyState {
           }
         }
       }
-    }
+    } }
     scratchReset(scMark);
     if (mod.tyCount < 0) return;
   }
@@ -452,27 +452,27 @@ class MirVerifyState {
       let steps = 0;
       let ok = false;
       while (steps <= fn.regCount) {
-        let p = fn.regParent[cur];
+        unsafe { let p = fn.regParent[cur];
         if (p == -1) {
           ok = true;
           break;
         }
         if (p < 0 || p >= fn.regCount) break;
-        cur = p;
+        cur = p; }
         steps += 1;
       }
       if (!ok) {
         this.emitErr("region" as u8*, "region parent chain is cyclic or invalid" as u8*, -1, -1);
       }
       // 4b. Region effect mask must be subset of enclosing function effect mask.
-      if ((fn.regEffectMask[r] & ~fn.effectMask) != 0) {
+      unsafe { if ((fn.regEffectMask[r] & ~fn.effectMask) != 0) {
         this.emitErr("effect" as u8*, "region effectMask exceeds enclosing function effectMask" as u8*, -1, -1);
-      }
+      } }
     }
 
     let scMark = scratchMark();
     // Build per-instruction position index inside each block.
-    let instPos = scratchAlloc((fn.instCount + 1) as usize * 4) as i32*;
+    unsafe { let instPos = scratchAlloc((fn.instCount + 1) as usize * 4) as i32*;
     for (let bi = 0; bi < fn.blkCount; bi += 1) {
       let r = fn.blkRegionId[bi];
       if (r < 0 || r >= fn.regCount) {
@@ -767,7 +767,7 @@ class MirVerifyState {
       if (succBuf as usize == 0) return this.errCount;
       // Suppress unused-import warnings for constant helpers
       if (opKeepUnused(0)) return this.errCount;
-    }
+    } }
 
     // 3. Linear resource balance
     this.verifyLinearBalance();

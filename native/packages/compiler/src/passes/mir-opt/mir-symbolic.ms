@@ -72,16 +72,16 @@ const MAX_EVENTS: i32 = 32;
 
 function symIntArr(n: i32, initVal: i32): i32* {
   let sz = (n + 1) if n >= 0 else 1;
-  let arr = alloc((sz as usize) * 4) as i32*;
+  unsafe { let arr = alloc((sz as usize) * 4) as i32*;
   for (let i = 0; i < sz; i += 1) arr[i] = initVal;
-  return arr;
+  return arr; }
 }
 
 function symF64Arr(n: i32): f64* {
   let sz = (n + 1) if n >= 0 else 1;
-  let arr = alloc((sz as usize) * 8) as f64*;
+  unsafe { let arr = alloc((sz as usize) * 8) as f64*;
   for (let i = 0; i < sz; i += 1) arr[i] = 0.0;
-  return arr;
+  return arr; }
 }
 
 function symAbsF64(x: f64): f64 {
@@ -188,15 +188,15 @@ export class SymbolicDaeSystem {
 
   addVar(kind: i32, startVal: f64): i32 {
     let id = this.varCount;
-    this.varKind[id] = kind;
-    this.varStart[id] = startVal;
-    this.varAliasOf[id] = -1;
-    this.varAliasSign[id] = 1;
+    unsafe { this.varKind[id] = kind; }
+    unsafe { this.varStart[id] = startVal; }
+    unsafe { this.varAliasOf[id] = -1; }
+    unsafe { this.varAliasSign[id] = 1; }
     let slot = 0;
     for (let i = 0; i < id; i += 1) {
-      if (this.varKind[i] == kind && this.varAliasOf[i] < 0) slot += 1;
+      unsafe { if (this.varKind[i] == kind && this.varAliasOf[i] < 0) slot += 1; }
     }
-    this.varSlotIdx[id] = slot;
+    unsafe { this.varSlotIdx[id] = slot; }
     this.varCount = id + 1;
     return id;
   }
@@ -204,7 +204,7 @@ export class SymbolicDaeSystem {
   countKind(kind: i32): i32 {
     let c = 0;
     for (let i = 0; i < this.varCount; i += 1) {
-      if (this.varKind[i] == kind && this.varAliasOf[i] < 0) c += 1;
+      unsafe { if (this.varKind[i] == kind && this.varAliasOf[i] < 0) c += 1; }
     }
     return c;
   }
@@ -214,80 +214,80 @@ export class SymbolicDaeSystem {
     let ca = 0;
     let cp = 0;
     for (let i = 0; i < this.varCount; i += 1) {
-      if (this.varAliasOf[i] >= 0) {
+      unsafe { if (this.varAliasOf[i] >= 0) {
         this.varSlotIdx[i] = -1;
         continue;
-      }
-      if (this.varKind[i] == SYM_VAR_STATE) { this.varSlotIdx[i] = cs; cs += 1; }
+      } }
+      unsafe { if (this.varKind[i] == SYM_VAR_STATE) { this.varSlotIdx[i] = cs; cs += 1; }
       else if (this.varKind[i] == SYM_VAR_ALG) { this.varSlotIdx[i] = ca; ca += 1; }
-      else { this.varSlotIdx[i] = cp; cp += 1; }
+      else { this.varSlotIdx[i] = cp; cp += 1; } }
     }
   }
 
   addExprConst(v: f64): i32 {
     let id = this.exprCount;
-    this.exprOp[id] = SYM_EXPR_CONST;
-    this.exprConst[id] = v;
+    unsafe { this.exprOp[id] = SYM_EXPR_CONST; }
+    unsafe { this.exprConst[id] = v; }
     this.exprCount = id + 1;
     return id;
   }
 
   addExprVar(varId: i32): i32 {
     let id = this.exprCount;
-    this.exprOp[id] = SYM_EXPR_VAR;
-    this.exprVar[id] = varId;
+    unsafe { this.exprOp[id] = SYM_EXPR_VAR; }
+    unsafe { this.exprVar[id] = varId; }
     this.exprCount = id + 1;
     return id;
   }
 
   addExprDer(varId: i32): i32 {
     let id = this.exprCount;
-    this.exprOp[id] = SYM_EXPR_DER;
-    this.exprVar[id] = varId;
+    unsafe { this.exprOp[id] = SYM_EXPR_DER; }
+    unsafe { this.exprVar[id] = varId; }
     this.exprCount = id + 1;
     return id;
   }
 
   addExprBin(op: i32, l: i32, r: i32): i32 {
     let id = this.exprCount;
-    this.exprOp[id] = op;
-    this.exprL[id] = l;
-    this.exprR[id] = r;
+    unsafe { this.exprOp[id] = op; }
+    unsafe { this.exprL[id] = l; }
+    unsafe { this.exprR[id] = r; }
     this.exprCount = id + 1;
     return id;
   }
 
   addExprUnary(op: i32, a: i32): i32 {
     let id = this.exprCount;
-    this.exprOp[id] = op;
-    this.exprL[id] = a;
+    unsafe { this.exprOp[id] = op; }
+    unsafe { this.exprL[id] = a; }
     this.exprCount = id + 1;
     return id;
   }
 
   addEq(lhsExpr: i32, rhsExpr: i32): i32 {
     let id = this.eqCount;
-    this.eqLhs[id] = lhsExpr;
-    this.eqRhs[id] = rhsExpr;
-    this.eqActive[id] = 1;
+    unsafe { this.eqLhs[id] = lhsExpr; }
+    unsafe { this.eqRhs[id] = rhsExpr; }
+    unsafe { this.eqActive[id] = 1; }
     this.eqCount = id + 1;
     return id;
   }
 
   addPort(potVarId: i32, flowVarId: i32): i32 {
     let id = this.portCount;
-    this.portPotVar[id] = potVarId;
-    this.portFlowVar[id] = flowVarId;
-    this.portParent[id] = id;
+    unsafe { this.portPotVar[id] = potVarId; }
+    unsafe { this.portFlowVar[id] = flowVarId; }
+    unsafe { this.portParent[id] = id; }
     this.portCount = id + 1;
     return id;
   }
 
   private findPortRoot(p: i32): i32 {
     let cur = p;
-    while (this.portParent[cur] != cur) {
+    unsafe { while (this.portParent[cur] != cur) {
       cur = this.portParent[cur];
-    }
+    } }
     return cur;
   }
 
@@ -295,18 +295,18 @@ export class SymbolicDaeSystem {
     let ra = this.findPortRoot(portA);
     let rb = this.findPortRoot(portB);
     if (ra != rb) {
-      if (ra < rb) this.portParent[rb] = ra;
-      else this.portParent[ra] = rb;
+      if (ra < rb) unsafe { this.portParent[rb] = ra; }
+      else unsafe { this.portParent[ra] = rb; }
     }
   }
 
   addWhenEvent(condVarId: i32, threshold: f64, dirSign: i32, targetVarId: i32, newValExpr: i32): i32 {
     let id = this.evCount;
-    this.evCondVar[id] = condVarId;
-    this.evThreshold[id] = threshold;
-    this.evDirSign[id] = dirSign;
-    this.evTargetVar[id] = targetVarId;
-    this.evNewExpr[id] = newValExpr;
+    unsafe { this.evCondVar[id] = condVarId; }
+    unsafe { this.evThreshold[id] = threshold; }
+    unsafe { this.evDirSign[id] = dirSign; }
+    unsafe { this.evTargetVar[id] = targetVarId; }
+    unsafe { this.evNewExpr[id] = newValExpr; }
     this.evCount = id + 1;
     return id;
   }
@@ -323,11 +323,11 @@ export class SymbolicDaeSystem {
         if (this.findPortRoot(p) != r) continue;
         count += 1;
         if (p != r) {
-          this.addEq(this.addExprVar(this.portPotVar[p]), this.addExprVar(this.portPotVar[r]));
+          unsafe { this.addEq(this.addExprVar(this.portPotVar[p]), this.addExprVar(this.portPotVar[r])); }
           generated += 1;
         }
-        let fv = this.addExprVar(this.portFlowVar[p]);
-        flowSum = fv if flowSum < 0 else this.addExprBin(SYM_EXPR_ADD, flowSum, fv);
+        unsafe { let fv = this.addExprVar(this.portFlowVar[p]);
+        flowSum = fv if flowSum < 0 else this.addExprBin(SYM_EXPR_ADD, flowSum, fv); }
       }
       if (count >= 2 && flowSum >= 0) {
         this.addEq(flowSum, this.addExprConst(0.0));
@@ -339,7 +339,7 @@ export class SymbolicDaeSystem {
 
   private rewriteExprAliases(eId: i32): i32 {
     if (eId < 0) return -1;
-    let op = this.exprOp[eId];
+    unsafe { let op = this.exprOp[eId];
     if (op == SYM_EXPR_CONST) return eId;
     if (op == SYM_EXPR_VAR) {
       let v = this.exprVar[eId];
@@ -359,11 +359,11 @@ export class SymbolicDaeSystem {
       let nl = this.rewriteExprAliases(this.exprL[eId]);
       this.exprL[eId] = nl;
       return eId;
-    }
-    let nl = this.rewriteExprAliases(this.exprL[eId]);
+    } }
+    unsafe { let nl = this.rewriteExprAliases(this.exprL[eId]);
     let nr = this.rewriteExprAliases(this.exprR[eId]);
     this.exprL[eId] = nl;
-    this.exprR[eId] = nr;
+    this.exprR[eId] = nr; }
     return eId;
   }
 
@@ -374,8 +374,8 @@ export class SymbolicDaeSystem {
     while (changed) {
       changed = false;
       for (let e = 0; e < this.eqCount; e += 1) {
-        if (this.eqActive[e] == 0) continue;
-        let l = this.eqLhs[e];
+        unsafe { if (this.eqActive[e] == 0) continue; }
+        unsafe { let l = this.eqLhs[e];
         let r = this.eqRhs[e];
         let va = -1;
         let vb = -1;
@@ -401,15 +401,15 @@ export class SymbolicDaeSystem {
         else if (this.varKind[vb] == SYM_VAR_ALG && this.varAliasOf[vb] < 0) { elim = vb; keep = va; }
         if (elim < 0) continue;
         this.varAliasOf[elim] = keep;
-        this.varAliasSign[elim] = sign;
-        this.eqActive[e] = 0;
+        this.varAliasSign[elim] = sign; }
+        unsafe { this.eqActive[e] = 0; }
         eliminated += 1;
         changed = true;
         for (let k = 0; k < this.eqCount; k += 1) {
-          if (this.eqActive[k] != 0) {
+          unsafe { if (this.eqActive[k] != 0) {
             this.eqLhs[k] = this.rewriteExprAliases(this.eqLhs[k]);
             this.eqRhs[k] = this.rewriteExprAliases(this.eqRhs[k]);
-          }
+          } }
         }
       }
     }
@@ -419,35 +419,35 @@ export class SymbolicDaeSystem {
 
   private exprContainsUnk(eId: i32, isDer: i32, varId: i32): bool {
     if (eId < 0) return false;
-    let op = this.exprOp[eId];
+    unsafe { let op = this.exprOp[eId];
     if (op == SYM_EXPR_CONST) return false;
     if (op == SYM_EXPR_VAR) return isDer == 0 && this.exprVar[eId] == varId;
     if (op == SYM_EXPR_DER) return isDer != 0 && this.exprVar[eId] == varId;
     if (op == SYM_EXPR_NEG || op == SYM_EXPR_SQRT) {
       return this.exprContainsUnk(this.exprL[eId], isDer, varId);
-    }
-    return this.exprContainsUnk(this.exprL[eId], isDer, varId) ||
-           this.exprContainsUnk(this.exprR[eId], isDer, varId);
+    } }
+    unsafe { return this.exprContainsUnk(this.exprL[eId], isDer, varId) ||
+           this.exprContainsUnk(this.exprR[eId], isDer, varId); }
   }
 
   private eqIncidence(e: i32, u: i32): bool {
-    let isDer = this.unkIsDer[u];
+    unsafe { let isDer = this.unkIsDer[u];
     let vid = this.unkVarId[u];
     return this.exprContainsUnk(this.eqLhs[e], isDer, vid) ||
-           this.exprContainsUnk(this.eqRhs[e], isDer, vid);
+           this.exprContainsUnk(this.eqRhs[e], isDer, vid); }
   }
 
   private tryAugment(e: i32, activeEqs: i32*, actCount: i32, seen: i32*): bool {
     for (let u = 0; u < this.unkCount; u += 1) {
-      if (seen[u] != 0) continue;
-      if (!this.eqIncidence(activeEqs[e], u)) continue;
-      seen[u] = 1;
-      let prevE = this.unkToEq[u];
+      unsafe { if (seen[u] != 0) continue; }
+      unsafe { if (!this.eqIncidence(activeEqs[e], u)) continue; }
+      unsafe { seen[u] = 1; }
+      unsafe { let prevE = this.unkToEq[u];
       if (prevE < 0 || this.tryAugment(prevE, activeEqs, actCount, seen)) {
         this.eqToUnk[e] = u;
         this.unkToEq[u] = e;
         return true;
-      }
+      } }
     }
     return false;
   }
@@ -457,8 +457,8 @@ export class SymbolicDaeSystem {
     this.recomputeSlots();
     this.unkCount = 0;
     for (let v = 0; v < this.varCount; v += 1) {
-      if (this.varAliasOf[v] >= 0) continue;
-      if (this.varKind[v] == SYM_VAR_STATE) {
+      unsafe { if (this.varAliasOf[v] >= 0) continue; }
+      unsafe { if (this.varKind[v] == SYM_VAR_STATE) {
         this.unkIsDer[this.unkCount] = 1;
         this.unkVarId[this.unkCount] = v;
         this.unkCount += 1;
@@ -466,22 +466,22 @@ export class SymbolicDaeSystem {
         this.unkIsDer[this.unkCount] = 0;
         this.unkVarId[this.unkCount] = v;
         this.unkCount += 1;
-      }
+      } }
     }
 
     let activeEqs = symIntArr(MAX_EQS, -1);
     let actCount = 0;
     for (let e = 0; e < this.eqCount; e += 1) {
-      if (this.eqActive[e] != 0) {
+      unsafe { if (this.eqActive[e] != 0) {
         activeEqs[actCount] = e;
         actCount += 1;
-      }
+      } }
     }
     if (actCount != this.unkCount || actCount == 0) return false;
 
     for (let i = 0; i < actCount; i += 1) {
-      this.eqToUnk[i] = -1;
-      this.unkToEq[i] = -1;
+      unsafe { this.eqToUnk[i] = -1; }
+      unsafe { this.unkToEq[i] = -1; }
     }
 
     let matched = 0;
@@ -502,14 +502,14 @@ export class SymbolicDaeSystem {
     this.bltBlockCount = 0;
 
     for (let e = 0; e < actCount; e += 1) {
-      if (indexArr[e] < 0) {
+      unsafe { if (indexArr[e] < 0) {
         this.tarjanDfs(e, activeEqs, actCount, indexArr, lowlink, onStack, stack, spPtr, idxPtr, outOrdPtr);
-      }
+      } }
     }
     // Map compact active index back to global eq index.
     for (let i = 0; i < actCount; i += 1) {
-      let localE = this.bltOrder[i];
-      this.bltOrder[i] = activeEqs[localE];
+      unsafe { let localE = this.bltOrder[i];
+      this.bltOrder[i] = activeEqs[localE]; }
     }
     return true;
   }
@@ -526,15 +526,15 @@ export class SymbolicDaeSystem {
     idxPtr: i32*,
     outOrdPtr: i32*
   ): void {
-    let myIdx = idxPtr[0];
+    unsafe { let myIdx = idxPtr[0];
     idxPtr[0] = myIdx + 1;
     indexArr[e] = myIdx;
-    lowlink[e] = myIdx;
-    stack[spPtr[0]] = e;
-    spPtr[0] += 1;
-    onStack[e] = 1;
+    lowlink[e] = myIdx; }
+    unsafe { stack[spPtr[0]] = e; }
+    unsafe { spPtr[0] += 1; }
+    unsafe { onStack[e] = 1; }
 
-    let myUnk = this.eqToUnk[e];
+    unsafe { let myUnk = this.eqToUnk[e];
     for (let u = 0; u < this.unkCount; u += 1) {
       if (u == myUnk) continue;
       if (this.eqIncidence(activeEqs[e], u)) {
@@ -548,9 +548,9 @@ export class SymbolicDaeSystem {
           }
         }
       }
-    }
+    } }
 
-    if (lowlink[e] == indexArr[e]) {
+    unsafe { if (lowlink[e] == indexArr[e]) {
       let bStart = outOrdPtr[0];
       let bSize = 0;
       while (true) {
@@ -566,7 +566,7 @@ export class SymbolicDaeSystem {
       this.bltBlockStart[bc] = bStart;
       this.bltBlockSize[bc] = bSize;
       this.bltBlockCount = bc + 1;
-    }
+    } }
   }
 }
 
@@ -578,52 +578,52 @@ function symSolveLinearOrTikhonov(jMat: f64*, rhs: f64*, n: i32, outDz: f64*): b
   let mu = 0.0;
   for (let attempt = 0; attempt < 6; attempt += 1) {
     if (attempt == 0) {
-      for (let i = 0; i < n * n; i += 1) work[i] = jMat[i];
-      for (let i = 0; i < n; i += 1) rWork[i] = rhs[i];
+      for (let i = 0; i < n * n; i += 1) unsafe { work[i] = jMat[i]; }
+      for (let i = 0; i < n; i += 1) unsafe { rWork[i] = rhs[i]; }
     } else {
       for (let i = 0; i < n; i += 1) {
         let g = 0.0;
-        for (let k = 0; k < n; k += 1) g += jMat[k * n + i] * rhs[k];
-        rWork[i] = g;
+        for (let k = 0; k < n; k += 1) unsafe { g += jMat[k * n + i] * rhs[k]; }
+        unsafe { rWork[i] = g; }
         for (let j = 0; j < n; j += 1) {
           let s = 0.0;
-          for (let k = 0; k < n; k += 1) s += jMat[k * n + i] * jMat[k * n + j];
+          for (let k = 0; k < n; k += 1) unsafe { s += jMat[k * n + i] * jMat[k * n + j]; }
           if (i == j) s += mu;
-          work[i * n + j] = s;
+          unsafe { work[i * n + j] = s; }
         }
       }
     }
     let ok = true;
     for (let col = 0; col < n; col += 1) {
       let piv = col;
-      let best = symAbsF64(work[col * n + col]);
+      unsafe { let best = symAbsF64(work[col * n + col]);
       for (let r = col + 1; r < n; r += 1) {
         let a = symAbsF64(work[r * n + col]);
         if (a > best) { best = a; piv = r; }
       }
-      if (best < 1e-13 || !symIsFinite(best)) { ok = false; break; }
+      if (best < 1e-13 || !symIsFinite(best)) { ok = false; break; } }
       if (piv != col) {
         for (let c = col; c < n; c += 1) {
-          let tmp = work[col * n + c];
+          unsafe { let tmp = work[col * n + c];
           work[col * n + c] = work[piv * n + c];
-          work[piv * n + c] = tmp;
+          work[piv * n + c] = tmp; }
         }
-        let tr = rWork[col]; rWork[col] = rWork[piv]; rWork[piv] = tr;
+        unsafe { let tr = rWork[col]; rWork[col] = rWork[piv]; rWork[piv] = tr; }
       }
-      let diag = work[col * n + col];
+      unsafe { let diag = work[col * n + col];
       for (let r = col + 1; r < n; r += 1) {
         let f = work[r * n + col] / diag;
         for (let c = col + 1; c < n; c += 1) work[r * n + c] -= f * work[col * n + c];
         rWork[r] -= f * rWork[col];
-      }
+      } }
     }
     if (ok) {
       let r = n - 1;
       while (r >= 0) {
-        let s = rWork[r];
+        unsafe { let s = rWork[r];
         for (let c = r + 1; c < n; c += 1) s -= work[r * n + c] * outDz[c];
-        outDz[r] = s / work[r * n + r];
-        if (!symIsFinite(outDz[r])) { ok = false; break; }
+        outDz[r] = s / work[r * n + r]; }
+        unsafe { if (!symIsFinite(outDz[r])) { ok = false; break; } }
         r -= 1;
       }
       if (ok) return true;
@@ -651,7 +651,7 @@ export function homotopyInit(
   let rhs = symF64Arr(n);
   let dz = symF64Arr(n);
 
-  for (let i = 0; i < n; i += 1) x[i] = x0[i];
+  for (let i = 0; i < n; i += 1) unsafe { x[i] = x0[i]; }
 
   let lam = 0.0;
   let step = 0.25;
@@ -662,16 +662,16 @@ export function homotopyInit(
     if (targetLam > 1.0) targetLam = 1.0;
 
     let xSave = symF64Arr(n);
-    for (let i = 0; i < n; i += 1) xSave[i] = x[i];
+    for (let i = 0; i < n; i += 1) unsafe { xSave[i] = x[i]; }
 
     let converged = false;
     for (let nit = 0; nit < 25; nit += 1) {
       residualFn(x, fVal, ctx);
       let norm = 0.0;
       for (let i = 0; i < n; i += 1) {
-        hVal[i] = targetLam * fVal[i] + (1.0 - targetLam) * (x[i] - x0[i]);
-        norm += symAbsF64(hVal[i]);
-        rhs[i] = -hVal[i];
+        unsafe { hVal[i] = targetLam * fVal[i] + (1.0 - targetLam) * (x[i] - x0[i]); }
+        unsafe { norm += symAbsF64(hVal[i]); }
+        unsafe { rhs[i] = -hVal[i]; }
       }
       if (norm < 1e-10) {
         converged = true;
@@ -680,16 +680,16 @@ export function homotopyInit(
       // Finite-difference Jacobian of H(x, targetLam).
       let eps = 1e-7;
       for (let j = 0; j < n; j += 1) {
-        for (let i = 0; i < n; i += 1) xPert[i] = x[i];
-        xPert[j] += eps;
+        for (let i = 0; i < n; i += 1) unsafe { xPert[i] = x[i]; }
+        unsafe { xPert[j] += eps; }
         residualFn(xPert, fVal, ctx);
         for (let i = 0; i < n; i += 1) {
-          hPert[i] = targetLam * fVal[i] + (1.0 - targetLam) * (xPert[i] - x0[i]);
-          jMat[i * n + j] = (hPert[i] - hVal[i]) / eps;
+          unsafe { hPert[i] = targetLam * fVal[i] + (1.0 - targetLam) * (xPert[i] - x0[i]); }
+          unsafe { jMat[i * n + j] = (hPert[i] - hVal[i]) / eps; }
         }
       }
       if (!symSolveLinearOrTikhonov(jMat, rhs, n, dz)) break;
-      for (let i = 0; i < n; i += 1) x[i] += dz[i];
+      for (let i = 0; i < n; i += 1) unsafe { x[i] += dz[i]; }
     }
 
     if (converged) {
@@ -697,14 +697,14 @@ export function homotopyInit(
       step = step * 1.5;
       if (step > 0.5) step = 0.5;
     } else {
-      for (let i = 0; i < n; i += 1) x[i] = xSave[i];
+      for (let i = 0; i < n; i += 1) unsafe { x[i] = xSave[i]; }
       step = step * 0.5;
       if (step < 1e-6) return false;
     }
   }
 
   if (lam < 1.0 - 1e-9) return false;
-  for (let i = 0; i < n; i += 1) outX[i] = x[i];
+  for (let i = 0; i < n; i += 1) unsafe { outX[i] = x[i]; }
   return true;
 }
 
@@ -753,7 +753,7 @@ function sStoreF64Slot(bld: MirBuilder, slot: i32, v: i32): void {
 
 function sMakeFnSig(mod: MirModule, paramTys: i32*, paramCount: i32, retTy: i32, cc: i32, eff: i32): i32 {
   let s = mod.tyExtraUsed;
-  for (let i = 0; i < paramCount; i += 1) mod.pushTypeExtra(paramTys[i]);
+  for (let i = 0; i < paramCount; i += 1) unsafe { mod.pushTypeExtra(paramTys[i]); }
   return mod.internFnType(retTy, s, paramCount, cc, eff);
 }
 
@@ -766,7 +766,7 @@ function emitSymExpr(
   statePtr: i32,
   paramPtr: i32
 ): i32 {
-  let op = sys.exprOp[eId];
+  unsafe { let op = sys.exprOp[eId];
   if (op == SYM_EXPR_CONST) return sConstF64(bld, sys.exprConst[eId]);
   if (op == SYM_EXPR_VAR) {
     let vid = sys.exprVar[eId];
@@ -795,7 +795,7 @@ function emitSymExpr(
   if (op == SYM_EXPR_ADD) return bld.appendInst2(MIR_OP_FADD, TY_MIR_F64, 0, 0, 0 as i64, 0, l, r);
   if (op == SYM_EXPR_SUB) return bld.appendInst2(MIR_OP_FSUB, TY_MIR_F64, 0, 0, 0 as i64, 0, l, r);
   if (op == SYM_EXPR_MUL) return bld.appendInst2(MIR_OP_FMUL, TY_MIR_F64, 0, 0, 0 as i64, 0, l, r);
-  return bld.appendInst2(MIR_OP_FDIV, TY_MIR_F64, 0, 0, 0 as i64, 0, l, r);
+  return bld.appendInst2(MIR_OP_FDIV, TY_MIR_F64, 0, 0, 0 as i64, 0, l, r); }
 }
 
 // Lowers a causalized SymbolicDaeSystem into a verified MirFunc with signature:
@@ -810,7 +810,7 @@ export function mirLowerSymbolicRhs(
     let _ok = sys.causalizeBlt();
   }
   let paramTys = symIntArr(4, TY_MIR_PTR_U8);
-  paramTys[0] = TY_MIR_F64;
+  unsafe { paramTys[0] = TY_MIR_F64; }
   let sig = sMakeFnSig(mod, paramTys, 4, TY_MIR_I32, 0, EFF_ALL);
   let fn = new MirFunc(-1, outNamePtr, outNameLen, sig, TY_MIR_I32, LINK_EXPORT, 0, EFF_ALL);
   let bld = new MirBuilder(mod, fn);
@@ -826,8 +826,8 @@ export function mirLowerSymbolicRhs(
   let varSlots = symIntArr(sys.varCount, -1);
   let derSlots = symIntArr(sys.varCount, -1);
   for (let v = 0; v < sys.varCount; v += 1) {
-    if (sys.varAliasOf[v] >= 0) continue;
-    if (sys.varKind[v] == SYM_VAR_ALG) {
+    unsafe { if (sys.varAliasOf[v] >= 0) continue; }
+    unsafe { if (sys.varKind[v] == SYM_VAR_ALG) {
       let sl = sAllocF64Slot(mod, bld);
       varSlots[v] = sl;
       sStoreF64Slot(bld, sl, sConstF64(bld, sys.varStart[v]));
@@ -835,7 +835,7 @@ export function mirLowerSymbolicRhs(
       let dsl = sAllocF64Slot(mod, bld);
       derSlots[v] = dsl;
       sStoreF64Slot(bld, dsl, sConstF64(bld, 0.0));
-    }
+    } }
   }
 
   let bodyBlk = bld.addBlock(symReg);
@@ -844,7 +844,7 @@ export function mirLowerSymbolicRhs(
 
   // Evaluate equations in BLT topological order.
   for (let i = 0; i < sys.unkCount; i += 1) {
-    let eqId = sys.bltOrder[i];
+    unsafe { let eqId = sys.bltOrder[i];
     if (eqId < 0) continue;
     let lhs = sys.eqLhs[eqId];
     let rhs = sys.eqRhs[eqId];
@@ -866,15 +866,15 @@ export function mirLowerSymbolicRhs(
       let vid = sys.exprVar[rhs];
       let val = emitSymExpr(bld, sys, lhs, varSlots, derSlots, statePtr, paramPtr);
       sStoreF64Slot(bld, varSlots[vid], val);
-    }
+    } }
   }
 
   for (let v = 0; v < sys.varCount; v += 1) {
-    if (sys.varKind[v] == SYM_VAR_STATE && sys.varAliasOf[v] < 0) {
+    unsafe { if (sys.varKind[v] == SYM_VAR_STATE && sys.varAliasOf[v] < 0) {
       let slot = sys.varSlotIdx[v];
       let dv = sLoadF64Slot(bld, derSlots[v]);
       sStorePtrF64(bld, derivOutPtr, slot * 8, dv);
-    }
+    } }
   }
   bld.setTermRet(bodyBlk, sConstI32(bld, 0));
 
@@ -896,9 +896,9 @@ export function mirLowerSymbolicRk4Stepper(
   let nStates = sys.countKind(SYM_VAR_STATE);
   let stateBytes = (nStates * 8) if nStates > 0 else 8;
   let paramTys = symIntArr(5, TY_MIR_PTR_U8);
-  paramTys[0] = TY_MIR_F64;
-  paramTys[1] = TY_MIR_F64;
-  paramTys[2] = TY_MIR_I32;
+  unsafe { paramTys[0] = TY_MIR_F64; }
+  unsafe { paramTys[1] = TY_MIR_F64; }
+  unsafe { paramTys[2] = TY_MIR_I32; }
   let sig = sMakeFnSig(mod, paramTys, 5, TY_MIR_I32, 0, EFF_ALL);
   let fn = new MirFunc(-1, outNamePtr, outNameLen, sig, TY_MIR_I32, LINK_EXPORT, 0, EFF_ALL);
   let bld = new MirBuilder(mod, fn);
@@ -941,7 +941,7 @@ export function mirLowerSymbolicRk4Stepper(
   let cArgs = symIntArr(4, 0);
 
   // k1 = rhs(t, y)
-  cArgs[0] = tCur; cArgs[1] = statePtr; cArgs[2] = paramPtr; cArgs[3] = k1;
+  unsafe { cArgs[0] = tCur; } unsafe { cArgs[1] = statePtr; } unsafe { cArgs[2] = paramPtr; } unsafe { cArgs[3] = k1; }
   let _r1 = bld.appendInstN(MIR_OP_CALL, TY_MIR_I32, 0, rhsFn.id, 0 as i64, 0, cArgs, 4);
   for (let s = 0; s < nStates; s += 1) {
     let ys = sLoadPtrF64(bld, statePtr, s * 8);
@@ -951,7 +951,7 @@ export function mirLowerSymbolicRk4Stepper(
 
   // k2 = rhs(t + dt/2, y + dt/2 * k1)
   let tHalf = bld.appendInst2(MIR_OP_FADD, TY_MIR_F64, 0, 0, 0 as i64, 0, tCur, halfDt);
-  cArgs[0] = tHalf; cArgs[1] = yTmp; cArgs[2] = paramPtr; cArgs[3] = k2;
+  unsafe { cArgs[0] = tHalf; } unsafe { cArgs[1] = yTmp; } unsafe { cArgs[2] = paramPtr; } unsafe { cArgs[3] = k2; }
   let _r2 = bld.appendInstN(MIR_OP_CALL, TY_MIR_I32, 0, rhsFn.id, 0 as i64, 0, cArgs, 4);
   for (let s = 0; s < nStates; s += 1) {
     let ys = sLoadPtrF64(bld, statePtr, s * 8);
@@ -960,7 +960,7 @@ export function mirLowerSymbolicRk4Stepper(
   }
 
   // k3 = rhs(t + dt/2, y + dt/2 * k2)
-  cArgs[0] = tHalf; cArgs[1] = yTmp; cArgs[2] = paramPtr; cArgs[3] = k3;
+  unsafe { cArgs[0] = tHalf; } unsafe { cArgs[1] = yTmp; } unsafe { cArgs[2] = paramPtr; } unsafe { cArgs[3] = k3; }
   let _r3 = bld.appendInstN(MIR_OP_CALL, TY_MIR_I32, 0, rhsFn.id, 0 as i64, 0, cArgs, 4);
   for (let s = 0; s < nStates; s += 1) {
     let ys = sLoadPtrF64(bld, statePtr, s * 8);
@@ -970,7 +970,7 @@ export function mirLowerSymbolicRk4Stepper(
 
   // k4 = rhs(t + dt, y + dt * k3)
   let tNext = bld.appendInst2(MIR_OP_FADD, TY_MIR_F64, 0, 0, 0 as i64, 0, tCur, dt);
-  cArgs[0] = tNext; cArgs[1] = yTmp; cArgs[2] = paramPtr; cArgs[3] = k4;
+  unsafe { cArgs[0] = tNext; } unsafe { cArgs[1] = yTmp; } unsafe { cArgs[2] = paramPtr; } unsafe { cArgs[3] = k4; }
   let _r4 = bld.appendInstN(MIR_OP_CALL, TY_MIR_I32, 0, rhsFn.id, 0 as i64, 0, cArgs, 4);
 
   // y += (dt / 6) * (k1 + 2*k2 + 2*k3 + k4)
@@ -990,7 +990,7 @@ export function mirLowerSymbolicRk4Stepper(
   // Hybrid `when` / `reinit` event triggers (branchless conditional update).
   let dummySlots = symIntArr(sys.varCount, -1);
   for (let ei = 0; ei < sys.evCount; ei += 1) {
-    let cVid = sys.evCondVar[ei];
+    unsafe { let cVid = sys.evCondVar[ei];
     let cSlot = sys.varSlotIdx[cVid];
     let tVid = sys.evTargetVar[ei];
     let tSlotIdx = sys.varSlotIdx[tVid];
@@ -1003,7 +1003,7 @@ export function mirLowerSymbolicRk4Stepper(
     let fire = bld.appendInst3(MIR_OP_SELECT, TY_MIR_BOOL, 0, 0, 0 as i64, 0, cond, dirOk, bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_BOOL, 0, 0, 0 as i64, 0));
     let reinitVal = emitSymExpr(bld, sys, sys.evNewExpr[ei], dummySlots, dummySlots, statePtr, paramPtr);
     let nextT = bld.appendInst3(MIR_OP_SELECT, TY_MIR_F64, 0, 0, 0 as i64, 0, fire, reinitVal, tCurV);
-    sStorePtrF64(bld, statePtr, tSlotIdx * 8, nextT);
+    sStorePtrF64(bld, statePtr, tSlotIdx * 8, nextT); }
   }
 
   sStoreF64Slot(bld, tSlot, tNext);

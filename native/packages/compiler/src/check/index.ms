@@ -98,33 +98,33 @@ class AbsFnItem {
 }
 
 function findClsInBuckets(buckets: usize*, namePtr: usize, nameLen: i32): AstNode? {
-  let curPtr = buckets[fnvHash256(namePtr, nameLen)];
+  unsafe { let curPtr = buckets[fnvHash256(namePtr, nameLen)];
   while (curPtr != 0) {
     let e = curPtr as ClsMapEntry;
     if (e.nameLen == nameLen && bytesSliceEqual(e.namePtr, e.nameLen, namePtr, nameLen)) {
       return e.node;
     }
     curPtr = e.next;
-  }
+  } }
   return null;
 }
 
 function hasMethodInBuckets(buckets: usize*, namePtr: usize, nameLen: i32): bool {
-  let curPtr = buckets[fnvHash256(namePtr, nameLen)];
+  unsafe { let curPtr = buckets[fnvHash256(namePtr, nameLen)];
   while (curPtr != 0) {
     let e = curPtr as MethodSetEntry;
     if (e.nameLen == nameLen && bytesSliceEqual(e.namePtr, e.nameLen, namePtr, nameLen)) {
       return true;
     }
     curPtr = e.next;
-  }
+  } }
   return false;
 }
 
 @alloc(ManualScratch)
 function checkAbstractMethodOverrides(prog: AstNode): void {
   let scMark = scratchMark();
-  let clsBuckets = scratchAlloc(256 * 8) as usize*;
+  unsafe { let clsBuckets = scratchAlloc(256 * 8) as usize*;
   let methodBuckets = scratchAlloc(256 * 8) as usize*;
   for (let bi = 0; bi < 256; bi += 1) {
     clsBuckets[bi] = 0;
@@ -239,13 +239,13 @@ function checkAbstractMethodOverrides(prog: AstNode): void {
       }
     }
     sub = sub.next;
-  }
+  } }
   scratchReset(scMark);
 }
 
 function isTaggedVariantFieldNameRaw(ptr: usize, len: i32): bool {
   if (len < 5) return false;
-  let b = ptr as u8*;
+  unsafe { let b = ptr as u8*;
   if (b[0] != 95u8 || b[1] != 118u8) return false; // "_v"
   let i = 2;
   let tagDigits = 0;
@@ -260,13 +260,13 @@ function isTaggedVariantFieldNameRaw(ptr: usize, len: i32): bool {
     idxDigits += 1;
     i += 1;
   }
-  return idxDigits > 0 && i == len;
+  return idxDigits > 0 && i == len; }
 }
 
 function isUncompactedTaggedEnumStruct(st: StructInfo): bool {
   let fPtr = st.firstField;
   if (fPtr == 0) return false;
-  let f0 = fPtr as FieldInfo;
+  unsafe { let f0 = fPtr as FieldInfo;
   if (f0.nameLen != 3 || !bytesSliceEqual(f0.namePtr, 3, "tag" as usize, 3)) return false;
   if (f0.typeId != TY_I32) return false;
   let variantFields = 0;
@@ -277,7 +277,7 @@ function isUncompactedTaggedEnumStruct(st: StructInfo): bool {
     variantFields += 1;
     curPtr = f.next;
   }
-  return variantFields > 0;
+  return variantFields > 0; }
 }
 
 function checkRecursiveValueStructDfs(
@@ -290,7 +290,7 @@ function checkRecursiveValueStructDfs(
   if (depth > 32 || curId < 0 || curId >= ctx.structCount) return false;
   let stPtr = ctx.findStructById(curId);
   if (stPtr == 0) return false;
-  let st = stPtr as StructInfo;
+  unsafe { let st = stPtr as StructInfo;
   if (st.isValue == 0) return false;
   if (isUncompactedTaggedEnumStruct(st)) return false;
   if (visited[curId] != 0u8) return false;
@@ -312,7 +312,7 @@ function checkRecursiveValueStructDfs(
       }
     }
     fPtr = f.next;
-  }
+  } }
   return false;
 }
 
@@ -320,7 +320,7 @@ function checkRecursiveValueStructDfs(
 function checkRecursiveValueStructs(ctx: CheckContext, prog: AstNode): void {
   if (ctx.structCount <= 0) return;
   let scMark = scratchMark();
-  let visited = scratchAlloc(ctx.structCount as usize) as u8*;
+  unsafe { let visited = scratchAlloc(ctx.structCount as usize) as u8*;
   let decl = prog.firstChild;
   while (decl != null) {
     if (decl.kind == NodeKind.Struct && decl.nameLen > 0) {
@@ -336,7 +336,7 @@ function checkRecursiveValueStructs(ctx: CheckContext, prog: AstNode): void {
       }
     }
     decl = decl.next;
-  }
+  } }
   scratchReset(scMark);
 }
 
@@ -404,21 +404,21 @@ function hasActiveLoopLabel(namePtr: usize, nameLen: i32): bool {
 
 function setBit(arr: usize, words: i32, row: i32, bit: i32): void {
   let addr = arr + (((row * words + (bit >> 5)) * 4) as usize);
-  (addr as i32*)[0] = (addr as i32*)[0] | (1 << (bit & 31));
+  unsafe { (addr as i32*)[0] = (addr as i32*)[0] | (1 << (bit & 31)); }
 }
 
 function hasBit(arr: usize, words: i32, row: i32, bit: i32): bool {
   let addr = arr + (((row * words + (bit >> 5)) * 4) as usize);
-  return ((addr as i32*)[0] & (1 << (bit & 31))) != 0;
+  unsafe { return ((addr as i32*)[0] & (1 << (bit & 31))) != 0; }
 }
 
 export extend CheckContext {
   findLabelInfo(namePtr: usize, nameLen: i32): usize {
     let cur = this.firstLabel;
     while (cur != 0) {
-      let l = (cur as LabelInfo);
+      unsafe { let l = (cur as LabelInfo);
       if (bytesSliceEqual(l.namePtr, l.nameLen, namePtr, nameLen)) return cur;
-      cur = l.next;
+      cur = l.next; }
     }
     return 0;
   }
@@ -435,7 +435,7 @@ export extend CheckContext {
       }
     } else if (node.kind == NodeKind.Label) {
       let lPtr = scratchAllocPool(1, sizeof(LabelInfo)) if this.usePool1 else alloc(sizeof(LabelInfo));
-      let l = (lPtr as LabelInfo);
+      unsafe { let l = (lPtr as LabelInfo);
       l.namePtr = node.namePtr;
       l.nameLen = node.nameLen;
       l.id = this.labelCount;
@@ -452,7 +452,7 @@ export extend CheckContext {
         pNode.resolvedType = this.unwrapPhysicalType(pTy);
         pNode.resolvedIdx = this.addLocal(pNode.namePtr, pNode.nameLen, pTy, l.id);
         pNode = pNode.next;
-      }
+      } }
     }
   }
 
@@ -477,10 +477,10 @@ export extend CheckContext {
         terminated = false;
       } else if (s.kind == NodeKind.Jump) {
         let tInfo = this.findLabelInfo(s.namePtr, s.nameLen);
-        if (tInfo != 0) setBit(preds, w, (tInfo as LabelInfo).id, curBlk);
+        unsafe { if (tInfo != 0) setBit(preds, w, (tInfo as LabelInfo).id, curBlk); }
         if (s.left != null) {
           let eInfo = this.findLabelInfo(s.extPtr, s.extLen);
-          if (eInfo != 0) setBit(preds, w, (eInfo as LabelInfo).id, curBlk);
+          unsafe { if (eInfo != 0) setBit(preds, w, (eInfo as LabelInfo).id, curBlk); }
         }
         terminated = true;
       } else if (s.kind == NodeKind.Return) {
@@ -495,7 +495,7 @@ export extend CheckContext {
     while (b < n) {
       let wi = 0;
       while (wi < w) {
-        (dom as i32*)[b * w + wi] = -1;
+        unsafe { (dom as i32*)[b * w + wi] = -1; }
         wi += 1;
       }
       b += 1;
@@ -509,7 +509,7 @@ export extend CheckContext {
       while (b < n) {
         let hasPred = false;
         let wi = 0;
-        while (wi < w) { (tmp as i32*)[wi] = -1; wi += 1; }
+        unsafe { while (wi < w) { (tmp as i32*)[wi] = -1; wi += 1; } }
         let p = 0;
         while (p < n) {
           if (hasBit(preds, w, b, p)) {
@@ -518,7 +518,7 @@ export extend CheckContext {
             while (wi < w) {
               let tAddr = tmp + ((wi * 4) as usize);
               let pAddr = dom + (((p * w + wi) * 4) as usize);
-              (tAddr as i32*)[0] = (tAddr as i32*)[0] & (pAddr as i32*)[0];
+              unsafe { (tAddr as i32*)[0] = (tAddr as i32*)[0] & (pAddr as i32*)[0]; }
               wi += 1;
             }
           }
@@ -526,17 +526,17 @@ export extend CheckContext {
         }
         if (!hasPred) {
           wi = 0;
-          while (wi < w) { (tmp as i32*)[wi] = 0; wi += 1; }
+          unsafe { while (wi < w) { (tmp as i32*)[wi] = 0; wi += 1; } }
         }
         setBit(tmp, w, 0, b);
         wi = 0;
         while (wi < w) {
-          let newW = (tmp as i32*)[wi];
+          unsafe { let newW = (tmp as i32*)[wi];
           let dAddr = dom + (((b * w + wi) * 4) as usize);
           if (newW != (dAddr as i32*)[0]) {
             (dAddr as i32*)[0] = newW;
             changed = true;
-          }
+          } }
           wi += 1;
         }
         b += 1;
@@ -548,7 +548,7 @@ export extend CheckContext {
 
   registerFunctionInfo(decl: AstNode, fnIdx: i32, isDeclare: i32): void {
     let fnPtr = alloc(sizeof(FunctionInfo));
-    let f = (fnPtr as FunctionInfo);
+    unsafe { let f = (fnPtr as FunctionInfo);
     f.namePtr = decl.namePtr;
     f.nameLen = decl.nameLen;
     f.isExport = decl.op & DECL_FLAG_EXPORT;
@@ -620,22 +620,22 @@ export extend CheckContext {
       let buckets = this.fnBuckets as usize*;
       f.hashNext = buckets[bIdx];
       buckets[bIdx] = fnPtr;
-    }
+    } }
   }
 
   @alloc(ManualScratch)
   snapshotUnconsumedLocals(outCount: i32*): usize* {
-    outCount[0] = 0;
+    unsafe { outCount[0] = 0; }
     if (this.writeEmitMeta) return 0 as usize*;
     let nSnap = 0;
     let cur = this.firstLocal;
     while (cur != 0) {
-      let l = (cur as LocalInfo);
+      unsafe { let l = (cur as LocalInfo);
       if (l.consumed == 0) nSnap += 1;
-      cur = l.next;
+      cur = l.next; }
     }
     if (nSnap <= 0) return 0 as usize*;
-    let snapPtrs = scratchAlloc((nSnap as usize) * sizeof(usize)) as usize*;
+    unsafe { let snapPtrs = scratchAlloc((nSnap as usize) * sizeof(usize)) as usize*;
     let si = 0;
     cur = this.firstLocal;
     while (cur != 0 && si < nSnap) {
@@ -656,12 +656,12 @@ export extend CheckContext {
       cur = l.next;
     }
     outCount[0] = si;
-    return snapPtrs;
+    return snapPtrs; }
   }
 
   checkLoopConsumedLocals(loopNode: AstNode, snapPtrs: usize*, nSnap: i32): void {
     for (let i = 0; i < nSnap; i++) {
-      let l = (snapPtrs[i] as LocalInfo);
+      unsafe { let l = (snapPtrs[i] as LocalInfo);
       if (l.consumed != 0) {
         let diagNode = newNode(loopNode.kind, loopNode.line, loopNode.col);
         diagNode.endSpan = loopNode.endSpan;
@@ -669,7 +669,7 @@ export extend CheckContext {
         diagNode.namePtr = l.namePtr;
         diagNode.nameLen = l.nameLen;
         checkErrorCode(diagNode, CheckError.AlreadyConsumed, 0, 0);
-      }
+      } }
     }
   }
 
@@ -692,12 +692,12 @@ export extend CheckContext {
         if (gWarnStrict && !this.writeEmitMeta) {
           let curPc = this.firstLocal;
           while (curPc != 0) {
-            let lPc = (curPc as LocalInfo);
+            unsafe { let lPc = (curPc as LocalInfo);
             if (lPc.depth < this.scopeDepth) break;
             if (lPc.isUserLet != 0 && lPc.isConst == 0 && lPc.isMutated == 0) {
               diagWarnAtFileId(lPc.defFileId, lPc.defLine, lPc.defCol, "prefer 'const' for local variable that is never reassigned");
             }
-            curPc = lPc.next;
+            curPc = lPc.next; }
           }
         }
         this.popScopeLocals(this.scopeDepth);
@@ -742,9 +742,9 @@ export extend CheckContext {
         }
         if (hasInit && node.intVal == 1) {
           let lpConst = this.findLocal(node.namePtr, node.nameLen);
-          if (lpConst != 0) (lpConst as LocalInfo).isConst = 1;
+          unsafe { if (lpConst != 0) (lpConst as LocalInfo).isConst = 1; }
         } else if (hasInit && gWarnStrict && node.nameLen > 0) {
-          let isSynth = node.nameLen >= 2 && (node.namePtr as u8*)[0] == ('_' as u8) && (node.namePtr as u8*)[1] == ('_' as u8);
+          unsafe { let isSynth = node.nameLen >= 2 && (node.namePtr as u8*)[0] == ('_' as u8) && (node.namePtr as u8*)[1] == ('_' as u8);
           if (!isSynth) {
             let lpLet = this.findLocal(node.namePtr, node.nameLen);
             if (lpLet != 0) {
@@ -754,7 +754,7 @@ export extend CheckContext {
               ll.defCol = node.col;
               ll.defFileId = node.fileId;
             }
-          }
+          } }
         }
         if (hasInit && node.right != null && node.right.kind == NodeKind.Call && getMemoryMode() != MEMORY_MODE_GC) {
           let cal = node.right.left;
@@ -774,20 +774,20 @@ export extend CheckContext {
             let ownPtr = this.findLocal(ownerExpr.namePtr, ownerExpr.nameLen);
             let newLp = this.findLocal(node.namePtr, node.nameLen);
             if (ownPtr != 0 && newLp != 0) {
-              let ownIdx = (ownPtr as LocalInfo).localIdx;
+              unsafe { let ownIdx = (ownPtr as LocalInfo).localIdx;
               (newLp as LocalInfo).viewOwnerIdx = ownIdx;
-              if (!this.writeEmitMeta) borrowRecordView(idx, ownIdx);
+              if (!this.writeEmitMeta) borrowRecordView(idx, ownIdx); }
             }
           }
         }
         if (!hasInit) {
           let lp = this.findLocal(node.namePtr, node.nameLen);
-          if (lp != 0) (lp as LocalInfo).initialized = 0;
+          unsafe { if (lp != 0) (lp as LocalInfo).initialized = 0; }
           if (isStructId(ty)) {
             let stp = this.findStructById(ty - TY_STRUCT_BASE);
-            if (stp != 0 && (stp as StructInfo).isValue != 0) {
+            unsafe { if (stp != 0 && (stp as StructInfo).isValue != 0) {
               node.intVal = (stp as StructInfo).size;
-            }
+            } }
           }
         }
         node.resolvedIdx = idx;
@@ -837,7 +837,7 @@ export extend CheckContext {
         let curLoc = this.firstLocal;
         while (curLoc != 0) {
           nSnap += 1;
-          curLoc = (curLoc as LocalInfo).next;
+          unsafe { curLoc = (curLoc as LocalInfo).next; }
         }
         let snapPtrs = 0 as usize*;
         let snapTys = 0 as i32*;
@@ -845,18 +845,18 @@ export extend CheckContext {
         let snapConsumed = 0 as i32*;
         let thenConsumed = 0 as i32*;
         if (nSnap > 0) {
-          snapPtrs = scratchAlloc(nSnap * (sizeof(usize) as i32)) as usize*;
+          unsafe { snapPtrs = scratchAlloc(nSnap * (sizeof(usize) as i32)) as usize*;
           snapTys = scratchAlloc(nSnap * 4) as i32*;
-          snapConsumed = scratchAlloc(nSnap * 4) as i32*;
+          snapConsumed = scratchAlloc(nSnap * 4) as i32*; }
           let si = 0;
           curLoc = this.firstLocal;
           while (curLoc != 0 && si < nSnap) {
-            let l = (curLoc as LocalInfo);
+            unsafe { let l = (curLoc as LocalInfo);
             snapPtrs[si] = curLoc;
             snapTys[si] = l.typeId;
             snapConsumed[si] = l.consumed;
             si += 1;
-            curLoc = l.next;
+            curLoc = l.next; }
           }
           nSnap = si;
         }
@@ -865,22 +865,22 @@ export extend CheckContext {
         let curNp = this.firstNarrowPath;
         while (curNp != 0) {
           nNpSnap += 1;
-          curNp = (curNp as NarrowPathEntry).next;
+          unsafe { curNp = (curNp as NarrowPathEntry).next; }
         }
         let snapNpPtrs = 0 as usize*;
         let snapNpActives = 0 as i32*;
         let thenNpActives = 0 as i32*;
         if (nNpSnap > 0) {
-          snapNpPtrs = scratchAlloc(nNpSnap * (sizeof(usize) as i32)) as usize*;
-          snapNpActives = scratchAlloc(nNpSnap * 4) as i32*;
+          unsafe { snapNpPtrs = scratchAlloc(nNpSnap * (sizeof(usize) as i32)) as usize*;
+          snapNpActives = scratchAlloc(nNpSnap * 4) as i32*; }
           let nsi = 0;
           curNp = this.firstNarrowPath;
           while (curNp != 0 && nsi < nNpSnap) {
-            let np = (curNp as NarrowPathEntry);
+            unsafe { let np = (curNp as NarrowPathEntry);
             snapNpPtrs[nsi] = curNp;
             snapNpActives[nsi] = np.active;
             nsi += 1;
-            curNp = np.next;
+            curNp = np.next; }
           }
           nNpSnap = nsi;
         }
@@ -889,7 +889,7 @@ export extend CheckContext {
         let snapViewInv = 0 as i32*;
         let thenViewInv = 0 as i32*;
         if (nViewSnap > 0) {
-          snapViewInv = scratchAlloc(nViewSnap * 4) as i32*;
+          unsafe { snapViewInv = scratchAlloc(nViewSnap * 4) as i32*; }
           borrowSaveInvalidated(snapViewInv, nViewSnap);
         }
 
@@ -902,32 +902,32 @@ export extend CheckContext {
         let thenFalls = !(stmtAlwaysReturns(node.right) || stmtAlwaysExitsLoop(node.right));
         if (nViewSnap > 0) {
           if (thenFalls) {
-            thenViewInv = scratchAlloc(nViewSnap * 4) as i32*;
+            unsafe { thenViewInv = scratchAlloc(nViewSnap * 4) as i32*; }
             borrowSaveInvalidated(thenViewInv, nViewSnap);
           }
           borrowRestoreInvalidated(snapViewInv, nViewSnap);
         }
         if (nSnap > 0) {
           if (thenFalls) {
-            thenTys = scratchAlloc(nSnap * 4) as i32*;
-            thenConsumed = scratchAlloc(nSnap * 4) as i32*;
+            unsafe { thenTys = scratchAlloc(nSnap * 4) as i32*;
+            thenConsumed = scratchAlloc(nSnap * 4) as i32*; }
           }
           for (let k2 = 0; k2 < nSnap; k2++) {
-            let lp = (snapPtrs[k2] as LocalInfo);
+            unsafe { let lp = (snapPtrs[k2] as LocalInfo);
             if (thenFalls) {
               thenTys[k2] = lp.typeId;
               thenConsumed[k2] = lp.consumed;
             }
             lp.typeId = snapTys[k2];
-            lp.consumed = snapConsumed[k2];
+            lp.consumed = snapConsumed[k2]; }
           }
         }
         if (nNpSnap > 0) {
-          if (thenFalls) thenNpActives = scratchAlloc(nNpSnap * 4) as i32*;
+          unsafe { if (thenFalls) thenNpActives = scratchAlloc(nNpSnap * 4) as i32*; }
           for (let k2 = 0; k2 < nNpSnap; k2++) {
-            let np = (snapNpPtrs[k2] as NarrowPathEntry);
+            unsafe { let np = (snapNpPtrs[k2] as NarrowPathEntry);
             if (thenFalls) thenNpActives[k2] = np.active;
-            np.active = snapNpActives[k2];
+            np.active = snapNpActives[k2]; }
           }
         }
 
@@ -954,7 +954,7 @@ export extend CheckContext {
         }
         if (nSnap > 0) {
           for (let k3 = 0; k3 < nSnap; k3++) {
-            let lp = (snapPtrs[k3] as LocalInfo);
+            unsafe { let lp = (snapPtrs[k3] as LocalInfo);
             if (thenFalls && elseFalls) {
               let thenTy = thenTys[k3];
               let elseTy = lp.typeId;
@@ -974,19 +974,19 @@ export extend CheckContext {
             } else if (!thenFalls && !elseFalls) {
               lp.typeId = snapTys[k3];
               lp.consumed = snapConsumed[k3];
-            }
+            } }
           }
         }
         if (nNpSnap > 0) {
           for (let k3 = 0; k3 < nNpSnap; k3++) {
-            let np = (snapNpPtrs[k3] as NarrowPathEntry);
+            unsafe { let np = (snapNpPtrs[k3] as NarrowPathEntry);
             if (thenFalls && elseFalls) {
               np.active = 1 if (thenNpActives[k3] != 0 && np.active != 0) else 0;
             } else if (thenFalls && !elseFalls) {
               np.active = thenNpActives[k3];
             } else if (!thenFalls && !elseFalls) {
               np.active = snapNpActives[k3];
-            }
+            } }
           }
         }
         scratchReset(snapMark);
@@ -1000,7 +1000,7 @@ export extend CheckContext {
       }
       case NodeKind.While: {
         let loopMark = scratchMark();
-        let consSnapCountBox = scratchAlloc(4) as i32*;
+        unsafe { let consSnapCountBox = scratchAlloc(4) as i32*;
         consSnapCountBox[0] = 0;
         let consSnapPtrs = this.snapshotUnconsumedLocals(consSnapCountBox) if node.op == 0 else (0 as usize*);
         let condNode = node.left;
@@ -1022,7 +1022,7 @@ export extend CheckContext {
         this.scopeDepth -= 1;
         if (consSnapCountBox[0] > 0 && !(stmtAlwaysReturns(node.right) || stmtAlwaysBreaksOrReturns(node.right))) {
           this.checkLoopConsumedLocals(node, consSnapPtrs, consSnapCountBox[0]);
-        }
+        } }
         scratchReset(loopMark);
         return;
       }
@@ -1030,7 +1030,7 @@ export extend CheckContext {
         this.scopeDepth += 1;
         if (node.extra != null) this.checkStmt(node.extra);
         let loopMark = scratchMark();
-        let consSnapCountBox = scratchAlloc(4) as i32*;
+        unsafe { let consSnapCountBox = scratchAlloc(4) as i32*;
         let consSnapPtrs = this.snapshotUnconsumedLocals(consSnapCountBox);
         let condNode = node.left;
         if (condNode != null) {
@@ -1056,17 +1056,17 @@ export extend CheckContext {
         this.loopDepth -= 1;
         if (consSnapCountBox[0] > 0 && !(stmtAlwaysReturns(node.firstChild) || stmtAlwaysBreaksOrReturns(node.firstChild))) {
           this.checkLoopConsumedLocals(node, consSnapPtrs, consSnapCountBox[0]);
-        }
+        } }
         scratchReset(loopMark);
         if (gWarnStrict && !this.writeEmitMeta) {
           let curPc = this.firstLocal;
           while (curPc != 0) {
-            let lPc = (curPc as LocalInfo);
+            unsafe { let lPc = (curPc as LocalInfo);
             if (lPc.depth < this.scopeDepth) break;
             if (lPc.isUserLet != 0 && lPc.isConst == 0 && lPc.isMutated == 0) {
               diagWarnAtFileId(lPc.defFileId, lPc.defLine, lPc.defCol, "prefer 'const' for local variable that is never reassigned");
             }
-            curPc = lPc.next;
+            curPc = lPc.next; }
           }
         }
         this.popScopeLocals(this.scopeDepth);
@@ -1103,7 +1103,7 @@ export extend CheckContext {
           checkErrorCode(node, CheckError.UnknownLabel, 0, 0);
           return;
         }
-        let tInfo = (tPtr as LabelInfo);
+        unsafe { let tInfo = (tPtr as LabelInfo);
         node.resolvedIdx = tInfo.id;
         let tNode = tInfo.nodePtr;
         node.extra = tNode;
@@ -1118,7 +1118,7 @@ export extend CheckContext {
           argNode = argNode.next;
           paramNode = paramNode.next;
         }
-        if (argNode != null || paramNode != null) checkErrorCode(node, CheckError.BranchArity, 0, 0);
+        if (argNode != null || paramNode != null) checkErrorCode(node, CheckError.BranchArity, 0, 0); }
 
         if (node.left != null) {
           this.checkExpr(node.left);
@@ -1127,7 +1127,7 @@ export extend CheckContext {
             checkErrorCode(node, CheckError.UnknownLabel, 0, 0);
             return;
           }
-          let eInfo = (ePtr as LabelInfo);
+          unsafe { let eInfo = (ePtr as LabelInfo);
           node.intVal = eInfo.id;
           let eNode = eInfo.nodePtr;
           node.typeNode = eNode;
@@ -1142,7 +1142,7 @@ export extend CheckContext {
             eArgNode = eArgNode.next;
             eParamNode = eParamNode.next;
           }
-          if (eArgNode != null || eParamNode != null) checkErrorCode(node, CheckError.BranchArity, 0, 0);
+          if (eArgNode != null || eParamNode != null) checkErrorCode(node, CheckError.BranchArity, 0, 0); }
         }
         return;
       }
@@ -1564,16 +1564,16 @@ function isUnionMetaField(f: FieldInfo): bool {
 function isCompactUnionStruct(st: StructInfo): bool {
   let fp = st.firstField;
   while (fp != 0) {
-    let f = fp as FieldInfo;
+    unsafe { let f = fp as FieldInfo;
     if (f.nameLen == 8 && bytesSliceEqual(f.namePtr, 8, "_payload" as usize, 8)) return true;
-    fp = f.next;
+    fp = f.next; }
   }
   return false;
 }
 
 function findUnionOverlayStruct(ctx: CheckContext, unionSt: StructInfo, tag: i32): usize {
   let b = new ByteBuffer(unionSt.nameLen + 16);
-  b.writeBytes(unionSt.namePtr as u8*, unionSt.nameLen as isize);
+  unsafe { b.writeBytes(unionSt.namePtr as u8*, unionSt.nameLen as isize); }
   b.writeString("__v" as u8*);
   b.writeDecimalI32(tag);
   let name = b.toView();
@@ -1586,7 +1586,7 @@ function unionStructContainsErr(ctx: CheckContext, unionSt: StructInfo, errTy: i
     while (tag < 256) {
       let ovPtr = findUnionOverlayStruct(ctx, unionSt, tag);
       if (ovPtr == 0) break;
-      let ov = ovPtr as StructInfo;
+      unsafe { let ov = ovPtr as StructInfo;
       let fp = ov.firstField;
       while (fp != 0) {
         let f = fp as FieldInfo;
@@ -1595,19 +1595,19 @@ function unionStructContainsErr(ctx: CheckContext, unionSt: StructInfo, errTy: i
           if (errTy == mTy || isOverrideReturnMatch(ctx, errTy, mTy)) return true;
         }
         fp = f.next;
-      }
+      } }
       tag += 1;
     }
     return false;
   }
   let fp = unionSt.firstField;
   while (fp != 0) {
-    let f = fp as FieldInfo;
+    unsafe { let f = fp as FieldInfo;
     if (!isUnionMetaField(f)) {
       let mTy = f.nominalTypeId;
       if (errTy == mTy || isOverrideReturnMatch(ctx, errTy, mTy)) return true;
     }
-    fp = f.next;
+    fp = f.next; }
   }
   return false;
 }
@@ -1617,7 +1617,7 @@ function isOverrideThrowsMatch(ctx: CheckContext, curErrTy: i32, baseErrTy: i32)
   if (!isStructId(baseErrTy)) return false;
   let baseStPtr = ctx.findStructById(baseErrTy - TY_STRUCT_BASE);
   if (baseStPtr == 0) return false;
-  let baseSt = baseStPtr as StructInfo;
+  unsafe { let baseSt = baseStPtr as StructInfo;
   if (!isUnionStructInfo(baseSt)) return false;
   if (isStructId(curErrTy)) {
     let curStPtr = ctx.findStructById(curErrTy - TY_STRUCT_BASE);
@@ -1657,7 +1657,7 @@ function isOverrideThrowsMatch(ctx: CheckContext, curErrTy: i32, baseErrTy: i32)
       }
     }
   }
-  return unionStructContainsErr(ctx, baseSt, curErrTy);
+  return unionStructContainsErr(ctx, baseSt, curErrTy); }
 }
 
 function countNonReceiverParams(fnDecl: AstNode): i32 {
@@ -1748,26 +1748,26 @@ function collectCtorAssigned(stmt: AstNode?, head: AssignedField?, escapesBox: i
         if (e.kind == NodeKind.Assign) {
           let lhs = e.left;
           if (lhs != null && lhs.kind == NodeKind.Member && isIdentThis(lhs.left)) {
-            if (exprEscapesThis(e.right, 0)) escapesBox[0] = 1;
+            unsafe { if (exprEscapesThis(e.right, 0)) escapesBox[0] = 1; }
             out = addAssignedField(out, lhs.namePtr, lhs.nameLen);
             return out;
           }
         }
-        if (exprEscapesThis(e, 0)) escapesBox[0] = 1;
+        unsafe { if (exprEscapesThis(e, 0)) escapesBox[0] = 1; }
       }
       return out;
     }
     case NodeKind.Let: {
-      if (stmt.right != null && exprEscapesThis(stmt.right, 0)) escapesBox[0] = 1;
+      unsafe { if (stmt.right != null && exprEscapesThis(stmt.right, 0)) escapesBox[0] = 1; }
       return out;
     }
     case NodeKind.If: {
-      if (stmt.left != null && exprEscapesThis(stmt.left, 0)) escapesBox[0] = 1;
+      unsafe { if (stmt.left != null && exprEscapesThis(stmt.left, 0)) escapesBox[0] = 1; }
       let thenReturns = stmtAlwaysReturns(stmt.right) || stmtAlwaysExitsLoop(stmt.right);
       let elseNode = stmt.extra;
       let elseReturns = elseNode != null && (stmtAlwaysReturns(elseNode) || stmtAlwaysExitsLoop(elseNode));
       if (elseNode == null) {
-        if (exprEscapesThis(stmt.right, 0)) escapesBox[0] = 1;
+        unsafe { if (exprEscapesThis(stmt.right, 0)) escapesBox[0] = 1; }
         return out;
       }
       let thenOut = collectCtorAssigned(stmt.right, out, escapesBox, depth + 1);
@@ -1788,11 +1788,11 @@ function collectCtorAssigned(stmt: AstNode?, head: AssignedField?, escapesBox: i
     }
     case NodeKind.While:
     case NodeKind.For: {
-      if (exprEscapesThis(stmt, 0)) escapesBox[0] = 1;
+      unsafe { if (exprEscapesThis(stmt, 0)) escapesBox[0] = 1; }
       return out;
     }
     case NodeKind.Return: {
-      if (stmt.left != null && exprEscapesThis(stmt.left, 0)) escapesBox[0] = 1;
+      unsafe { if (stmt.left != null && exprEscapesThis(stmt.left, 0)) escapesBox[0] = 1; }
       return out;
     }
     default: return out;
@@ -1803,7 +1803,7 @@ function fieldHasDefaultInit(ctx: CheckContext, stPtr: usize, namePtr: usize, na
   let curStPtr = stPtr;
   let steps = 0;
   while (curStPtr != 0 && steps < 32) {
-    let st = (curStPtr as StructInfo);
+    unsafe { let st = (curStPtr as StructInfo);
     let sn = st.nodePtr;
     if (sn != null) {
       let fNode = sn.firstChild;
@@ -1815,7 +1815,7 @@ function fieldHasDefaultInit(ctx: CheckContext, stPtr: usize, namePtr: usize, na
       }
     }
     if (st.baseStructId < 0) break;
-    curStPtr = ctx.findStructById(st.baseStructId);
+    curStPtr = ctx.findStructById(st.baseStructId); }
     steps += 1;
   }
   return false;
@@ -1823,7 +1823,7 @@ function fieldHasDefaultInit(ctx: CheckContext, stPtr: usize, namePtr: usize, na
 
 @alloc(ManualScratch)
 function checkConstructorDefiniteInit(ctx: CheckContext, decl: AstNode, ownStPtr: usize): void {
-  let ownSt = (ownStPtr as StructInfo);
+  unsafe { let ownSt = (ownStPtr as StructInfo);
   if (ownSt.nameLen >= 2 && (ownSt.namePtr as u8*)[0] == ('_' as u8) && (ownSt.namePtr as u8*)[1] == ('_' as u8)) {
     return;
   }
@@ -1860,7 +1860,7 @@ function checkConstructorDefiniteInit(ctx: CheckContext, decl: AstNode, ownStPtr
       diagErrorAtFileId(decl.fileId, decl.line, decl.col, msg.toView());
     }
     fPtr = f.next;
-  }
+  } }
 }
 
 export function checkProgram(prog: AstNode): CheckContext {
@@ -1888,7 +1888,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
   while (decl != null) {
     if (decl.kind == NodeKind.Newtype) {
       let ntPtr = alloc(sizeof(NewtypeInfo));
-      let nt = (ntPtr as NewtypeInfo);
+      unsafe { let nt = (ntPtr as NewtypeInfo);
       nt.id = ctx.newtypeCount;
       ctx.newtypeCount += 1;
       nt.namePtr = decl.namePtr;
@@ -1905,10 +1905,10 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
         let nBuckets = ctx.newtypeBuckets as usize*;
         nt.hashNext = nBuckets[nbIdx];
         nBuckets[nbIdx] = ntPtr;
-      }
+      } }
     } else if (decl.kind == NodeKind.Struct || decl.kind == NodeKind.Class || decl.kind == NodeKind.Entity || decl.kind == NodeKind.Metaclass) {
       let stPtr = alloc(sizeof(StructInfo));
-      let st = (stPtr as StructInfo);
+      unsafe { let st = (stPtr as StructInfo);
       st.id = ctx.structCount;
       ctx.structCount += 1;
       st.namePtr = decl.namePtr;
@@ -1930,7 +1930,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
         st.hashNext = sBuckets[sbIdx];
         sBuckets[sbIdx] = stPtr;
       }
-      decl.resolvedIdx = st.id;
+      decl.resolvedIdx = st.id; }
     }
     decl = decl.next;
   }
@@ -1944,10 +1944,10 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       if (stPtr != 0) {
         let baseStPtr = ctx.findStruct(baseTypeNode.namePtr, baseTypeNode.nameLen);
         if (baseStPtr != 0) {
-          let baseSt = (baseStPtr as StructInfo);
+          unsafe { let baseSt = (baseStPtr as StructInfo);
           if (baseSt.id != (stPtr as StructInfo).id) {
             (stPtr as StructInfo).baseStructId = baseSt.id;
-          }
+          } }
         } else {
           checkErrorCode(baseTypeNode, CheckError.UnknownType, 0, 0);
         }
@@ -1966,7 +1966,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
     while (decl != null) {
       if (decl.kind == NodeKind.Struct || decl.kind == NodeKind.Class || decl.kind == NodeKind.Entity || decl.kind == NodeKind.Metaclass) {
         let stPtr = ctx.findStruct(decl.namePtr, decl.nameLen);
-        let st = (stPtr as StructInfo);
+        unsafe { let st = (stPtr as StructInfo);
         let prevSize = st.size;
         let prevAlign = st.align;
         st.firstField = 0;
@@ -2067,7 +2067,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
         st.align = structAlign;
         st.size = newSize;
         decl.resolvedType = newSize;
-        if (newSize != prevSize || structAlign != prevAlign) layoutChanged = true;
+        if (newSize != prevSize || structAlign != prevAlign) layoutChanged = true; }
       }
       decl = decl.next;
     }
@@ -2095,7 +2095,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       fnIdx += 1;
     } else if (decl.kind == NodeKind.GlobalLet) {
       let gPtr = alloc(sizeof(GlobalInfo));
-      let g = (gPtr as GlobalInfo);
+      unsafe { let g = (gPtr as GlobalInfo);
       g.namePtr = decl.namePtr;
       g.nameLen = decl.nameLen;
       g.typeId = ctx.resolveTypeNode(decl.typeNode) if decl.typeNode != null else TY_I32;
@@ -2112,7 +2112,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
         let gBuckets = ctx.globalBuckets as usize*;
         g.hashNext = gBuckets[gbIdx];
         gBuckets[gbIdx] = gPtr;
-      }
+      } }
     }
     decl = decl.next;
   }
@@ -2126,9 +2126,9 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       let gInfoPtr = ctx.findGlobal(decl.namePtr, decl.nameLen);
       if (decl.typeNode == null) {
         decl.resolvedType = ctx.unwrapPhysicalType(gInitTy);
-        if (gInfoPtr != 0) (gInfoPtr as GlobalInfo).typeId = gInitTy;
+        unsafe { if (gInfoPtr != 0) (gInfoPtr as GlobalInfo).typeId = gInitTy; }
       } else {
-        let gTy = (gInfoPtr as GlobalInfo).typeId if gInfoPtr != 0 else decl.resolvedType;
+        unsafe { let gTy = (gInfoPtr as GlobalInfo).typeId if gInfoPtr != 0 else decl.resolvedType;
         if (gTy != TY_ERROR && gInitTy != TY_ERROR && !ctx.isCompatibleWithExpr(gTy, gInitTy, rNode)) {
           checkErrorCode(rNode, CheckError.TypeMismatch, gTy, gInitTy);
         } else {
@@ -2139,7 +2139,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
             coerceFloatLiteralToF32(rNode);
           }
           ctx.checkRefinementValue(gTy, gInitTy, rNode, false);
-        }
+        } }
       }
     }
     decl = decl.next;
@@ -2162,12 +2162,12 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
         ctx.localCount = 0;
         ctx.localTypesPtr = 0;
         ctx.scopeDepth = 1;
-        let fPtr = (stPtr as StructInfo).firstField;
+        unsafe { let fPtr = (stPtr as StructInfo).firstField;
         while (fPtr != 0) {
           let f = (fPtr as FieldInfo);
           ctx.addLocal(f.namePtr, f.nameLen, f.nominalTypeId if f.nominalTypeId != 0 else f.typeId, -1);
           fPtr = f.next;
-        }
+        } }
         ctx.scopeDepth = 1;
         ctx.inSymBlock = true;
         let ch = decl.firstChild;
@@ -2177,7 +2177,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
               checkErrorCode(ch, CheckError.Unknown, 0, 0);
             }
             ctx.symBlockCount += 1;
-            let isTableBlk = ch.nameLen == 5 && (ch.namePtr as u8*)[0] == 't' && (ch.namePtr as u8*)[1] == 'a' && (ch.namePtr as u8*)[2] == 'b' && (ch.namePtr as u8*)[3] == 'l' && (ch.namePtr as u8*)[4] == 'e';
+            unsafe { let isTableBlk = ch.nameLen == 5 && (ch.namePtr as u8*)[0] == 't' && (ch.namePtr as u8*)[1] == 'a' && (ch.namePtr as u8*)[2] == 'b' && (ch.namePtr as u8*)[3] == 'l' && (ch.namePtr as u8*)[4] == 'e';
             let isConstraintBlk = ch.nameLen == 10 && bytesSliceEqual(ch.namePtr, 10, "constraint" as usize, 10);
             let stmtExpr = ch.firstChild;
             if (isTableBlk) {
@@ -2202,7 +2202,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
                 ctx.checkExpr(stmtExpr);
               }
               stmtExpr = stmtExpr.next;
-            }
+            } }
           }
           ch = ch.next;
         }
@@ -2212,18 +2212,18 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
         ctx.loopDepth = 0;
       }
     } else if (decl.kind == NodeKind.Fn && (decl.op & DECL_FLAG_DECLARE) == 0) {
-      let skipFn = skipMaskPtr != 0 && defFnIdx < skipMaskLen && (skipMaskPtr as u8*)[defFnIdx] != 0;
+      unsafe { let skipFn = skipMaskPtr != 0 && defFnIdx < skipMaskLen && (skipMaskPtr as u8*)[defFnIdx] != 0;
       defFnIdx += 1;
       if (skipFn) {
         decl = decl.next;
         continue;
-      }
+      } }
       let fnInfoPtr = ctx.findFunction(decl.namePtr, decl.nameLen);
       if (decl.isOverride()) {
         let validOverride = false;
         let matchedBaseNode: AstNode? = null;
         if (!decl.isStatic() && fnInfoPtr != 0) {
-          let fi = fnInfoPtr as FunctionInfo;
+          unsafe { let fi = fnInfoPtr as FunctionInfo;
           if (fi.ownerStructId >= 0) {
             let ownStPtr = ctx.findStructById(fi.ownerStructId);
             if (ownStPtr != 0) {
@@ -2308,7 +2308,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
                 }
               }
             }
-          }
+          } }
         }
         if (!validOverride) {
           checkErrorCode(decl, CheckError.InvalidOverride, 0, 0);
@@ -2326,7 +2326,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       }
       let fnPool1Mark = scratchMarkPool(1);
       ctx.usePool1 = true;
-      ctx.curOwnerStructId = (fnInfoPtr as FunctionInfo).ownerStructId if fnInfoPtr != 0 else -1;
+      unsafe { ctx.curOwnerStructId = (fnInfoPtr as FunctionInfo).ownerStructId if fnInfoPtr != 0 else -1; }
       ctx.firstLocal = 0;
       ctx.firstNarrowPath = 0;
       borrowResetFn();
@@ -2336,7 +2336,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       ctx.scopeDepth = 0;
       ctx.loopDepth = 0;
       gLoopLabelTop = null;
-      ctx.curRetType = (fnInfoPtr as FunctionInfo).retType if fnInfoPtr != 0 else decl.resolvedType;
+      unsafe { ctx.curRetType = (fnInfoPtr as FunctionInfo).retType if fnInfoPtr != 0 else decl.resolvedType; }
       ctx.inferRet = decl.extra == null;
       ctx.inferredRetType = TY_VOID;
       ctx.isSsa = (decl.op & DECL_FLAG_SSA) != 0;
@@ -2370,10 +2370,10 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       while (pNode != null) {
         let pNominalTy = pNode.resolvedType;
         if (fnInfoPtr != 0) {
-          let fi = (fnInfoPtr as FunctionInfo);
+          unsafe { let fi = (fnInfoPtr as FunctionInfo);
           if (fi.paramTypesPtr != 0 && pi < fi.paramCount) {
             pNominalTy = (fi.paramTypesPtr as i32*)[pi];
-          }
+          } }
         }
         pNode.resolvedIdx = ctx.addLocal(pNode.namePtr, pNode.nameLen, pNominalTy, -1);
         pi += 1;
@@ -2390,7 +2390,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       if (fnIsUnsafe) exitUnsafeScope();
       ctx.inConstructor = false;
       if (fnInfoPtr != 0) {
-        let cFi = (fnInfoPtr as FunctionInfo);
+        unsafe { let cFi = (fnInfoPtr as FunctionInfo);
         if (cFi.ownerStructId >= 0) {
           let cStPtr = ctx.findStructById(cFi.ownerStructId);
           if (cStPtr != 0) {
@@ -2405,11 +2405,11 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
               checkConstructorDefiniteInit(ctx, decl, cStPtr);
             }
           }
-        }
+        } }
       }
       if (ctx.inferRet) {
         decl.resolvedType = ctx.unwrapPhysicalType(ctx.inferredRetType);
-        if (fnInfoPtr != 0) (fnInfoPtr as FunctionInfo).retType = ctx.inferredRetType;
+        unsafe { if (fnInfoPtr != 0) (fnInfoPtr as FunctionInfo).retType = ctx.inferredRetType; }
       }
       let finalRetTy = ctx.inferredRetType if ctx.inferRet else ctx.curRetType;
       if (finalRetTy != TY_VOID && finalRetTy != TY_ERROR && decl.right != null && ctx.labelCount == 0) {

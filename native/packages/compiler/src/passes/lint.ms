@@ -209,7 +209,7 @@ function tokenMatchesRule(tok: String, ruleNum: i32): bool {
 
 function listContainsRule(listPtr: usize, listLen: i32, ruleNum: i32): bool {
   if (listPtr == 0 || listLen <= 0) return false;
-  let data = listPtr as u8*;
+  unsafe { let data = listPtr as u8*;
   let i: i32 = 0;
   while (i < listLen) {
     while (i < listLen && (data[i] == (' ' as u8) || data[i] == (',' as u8) || data[i] == ('\t' as u8))) {
@@ -227,7 +227,7 @@ function listContainsRule(listPtr: usize, listLen: i32, ruleNum: i32): bool {
       let tok = String.new(listPtr + (start as usize), (end - start) as isize);
       if (tokenMatchesRule(tok, ruleNum)) return true;
     }
-  }
+  } }
   return false;
 }
 
@@ -245,7 +245,7 @@ export function isLintRuleEnabled(ruleNum: i32): bool {
 function isIgnoredLocalName(name: String): bool {
   if (!name.isValid() || name.len <= 0) return true;
   // Skip `_`-prefixed names (including compiler-generated `__` temps).
-  if (name.data[0] == ('_' as u8)) return true;
+  unsafe { if (name.data[0] == ('_' as u8)) return true; }
   if (name.equals(String.fromCString("this" as usize))) return true;
   if (name.equals(String.fromCString("self" as usize))) return true;
   return false;
@@ -253,7 +253,7 @@ function isIgnoredLocalName(name: String): bool {
 
 function isIgnoredPrivateMemberName(name: String): bool {
   if (!name.isValid() || name.len <= 0) return true;
-  if (name.data[0] == ('_' as u8)) return true;
+  unsafe { if (name.data[0] == ('_' as u8)) return true; }
   if (name.equals(String.fromCString("constructor" as usize))) return true;
   if (name.equals(String.fromCString("destructor" as usize))) return true;
   return false;
@@ -441,13 +441,13 @@ function astNodesEqual(a: AstNode?, b: AstNode?, depth: i32): bool {
 function isPureCallName(rawName: String): bool {
   if (!rawName.isValid() || rawName.len <= 0) return false;
   let name = rawName;
-  if (name.len > 4 && (name.data[0] as i32) == 95 && (name.data[1] as i32) == 109) {
+  unsafe { if (name.len > 4 && (name.data[0] as i32) == 95 && (name.data[1] as i32) == 109) {
     let p: isize = 2;
     while (p < name.len && (name.data[p] as i32) >= 48 && (name.data[p] as i32) <= 57) p += 1;
     if (p > 2 && p < name.len && (name.data[p] as i32) == 95) {
       name = name.slice(p + 1, name.len);
     }
-  }
+  } }
   if (name.equals(String.fromCString("abs" as usize))) return true;
   if (name.equals(String.fromCString("min" as usize))) return true;
   if (name.equals(String.fromCString("max" as usize))) return true;
@@ -623,7 +623,7 @@ class LintPass {
 
   private addImport(fileId: i32, name: String, line: i32, col: i32, endLine: i32, endCol: i32, declNode: AstNode?): void {
     if (fileId <= 0 || !name.isValid() || name.len <= 0) return;
-    if (name.data[0] == ('_' as u8)) return;
+    unsafe { if (name.data[0] == ('_' as u8)) return; }
     let e = LintImportEntry {
       fileId: fileId,
       name: name,
@@ -1369,9 +1369,9 @@ class LintPass {
           let ignored = false;
           if (hasName) {
             let bName = node.nameView();
-            if (bName.isValid() && bName.len > 0 && bName.data[0] == ('_' as u8)) {
+            unsafe { if (bName.isValid() && bName.len > 0 && bName.data[0] == ('_' as u8)) {
               ignored = true;
-            }
+            } }
           }
           if (!ignored) {
             let cFid = catchBody.fileId if catchBody.fileId > 0 else fid;

@@ -27,13 +27,13 @@ function bindSharedCfgBlk(fn: MirFunc, n: i32): void {
   }
   if (n > gCfgBlkCap) {
     let nc = mirNextCap(gCfgBlkCap, n, 64);
-    gCfgRpo = alloc((nc as usize) * 4) as i32*;
+    unsafe { gCfgRpo = alloc((nc as usize) * 4) as i32*;
     gCfgRpoPos = alloc((nc as usize) * 4) as i32*;
     gCfgPredStart = alloc((nc as usize) * 4) as i32*;
     gCfgPredCount = alloc((nc as usize) * 4) as i32*;
     gCfgIdom = alloc((nc as usize) * 4) as i32*;
     gCfgLoopDepth = alloc((nc as usize) * 4) as i32*;
-    gCfgLoopHeader = alloc((nc as usize) * 4) as i32*;
+    gCfgLoopHeader = alloc((nc as usize) * 4) as i32*; }
     gCfgBlkCap = nc;
   }
   fn.rpo = gCfgRpo;
@@ -50,7 +50,7 @@ function bindSharedCfgBlk(fn: MirFunc, n: i32): void {
 function bindSharedCfgPreds(fn: MirFunc, totalPreds: i32): void {
   if (totalPreds > gCfgPredCap) {
     let nc = mirNextCap(gCfgPredCap, totalPreds, 128);
-    gCfgPreds = alloc((nc as usize) * 4) as i32*;
+    unsafe { gCfgPreds = alloc((nc as usize) * 4) as i32*; }
     gCfgPredCap = nc;
   }
   fn.preds = gCfgPreds;
@@ -60,7 +60,7 @@ function bindSharedCfgPreds(fn: MirFunc, totalPreds: i32): void {
 // Collect unique valid successors of block bId into outBuf (caller ensures cap >= 2 + switchCount).
 export function mirBlockUniqueSuccs(fn: MirFunc, bId: i32, outBuf: i32*): i32 {
   let n = fn.blkCount;
-  let term = fn.blkTermOp[bId];
+  unsafe { let term = fn.blkTermOp[bId];
   let count = 0;
   if (term == TERM_JMP) {
     let s0 = fn.blkSucc0[bId];
@@ -104,7 +104,7 @@ export function mirBlockUniqueSuccs(fn: MirFunc, bId: i32, outBuf: i32*): i32 {
       }
     }
   }
-  return count;
+  return count; }
 }
 
 @alloc(ManualScratch)
@@ -118,7 +118,7 @@ export function mirComputeRpoAndPreds(fn: MirFunc): void {
 
   let scMark = scratchMark();
   let maxSuccCap = 2 + fn.switchCount;
-  let succBuf = scratchAlloc((maxSuccCap as usize) * 4) as i32*;
+  unsafe { let succBuf = scratchAlloc((maxSuccCap as usize) * 4) as i32*;
   let visited = scratchAlloc((n as usize) * 4) as i32*;
   let postOrder = scratchAlloc((n as usize) * 4) as i32*;
   let stackCap = n * 2 + 4;
@@ -222,7 +222,7 @@ export function mirComputeRpoAndPreds(fn: MirFunc): void {
         writeCursor[tgt] = pos + 1;
       }
     }
-  }
+  } }
   scratchReset(scMark);
 }
 
@@ -233,14 +233,14 @@ function intersectDom(fn: MirFunc, b1: i32, b2: i32): i32 {
   let limit = fn.blkCount * 4 + 16;
   while (f1 != f2 && steps < limit) {
     steps += 1;
-    while (fn.rpoPos[f1] > fn.rpoPos[f2]) {
+    unsafe { while (fn.rpoPos[f1] > fn.rpoPos[f2]) {
       f1 = fn.blkIdom[f1];
       if (f1 < 0) return 0;
     }
     while (fn.rpoPos[f2] > fn.rpoPos[f1]) {
       f2 = fn.blkIdom[f2];
       if (f2 < 0) return 0;
-    }
+    } }
   }
   return f1;
 }
@@ -250,9 +250,9 @@ export function mirComputeDomTree(fn: MirFunc): void {
   if (n <= 0 || fn.rpoCount <= 0) return;
 
   for (let i = 0; i < n; i += 1) {
-    fn.blkIdom[i] = -1;
+    unsafe { fn.blkIdom[i] = -1; }
   }
-  fn.blkIdom[0] = 0;
+  unsafe { fn.blkIdom[0] = 0; }
 
   let changed = true;
   let iters = 0;
@@ -260,7 +260,7 @@ export function mirComputeDomTree(fn: MirFunc): void {
     changed = false;
     iters += 1;
     for (let ri = 1; ri < fn.rpoCount; ri += 1) {
-      let bId = fn.rpo[ri];
+      unsafe { let bId = fn.rpo[ri];
       let newIdom = -1;
       let ps = fn.blkPredStart[bId];
       let pc = fn.blkPredCount[bId];
@@ -274,7 +274,7 @@ export function mirComputeDomTree(fn: MirFunc): void {
       if (newIdom >= 0 && fn.blkIdom[bId] != newIdom) {
         fn.blkIdom[bId] = newIdom;
         changed = true;
-      }
+      } }
     }
   }
 }
@@ -286,9 +286,9 @@ export function mirDominates(fn: MirFunc, a: i32, b: i32): bool {
   let steps = 0;
   while (cur > 0 && steps < fn.blkCount + 2) {
     if (cur == a) return true;
-    let p = fn.blkIdom[cur];
+    unsafe { let p = fn.blkIdom[cur];
     if (p == cur || p < 0) break;
-    cur = p;
+    cur = p; }
     steps += 1;
   }
   return cur == a;
@@ -300,12 +300,12 @@ export function mirComputeLoops(fn: MirFunc): void {
   if (n <= 0) return;
 
   for (let i = 0; i < n; i += 1) {
-    fn.blkLoopDepth[i] = 0;
-    fn.blkLoopHeader[i] = -1;
+    unsafe { fn.blkLoopDepth[i] = 0;
+    fn.blkLoopHeader[i] = -1; }
   }
 
   let scMark = scratchMark();
-  let work = scratchAlloc((n as usize) * 4) as i32*;
+  unsafe { let work = scratchAlloc((n as usize) * 4) as i32*;
   let inLoop = scratchAlloc((n as usize) * 4) as i32*;
 
   for (let hi = 0; hi < fn.rpoCount; hi += 1) {
@@ -349,7 +349,7 @@ export function mirComputeLoops(fn: MirFunc): void {
         if (fn.blkLoopHeader[i] < 0) fn.blkLoopHeader[i] = h;
       }
     }
-  }
+  } }
   scratchReset(scMark);
 }
 

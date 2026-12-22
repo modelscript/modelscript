@@ -10,11 +10,11 @@ export function joinName(base: String, suffix: String): String {
   let bLen = base.len as i32;
   let sLen = suffix.len as i32;
   let total = bLen + sLen;
-  let buf = alloc((total + 1) as usize) as u8*;
+  unsafe { let buf = alloc((total + 1) as usize) as u8*;
   for (let i = 0; i < bLen; i += 1) buf[i] = base.data[i];
   for (let j = 0; j < sLen; j += 1) buf[bLen + j] = suffix.data[j];
   buf[total] = 0 as u8;
-  return String.fromBytes(buf, total as isize);
+  return String.fromBytes(buf, total as isize); }
 }
 
 export function mangleJoin3(a: String, mid: String, b: String): String {
@@ -22,24 +22,24 @@ export function mangleJoin3(a: String, mid: String, b: String): String {
   let mLen = mid.len as i32;
   let bLen = b.len as i32;
   let total = aLen + mLen + bLen;
-  let buf = alloc((total + 1) as usize) as u8*;
+  unsafe { let buf = alloc((total + 1) as usize) as u8*;
   for (let i = 0; i < aLen; i += 1) buf[i] = a.data[i];
   for (let j = 0; j < mLen; j += 1) buf[aLen + j] = mid.data[j];
   for (let k = 0; k < bLen; k += 1) buf[aLen + mLen + k] = b.data[k];
   buf[total] = 0 as u8;
-  return String.fromBytes(buf, total as isize);
+  return String.fromBytes(buf, total as isize); }
 }
 
 export function joinTypeMethodName(cls: String, method: String): String {
   let cLen = cls.len as i32;
   let mLen = method.len as i32;
   let total = cLen + 1 + mLen;
-  let buf = alloc((total + 1) as usize) as u8*;
+  unsafe { let buf = alloc((total + 1) as usize) as u8*;
   for (let i = 0; i < cLen; i += 1) buf[i] = cls.data[i];
   buf[cLen] = '_' as u8;
   for (let j = 0; j < mLen; j += 1) buf[cLen + 1 + j] = method.data[j];
   buf[total] = 0 as u8;
-  return String.fromBytes(buf, total as isize);
+  return String.fromBytes(buf, total as isize); }
 }
 
 export function joinWithDoubleUnderscore(a: String, b: String): String {
@@ -51,7 +51,7 @@ export function joinImplMethodName(traitName: String, typeName: String, method: 
   let tyLen = typeName.len as i32;
   let mLen = method.len as i32;
   let total = trLen + 2 + tyLen + 2 + mLen;
-  let buf = alloc((total + 1) as usize) as u8*;
+  unsafe { let buf = alloc((total + 1) as usize) as u8*;
   let pos = 0;
   for (let i = 0; i < trLen; i += 1) {
     buf[pos] = traitName.data[i];
@@ -70,35 +70,35 @@ export function joinImplMethodName(traitName: String, typeName: String, method: 
     pos += 1;
   }
   buf[pos] = 0 as u8;
-  return String.fromBytes(buf, pos as isize);
+  return String.fromBytes(buf, pos as isize); }
 }
 
 export function writeDecInto(buf: u8*, pos: i32, val: i32): i32 {
   let p = pos;
   let u: u32 = val as u32;
   if (val < 0) {
-    buf[p] = '-' as u8;
+    unsafe { buf[p] = '-' as u8; }
     p += 1;
     u = (0 as u32) - (val as u32);
   }
   if (u == (0 as u32)) {
-    buf[p] = '0' as u8;
+    unsafe { buf[p] = '0' as u8; }
     return p + 1;
   }
   let start = p;
   let v = u;
   while (v > (0 as u32)) {
     let digit = v % (10 as u32);
-    buf[p] = ((48 as u32) + digit) as u8;
+    unsafe { buf[p] = ((48 as u32) + digit) as u8; }
     p += 1;
     v = v / (10 as u32);
   }
   let lo = start;
   let hi = p - 1;
   while (lo < hi) {
-    let tmp = buf[lo];
+    unsafe { let tmp = buf[lo];
     buf[lo] = buf[hi];
-    buf[hi] = tmp;
+    buf[hi] = tmp; }
     lo += 1;
     hi -= 1;
   }

@@ -45,13 +45,13 @@ class ReportedMismatchSite {
 function isDigitBytes(ptr: usize, len: i32): bool {
   if (len <= 0) return false;
   let start = 0;
-  if ((ptr as u8*)[0] == ('-' as u8)) {
+  unsafe { if ((ptr as u8*)[0] == ('-' as u8)) {
     if (len == 1) return false;
     start = 1;
-  }
+  } }
   for (let i = start; i < len; i += 1) {
-    let c = (ptr as u8*)[i];
-    if (c < ('0' as u8) || c > ('9' as u8)) return false;
+    unsafe { let c = (ptr as u8*)[i];
+    if (c < ('0' as u8) || c > ('9' as u8)) return false; }
   }
   return true;
 }
@@ -59,16 +59,16 @@ function isDigitBytes(ptr: usize, len: i32): bool {
 function parseInt64Bytes(ptr: usize, len: i32): i64 {
   let neg = false;
   let start = 0;
-  if (len > 0 && (ptr as u8*)[0] == ('-' as u8)) {
+  unsafe { if (len > 0 && (ptr as u8*)[0] == ('-' as u8)) {
     neg = true;
     start = 1;
-  }
+  } }
   let v: i64 = 0;
   for (let i = start; i < len; i += 1) {
-    let c = (ptr as u8*)[i];
+    unsafe { let c = (ptr as u8*)[i];
     if (c >= ('0' as u8) && c <= ('9' as u8)) {
       v = v * 10 + ((c - ('0' as u8)) as i64);
-    }
+    } }
   }
   return -v if neg else v;
 }
@@ -135,26 +135,26 @@ function writeDecimalI64Ident(val: i64, dst: usize, posIn: i32): i32 {
   let pos = posIn;
   let v = val;
   if (v < 0) {
-    (dst as u8*)[pos] = 'm' as u8;
+    unsafe { (dst as u8*)[pos] = 'm' as u8; }
     pos += 1;
     v = -v;
   }
   if (v == 0) {
-    (dst as u8*)[pos] = '0' as u8;
+    unsafe { (dst as u8*)[pos] = '0' as u8; }
     return pos + 1;
   }
   let start = pos;
   while (v > 0) {
-    (dst as u8*)[pos] = (('0' as u8) + ((v % 10) as u8));
+    unsafe { (dst as u8*)[pos] = (('0' as u8) + ((v % 10) as u8)); }
     pos += 1;
     v = v / 10;
   }
   let lo = start;
   let hi = pos - 1;
   while (lo < hi) {
-    let tmp = (dst as u8*)[lo];
+    unsafe { let tmp = (dst as u8*)[lo];
     (dst as u8*)[lo] = (dst as u8*)[hi];
-    (dst as u8*)[hi] = tmp;
+    (dst as u8*)[hi] = tmp; }
     lo += 1;
     hi -= 1;
   }
@@ -269,7 +269,7 @@ function writeTypeNodeIdent(ty: AstNode?, dst: usize, pos: i32): i32 {
     let key = canonicalAstTypeKey(ty);
     let kLen = key.len as i32;
     for (let i = 0; i < kLen; i++) {
-      (dst as u8*)[pos] = key.data[i];
+      unsafe { (dst as u8*)[pos] = key.data[i]; }
       pos += 1;
     }
     return pos;
@@ -278,24 +278,24 @@ function writeTypeNodeIdent(ty: AstNode?, dst: usize, pos: i32): i32 {
     return writeDecimalI64Ident(constIntValue(ty), dst, pos);
   }
   for (let i = 0; i < ty.nameLen; i++) {
-    (dst as u8*)[pos] = (ty.namePtr as u8*)[i];
+    unsafe { (dst as u8*)[pos] = (ty.namePtr as u8*)[i]; }
     pos += 1;
   }
   let ch = ty.firstChild;
   while (ch != null) {
-    (dst as u8*)[pos] = '_' as u8;
+    unsafe { (dst as u8*)[pos] = '_' as u8; }
     pos += 1;
-    (dst as u8*)[pos] = '_' as u8;
+    unsafe { (dst as u8*)[pos] = '_' as u8; }
     pos += 1;
     pos = writeTypeNodeIdent(ch, dst, pos);
     ch = ch.next;
   }
   if (ty.right != null) {
-    (dst as u8*)[pos] = '_' as u8;
+    unsafe { (dst as u8*)[pos] = '_' as u8; }
     pos += 1;
-    (dst as u8*)[pos] = 'r' as u8;
+    unsafe { (dst as u8*)[pos] = 'r' as u8; }
     pos += 1;
-    (dst as u8*)[pos] = '_' as u8;
+    unsafe { (dst as u8*)[pos] = '_' as u8; }
     pos += 1;
     pos = writeTypeNodeIdent(ty.right, dst, pos);
   }
@@ -310,7 +310,7 @@ function mangleSpecName(base: String, typeArgs: AstNode?): String {
     total += 2 + typeNodeToIdentLen(ta);
     ta = ta.next;
   }
-  let buf = alloc(total + 1) as u8*;
+  unsafe { let buf = alloc(total + 1) as u8*;
   let pos = 0;
   for (let i = 0; i < baseLen; i++) {
     buf[pos] = base.data[i];
@@ -324,7 +324,7 @@ function mangleSpecName(base: String, typeArgs: AstNode?): String {
     ta = ta.next;
   }
   buf[pos] = 0 as u8;
-  return String.fromBytes(buf, pos);
+  return String.fromBytes(buf, pos); }
 }
 
 function findTypeBinding(bindings: TypeBinding?, name: String): AstNode? {
@@ -595,14 +595,180 @@ function buildBindings(paramHead: AstNode?, argHead: AstNode?): TypeBinding? {
   return head;
 }
 
+const MONO_IDX_INIT_BUCKETS: i32 = 4096;
+const MONO_IDX_INIT_NODES: i32 = 2048;
+
+let gMonoIdxActive: bool = false;
+let gMonoIdxProg: AstNode? = null;
+let gMonoIdxSlots: usize = 0; // i32[gMonoIdxBucketCap], -1 = empty
+let gMonoIdxBucketCap: i32 = 0;
+let gMonoIdxBucketMask: i32 = 0;
+let gMonoIdxNodes: usize = 0; // AstNode*[gMonoIdxNodeCap]
+let gMonoIdxNext: usize = 0;  // i32[gMonoIdxNodeCap] (chain of decls with same hash bucket)
+let gMonoIdxNodeCap: i32 = 0;
+let gMonoIdxNodeCount: i32 = 0;
+let gMonoHasAnyGenericDecl: bool = false;
+let gMonoHasAnyGenericMethod: bool = false;
+let gMonoHasAnyRethrows: bool = false;
+let gMonoHasStringStruct: bool = false;
+
+function fnv1a32Mono(ptr: usize, len: i32): u32 {
+  unsafe { let b = ptr as u8*;
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  while (i < len) {
+    h = (h ^ (b[i] as u32)) * (16777619 as u32);
+    i += 1;
+  }
+  return h; }
+}
+
+function fnv1a32MonoJoined(p1: usize, l1: i32, p2: usize, l2: i32): u32 {
+  unsafe { let b1 = p1 as u8*;
+  let b2 = p2 as u8*;
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  while (i < l1) {
+    h = (h ^ (b1[i] as u32)) * (16777619 as u32);
+    i += 1;
+  }
+  h = (h ^ (95 as u32)) * (16777619 as u32);
+  let j = 0;
+  while (j < l2) {
+    h = (h ^ (b2[j] as u32)) * (16777619 as u32);
+    j += 1;
+  }
+  return h; }
+}
+
+function monoIdxGrowNodes(): void {
+  let oldCap = gMonoIdxNodeCap;
+  let newCap = oldCap * 2;
+  let newNodes = alloc((newCap * 8) as usize);
+  let newNext = alloc((newCap * 4) as usize);
+  unsafe { let on = gMonoIdxNodes as usize*;
+  let ox = gMonoIdxNext as i32*;
+  let nn = newNodes as usize*;
+  let nx = newNext as i32*;
+  let i = 0;
+  while (i < oldCap) {
+    nn[i] = on[i];
+    nx[i] = ox[i];
+    i += 1;
+  } }
+  gMonoIdxNodes = newNodes;
+  gMonoIdxNext = newNext;
+  gMonoIdxNodeCap = newCap;
+}
+
+function monoIdxAdd(d: AstNode): void {
+  if (!gMonoIdxActive || d.nameLen <= 0 || d.namePtr == 0) return;
+  if (d.left != null) {
+    if (d.kind == NodeKind.Fn || d.kind == NodeKind.Struct || d.kind == NodeKind.Class || d.kind == NodeKind.Enum) {
+      gMonoHasAnyGenericDecl = true;
+    }
+  }
+  if ((d.op & DECL_FLAG_RETHROWS) != 0) {
+    gMonoHasAnyRethrows = true;
+  }
+  if (d.kind == NodeKind.Struct && d.nameLen == 6 && bytesSliceEqual(d.namePtr, 6, "String" as usize, 6)) {
+    gMonoHasStringStruct = true;
+  }
+  if (gMonoIdxNodeCount >= gMonoIdxNodeCap) {
+    monoIdxGrowNodes();
+  }
+  let idx = gMonoIdxNodeCount;
+  gMonoIdxNodeCount += 1;
+  unsafe { let nodes = gMonoIdxNodes as usize*;
+  let nexts = gMonoIdxNext as i32*;
+  let slots = gMonoIdxSlots as i32*;
+  nodes[idx] = d as usize;
+  nexts[idx] = -1;
+  let bucket = (fnv1a32Mono(d.namePtr, d.nameLen) as i32) & gMonoIdxBucketMask;
+  let head = slots[bucket];
+  if (head < 0) {
+    slots[bucket] = idx;
+    return;
+  }
+  // Append to tail to preserve exact forward declaration scan order.
+  let cur = head;
+  while (nexts[cur] >= 0) cur = nexts[cur];
+  nexts[cur] = idx; }
+}
+
+export function monoIdxBuild(prog: AstNode): void {
+  gMonoIdxProg = prog;
+  gMonoIdxBucketCap = MONO_IDX_INIT_BUCKETS;
+  gMonoIdxBucketMask = MONO_IDX_INIT_BUCKETS - 1;
+  gMonoIdxNodeCap = MONO_IDX_INIT_NODES;
+  gMonoIdxNodeCount = 0;
+  gMonoIdxSlots = alloc((MONO_IDX_INIT_BUCKETS * 4) as usize);
+  gMonoIdxNodes = alloc((MONO_IDX_INIT_NODES * 8) as usize);
+  gMonoIdxNext = alloc((MONO_IDX_INIT_NODES * 4) as usize);
+  unsafe { let slots = gMonoIdxSlots as i32*;
+  let z = 0;
+  while (z < MONO_IDX_INIT_BUCKETS) {
+    slots[z] = -1;
+    z += 1;
+  } }
+  gMonoHasAnyGenericDecl = false;
+  gMonoHasAnyGenericMethod = false;
+  gMonoHasAnyRethrows = false;
+  gMonoHasStringStruct = false;
+  gMonoIdxActive = true;
+  let cur = prog.firstChild;
+  while (cur != null) {
+    let d = cur;
+    monoIdxAdd(d);
+    if (!gMonoHasAnyGenericMethod && (d.kind == NodeKind.Struct || d.kind == NodeKind.Class)) {
+      let ch = d.firstChild;
+      while (ch != null) {
+        if (ch.kind == NodeKind.Fn && ch.left != null) {
+          gMonoHasAnyGenericMethod = true;
+          break;
+        }
+        ch = ch.next;
+      }
+    }
+    cur = d.next;
+  }
+}
+
+export function monoIdxClear(): void {
+  gMonoIdxActive = false;
+  gMonoIdxProg = null;
+}
+
 function findGenericMethodDecl(prog: AstNode, typeName: String, methodName: String): AstNode? {
   let tLen = typeName.len as i32;
   let mLen = methodName.len as i32;
   let total = tLen + 1 + mLen;
+  if (gMonoIdxActive && gMonoIdxProg == prog && tLen > 0 && mLen > 0) {
+    let bucket = (fnv1a32MonoJoined(typeName.data as usize, tLen, methodName.data as usize, mLen) as i32) & gMonoIdxBucketMask;
+    unsafe { let slots = gMonoIdxSlots as i32*;
+    let nodes = gMonoIdxNodes as usize*;
+    let nexts = gMonoIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let d = nodes[idx] as AstNode;
+      if (
+        d.kind == NodeKind.Fn &&
+        d.left != null &&
+        d.nameLen == total &&
+        (d.namePtr as u8*)[tLen] == 95u8 &&
+        bytesSliceEqual(d.namePtr, tLen, typeName.data as usize, tLen) &&
+        bytesSliceEqual(d.namePtr + ((tLen + 1) as usize), mLen, methodName.data as usize, mLen)
+      ) {
+        return d;
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     let d = cur;
-    if (
+    unsafe { if (
       d.kind == NodeKind.Fn &&
       d.left != null &&
       d.nameLen == total &&
@@ -611,7 +777,7 @@ function findGenericMethodDecl(prog: AstNode, typeName: String, methodName: Stri
       bytesSliceEqual(d.namePtr + ((tLen + 1) as usize), mLen, methodName.data as usize, mLen)
     ) {
       return d;
-    }
+    } }
     cur = d.next;
   }
   return null;
@@ -622,10 +788,32 @@ export function findConcreteMethodDecl(prog: AstNode?, typeName: String, methodN
   let tLen = typeName.len as i32;
   let mLen = methodName.len as i32;
   let total = tLen + 1 + mLen;
+  if (gMonoIdxActive && gMonoIdxProg == prog && tLen > 0 && mLen > 0) {
+    let bucket = (fnv1a32MonoJoined(typeName.data as usize, tLen, methodName.data as usize, mLen) as i32) & gMonoIdxBucketMask;
+    unsafe { let slots = gMonoIdxSlots as i32*;
+    let nodes = gMonoIdxNodes as usize*;
+    let nexts = gMonoIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let d = nodes[idx] as AstNode;
+      if (
+        d.kind == NodeKind.Fn &&
+        d.left == null &&
+        d.nameLen == total &&
+        (d.namePtr as u8*)[tLen] == 95u8 &&
+        bytesSliceEqual(d.namePtr, tLen, typeName.data as usize, tLen) &&
+        bytesSliceEqual(d.namePtr + ((tLen + 1) as usize), mLen, methodName.data as usize, mLen)
+      ) {
+        return d;
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     let d = cur;
-    if (
+    unsafe { if (
       d.kind == NodeKind.Fn &&
       d.left == null &&
       d.nameLen == total &&
@@ -634,13 +822,29 @@ export function findConcreteMethodDecl(prog: AstNode?, typeName: String, methodN
       bytesSliceEqual(d.namePtr + ((tLen + 1) as usize), mLen, methodName.data as usize, mLen)
     ) {
       return d;
-    }
+    } }
     cur = d.next;
   }
   return null;
 }
 
 function findGenericDecl(prog: AstNode, kindA: i32, kindB: i32, name: String): AstNode? {
+  let nLen = name.len as i32;
+  if (gMonoIdxActive && gMonoIdxProg == prog && nLen > 0) {
+    let bucket = (fnv1a32Mono(name.data as usize, nLen) as i32) & gMonoIdxBucketMask;
+    unsafe { let slots = gMonoIdxSlots as i32*;
+    let nodes = gMonoIdxNodes as usize*;
+    let nexts = gMonoIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let d = nodes[idx] as AstNode;
+      if ((d.kind == kindA || d.kind == kindB) && d.left != null && d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, name.data as usize, nLen)) {
+        return d;
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     let d = cur;
@@ -854,7 +1058,7 @@ function hasTraitImplPrefix(prog: AstNode, traitName: String, tyName: String): b
     let d = c;
     if (d.kind == NodeKind.Fn && d.nameLen > needPrefixLen) {
       let off = trLen + 2;
-      if (
+      unsafe { if (
         bytesSliceEqual(d.namePtr, trLen, traitName.data as usize, trLen) &&
         (d.namePtr as u8*)[trLen] == ('_' as u8) &&
         (d.namePtr as u8*)[trLen + 1] == ('_' as u8) &&
@@ -863,7 +1067,7 @@ function hasTraitImplPrefix(prog: AstNode, traitName: String, tyName: String): b
         (d.namePtr as u8*)[off + tyLen + 1] == ('_' as u8)
       ) {
         return true;
-      }
+      } }
     }
     c = d.next;
   }
@@ -980,19 +1184,19 @@ function reportCannotInfer(callee: AstNode, line: i32, col: i32): void {
   // Strip the module mangling prefix `_m<digits>_` for display.
   let namePtr = callee.namePtr;
   let nameLen = callee.nameLen;
-  if (nameLen > 3 && (namePtr as u8*)[0] == ('_' as u8) && (namePtr as u8*)[1] == ('m' as u8)) {
+  unsafe { if (nameLen > 3 && (namePtr as u8*)[0] == ('_' as u8) && (namePtr as u8*)[1] == ('m' as u8)) {
     let k = 2;
     while (k < nameLen && (namePtr as u8*)[k] >= ('0' as u8) && (namePtr as u8*)[k] <= ('9' as u8)) k += 1;
     if (k < nameLen && k > 2 && (namePtr as u8*)[k] == ('_' as u8)) {
       namePtr = namePtr + ((k + 1) as usize);
       nameLen = nameLen - (k + 1);
     }
-  }
+  } }
   let b = new ByteBuffer(96);
   b.writeString("cannot infer the type arguments of '" as u8*);
-  b.writeBytes(namePtr as u8*, nameLen);
+  unsafe { b.writeBytes(namePtr as u8*, nameLen); }
   b.writeString("'; write " as u8*);
-  b.writeBytes(namePtr as u8*, nameLen);
+  unsafe { b.writeBytes(namePtr as u8*, nameLen); }
   b.writeString("<T>(...)" as u8*);
   diagErrorAtFileIdSpan(callee.fileId, line, col, callee.getEndLine(), callee.getEndCol(), b.toView());
 }
@@ -1005,6 +1209,21 @@ function reportCannotInfer(callee: AstNode, line: i32, col: i32): void {
 // ---------------------------------------------------------------------------------------------
 export function findConcreteDecl(prog: AstNode?, kind1: i32, kind2: i32, namePtr: usize, nameLen: i32): AstNode? {
   if (prog == null) return null;
+  if (gMonoIdxActive && gMonoIdxProg == prog && nameLen > 0 && namePtr != 0) {
+    let bucket = (fnv1a32Mono(namePtr, nameLen) as i32) & gMonoIdxBucketMask;
+    unsafe { let slots = gMonoIdxSlots as i32*;
+    let nodes = gMonoIdxNodes as usize*;
+    let nexts = gMonoIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let d = nodes[idx] as AstNode;
+      if ((d.kind == kind1 || d.kind == kind2) && d.left == null && d.nameLen == nameLen && bytesSliceEqual(d.namePtr, d.nameLen, namePtr, nameLen)) {
+        return d;
+      }
+      idx = nexts[idx];
+    } }
+    return null;
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     let d = cur;
@@ -1053,9 +1272,9 @@ function mangledHeadArity(prog: AstNode?, name: String): i32 {
 function findMangledArgEnd(prog: AstNode?, full: String, start: i32, depth: i32): i32 {
   let fullLen = full.len as i32;
   let pos = start;
-  while (pos < fullLen && !(full.data[pos] == ('_' as u8) && pos + 1 < fullLen && full.data[pos + 1] == ('_' as u8))) {
+  unsafe { while (pos < fullLen && !(full.data[pos] == ('_' as u8) && pos + 1 < fullLen && full.data[pos + 1] == ('_' as u8))) {
     pos += 1;
-  }
+  } }
   if (depth >= 16 || pos >= fullLen) return pos;
   let head = full.slice(start as isize, pos as isize);
   let arity = mangledHeadArity(prog, head);
@@ -1063,9 +1282,9 @@ function findMangledArgEnd(prog: AstNode?, full: String, start: i32, depth: i32)
   let cur = pos;
   let i = 0;
   while (i < arity) {
-    if (cur + 2 > fullLen || full.data[cur] != ('_' as u8) || full.data[cur + 1] != ('_' as u8)) {
+    unsafe { if (cur + 2 > fullLen || full.data[cur] != ('_' as u8) || full.data[cur + 1] != ('_' as u8)) {
       return pos;
-    }
+    } }
     cur = findMangledArgEnd(prog, full, cur + 2, depth + 1);
     i += 1;
   }
@@ -1085,10 +1304,10 @@ function demangleArg(prog: AstNode?, seg: String): AstNode? {
     cn.nameLen = segLen;
     return cn;
   }
-  if (segLen >= 2 && seg.data[0] == ('m' as u8) && isDigitBytes((seg.data as usize) + 1, segLen - 1)) {
+  unsafe { if (segLen >= 2 && seg.data[0] == ('m' as u8) && isDigitBytes((seg.data as usize) + 1, segLen - 1)) {
     let val = -parseInt64Bytes((seg.data as usize) + 1, segLen - 1);
     return makeConstIntNodeFromValue(val, 1, 1);
-  }
+  } }
   let known = findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, seg.data as usize, segLen);
   if (known == null) {
     known = findConcreteDecl(prog, NodeKind.Enum, NodeKind.Enum, seg.data as usize, segLen);
@@ -1097,13 +1316,13 @@ function demangleArg(prog: AstNode?, seg: String): AstNode? {
     // Primitive names are the only other single-segment types.
     let isPrim = false;
     if (segLen >= 2) {
-      let c0 = seg.data[0];
+      unsafe { let c0 = seg.data[0];
       let c1 = seg.data[1];
       if (segLen == 3 && (c0 == ('i' as u8) || c0 == ('u' as u8) || c0 == ('f' as u8)) && c1 >= ('0' as u8) && c1 <= ('9' as u8)) isPrim = true;
       if (segLen == 2 && (c0 == ('i' as u8) || c0 == ('u' as u8) || c0 == ('f' as u8)) && c1 >= ('0' as u8) && c1 <= ('9' as u8)) isPrim = true;
       if (segLen == 5 && c0 == ('u' as u8) && c1 == ('s' as u8)) isPrim = true;
       if (segLen == 5 && c0 == ('i' as u8) && c1 == ('s' as u8)) isPrim = true;
-      if (segLen == 4 && c0 == ('b' as u8) && c1 == ('o' as u8)) isPrim = true;
+      if (segLen == 4 && c0 == ('b' as u8) && c1 == ('o' as u8)) isPrim = true; }
     }
     if (!isPrim && segLen != 3) return null;
   }
@@ -1367,13 +1586,13 @@ function isBuiltinPrimTypeName(name: String): bool {
 
 function stripModPrefixMono(name: String): String {
   let len = name.len as i32;
-  if (len > 3 && name.data[0] == ('_' as u8) && name.data[1] == ('m' as u8)) {
+  unsafe { if (len > 3 && name.data[0] == ('_' as u8) && name.data[1] == ('m' as u8)) {
     let k = 2;
     while (k < len && name.data[k] >= ('0' as u8) && name.data[k] <= ('9' as u8)) k += 1;
     if (k < len && k > 2 && name.data[k] == ('_' as u8)) {
       return name.slice((k + 1) as isize, name.len);
     }
-  }
+  } }
   return name;
 }
 
@@ -1699,7 +1918,7 @@ function mangleThrowsSuffix(base: String, errTy: AstNode): String {
   let baseLen = base.len as i32;
   let errLen = typeNodeToIdentLen(errTy);
   let total = baseLen + 10 + errLen; // "__throws__" = 10
-  let buf = alloc(total + 1) as u8*;
+  unsafe { let buf = alloc(total + 1) as u8*;
   let pos = 0;
   for (let i = 0; i < baseLen; i++) {
     buf[pos] = base.data[i];
@@ -1712,7 +1931,7 @@ function mangleThrowsSuffix(base: String, errTy: AstNode): String {
   }
   pos = writeTypeNodeIdent(errTy, buf as usize, pos);
   buf[pos] = 0 as u8;
-  return String.fromBytes(buf, pos);
+  return String.fromBytes(buf, pos); }
 }
 
 function findMethodThrowsTypeInHierarchy(prog: AstNode, typeName: String, methodName: String): AstNode? {
@@ -1997,12 +2216,14 @@ class MonomorphPass {
   private firstMonomorphSpec: MonomorphSpec?;
   private monoCount: i32;
   private finalRound: bool;
+  private fastNoGenerics: bool;
   private bindHead: TypeBinding?;
   private mismatchFound: bool;
   private mismatchParam: String;
   private mismatchExpected: i64;
   private mismatchActual: i64;
   private reportedMismatches: ReportedMismatchSite?;
+  private hasStringStruct: i32; // -1 = unknown, 0 = false, 1 = true
 
   constructor(prog: AstNode) {
     this.prog = prog;
@@ -2014,12 +2235,14 @@ class MonomorphPass {
     this.firstMonomorphSpec = null;
     this.monoCount = 0;
     this.finalRound = false;
+    this.fastNoGenerics = false;
     this.bindHead = null;
     this.mismatchFound = false;
     this.mismatchParam = String.fromBytes(0 as u8*, 0);
     this.mismatchExpected = 0;
     this.mismatchActual = 0;
     this.reportedMismatches = null;
+    this.hasStringStruct = -1;
   }
 
   private isMismatchReported(site: AstNode): bool {
@@ -2137,7 +2360,7 @@ class MonomorphPass {
       return;
     }
     // `actual` is an already specialised name such as `Result__i32` or `Vector__Vector__i64`.
-    if (a.nameLen > p.nameLen + 2 && bytesSliceEqual(a.namePtr, p.nameLen, p.namePtr, p.nameLen) && (a.namePtr as u8*)[p.nameLen] == ('_' as u8) && (a.namePtr as u8*)[p.nameLen + 1] == ('_' as u8)) {
+    unsafe { if (a.nameLen > p.nameLen + 2 && bytesSliceEqual(a.namePtr, p.nameLen, p.namePtr, p.nameLen) && (a.namePtr as u8*)[p.nameLen] == ('_' as u8) && (a.namePtr as u8*)[p.nameLen + 1] == ('_' as u8)) {
       let aView = a.nameView();
       let pos = p.nameLen + 2;
       let pc: AstNode? = pfc;
@@ -2154,7 +2377,7 @@ class MonomorphPass {
         pc = pc.next;
         if (pos < a.nameLen) pos += 2;
       }
-    }
+    } }
   }
 
   // Type arguments of generic call `call` to `genFn` in declaration order, or null when some cannot be determined.
@@ -2283,6 +2506,7 @@ class MonomorphPass {
         cn.namePtr = spec.data as usize;
         cn.nameLen = spec.len as i32;
         appendChild(this.prog, cn);
+        monoIdxAdd(cn);
         this.elab.lowerEnumDecl(cn);
       }
     }
@@ -2317,11 +2541,13 @@ class MonomorphPass {
           ch = cNode.next;
         }
         appendChild(this.prog, cn);
+        monoIdxAdd(cn);
         hoistMethods(this.prog, cn);
         let mCur: AstNode? = cn.next;
         while (mCur != null) {
           let m = mCur;
           let nxtM = m.next;
+          monoIdxAdd(m);
           if (
             m.kind == NodeKind.Fn &&
             m.left == null &&
@@ -2378,6 +2604,7 @@ class MonomorphPass {
         }
         fixGenericClosureCalls(cn.right);
         appendChild(this.prog, cn);
+        monoIdxAdd(cn);
         // Elaborate specialized hoisted methods (`cn.extLen > 0`) now that both class and method type params are concrete.
         if (cn.extLen > 0) {
           this.elab.lowerTupleTypesInDecl(cn);
@@ -2415,6 +2642,7 @@ class MonomorphPass {
         cn.nameLen = spec.len as i32;
         cn.throwsType = cloneAstTree(rethrowsErrTy, 0);
         appendChild(this.prog, cn);
+        monoIdxAdd(cn);
       }
     }
     return spec;
@@ -2510,7 +2738,10 @@ class MonomorphPass {
     }
     if (tfc != null) return false;
     if (!target.hasName(String.fromCString("String" as usize))) return false;
-    return findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Struct, "String" as usize, 6) != null;
+    if (this.hasStringStruct < 0) {
+      this.hasStringStruct = 1 if findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Struct, "String" as usize, 6) != null else 0;
+    }
+    return this.hasStringStruct != 0;
   }
 
   private coerceStrToStringView(strNode: AstNode): void {
@@ -2634,6 +2865,7 @@ class MonomorphPass {
       appendChild(st, fLen);
 
       appendChild(this.prog, st);
+      monoIdxAdd(st);
     }
     return spec;
   }
@@ -3095,7 +3327,91 @@ class MonomorphPass {
     }
   }
 
+  private visitFastNoGenerics(curFn: AstNode?, node: AstNode?, depth: i32): void {
+    if (node == null || depth > 96) return;
+    let n = node;
+    let k = n.kind;
+    if (k == NodeKind.TypeNamed) {
+      let nfc = n.firstChild;
+      if (nfc != null && n.hasName(String.fromCString("Slice" as usize))) {
+        let s = this.synthesizeSliceStruct(nfc);
+        n.namePtr = s.data as usize;
+        n.nameLen = s.len as i32;
+        n.firstChild = null;
+      }
+    } else if (k == NodeKind.RecordLit) {
+      let idNode = n.left;
+      let nex = n.extra;
+      if (idNode != null && nex != null && idNode.kind == NodeKind.Ident && idNode.hasName(String.fromCString("Slice" as usize))) {
+        let s = this.synthesizeSliceStruct(nex);
+        idNode.namePtr = s.data as usize;
+        idNode.nameLen = s.len as i32;
+        n.extra = null;
+      }
+    } else if (k == NodeKind.Call && n.extra != null) {
+      let callee = n.left;
+      if (callee != null && callee.kind == NodeKind.Ident) {
+        let traitKind = comptimeTypeTraitKind(callee.nameView());
+        if (traitKind != 0) {
+          this.visitFastNoGenerics(curFn, n.extra, depth + 1);
+          let traitVal = evalComptimeTypeTrait(this.prog, traitKind, n.extra);
+          n.kind = NodeKind.Bool;
+          n.intVal = traitVal;
+          n.intVal64 = traitVal as i64;
+          n.op = 0;
+          n.namePtr = 0;
+          n.nameLen = 0;
+          n.typeNode = null;
+          n.left = null;
+          n.right = null;
+          n.extra = null;
+          n.firstChild = null;
+          return;
+        }
+      }
+    } else if (k == NodeKind.Cast && n.extLen > 0) {
+      syncClosureCastReturnType(this.prog, n);
+    } else if (k == NodeKind.Fn && n.left == null) {
+      refineLambdaFnReturnType(this.prog, n);
+    }
+    let nextFn: AstNode? = curFn;
+    if (k == NodeKind.Fn) nextFn = n;
+    if (k != NodeKind.Fn && k != NodeKind.Struct && k != NodeKind.Class && k != NodeKind.Enum) {
+      if (n.left != null) this.visitFastNoGenerics(nextFn, n.left, depth + 1);
+    }
+    if (n.typeNode != null) this.visitFastNoGenerics(nextFn, n.typeNode, depth + 1);
+    if (n.right != null) this.visitFastNoGenerics(nextFn, n.right, depth + 1);
+    if (n.extra != null) this.visitFastNoGenerics(nextFn, n.extra, depth + 1);
+    if (n.throwsType != null) this.visitFastNoGenerics(nextFn, n.throwsType, depth + 1);
+    let ch = n.firstChild;
+    while (ch != null) {
+      this.visitFastNoGenerics(nextFn, ch, depth + 1);
+      ch = ch.next;
+    }
+  }
+
   public run(): i32 {
+    monoIdxBuild(this.prog);
+    this.fastNoGenerics =
+      !gMonoHasAnyGenericDecl &&
+      !gMonoHasAnyGenericMethod &&
+      !gMonoHasAnyRethrows &&
+      !gMonoHasStringStruct;
+    if (this.fastNoGenerics) {
+      this.hasStringStruct = 0;
+      let cur = this.prog.firstChild;
+      while (cur != null) {
+        let d = cur;
+        let fnCtx: AstNode? = d if d.kind == NodeKind.Fn else null;
+        this.visitFastNoGenerics(fnCtx, d, 0);
+        cur = d.next;
+      }
+      if (this.monoCount > 0) {
+        this.lowerDeferredMatches();
+      }
+      monoIdxClear();
+      return this.monoCount;
+    }
     // Iteratively specialize non-template nodes & newly appended specializations
     this.finalRound = false;
     let prevCount = -1;
@@ -3123,37 +3439,44 @@ class MonomorphPass {
       }
     }
     // Final verification pass: report any remaining generic calls that could not be inferred.
-    this.finalRound = true;
-    let fcur = this.prog.firstChild;
-    while (fcur != null) {
-      let fd = fcur;
-      if (!((fd.kind == NodeKind.Fn || fd.kind == NodeKind.Struct || fd.kind == NodeKind.Class || fd.kind == NodeKind.Enum) && fd.left != null)) {
-        let fnCtx: AstNode? = null;
-        if (fd.kind == NodeKind.Fn) fnCtx = fd;
-        this.visitAndSpecialize(fnCtx, fd, 0);
+    if (gMonoHasAnyGenericDecl || gMonoHasAnyGenericMethod) {
+      this.finalRound = true;
+      let fcur = this.prog.firstChild;
+      while (fcur != null) {
+        let fd = fcur;
+        if (!((fd.kind == NodeKind.Fn || fd.kind == NodeKind.Struct || fd.kind == NodeKind.Class || fd.kind == NodeKind.Enum) && fd.left != null)) {
+          let fnCtx: AstNode? = null;
+          if (fd.kind == NodeKind.Fn) fnCtx = fd;
+          this.visitAndSpecialize(fnCtx, fd, 0);
+        }
+        fcur = fd.next;
       }
-      fcur = fd.next;
+      this.finalRound = false;
     }
-    this.finalRound = false;
 
     // Unlink generic templates so downstream checker only sees concrete decls
-    let prog = this.prog;
-    let prev: AstNode? = null;
-    let cur = prog.firstChild;
-    while (cur != null) {
-      let d = cur;
-      let next = d.next;
-      if ((d.kind == NodeKind.Fn || d.kind == NodeKind.Struct || d.kind == NodeKind.Class || d.kind == NodeKind.Enum) && d.left != null) {
-        if (prev == null) prog.firstChild = next;
-        else prev.next = next;
-      } else {
-        prev = d;
+    if (gMonoHasAnyGenericDecl) {
+      let prog = this.prog;
+      let prev: AstNode? = null;
+      let cur = prog.firstChild;
+      while (cur != null) {
+        let d = cur;
+        let next = d.next;
+        if ((d.kind == NodeKind.Fn || d.kind == NodeKind.Struct || d.kind == NodeKind.Class || d.kind == NodeKind.Enum) && d.left != null) {
+          if (prev == null) prog.firstChild = next;
+          else prev.next = next;
+        } else {
+          prev = d;
+        }
+        cur = next;
       }
-      cur = next;
     }
 
     // Lower any deferred `switch`/`match` nodes that targeted generic enums
-    this.lowerDeferredMatches();
+    if (gMonoHasAnyGenericDecl || gMonoHasAnyGenericMethod || this.monoCount > 0) {
+      this.lowerDeferredMatches();
+    }
+    monoIdxClear();
     return this.monoCount;
   }
 }

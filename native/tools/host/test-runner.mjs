@@ -3,11 +3,71 @@
 // Fast parallel in-process ModelScript-native test runner.
 // Compiles *.test.ms in-memory via a single WebAssembly.Module of msc.wasm (or bootstrap.wasm with --stage0)
 // shared across worker_threads and executes exported test_*() functions (or main()) directly in-process.
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
+import { isMainThread, parentPort, threadId, Worker, workerData } from "node:worker_threads";
 import { createHostImports, createImportedMemory, nativeRoot } from "./run-wasm.mjs";
+
+const MIR_VERIFY_FLAGS = new Set(["--verify-mir-roundtrip", "--verify-mir-opt"]);
+let nativeTmpSeq = 0;
+
+function resolveFreshNativeCompiler(useStage0, compilerArg) {
+  if (useStage0 || compilerArg || process.env.MSC_USE_WASM) return null;
+  const nativeBin = path.join(nativeRoot, "dist", "msc_native");
+  const wasmBin = path.join(nativeRoot, "dist", "msc.wasm");
+  try {
+    const nativeStat = fs.statSync(nativeBin);
+    if (!nativeStat.isFile()) return null;
+    fs.accessSync(nativeBin, fs.constants.X_OK);
+    if (fs.existsSync(wasmBin)) {
+      const wasmStat = fs.statSync(wasmBin);
+      if (wasmStat.mtimeMs > nativeStat.mtimeMs) return null;
+    }
+    return nativeBin;
+  } catch {
+    return null;
+  }
+}
+
+function compileWithNative(nativeBin, srcFile, extraFlags = []) {
+  const tmpDir = path.join(nativeRoot, "dist", `.msc-test-tmp-${process.pid}-${threadId}`);
+  fs.mkdirSync(tmpDir, { recursive: true });
+  nativeTmpSeq += 1;
+  const outFile = path.join(tmpDir, `out-${nativeTmpSeq}.wasm`);
+  let emittedBytes = null;
+  let exitCode = 0;
+  let stderr = "";
+  try {
+    const res = spawnSync(nativeBin, [srcFile, "-o", outFile, ...extraFlags], {
+      cwd: nativeRoot,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    stderr = res.stderr || "";
+    if (res.error) {
+      stderr += String(res.error);
+      exitCode = 1;
+    } else if (res.status !== null) {
+      exitCode = res.status | 0;
+    } else {
+      exitCode = 1;
+      if (res.signal) stderr += `terminated by signal ${res.signal}`;
+    }
+    if (exitCode === 0 && fs.existsSync(outFile)) {
+      emittedBytes = fs.readFileSync(outFile);
+    }
+  } finally {
+    try {
+      fs.rmSync(outFile, { force: true });
+    } catch {}
+    try {
+      if (fs.existsSync(tmpDir) && fs.readdirSync(tmpDir).length === 0) fs.rmdirSync(tmpDir);
+    } catch {}
+  }
+  return { exitCode, emittedBytes, stderr };
+}
 
 class HostExit extends Error {
   constructor(code) {
@@ -56,7 +116,7 @@ function compileInProcess(compilerModule, srcFile, extraFlags = []) {
   return { exitCode, emittedBytes, stderr: stderrChunks.join("") };
 }
 
-function runSingleTestFile(file, compilerModule, globalMscFlags) {
+function runSingleTestFile(file, compilerModule, globalMscFlags, nativeCompilerPath) {
   const rel = path.relative(nativeRoot, file);
   const src = fs.readFileSync(file, "utf8");
   const expectErrMatch = src.match(/^\s*\/\/\s*expect-error(?::\s*(.+))?$/m);
@@ -73,8 +133,12 @@ function runSingleTestFile(file, compilerModule, globalMscFlags) {
   let passed = 0;
   let failed = 0;
 
+  const useNative =
+    nativeCompilerPath !== null && (compilerModule === null || extraFlags.some((f) => MIR_VERIFY_FLAGS.has(f)));
   const t0 = performance.now();
-  const { exitCode, emittedBytes, stderr } = compileInProcess(compilerModule, file, extraFlags);
+  const { exitCode, emittedBytes, stderr } = useNative
+    ? compileWithNative(nativeCompilerPath, file, extraFlags)
+    : compileInProcess(compilerModule, file, extraFlags);
 
   if (expectError) {
     if (exitCode !== 0 || !emittedBytes) {
@@ -200,11 +264,11 @@ function runSingleTestFile(file, compilerModule, globalMscFlags) {
 }
 
 if (!isMainThread) {
-  const { compilerModule, globalMscFlags } = workerData;
+  const { compilerModule, globalMscFlags, nativeCompilerPath } = workerData;
   parentPort.on("message", (msg) => {
     if (!msg || !msg.file) return;
     try {
-      const res = runSingleTestFile(msg.file, compilerModule, globalMscFlags);
+      const res = runSingleTestFile(msg.file, compilerModule, globalMscFlags, nativeCompilerPath);
       parentPort.postMessage(res);
     } catch (err) {
       const rel = path.relative(nativeRoot, msg.file);
@@ -238,15 +302,20 @@ if (!isMainThread) {
     jobs = parsedJobs;
   }
 
+  const nativeCompilerPath = resolveFreshNativeCompiler(useStage0, compilerArg);
+  const globalUsesMirVerify = globalMscFlags.some((f) => MIR_VERIFY_FLAGS.has(f));
   const compilerWasmPath = compilerArg
     ? path.resolve(nativeRoot, compilerArg.slice("--compiler=".length))
     : path.join(nativeRoot, "dist", useStage0 ? "bootstrap.wasm" : "msc.wasm");
-  if (!fs.existsSync(compilerWasmPath)) {
-    console.error(`Missing ${compilerWasmPath}. Run 'pnpm run bootstrap' first.`);
-    process.exit(1);
-  }
 
-  const compilerModule = await WebAssembly.compile(fs.readFileSync(compilerWasmPath));
+  let compilerModule = null;
+  if (!(nativeCompilerPath !== null && globalUsesMirVerify)) {
+    if (!fs.existsSync(compilerWasmPath)) {
+      console.error(`Missing ${compilerWasmPath}. Run 'pnpm run bootstrap' first.`);
+      process.exit(1);
+    }
+    compilerModule = await WebAssembly.compile(fs.readFileSync(compilerWasmPath));
+  }
 
   function discoverTests(entryPaths) {
     const files = [];
@@ -292,7 +361,7 @@ if (!isMainThread) {
   const effectiveJobs = Math.min(jobs, Math.max(1, testFiles.length));
   if (effectiveJobs <= 1) {
     for (const file of testFiles) {
-      printResult(runSingleTestFile(file, compilerModule, globalMscFlags));
+      printResult(runSingleTestFile(file, compilerModule, globalMscFlags, nativeCompilerPath));
     }
   } else {
     const selfUrl = new URL(import.meta.url);
@@ -318,7 +387,7 @@ if (!isMainThread) {
 
         for (let i = 0; i < effectiveJobs; i += 1) {
           const worker = new Worker(selfUrl, {
-            workerData: { compilerModule, globalMscFlags },
+            workerData: { compilerModule, globalMscFlags, nativeCompilerPath },
           });
           pool.push(worker);
           worker.on("message", (res) => {

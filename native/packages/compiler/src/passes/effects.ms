@@ -11,6 +11,7 @@
 //   - `@interrupt` / `@interrupt(...)` (enforces `isr_safe`: `no_alloc | no_block | no_throws`)
 //   - `@task(...)` (validates task metadata and enforces any specified effect/profile constraints)
 //   - Shorthand annotation: `@pure`
+import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
@@ -190,6 +191,7 @@ class EffectFnEntry {
   reqLabelLen: i32;
   outEdgesHead: EffectCallEdge?;
   dfsNext: EffectFnEntry?;
+  hashNext: EffectFnEntry?;
   next: EffectFnEntry?;
 
   constructor(fnNode: AstNode) {
@@ -204,6 +206,7 @@ class EffectFnEntry {
     this.reqLabelLen = 0;
     this.outEdgesHead = null;
     this.dfsNext = null;
+    this.hashNext = null;
     this.next = null;
   }
 }
@@ -277,10 +280,47 @@ class ModuleEffectEntry {
   }
 }
 
+const FN_BUCKET_COUNT: i32 = 4096;
+const FN_BUCKET_MASK: u32 = 4095;
+
+function fnv1aEffectBytes(ptr: usize, len: i32): u32 {
+  let h: u32 = 2166136261u32;
+  unsafe {
+    let p = ptr as u8*;
+    let i = 0;
+    while (i < len) {
+      h = (h ^ (p[i] as u32)) * 16777619u32;
+      i += 1;
+    }
+  }
+  return h;
+}
+
+function fnv1aEffectJoined(aPtr: usize, aLen: i32, sep: u8, bPtr: usize, bLen: i32): u32 {
+  let h: u32 = 2166136261u32;
+  unsafe {
+    let ap = aPtr as u8*;
+    let i = 0;
+    while (i < aLen) {
+      h = (h ^ (ap[i] as u32)) * 16777619u32;
+      i += 1;
+    }
+    h = (h ^ (sep as u32)) * 16777619u32;
+    let bp = bPtr as u8*;
+    let j = 0;
+    while (j < bLen) {
+      h = (h ^ (bp[j] as u32)) * 16777619u32;
+      j += 1;
+    }
+  }
+  return h;
+}
+
 class EffectChecker {
   private prog: AstNode;
   private fnsHead: EffectFnEntry?;
   private fnsTail: EffectFnEntry?;
+  private fnBuckets: usize*;
   private edgesHead: EffectCallEdge?;
   private globalsHead: EffectGlobalEntry?;
   private modEffectsHead: ModuleEffectEntry?;
@@ -290,6 +330,15 @@ class EffectChecker {
     this.prog = prog;
     this.fnsHead = null;
     this.fnsTail = null;
+    unsafe {
+      let buckets = alloc((FN_BUCKET_COUNT as usize) * 8) as usize*;
+      let i = 0;
+      while (i < FN_BUCKET_COUNT) {
+        buckets[i] = 0;
+        i += 1;
+      }
+      this.fnBuckets = buckets;
+    }
     this.edgesHead = null;
     this.globalsHead = null;
     this.modEffectsHead = null;
@@ -302,36 +351,52 @@ class EffectChecker {
     if (tail == null) this.fnsHead = entry;
     else tail.next = entry;
     this.fnsTail = entry;
+    let slot = (fnv1aEffectBytes(fnNode.namePtr, fnNode.nameLen) & FN_BUCKET_MASK) as i32;
+    unsafe {
+      let prev = this.fnBuckets[slot];
+      if (prev != 0) entry.hashNext = prev as EffectFnEntry;
+      this.fnBuckets[slot] = entry as usize;
+    }
     return entry;
   }
 
   private findFnByName(ptr: usize, len: i32): EffectFnEntry? {
-    let cur = this.fnsHead;
+    let slot = (fnv1aEffectBytes(ptr, len) & FN_BUCKET_MASK) as i32;
+    let cur: EffectFnEntry? = null;
+    unsafe {
+      let p = this.fnBuckets[slot];
+      if (p != 0) cur = p as EffectFnEntry;
+    }
     while (cur != null) {
       let fn = cur.fnNode;
       if (fn.nameLen == len && bytesSliceEqual(fn.namePtr, len, ptr, len)) {
         return cur;
       }
-      cur = cur.next;
+      cur = cur.hashNext;
     }
     return null;
   }
 
   private findFnByJoinedName(typePtr: usize, typeLen: i32, methodPtr: usize, methodLen: i32): EffectFnEntry? {
     let totalLen = typeLen + 1 + methodLen;
-    let cur = this.fnsHead;
+    let slot = (fnv1aEffectJoined(typePtr, typeLen, 95u8, methodPtr, methodLen) & FN_BUCKET_MASK) as i32;
+    let cur: EffectFnEntry? = null;
+    unsafe {
+      let p = this.fnBuckets[slot];
+      if (p != 0) cur = p as EffectFnEntry;
+    }
     while (cur != null) {
       let fn = cur.fnNode;
       if (fn.nameLen == totalLen) {
-        if (
+        unsafe { if (
           bytesSliceEqual(fn.namePtr, typeLen, typePtr, typeLen) &&
           ((fn.namePtr as u8*)[typeLen] as i32) == 95 && // '_'
           bytesSliceEqual(fn.namePtr + ((typeLen + 1) as usize), methodLen, methodPtr, methodLen)
         ) {
           return cur;
-        }
+        } }
       }
-      cur = cur.next;
+      cur = cur.hashNext;
     }
     return null;
   }
@@ -971,6 +1036,20 @@ class EffectChecker {
         fe = feCur.next;
       }
     }
+
+    // Fast path: if no function carries any effect/profile/module constraint,
+    // Passes 1–3 can never emit a violation diagnostic.
+    let anyReq = false;
+    let feReq = this.fnsHead;
+    while (feReq != null) {
+      let feReqCur = feReq;
+      if (feReqCur.reqMask != 0) {
+        anyReq = true;
+        break;
+      }
+      feReq = feReqCur.next;
+    }
+    if (!anyReq) return;
 
     // Pass 1: Collect direct effects and call-graph edges for every function.
     let fe = this.fnsHead;

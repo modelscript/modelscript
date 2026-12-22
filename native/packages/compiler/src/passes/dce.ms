@@ -170,7 +170,7 @@ class DcePass {
         if (owner != null) {
           if (owner.used) {
             let tLen = owner.node.nameLen;
-            if (
+            unsafe { if (
               d.nameLen == tLen + 1 + nameLen &&
               (d.namePtr as u8*)[tLen] == ('_' as u8) &&
               d.nameView().startsWith(owner.node.nameView()) &&
@@ -186,11 +186,11 @@ class DcePass {
             ) {
               // Keep overloaded operator methods (`<Owner>_<op>__ov__<Rhs>`) alive.
               this.markFn(e);
-            }
+            } }
           }
         } else if (d.nameLen > nameLen + 1) {
           let sepPos = d.nameLen - nameLen - 1;
-          if ((d.namePtr as u8*)[sepPos] == ('_' as u8) && d.nameView().endsWith(name)) {
+          unsafe { if ((d.namePtr as u8*)[sepPos] == ('_' as u8) && d.nameView().endsWith(name)) {
             this.markFn(e);
           } else {
             let ovNeed = nameLen + 7; // `_<name>__ov__`
@@ -206,7 +206,7 @@ class DcePass {
               }
               i += 1;
             }
-          }
+          } }
         }
       }
       e = e.next;
@@ -249,9 +249,9 @@ class DcePass {
     if (owner == null) return;
     let d = e.node;
     let tLen = owner.node.nameLen;
-    if (d.nameLen <= tLen + 1 || (d.namePtr as u8*)[tLen] != ('_' as u8) || !d.nameView().startsWith(owner.node.nameView())) {
+    unsafe { if (d.nameLen <= tLen + 1 || (d.namePtr as u8*)[tLen] != ('_' as u8) || !d.nameView().startsWith(owner.node.nameView())) {
       return;
-    }
+    } }
     let mName = d.nameView().slice(tLen + 1, d.nameLen);
     let mLen = mName.len as i32;
     let curType: DceTypeEntry = owner;
@@ -267,7 +267,7 @@ class DcePass {
       let f = this.fnsHead;
       while (f != null) {
         let fd = f.node;
-        if (
+        unsafe { if (
           fd.nameLen == needLen &&
           (fd.namePtr as u8*)[ancLen] == ('_' as u8) &&
           fd.nameView().startsWith(ancName) &&
@@ -275,7 +275,7 @@ class DcePass {
         ) {
           this.markFn(f);
           return;
-        }
+        } }
         f = f.next;
       }
       curType = anc;
@@ -329,12 +329,12 @@ class DcePass {
     while (e != null) {
       if (!e.used && e.ownerType == t) {
         let d = e.node;
-        if (d.nameLen > tLen + 1 && (d.namePtr as u8*)[tLen] == ('_' as u8) && d.nameView().startsWith(tName)) {
+        unsafe { if (d.nameLen > tLen + 1 && (d.namePtr as u8*)[tLen] == ('_' as u8) && d.nameView().startsWith(tName)) {
           let suffix = d.nameView().slice(tLen + 1, d.nameLen);
           if (this.hasSeenMethod(suffix)) {
             this.markFn(e);
           }
-        }
+        } }
       }
       e = e.next;
     }

@@ -7,7 +7,7 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 
 function rtStrLen(s: u8*): i32 {
   let n = 0;
-  while (s[n] != (0 as u8)) n += 1;
+  unsafe { while (s[n] != (0 as u8)) n += 1; }
   return n;
 }
 

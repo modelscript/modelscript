@@ -343,11 +343,11 @@ function writeSendTypeName(b: ByteBuffer, ctx: CheckContext, ty: i32): void {
   if (isStructId(ty)) {
     let stPtr = ctx.findStructById(ty - TY_STRUCT_BASE);
     if (stPtr != 0) {
-      let st = stPtr as StructInfo;
+      unsafe { let st = stPtr as StructInfo;
       if (st.nameLen > 0) {
         b.writeBytes(st.namePtr as u8*, st.nameLen);
         return;
-      }
+      } }
     }
     b.writeString("struct" as u8*);
     return;
@@ -451,13 +451,13 @@ export extend CheckContext {
   checkBuiltinCall(node: AstNode, cp: usize, cl: i32): i32 {
     if (cl < 3) return -1;
     // O(1) first-byte pre-filter: all builtins start with one of `_acefhilmorstvw`.
-    switch ((cp as u8*)[0] as i32) {
+    unsafe { switch ((cp as u8*)[0] as i32) {
       case '_': case 'a': case 'c': case 'e': case 'f': case 'h': case 'i':
       case 'l': case 'm': case 'o': case 'r': case 's': case 't': case 'v': case 'w':
         break;
       default:
         return -1;
-    }
+    } }
     // __qty(val, unit)
     if (bytesSliceEqual(cp, cl, "__qty" as usize, 5)) {
       node.resolvedIdx = BUILTIN_SYMBOLIC;
@@ -763,11 +763,11 @@ export extend CheckContext {
       return TY_I32;
     }
     // callIndirectRange(fnPtr, lo, hi, this) -> BUILTIN_CALL_INDIRECT_RANGE (-56)
-    if (cl == 17 && bytesSliceEqual(cp, 6, "callIn" as usize, 6) && bytesSliceEqual(cp + 6, 10, "directRang" as usize, 10) && (cp as u8*)[16] == 'e') {
+    unsafe { if (cl == 17 && bytesSliceEqual(cp, 6, "callIn" as usize, 6) && bytesSliceEqual(cp + 6, 10, "directRang" as usize, 10) && (cp as u8*)[16] == 'e') {
       node.resolvedIdx = BUILTIN_CALL_INDIRECT_RANGE;
       node.resolvedType = TY_I32;
       return TY_I32;
-    }
+    } }
     // workgroupLoadF32(idx) -> BUILTIN_WORKGROUP_LOAD_F32 (-39)
     if (bytesSliceEqual(cp, cl, "workgroupLoadF32" as usize, 16)) {
       node.resolvedIdx = BUILTIN_WORKGROUP_LOAD_F32;
@@ -782,43 +782,43 @@ export extend CheckContext {
     }
     // thread_id_x / y / z -> BUILTIN_THREAD_ID_X / Y / Z
     if (cl == 11 && bytesSliceEqual(cp, 10, "thread_id_" as usize, 10)) {
-      let axis = (cp as u8*)[10] as i32;
+      unsafe { let axis = (cp as u8*)[10] as i32;
       switch (axis) {
         case 'x': { node.resolvedIdx = BUILTIN_THREAD_ID_X; node.resolvedType = TY_I32; return TY_I32; }
         case 'y': { node.resolvedIdx = BUILTIN_THREAD_ID_Y; node.resolvedType = TY_I32; return TY_I32; }
         case 'z': { node.resolvedIdx = BUILTIN_THREAD_ID_Z; node.resolvedType = TY_I32; return TY_I32; }
         default: break;
-      }
+      } }
     }
     // workgroup_id_x / y / z -> BUILTIN_WORKGROUP_ID_X / Y / Z
     if (cl == 14 && bytesSliceEqual(cp, 13, "workgroup_id_" as usize, 13)) {
-      let axis = (cp as u8*)[13] as i32;
+      unsafe { let axis = (cp as u8*)[13] as i32;
       switch (axis) {
         case 'x': { node.resolvedIdx = BUILTIN_WORKGROUP_ID_X; node.resolvedType = TY_I32; return TY_I32; }
         case 'y': { node.resolvedIdx = BUILTIN_WORKGROUP_ID_Y; node.resolvedType = TY_I32; return TY_I32; }
         case 'z': { node.resolvedIdx = BUILTIN_WORKGROUP_ID_Z; node.resolvedType = TY_I32; return TY_I32; }
         default: break;
-      }
+      } }
     }
     // local_id_x / y / z -> BUILTIN_LOCAL_ID_X / Y / Z
     if (cl == 10 && bytesSliceEqual(cp, 9, "local_id_" as usize, 9)) {
-      let axis = (cp as u8*)[9] as i32;
+      unsafe { let axis = (cp as u8*)[9] as i32;
       switch (axis) {
         case 'x': { node.resolvedIdx = BUILTIN_LOCAL_ID_X; node.resolvedType = TY_I32; return TY_I32; }
         case 'y': { node.resolvedIdx = BUILTIN_LOCAL_ID_Y; node.resolvedType = TY_I32; return TY_I32; }
         case 'z': { node.resolvedIdx = BUILTIN_LOCAL_ID_Z; node.resolvedType = TY_I32; return TY_I32; }
         default: break;
-      }
+      } }
     }
     // num_workgroups_x / y / z -> BUILTIN_NUM_WORKGROUPS_X / Y / Z
     if (cl == 16 && bytesSliceEqual(cp, 15, "num_workgroups_" as usize, 15)) {
-      let axis = (cp as u8*)[15] as i32;
+      unsafe { let axis = (cp as u8*)[15] as i32;
       switch (axis) {
         case 'x': { node.resolvedIdx = BUILTIN_NUM_WORKGROUPS_X; node.resolvedType = TY_I32; return TY_I32; }
         case 'y': { node.resolvedIdx = BUILTIN_NUM_WORKGROUPS_Y; node.resolvedType = TY_I32; return TY_I32; }
         case 'z': { node.resolvedIdx = BUILTIN_NUM_WORKGROUPS_Z; node.resolvedType = TY_I32; return TY_I32; }
         default: break;
-      }
+      } }
     }
     // subgroup_size -> BUILTIN_SUBGROUP_SIZE (-217)
     if (bytesSliceEqual(cp, cl, "subgroup_size" as usize, 13)) {
@@ -1242,8 +1242,8 @@ export extend CheckContext {
 
   checkSimdBuiltinCall(node: AstNode, cp: usize, cl: i32): i32 {
     if (cl < 6) return -1;
-    let c0 = (cp as u8*)[0] as i32;
-    if (c0 != 's' && c0 != 'f' && c0 != 'i' && c0 != 'v') return -1;
+    unsafe { let c0 = (cp as u8*)[0] as i32;
+    if (c0 != 's' && c0 != 'f' && c0 != 'i' && c0 != 'v') return -1; }
 
     // simdLoad128(ptr) -> TY_V128 (-100)
     if (bytesSliceEqual(cp, cl, "simdLoad128" as usize, 11)) {
@@ -1466,14 +1466,14 @@ export extend CheckContext {
   isSyncPrimitiveStructName(namePtr: usize, nameLen: i32): bool {
     let p = namePtr;
     let l = nameLen;
-    if (l > 3 && (p as u8*)[0] == ('_' as u8) && (p as u8*)[1] == ('m' as u8)) {
+    unsafe { if (l > 3 && (p as u8*)[0] == ('_' as u8) && (p as u8*)[1] == ('m' as u8)) {
       let k = 2;
       while (k < l && (p as u8*)[k] >= ('0' as u8) && (p as u8*)[k] <= ('9' as u8)) k += 1;
       if (k < l && k > 2 && (p as u8*)[k] == ('_' as u8)) {
         p = p + ((k + 1) as usize);
         l = l - (k + 1);
       }
-    }
+    } }
     if (l <= 0) return false;
     // Exact sync primitive class names.
     if (l == 5 && bytesSliceEqual(p, l, "Mutex" as usize, 5)) return true;
@@ -1526,7 +1526,7 @@ export extend CheckContext {
       let stId = ty - TY_STRUCT_BASE;
       let stPtr = this.findStructById(stId);
       if (stPtr == 0) return false;
-      let st = stPtr as StructInfo;
+      unsafe { let st = stPtr as StructInfo;
       if (
         this.isSyncPrimitiveStructName(st.namePtr, st.nameLen) ||
         declHasMarkerInterface(prog, st.namePtr, st.nameLen, "Send" as usize, 4) ||
@@ -1549,7 +1549,7 @@ export extend CheckContext {
           return false;
         }
         fPtr = f.next;
-      }
+      } }
       return true;
     }
     return false;
@@ -1558,10 +1558,10 @@ export extend CheckContext {
   @alloc(ManualScratch)
   isTypeSend(prog: AstNode, ty: i32): bool {
     let mark = scratchMark();
-    let visited = scratchAlloc(32 * 4) as i32*;
+    unsafe { let visited = scratchAlloc(32 * 4) as i32*;
     let ok = this.isTypeSendInner(prog, ty, visited, 0);
     scratchReset(mark);
-    return ok;
+    return ok; }
   }
 
   isTypeSyncInner(prog: AstNode, ty: i32, visited: i32*, depth: i32): bool {
@@ -1581,7 +1581,7 @@ export extend CheckContext {
       let stId = ty - TY_STRUCT_BASE;
       let stPtr = this.findStructById(stId);
       if (stPtr == 0) return false;
-      let st = stPtr as StructInfo;
+      unsafe { let st = stPtr as StructInfo;
       if (
         this.isSyncPrimitiveStructName(st.namePtr, st.nameLen) ||
         declHasMarkerInterface(prog, st.namePtr, st.nameLen, "Sync" as usize, 4)
@@ -1606,7 +1606,7 @@ export extend CheckContext {
           return false;
         }
         fPtr = f.next;
-      }
+      } }
       return true;
     }
     return false;
@@ -1615,10 +1615,10 @@ export extend CheckContext {
   @alloc(ManualScratch)
   isTypeSync(prog: AstNode, ty: i32): bool {
     let mark = scratchMark();
-    let visited = scratchAlloc(32 * 4) as i32*;
+    unsafe { let visited = scratchAlloc(32 * 4) as i32*;
     let ok = this.isTypeSyncInner(prog, ty, visited, 0);
     scratchReset(mark);
-    return ok;
+    return ok; }
   }
 
   checkThreadSpawnSendNode(prog: AstNode, node: AstNode?): void {

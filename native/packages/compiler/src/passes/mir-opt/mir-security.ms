@@ -50,7 +50,7 @@ export function mirAnalyzeSecurity(mod: MirModule, fn: MirFunc, errOut: ByteBuff
 
   let vc = fn.valCount;
   let n = fn.blkCount;
-  let sec = alloc(((vc + 1) as usize)) as u8*;
+  unsafe { let sec = alloc(((vc + 1) as usize)) as u8*;
   for (let v = 0; v < vc; v += 1) {
     sec[v] = fn.getValSecLabel(v);
   }
@@ -224,5 +224,5 @@ export function mirAnalyzeSecurity(mod: MirModule, fn: MirFunc, errOut: ByteBuff
       }
     }
   }
-  return errs;
+  return errs; }
 }

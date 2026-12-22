@@ -25,7 +25,7 @@ export function mirRunFuncDce(mod: MirModule, fn: MirFunc): i32 {
 
   // Clear instructions and terminators in unreachable blocks (leaving block IDs intact).
   for (let bi = 1; bi < fn.blkCount; bi += 1) {
-    if (fn.rpoPos[bi] < 0) {
+    unsafe { if (fn.rpoPos[bi] < 0) {
       let ii = fn.blkFirstInst[bi];
       while (ii >= 0) {
         let nxt = fn.instNext[ii];
@@ -44,7 +44,7 @@ export function mirRunFuncDce(mod: MirModule, fn: MirFunc): i32 {
         fn.blkSwitchCount[bi] = 0;
         fn.cfgDirty = 1;
       }
-    }
+    } }
   }
 
   let iter = 0;
@@ -54,7 +54,7 @@ export function mirRunFuncDce(mod: MirModule, fn: MirFunc): i32 {
     let uses = mirComputeUseCounts(fn);
     let passRemoved = 0;
     for (let ri = 0; ri < fn.rpoCount; ri += 1) {
-      let bi = fn.rpo[ri];
+      unsafe { let bi = fn.rpo[ri];
       let ii = fn.blkFirstInst[bi];
       while (ii >= 0) {
         let nxt = fn.instNext[ii];
@@ -70,7 +70,7 @@ export function mirRunFuncDce(mod: MirModule, fn: MirFunc): i32 {
           }
         }
         ii = nxt;
-      }
+      } }
     }
     scratchReset(scMark);
     removed += passRemoved;
@@ -89,17 +89,17 @@ export function mirRunModuleReachabilityDce(mod: MirModule): i32 {
   for (let i = 0; i < n; i += 1) {
     let fn = mod.getFunc(i);
     for (let bi = 0; bi < fn.blkCount; bi += 1) {
-      let ii = fn.blkFirstInst[bi];
+      unsafe { let ii = fn.blkFirstInst[bi];
       while (ii >= 0) {
         let op = fn.instOp[ii] as i32;
         if (op == MIR_OP_CALL_INDIRECT || op == MIR_OP_FN_ADDR) return 0;
         ii = fn.instNext[ii];
-      }
+      } }
     }
   }
 
   let scMark = scratchMark();
-  let live = scratchAlloc(n as usize) as u8*;
+  unsafe { let live = scratchAlloc(n as usize) as u8*;
   let queue = scratchAlloc((n as usize) * 4) as i32*;
   let qHead = 0;
   let qTail = 0;
@@ -149,5 +149,5 @@ export function mirRunModuleReachabilityDce(mod: MirModule): i32 {
     }
   }
   scratchReset(scMark);
-  return pruned;
+  return pruned; }
 }

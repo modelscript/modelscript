@@ -93,9 +93,9 @@ const F64_HUGE: f64 = 1.0e308;
 
 function ivIntArr(n: i32, initVal: i32): i32* {
   let sz = (n + 1) if n >= 0 else 1;
-  let arr = alloc((sz as usize) * 4) as i32*;
+  unsafe { let arr = alloc((sz as usize) * 4) as i32*;
   for (let i = 0; i < sz; i += 1) arr[i] = initVal;
-  return arr;
+  return arr; }
 }
 
 function ivConstF64(bld: MirBuilder, v: f64): i32 {
@@ -191,7 +191,7 @@ function ivLoadPtrOffsetF64(bld: MirBuilder, basePtr: i32, byteOff: i32): i32 {
 function ivMakeFnSig(mod: MirModule, paramTys: i32*, paramCount: i32, retTy: i32, cc: i32, eff: i32): i32 {
   let start = mod.tyExtraUsed;
   for (let i = 0; i < paramCount; i += 1) {
-    mod.pushTypeExtra(paramTys[i]);
+    unsafe { mod.pushTypeExtra(paramTys[i]); }
   }
   return mod.internFnType(retTy, start, paramCount, cc, eff);
 }
@@ -199,7 +199,7 @@ function ivMakeFnSig(mod: MirModule, paramTys: i32*, paramCount: i32, retTy: i32
 function ivCountF64Params(fn: MirFunc): i32 {
   let k = 0;
   for (let i = 0; i < fn.paramCount; i += 1) {
-    if (fn.valTy[fn.paramValStart + i] == TY_MIR_F64) k += 1;
+    unsafe { if (fn.valTy[fn.paramValStart + i] == TY_MIR_F64) k += 1; }
   }
   return k;
 }
@@ -227,7 +227,7 @@ export function mirLowerFpRounding(mod: MirModule, fn: MirFunc): i32 {
   let bld = new MirBuilder(mod, fn);
 
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
-    let origCount = fn.blkInstCount[bi];
+    unsafe { let origCount = fn.blkInstCount[bi];
     if (origCount <= 0) continue;
 
     // Collect original instructions in order.
@@ -322,15 +322,15 @@ export function mirLowerFpRounding(mod: MirModule, fn: MirFunc): i32 {
         valMap[oldDst] = widened;
       }
       loweredCount += 1;
-    }
+    } }
   }
 
   if (loweredCount > 0 && extraMapCap > 0) {
     // Extend valMap with identity entries for any newly allocated SSA values.
     let fullMap = ivIntArr(fn.valCount, 0);
     for (let v = 0; v < fn.valCount; v += 1) {
-      if (v < oldValCap) fullMap[v] = valMap[v];
-      else fullMap[v] = v;
+      if (v < oldValCap) unsafe { fullMap[v] = valMap[v]; }
+      else unsafe { fullMap[v] = v; }
     }
     mirReplaceAllUses(fn, fullMap);
   }
@@ -345,13 +345,13 @@ function emitIvMul(bld: MirBuilder, aLo: i32, aHi: i32, bLo: i32, bHi: i32, outP
   let p01l = ivFmulR(bld, aLo, bHi, FPR_RTN);
   let p10l = ivFmulR(bld, aHi, bLo, FPR_RTN);
   let p11l = ivFmulR(bld, aHi, bHi, FPR_RTN);
-  outPair[0] = ivMin(bld, ivMin(bld, p00l, p01l), ivMin(bld, p10l, p11l));
+  unsafe { outPair[0] = ivMin(bld, ivMin(bld, p00l, p01l), ivMin(bld, p10l, p11l)); }
 
   let p00h = ivFmulR(bld, aLo, bLo, FPR_RTP);
   let p01h = ivFmulR(bld, aLo, bHi, FPR_RTP);
   let p10h = ivFmulR(bld, aHi, bLo, FPR_RTP);
   let p11h = ivFmulR(bld, aHi, bHi, FPR_RTP);
-  outPair[1] = ivMax(bld, ivMax(bld, p00h, p01h), ivMax(bld, p10h, p11h));
+  unsafe { outPair[1] = ivMax(bld, ivMax(bld, p00h, p01h), ivMax(bld, p10h, p11h)); }
 }
 
 function emitIvDiv(
@@ -389,8 +389,8 @@ function emitIvDiv(
 
   let negHuge = ivConstF64(bld, -F64_HUGE);
   let posHuge = ivConstF64(bld, F64_HUGE);
-  outPair[0] = ivSelF64(bld, spansZero, negHuge, qLo);
-  outPair[1] = ivSelF64(bld, spansZero, posHuge, qHi);
+  unsafe { outPair[0] = ivSelF64(bld, spansZero, negHuge, qLo); }
+  unsafe { outPair[1] = ivSelF64(bld, spansZero, posHuge, qHi); }
 }
 
 function buildIntervalKernel(
@@ -409,7 +409,7 @@ function buildIntervalKernel(
   let paramTys = ivIntArr(totalParams, TY_MIR_F64);
   let pi = 0;
   for (let i = 0; i < pCount; i += 1) {
-    let pt = primalFn.valTy[primalFn.paramValStart + i];
+    unsafe { let pt = primalFn.valTy[primalFn.paramValStart + i];
     if (pt == TY_MIR_F64) {
       paramTys[pi] = TY_MIR_F64;
       paramTys[pi + 1] = TY_MIR_F64;
@@ -417,9 +417,9 @@ function buildIntervalKernel(
     } else {
       paramTys[pi] = pt;
       pi += 1;
-    }
+    } }
   }
-  paramTys[pi] = TY_MIR_PTR_U8;
+  unsafe { paramTys[pi] = TY_MIR_PTR_U8; }
 
   let sigTy = ivMakeFnSig(mod, paramTys, totalParams, TY_MIR_I32, primalFn.cc, EFF_ALL);
   let ivFn = new MirFunc(-1, outNamePtr, outNameLen, sigTy, TY_MIR_I32, linkage, primalFn.cc, EFF_ALL);
@@ -436,13 +436,13 @@ function buildIntervalKernel(
 
   for (let i = 0; i < pCount; i += 1) {
     let oldPv = primalFn.paramValStart + i;
-    let pt = primalFn.valTy[oldPv];
+    unsafe { let pt = primalFn.valTy[oldPv];
     if (pt == TY_MIR_F64) {
       loMap[oldPv] = bld.addFuncParam(TY_MIR_F64);
       hiMap[oldPv] = bld.addFuncParam(TY_MIR_F64);
     } else {
       scalarMap[oldPv] = bld.addFuncParam(pt);
-    }
+    } }
   }
   let outPtr = bld.addFuncParam(TY_MIR_PTR_U8);
 
@@ -455,7 +455,7 @@ function buildIntervalKernel(
   let retHi = z;
 
   for (let ri = 0; ri < primalFn.rpoCount; ri += 1) {
-    let bi = primalFn.rpo[ri];
+    unsafe { let bi = primalFn.rpo[ri];
     let ii = primalFn.blkFirstInst[bi];
     while (ii >= 0) {
       let op = primalFn.instOp[ii] as i32;
@@ -606,7 +606,7 @@ function buildIntervalKernel(
         retLo = loMap[rv];
         retHi = hiMap[rv];
       }
-    }
+    } }
   }
 
   ivStorePtrOffsetF64(bld, outPtr, 0, retLo);
@@ -642,7 +642,7 @@ export function mirBuildIntervalFunc(
   let paramTys = ivIntArr(totalParams, TY_MIR_F64);
   let pi = 0;
   for (let i = 0; i < pCount; i += 1) {
-    let pt = primalFn.valTy[primalFn.paramValStart + i];
+    unsafe { let pt = primalFn.valTy[primalFn.paramValStart + i];
     if (pt == TY_MIR_F64) {
       paramTys[pi] = TY_MIR_F64;
       paramTys[pi + 1] = TY_MIR_F64;
@@ -650,9 +650,9 @@ export function mirBuildIntervalFunc(
     } else {
       paramTys[pi] = pt;
       pi += 1;
-    }
+    } }
   }
-  paramTys[pi] = TY_MIR_PTR_U8;
+  unsafe { paramTys[pi] = TY_MIR_PTR_U8; }
 
   let sigTy = ivMakeFnSig(mod, paramTys, totalParams, TY_MIR_I32, primalFn.cc, EFF_ALL);
   let wrapFn = new MirFunc(-1, outNamePtr, outNameLen, sigTy, TY_MIR_I32, LINK_EXPORT, primalFn.cc, EFF_ALL);
@@ -666,7 +666,7 @@ export function mirBuildIntervalFunc(
   let fk = 0;
   let ci = 0;
   for (let i = 0; i < pCount; i += 1) {
-    let pt = primalFn.valTy[primalFn.paramValStart + i];
+    unsafe { let pt = primalFn.valTy[primalFn.paramValStart + i];
     if (pt == TY_MIR_F64) {
       let lv = bld.addFuncParam(TY_MIR_F64);
       let hv = bld.addFuncParam(TY_MIR_F64);
@@ -679,21 +679,21 @@ export function mirBuildIntervalFunc(
     } else {
       callArgs[ci] = bld.addFuncParam(pt);
       ci += 1;
-    }
+    } }
   }
   let outPtr = bld.addFuncParam(TY_MIR_PTR_U8);
 
   // Pick widest input axis (static selection via runtime width comparisons).
   let bestIdx = ivConstI32(bld, 0);
-  let bestW = ivFsubR(bld, hiParams[0], loParams[0], FPR_RTP);
+  unsafe { let bestW = ivFsubR(bld, hiParams[0], loParams[0], FPR_RTP);
   for (let k = 1; k < fCount; k += 1) {
     let wk = ivFsubR(bld, hiParams[k], loParams[k], FPR_RTP);
     let gt = ivFcmp(bld, MIR_CC_SGT, wk, bestW);
     bestW = ivSelF64(bld, gt, wk, bestW);
     bestIdx = bld.appendInst3(MIR_OP_SELECT, TY_MIR_I32, 0, 0, 0 as i64, 0, gt, ivConstI32(bld, k), bestIdx);
-  }
+  } }
 
-  let bestLo = loParams[0];
+  unsafe { let bestLo = loParams[0];
   let bestHi = hiParams[0];
   for (let k = 1; k < fCount; k += 1) {
     let isK = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_EQ, 0 as i64, 0, bestIdx, ivConstI32(bld, k));
@@ -774,7 +774,7 @@ export function mirBuildIntervalFunc(
   let finalErr = bld.appendInst1(MIR_OP_STACK_LOAD, TY_MIR_I32, 0, 0, 0 as i64, 0, errSlot);
   ivStorePtrOffsetF64(bld, outPtr, 0, finalLo);
   ivStorePtrOffsetF64(bld, outPtr, 8, finalHi);
-  bld.setTermRet(exitBlk, finalErr);
+  bld.setTermRet(exitBlk, finalErr); }
 
   mirLowerFpRounding(mod, wrapFn);
   mirAnalyzeFunc(wrapFn);

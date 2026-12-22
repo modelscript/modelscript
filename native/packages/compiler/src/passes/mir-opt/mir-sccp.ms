@@ -129,17 +129,17 @@ function isFiniteBits(bits: i64): bool {
 }
 
 function rewriteToConstInt(fn: MirFunc, ii: i32, ty: i32, val: i64): void {
-  fn.instOp[ii] = (MIR_OP_CONST_BOOL if ty == TY_MIR_BOOL else MIR_OP_CONST_INT) as u16;
+  unsafe { fn.instOp[ii] = (MIR_OP_CONST_BOOL if ty == TY_MIR_BOOL else MIR_OP_CONST_INT) as u16;
   fn.instArgCount[ii] = 0 as u16;
   fn.instExtra[ii] = 0;
-  fn.instImm64[ii] = val;
+  fn.instImm64[ii] = val; }
 }
 
 function rewriteToConstFloat(fn: MirFunc, ii: i32, bits: i64): void {
-  fn.instOp[ii] = MIR_OP_CONST_FLOAT as u16;
+  unsafe { fn.instOp[ii] = MIR_OP_CONST_FLOAT as u16;
   fn.instArgCount[ii] = 0 as u16;
   fn.instExtra[ii] = 0;
-  fn.instImm64[ii] = bits;
+  fn.instImm64[ii] = bits; }
 }
 
 @alloc(ManualScratch)
@@ -148,7 +148,7 @@ export function mirRunSccp(mod: MirModule, fn: MirFunc): i32 {
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
   let scMark = scratchMark();
   let vc = fn.valCount;
-  let constKind = scratchAlloc(vc as usize) as u8*; // 0=unknown, 1=int/bool/null, 2=floatBits
+  unsafe { let constKind = scratchAlloc(vc as usize) as u8*; // 0=unknown, 1=int/bool/null, 2=floatBits
   let constVal = scratchAlloc((vc as usize) * 8) as i64*;
   let sec = mirComputeSecretTaint(fn);
   let valMap = mirInitValMap(vc);
@@ -729,5 +729,5 @@ export function mirRunSccp(mod: MirModule, fn: MirFunc): i32 {
   scratchReset(scMark);
   let _keep = TY_MIR_I32;
   if (_keep < 0) return 0;
-  return totalChanges;
+  return totalChanges; }
 }

@@ -62,10 +62,12 @@ import { mirRunVectorize } from "../../src/passes/mir-opt/mir-vectorize";
 function countOp(fn: MirFunc, op: i32): i32 {
   let c = 0;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
-    let ii = fn.blkFirstInst[bi];
-    while (ii >= 0) {
-      if ((fn.instOp[ii] as i32) == op) c += 1;
-      ii = fn.instNext[ii];
+    unsafe {
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        if ((fn.instOp[ii] as i32) == op) c += 1;
+        ii = fn.instNext[ii];
+      }
     }
   }
   return c;
@@ -73,14 +75,14 @@ function countOp(fn: MirFunc, op: i32): i32 {
 
 function bufContains(buf: ByteBuffer, needle: u8*): bool {
   let nLen = 0;
-  while (needle[nLen] != (0 as u8)) nLen += 1;
+  unsafe { while (needle[nLen] != (0 as u8)) nLen += 1; }
   let hLen = buf.len as i32;
   if (nLen <= 0 || hLen < nLen) return false;
   let hay = buf.data as u8*;
   for (let i = 0; i <= hLen - nLen; i += 1) {
     let ok = true;
     for (let j = 0; j < nLen; j += 1) {
-      if (hay[i + j] != needle[j]) { ok = false; break; }
+      unsafe { if (hay[i + j] != needle[j]) { ok = false; break; } }
     }
     if (ok) return true;
   }
@@ -176,16 +178,18 @@ function buildFpDotFunc(mod: MirModule, id: i32, elemTy: i32, addFlags: i32): Mi
 function hasNegZeroSplat(fn: MirFunc): bool {
   let negZeroBits: i64 = ((-9223372036854775807 as i64) - (1 as i64));
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
-    let ii = fn.blkFirstInst[bi];
-    while (ii >= 0) {
-      if ((fn.instOp[ii] as i32) == MIR_OP_VEC_OP && fn.instExtra[ii] == VEC_SPLAT) {
-        let av = fn.argPool[fn.instArgStart[ii]];
-        let di = fn.valDefInst[av];
-        if (di >= 0 && (fn.instOp[di] as i32) == MIR_OP_CONST_FLOAT && fn.instImm64[di] == negZeroBits) {
-          return true;
+    unsafe {
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        if ((fn.instOp[ii] as i32) == MIR_OP_VEC_OP && fn.instExtra[ii] == VEC_SPLAT) {
+          let av = fn.argPool[fn.instArgStart[ii]];
+          let di = fn.valDefInst[av];
+          if (di >= 0 && (fn.instOp[di] as i32) == MIR_OP_CONST_FLOAT && fn.instImm64[di] == negZeroBits) {
+            return true;
+          }
         }
+        ii = fn.instNext[ii];
       }
-      ii = fn.instNext[ii];
     }
   }
   return false;
@@ -298,15 +302,17 @@ export function test_vec_hdr_int_min_guard(): i32 {
     let sawSub = false;
     let sawUge = false;
     let sawAnd = false;
-    let ii = fn.blkFirstInst[bi];
-    while (ii >= 0) {
-      let op = fn.instOp[ii] as i32;
-      let ex = fn.instExtra[ii];
-      if (op == MIR_OP_ICMP && ex == MIR_CC_SLT) sawSlt = true;
-      if (op == MIR_OP_SUB) sawSub = true;
-      if (op == MIR_OP_ICMP && ex == MIR_CC_UGE) sawUge = true;
-      if (op == MIR_OP_AND) sawAnd = true;
-      ii = fn.instNext[ii];
+    unsafe {
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        let op = fn.instOp[ii] as i32;
+        let ex = fn.instExtra[ii];
+        if (op == MIR_OP_ICMP && ex == MIR_CC_SLT) sawSlt = true;
+        if (op == MIR_OP_SUB) sawSub = true;
+        if (op == MIR_OP_ICMP && ex == MIR_CC_UGE) sawUge = true;
+        if (op == MIR_OP_AND) sawAnd = true;
+        ii = fn.instNext[ii];
+      }
     }
     if (sawSlt && sawSub && sawUge && sawAnd) foundGuard = true;
   }

@@ -251,7 +251,7 @@ function isCompoundType(ty: i32): bool {
 }
 
 export function internCompoundType(kind: i32, inner: i32): i32 {
-  let kinds = gCompoundKind as i32*;
+  unsafe { let kinds = gCompoundKind as i32*;
   let inners = gCompoundInner as i32*;
   let i = 0;
   while (i < gCompoundCount) {
@@ -280,23 +280,23 @@ export function internCompoundType(kind: i32, inner: i32): i32 {
   kinds[idx] = kind;
   inners[idx] = inner;
   gCompoundCount = idx + 1;
-  return TY_COMPOUND_BASE + idx;
+  return TY_COMPOUND_BASE + idx; }
 }
 
 export function compoundTypeKind(ty: i32): i32 {
   let idx = ty - TY_COMPOUND_BASE;
   if (idx < 0 || idx >= gCompoundCount) return 0;
-  return (gCompoundKind as i32*)[idx];
+  unsafe { return (gCompoundKind as i32*)[idx]; }
 }
 
 export function compoundTypeInner(ty: i32): i32 {
   let idx = ty - TY_COMPOUND_BASE;
   if (idx < 0 || idx >= gCompoundCount) return TY_ERROR;
-  return (gCompoundInner as i32*)[idx];
+  unsafe { return (gCompoundInner as i32*)[idx]; }
 }
 
 export function internFnType(paramTypesPtr: usize, paramCount: i32, retType: i32): i32 {
-  let pts = gFnParamTypes as usize*;
+  unsafe { let pts = gFnParamTypes as usize*;
   let pcs = gFnParamCounts as i32*;
   let rts = gFnRetTypes as i32*;
   let pArr = paramTypesPtr as i32*;
@@ -352,7 +352,7 @@ export function internFnType(paramTypesPtr: usize, paramCount: i32, retType: i32
   pcs[idx] = paramCount;
   rts[idx] = retType;
   gFnSigCount = idx + 1;
-  return internCompoundType(COMPOUND_FN, idx);
+  return internCompoundType(COMPOUND_FN, idx); }
 }
 
 export function isFnType(ty: i32): bool {
@@ -363,24 +363,24 @@ export function fnTypeParamCount(ty: i32): i32 {
   if (!isFnType(ty)) return 0;
   let sigIdx = compoundTypeInner(ty);
   if (sigIdx < 0 || sigIdx >= gFnSigCount) return 0;
-  return (gFnParamCounts as i32*)[sigIdx];
+  unsafe { return (gFnParamCounts as i32*)[sigIdx]; }
 }
 
 export function fnTypeParamAt(ty: i32, idx: i32): i32 {
   if (!isFnType(ty)) return TY_ERROR;
   let sigIdx = compoundTypeInner(ty);
   if (sigIdx < 0 || sigIdx >= gFnSigCount) return TY_ERROR;
-  let cnt = (gFnParamCounts as i32*)[sigIdx];
+  unsafe { let cnt = (gFnParamCounts as i32*)[sigIdx];
   if (idx < 0 || idx >= cnt) return TY_ERROR;
   let pt = (gFnParamTypes as usize*)[sigIdx] as i32*;
-  return pt[idx];
+  return pt[idx]; }
 }
 
 export function fnTypeRetType(ty: i32): i32 {
   if (!isFnType(ty)) return TY_ERROR;
   let sigIdx = compoundTypeInner(ty);
   if (sigIdx < 0 || sigIdx >= gFnSigCount) return TY_ERROR;
-  return (gFnRetTypes as i32*)[sigIdx];
+  unsafe { return (gFnRetTypes as i32*)[sigIdx]; }
 }
 
 export function makeUnitType(baseTy: i32, dim: i32): i32 {
@@ -410,7 +410,7 @@ export function unitDim(ty: i32): i32 {
 }
 
 export function internArrayType(elemType: i32, len: i32): i32 {
-  let elems = gArrElemTypes as i32*;
+  unsafe { let elems = gArrElemTypes as i32*;
   let lens = gArrLens as i32*;
   let i = 0;
   while (i < gArrCount) {
@@ -439,7 +439,7 @@ export function internArrayType(elemType: i32, len: i32): i32 {
   elems[idx] = elemType;
   lens[idx] = len;
   gArrCount = idx + 1;
-  return internCompoundType(COMPOUND_ARRAY, idx);
+  return internCompoundType(COMPOUND_ARRAY, idx); }
 }
 
 export function isArrayType(ty: i32): bool {
@@ -450,14 +450,14 @@ export function arrayElemType(ty: i32): i32 {
   if (!isArrayType(ty)) return TY_ERROR;
   let idx = compoundTypeInner(ty);
   if (idx < 0 || idx >= gArrCount) return TY_ERROR;
-  return (gArrElemTypes as i32*)[idx];
+  unsafe { return (gArrElemTypes as i32*)[idx]; }
 }
 
 export function arrayLen(ty: i32): i32 {
   if (!isArrayType(ty)) return 0;
   let idx = compoundTypeInner(ty);
   if (idx < 0 || idx >= gArrCount) return 0;
-  return (gArrLens as i32*)[idx];
+  unsafe { return (gArrLens as i32*)[idx]; }
 }
 
 export function isTypedPtr(ty: i32): bool {

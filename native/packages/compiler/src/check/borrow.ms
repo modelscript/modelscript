@@ -39,7 +39,7 @@ export function borrowResetFn(): void {
 export function borrowRecordView(viewLocalIdx: i32, ownerLocalIdx: i32): void {
   if (viewLocalIdx < 0 || ownerLocalIdx < 0) return;
   ensureViewTables();
-  let vArr = gViewIdxPtr as i32*;
+  unsafe { let vArr = gViewIdxPtr as i32*;
   let oArr = gOwnerIdxPtr as i32*;
   let invArr = gInvalidPtr as i32*;
   let i = 0;
@@ -56,12 +56,12 @@ export function borrowRecordView(viewLocalIdx: i32, ownerLocalIdx: i32): void {
     oArr[gViewCount] = ownerLocalIdx;
     invArr[gViewCount] = 0;
     gViewCount += 1;
-  }
+  } }
 }
 
 export function borrowClearView(viewLocalIdx: i32): void {
   if (viewLocalIdx < 0 || gViewCount <= 0) return;
-  let vArr = gViewIdxPtr as i32*;
+  unsafe { let vArr = gViewIdxPtr as i32*;
   let invArr = gInvalidPtr as i32*;
   let i = 0;
   while (i < gViewCount) {
@@ -69,12 +69,12 @@ export function borrowClearView(viewLocalIdx: i32): void {
       invArr[i] = 0;
     }
     i += 1;
-  }
+  } }
 }
 
 export function borrowOnOwnerMutate(ownerLocalIdx: i32): void {
   if (ownerLocalIdx < 0 || gViewCount <= 0) return;
-  let oArr = gOwnerIdxPtr as i32*;
+  unsafe { let oArr = gOwnerIdxPtr as i32*;
   let invArr = gInvalidPtr as i32*;
   let i = 0;
   while (i < gViewCount) {
@@ -82,7 +82,7 @@ export function borrowOnOwnerMutate(ownerLocalIdx: i32): void {
       invArr[i] = 1;
     }
     i += 1;
-  }
+  } }
 }
 
 export function borrowViewCount(): i32 {
@@ -91,37 +91,37 @@ export function borrowViewCount(): i32 {
 
 export function borrowSaveInvalidated(dst: i32*, count: i32): void {
   if (count <= 0 || gInvalidPtr == 0) return;
-  let invArr = gInvalidPtr as i32*;
+  unsafe { let invArr = gInvalidPtr as i32*;
   let i = 0;
   while (i < count && i < gViewCount) {
     dst[i] = invArr[i];
     i += 1;
-  }
+  } }
 }
 
 export function borrowRestoreInvalidated(src: i32*, count: i32): void {
   if (count <= 0 || gInvalidPtr == 0) return;
-  let invArr = gInvalidPtr as i32*;
+  unsafe { let invArr = gInvalidPtr as i32*;
   let i = 0;
   while (i < count && i < gViewCount) {
     invArr[i] = src[i];
     i += 1;
-  }
+  } }
 }
 
 export function borrowMergeInvalidated(other: i32*, count: i32): void {
   if (count <= 0 || gInvalidPtr == 0) return;
-  let invArr = gInvalidPtr as i32*;
+  unsafe { let invArr = gInvalidPtr as i32*;
   let i = 0;
   while (i < count && i < gViewCount) {
     if (other[i] != 0) invArr[i] = 1;
     i += 1;
-  }
+  } }
 }
 
 export function borrowCheckViewUse(node: AstNode, localIdx: i32): void {
   if (localIdx < 0 || gViewCount <= 0) return;
-  let vArr = gViewIdxPtr as i32*;
+  unsafe { let vArr = gViewIdxPtr as i32*;
   let invArr = gInvalidPtr as i32*;
   let i = 0;
   while (i < gViewCount) {
@@ -136,7 +136,7 @@ export function borrowCheckViewUse(node: AstNode, localIdx: i32): void {
       return;
     }
     i += 1;
-  }
+  } }
 }
 
 export function isMutatingContainerMethod(namePtr: usize, nameLen: i32): bool {
@@ -155,7 +155,7 @@ export function borrowIsAffineType(ctx: CheckContext, ty: i32): bool {
   if (!isStructId(u)) return false;
   let stPtr = ctx.findStructById(u - TY_STRUCT_BASE);
   if (stPtr == 0) return false;
-  let decl = (stPtr as StructInfo).nodePtr;
+  unsafe { let decl = (stPtr as StructInfo).nodePtr;
   if (decl == null) return false;
   let an = decl.extra;
   while (an != null) {
@@ -167,7 +167,7 @@ export function borrowIsAffineType(ctx: CheckContext, ty: i32): bool {
       return true;
     }
     an = an.next;
-  }
+  } }
   return false;
 }
 
@@ -175,29 +175,29 @@ function fillPathRev(node: AstNode?, kinds: i32*, ptrs: usize*, lens: i32*, idxs
   if (node == null) return false;
   let k = node.kind;
   if (k == NodeKind.Ident) {
-    if (outLen[0] >= MAX_PATH_SEGS) return false;
+    unsafe { if (outLen[0] >= MAX_PATH_SEGS) return false;
     let p = outLen[0];
     kinds[p] = SEG_ROOT;
     ptrs[p] = node.namePtr;
     lens[p] = node.nameLen;
     idxs[p] = 0 as i64;
-    outLen[0] = p + 1;
+    outLen[0] = p + 1; }
     return true;
   }
   if (k == NodeKind.Member) {
     if (!fillPathRev(node.left, kinds, ptrs, lens, idxs, outLen)) return false;
-    if (outLen[0] >= MAX_PATH_SEGS) return false;
+    unsafe { if (outLen[0] >= MAX_PATH_SEGS) return false;
     let p = outLen[0];
     kinds[p] = SEG_FIELD;
     ptrs[p] = node.namePtr;
     lens[p] = node.nameLen;
     idxs[p] = 0 as i64;
-    outLen[0] = p + 1;
+    outLen[0] = p + 1; }
     return true;
   }
   if (k == NodeKind.Index) {
     if (!fillPathRev(node.left, kinds, ptrs, lens, idxs, outLen)) return false;
-    if (outLen[0] >= MAX_PATH_SEGS) return false;
+    unsafe { if (outLen[0] >= MAX_PATH_SEGS) return false;
     let p = outLen[0];
     let idxExpr = node.right;
     if (idxExpr != null && idxExpr.kind == NodeKind.Int) {
@@ -212,7 +212,7 @@ function fillPathRev(node: AstNode?, kinds: i32*, ptrs: usize*, lens: i32*, idxs
       lens[p] = 0;
       idxs[p] = 0 as i64;
     }
-    outLen[0] = p + 1;
+    outLen[0] = p + 1; }
     return true;
   }
   return false;
@@ -223,14 +223,14 @@ function pathsOverlap(
   bKinds: i32*, bPtrs: usize*, bLens: i32*, bIdxs: i64*, bLen: i32
 ): bool {
   if (aLen <= 0 || bLen <= 0) return false;
-  if (aKinds[0] != SEG_ROOT || bKinds[0] != SEG_ROOT) return false;
+  unsafe { if (aKinds[0] != SEG_ROOT || bKinds[0] != SEG_ROOT) return false;
   if (aLens[0] != bLens[0] || !bytesSliceEqual(aPtrs[0], aLens[0], bPtrs[0], bLens[0])) {
     return false;
-  }
+  } }
   let minLen = aLen if aLen < bLen else bLen;
   let i = 1;
   while (i < minLen) {
-    let ak = aKinds[i];
+    unsafe { let ak = aKinds[i];
     let bk = bKinds[i];
     if (ak == SEG_FIELD && bk == SEG_FIELD) {
       if (aLens[i] != bLens[i] || !bytesSliceEqual(aPtrs[i], aLens[i], bPtrs[i], bLens[i])) {
@@ -240,7 +240,7 @@ function pathsOverlap(
       if (aIdxs[i] != bIdxs[i]) {
         return false;
       }
-    }
+    } }
     // Dynamic index or mismatched segment kinds conservatively overlap at this level.
     i += 1;
   }
@@ -253,7 +253,7 @@ function pathsOverlap(
 export function checkCallBorrowAliasing(callNode: AstNode, callee: AstNode?): void {
   let maxSlots = 16;
   let scratchState = scratchMark();
-  let allKinds = scratchAlloc((maxSlots * MAX_PATH_SEGS * 4) as usize) as i32*;
+  unsafe { let allKinds = scratchAlloc((maxSlots * MAX_PATH_SEGS * 4) as usize) as i32*;
   let allPtrs = scratchAlloc((maxSlots * MAX_PATH_SEGS * 8) as usize) as usize*;
   let allLens = scratchAlloc((maxSlots * MAX_PATH_SEGS * 4) as usize) as i32*;
   let allIdxs = scratchAlloc((maxSlots * MAX_PATH_SEGS * 8) as usize) as i64*;
@@ -343,7 +343,7 @@ export function checkCallBorrowAliasing(callNode: AstNode, callee: AstNode?): vo
       }
     }
     arg = arg.next;
-  }
+  } }
 
   scratchReset(scratchState);
 }

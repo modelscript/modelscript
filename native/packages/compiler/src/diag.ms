@@ -39,7 +39,7 @@ function bufJsonEscapedStr(b: ByteBuffer, s: String): void {
     let data = s.data;
     let n = s.len;
     for (let i: isize = 0; i < n; i += 1) {
-      let c = data[i] as i32;
+      unsafe { let c = data[i] as i32;
       if (c == 34) { b.writeByte(92); b.writeByte(34); }
       else if (c == 92) { b.writeByte(92); b.writeByte(92); }
       else if (c == 10) { b.writeByte(92); b.writeByte(110); }
@@ -55,7 +55,7 @@ function bufJsonEscapedStr(b: ByteBuffer, s: String): void {
         b.writeByte((48 + lo if lo < 10 else 87 + lo) as u8);
       } else {
         b.writeByte(c as u8);
-      }
+      } }
     }
   }
   b.writeByte(34); // '"'
@@ -63,10 +63,10 @@ function bufJsonEscapedStr(b: ByteBuffer, s: String): void {
 
 function cloneViewIntoArena(s: String): String {
   if (!s.isValid() || s.len <= 0) return String.new(0, 0);
-  let buf = alloc(s.len + 1) as u8*;
+  unsafe { let buf = alloc(s.len + 1) as u8*;
   copyBytes(buf as usize, s.data as usize, s.len);
   buf[s.len] = 0 as u8;
-  return String.fromBytes(buf, s.len);
+  return String.fromBytes(buf, s.len); }
 }
 
 function normalizeSeverityName(sev: String): String {
@@ -97,12 +97,12 @@ class DiagnosticRegistry {
   }
 
   public registerFile(path: String): i32 {
-    let copy = alloc(path.len + 1) as u8*;
+    unsafe { let copy = alloc(path.len + 1) as u8*;
     copyBytes(copy as usize, path.data as usize, path.len);
     copy[path.len] = 0 as u8;
     let files: Vector<String> = this.files;
     files.push(String.fromBytes(copy, path.len));
-    return files.len as i32;
+    return files.len as i32; }
   }
 
   // Stores a borrowed view of the file's source buffer (kept alive by the loader/AST).
@@ -286,17 +286,17 @@ class DiagnosticRegistry {
     let n = src.len;
     let curLine = 1;
     let i: isize = 0;
-    while (curLine < line && i < n) {
+    unsafe { while (curLine < line && i < n) {
       if (data[i] == 10u8) curLine += 1;
       i += 1;
-    }
+    } }
     if (curLine != line) return;
     let lineStart = i;
-    while (i < n && data[i] != 10u8) i += 1;
+    unsafe { while (i < n && data[i] != 10u8) i += 1; }
     let lineEnd = i;
-    while (lineEnd > lineStart && (data[lineEnd - 1] == 13u8 || data[lineEnd - 1] == 10u8)) {
+    unsafe { while (lineEnd > lineStart && (data[lineEnd - 1] == 13u8 || data[lineEnd - 1] == 10u8)) {
       lineEnd -= 1;
-    }
+    } }
     let lineLen = lineEnd - lineStart;
 
     let gutterW = 1;
@@ -329,21 +329,21 @@ class DiagnosticRegistry {
     // Source line: `<ln> | <source>\n`
     b.writeDecimalI32(line);
     b.writeString(" | " as u8*);
-    if (lineLen > 0) b.writeBytes(((data as usize) + (lineStart as usize)) as u8*, lineLen);
+    unsafe { if (lineLen > 0) b.writeBytes(((data as usize) + (lineStart as usize)) as u8*, lineLen); }
     b.writeByte(10);
     // Caret underline line: `   | <spaces><^^^...>\n` (UTF-8 codepoint-aware)
     for (let g = 0; g < gutterW; g += 1) b.writeByte(32);
     b.writeString(" | " as u8*);
     for (let k: isize = 0; k < padEnd; k += 1) {
-      let chByte = data[lineStart + k];
+      unsafe { let chByte = data[lineStart + k];
       if ((chByte & 0xC0u8) == 0x80u8) continue;
       if (chByte == 9u8) b.writeByte(9);
-      else b.writeByte(32);
+      else b.writeByte(32); }
     }
     let cpCarets: isize = 0;
     for (let ci: isize = 0; ci < caretLen; ci += 1) {
       let idx = caretStart + ci;
-      if (idx < lineLen && (data[lineStart + idx] & 0xC0u8) == 0x80u8) continue;
+      unsafe { if (idx < lineLen && (data[lineStart + idx] & 0xC0u8) == 0x80u8) continue; }
       cpCarets += 1;
     }
     if (cpCarets < 1) cpCarets = 1;

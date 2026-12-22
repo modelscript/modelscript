@@ -42,84 +42,84 @@ import {
 } from "./mir-types";
 
 export function growI32(oldPtr: i32*, oldCount: i32, newCap: i32): i32* {
-  let np = alloc((newCap as usize) * 4) as i32*;
+  unsafe { let np = alloc((newCap as usize) * 4) as i32*;
   if (oldCount > 0 && (oldPtr as usize) != 0) {
     copyBytes(np as usize, oldPtr as usize, (oldCount as usize) * 4);
   }
-  return np;
+  return np; }
 }
 
 export function growI64(oldPtr: i64*, oldCount: i32, newCap: i32): i64* {
-  let np = alloc((newCap as usize) * 8) as i64*;
+  unsafe { let np = alloc((newCap as usize) * 8) as i64*;
   if (oldCount > 0 && (oldPtr as usize) != 0) {
     copyBytes(np as usize, oldPtr as usize, (oldCount as usize) * 8);
   }
-  return np;
+  return np; }
 }
 
 export function growU16(oldPtr: u16*, oldCount: i32, newCap: i32): u16* {
-  let np = alloc((newCap as usize) * 2) as u16*;
+  unsafe { let np = alloc((newCap as usize) * 2) as u16*;
   if (oldCount > 0 && (oldPtr as usize) != 0) {
     copyBytes(np as usize, oldPtr as usize, (oldCount as usize) * 2);
   }
-  return np;
+  return np; }
 }
 
 export function growU8(oldPtr: u8*, oldCount: i32, newCap: i32): u8* {
-  let np = alloc(newCap as usize) as u8*;
+  unsafe { let np = alloc(newCap as usize) as u8*;
   if (oldCount > 0 && (oldPtr as usize) != 0) {
     copyBytes(np as usize, oldPtr as usize, oldCount as usize);
   }
-  return np;
+  return np; }
 }
 
 export function growUsize(oldPtr: usize*, oldCount: i32, newCap: i32): usize* {
   let sz = sizeof(usize);
-  let np = alloc((newCap as usize) * sz) as usize*;
+  unsafe { let np = alloc((newCap as usize) * sz) as usize*;
   if (oldCount > 0 && (oldPtr as usize) != 0) {
     copyBytes(np as usize, oldPtr as usize, (oldCount as usize) * sz);
   }
-  return np;
+  return np; }
 }
 
 @alloc(ManualScratch)
 function growI32Pool(oldPtr: i32*, oldCount: i32, newCap: i32, usePool1: bool): i32* {
   let bytes = (newCap as usize) * 4;
-  let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as i32*;
+  unsafe { let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as i32*;
   if (oldCount > 0 && (oldPtr as usize) != 0) {
     copyBytes(np as usize, oldPtr as usize, (oldCount as usize) * 4);
   }
-  return np;
+  return np; }
 }
 
 @alloc(ManualScratch)
 function growI64Pool(oldPtr: i64*, oldCount: i32, newCap: i32, usePool1: bool): i64* {
   let bytes = (newCap as usize) * 8;
-  let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as i64*;
+  unsafe { let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as i64*;
   if (oldCount > 0 && (oldPtr as usize) != 0) {
     copyBytes(np as usize, oldPtr as usize, (oldCount as usize) * 8);
   }
-  return np;
+  return np; }
 }
 
 @alloc(ManualScratch)
 function growU16Pool(oldPtr: u16*, oldCount: i32, newCap: i32, usePool1: bool): u16* {
   let bytes = (newCap as usize) * 2;
-  let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as u16*;
+  unsafe { let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as u16*;
   if (oldCount > 0 && (oldPtr as usize) != 0) {
     copyBytes(np as usize, oldPtr as usize, (oldCount as usize) * 2);
   }
-  return np;
+  return np; }
 }
 
 @alloc(ManualScratch)
 function growU8Pool(oldPtr: u8*, oldCount: i32, newCap: i32, usePool1: bool): u8* {
   let bytes = newCap as usize;
-  let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as u8*;
+  unsafe { let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as u8*;
   if (oldCount > 0 && (oldPtr as usize) != 0) {
     copyBytes(np as usize, oldPtr as usize, oldCount as usize);
   }
-  return np;
+  return np; }
 }
 
 export function mirNextCap(cur: i32, need: i32, minCap: i32): i32 {
@@ -394,20 +394,20 @@ export class MirFunc {
 
   @inline
   getInstLocId(idx: i32): i32 {
-    return this.instLocId[idx] if (this.hasInstLocs != 0 && idx >= 0 && idx < this.instLocCap) else 0;
+    unsafe { return this.instLocId[idx] if (this.hasInstLocs != 0 && idx >= 0 && idx < this.instLocCap) else 0; }
   }
 
   setInstLocId(idx: i32, locId: i32): void {
     if (locId == 0 && this.hasInstLocs == 0) return;
     if (this.hasInstLocs == 0 || idx >= this.instLocCap) this.ensureInstLocs(idx + 1);
-    this.instLocId[idx] = locId;
+    unsafe { this.instLocId[idx] = locId; }
   }
 
   ensureInstLocs(need: i32): void {
     let minNeed = this.instCap if this.instCap >= need else need;
     if (this.hasInstLocs != 0 && this.instLocCap >= minNeed) return;
     if (this.hasInstLocs == 0 && this.instLocCap >= minNeed) {
-      for (let i = 0; i < this.instLocCap; i += 1) this.instLocId[i] = 0;
+      unsafe { for (let i = 0; i < this.instLocCap; i += 1) this.instLocId[i] = 0; }
       this.hasInstLocs = 1;
       return;
     }
@@ -420,27 +420,27 @@ export class MirFunc {
 
   @inline
   getValAliasRegion(v: i32): i32 {
-    return this.valAliasRegion[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0;
+    unsafe { return this.valAliasRegion[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0; }
   }
 
   @inline
   getValAddrSpace(v: i32): u8 {
-    return this.valAddrSpace[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0u8;
+    unsafe { return this.valAddrSpace[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0u8; }
   }
 
   @inline
   getValUniformity(v: i32): u8 {
-    return this.valUniformity[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0u8;
+    unsafe { return this.valUniformity[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0u8; }
   }
 
   @inline
   getValSecLabel(v: i32): u8 {
-    return this.valSecLabel[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0u8;
+    unsafe { return this.valSecLabel[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0u8; }
   }
 
   @inline
   getValFlags(v: i32): i32 {
-    return this.valFlags[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0;
+    unsafe { return this.valFlags[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0; }
   }
 
   ensureValMeta(): void {
@@ -448,11 +448,11 @@ export class MirFunc {
     if (this.hasValMeta != 0 && this.valMetaCap >= minNeed) return;
     if (this.hasValMeta == 0 && this.valMetaCap >= minNeed) {
       for (let i = 0; i < this.valMetaCap; i += 1) {
-        this.valAliasRegion[i] = 0;
+        unsafe { this.valAliasRegion[i] = 0;
         this.valAddrSpace[i] = 0u8;
         this.valUniformity[i] = 0u8;
         this.valSecLabel[i] = 0u8;
-        this.valFlags[i] = 0;
+        this.valFlags[i] = 0; }
       }
       this.hasValMeta = 1;
       return;
@@ -471,29 +471,29 @@ export class MirFunc {
   setValSecLabel(v: i32, s: u8): void {
     if (s == 0u8 && this.hasValMeta == 0) return;
     if (this.hasValMeta == 0 || v >= this.valMetaCap) this.ensureValMeta();
-    this.valSecLabel[v] = s;
+    unsafe { this.valSecLabel[v] = s; }
   }
 
   setValUniformity(v: i32, u: u8): void {
     if (u == 0u8 && this.hasValMeta == 0) return;
     if (this.hasValMeta == 0 || v >= this.valMetaCap) this.ensureValMeta();
-    this.valUniformity[v] = u;
+    unsafe { this.valUniformity[v] = u; }
   }
 
   orValFlags(v: i32, mask: i32): void {
     if (mask == 0) return;
     if (this.hasValMeta == 0 || v >= this.valMetaCap) this.ensureValMeta();
-    this.valFlags[v] = this.valFlags[v] | mask;
+    unsafe { this.valFlags[v] = this.valFlags[v] | mask; }
   }
 
   setValMetaAll(v: i32, ar: i32, asp: u8, unif: u8, sec: u8, flags: i32): void {
     if (ar == 0 && asp == 0u8 && unif == 0u8 && sec == 0u8 && flags == 0 && this.hasValMeta == 0) return;
     if (this.hasValMeta == 0 || v >= this.valMetaCap) this.ensureValMeta();
-    this.valAliasRegion[v] = ar;
+    unsafe { this.valAliasRegion[v] = ar;
     this.valAddrSpace[v] = asp;
     this.valUniformity[v] = unif;
     this.valSecLabel[v] = sec;
-    this.valFlags[v] = flags;
+    this.valFlags[v] = flags; }
   }
 
   ensureRegCap(need: i32): void {
@@ -631,12 +631,12 @@ export class MirFunc {
       this.vmCertId = growI32(this.vmCertId, oldCap, need);
       this.vmGhostPredId = growI32(this.vmGhostPredId, oldCap, need);
       for (let i = oldCap; i < need; i += 1) {
-        this.vmUnitDimId[i] = 0;
+        unsafe { this.vmUnitDimId[i] = 0;
         this.vmIntervalId[i] = 0;
         this.vmZonoId[i] = 0;
         this.vmDistId[i] = 0;
         this.vmCertId[i] = 0;
-        this.vmGhostPredId[i] = 0;
+        this.vmGhostPredId[i] = 0; }
       }
       this.vmCap = need;
     }
@@ -646,9 +646,9 @@ export class MirFunc {
       this.umHiBits = growI64(this.umHiBits, oldCap, need);
       this.umDistKind = growU8(this.umDistKind, oldCap, need);
       for (let i = oldCap; i < need; i += 1) {
-        this.umLoBits[i] = 0 as i64;
+        unsafe { this.umLoBits[i] = 0 as i64;
         this.umHiBits[i] = 0 as i64;
-        this.umDistKind[i] = 0u8;
+        this.umDistKind[i] = 0u8; }
       }
       this.umCap = need;
     }
@@ -684,12 +684,12 @@ export class MirFunc {
       this.vmCertId = growI32(this.vmCertId, oldCap, nc);
       this.vmGhostPredId = growI32(this.vmGhostPredId, oldCap, nc);
       for (let i = oldCap; i < nc; i += 1) {
-        this.vmUnitDimId[i] = 0;
+        unsafe { this.vmUnitDimId[i] = 0;
         this.vmIntervalId[i] = 0;
         this.vmZonoId[i] = 0;
         this.vmDistId[i] = 0;
         this.vmCertId[i] = 0;
-        this.vmGhostPredId[i] = 0;
+        this.vmGhostPredId[i] = 0; }
       }
       this.vmCap = nc;
     }
@@ -700,9 +700,9 @@ export class MirFunc {
       this.umHiBits = growI64(this.umHiBits, oldCap, nc);
       this.umDistKind = growU8(this.umDistKind, oldCap, nc);
       for (let i = oldCap; i < nc; i += 1) {
-        this.umLoBits[i] = 0 as i64;
+        unsafe { this.umLoBits[i] = 0 as i64;
         this.umHiBits[i] = 0 as i64;
-        this.umDistKind[i] = 0u8;
+        this.umDistKind[i] = 0u8; }
       }
       this.umCap = nc;
     }
@@ -719,12 +719,12 @@ export class MirFunc {
     this.vmCertId = growI32(this.vmCertId, oldCap, nc);
     this.vmGhostPredId = growI32(this.vmGhostPredId, oldCap, nc);
     for (let i = oldCap; i < nc; i += 1) {
-      this.vmUnitDimId[i] = 0;
+      unsafe { this.vmUnitDimId[i] = 0;
       this.vmIntervalId[i] = 0;
       this.vmZonoId[i] = 0;
       this.vmDistId[i] = 0;
       this.vmCertId[i] = 0;
-      this.vmGhostPredId[i] = 0;
+      this.vmGhostPredId[i] = 0; }
     }
     this.vmCap = nc;
     this.hasVerifyMeta = 1;
@@ -738,9 +738,9 @@ export class MirFunc {
     this.umHiBits = growI64(this.umHiBits, oldCap, nc);
     this.umDistKind = growU8(this.umDistKind, oldCap, nc);
     for (let i = oldCap; i < nc; i += 1) {
-      this.umLoBits[i] = 0 as i64;
+      unsafe { this.umLoBits[i] = 0 as i64;
       this.umHiBits[i] = 0 as i64;
-      this.umDistKind[i] = 0u8;
+      this.umDistKind[i] = 0u8; }
     }
     this.umCap = nc;
     this.hasUncertMeta = 1;
@@ -749,7 +749,7 @@ export class MirFunc {
   pushArg(v: i32): i32 {
     let idx = this.argCount;
     this.ensureArgCap(idx + 1);
-    this.argPool[idx] = v;
+    unsafe { this.argPool[idx] = v; }
     this.argCount = idx + 1;
     return idx;
   }
@@ -757,8 +757,8 @@ export class MirFunc {
   pushSwitchCase(val: i64, targetBlk: i32): i32 {
     let idx = this.switchCount;
     this.ensureSwitchCap(idx + 1);
-    this.switchVals[idx] = val;
-    this.switchTargets[idx] = targetBlk;
+    unsafe { this.switchVals[idx] = val;
+    this.switchTargets[idx] = targetBlk; }
     this.switchCount = idx + 1;
     return idx;
   }
@@ -809,11 +809,11 @@ export class MirFunc {
         copyBytes(this.valSecLabel as usize, src.valSecLabel as usize, copyCnt as usize);
         copyBytes(this.valFlags as usize, src.valFlags as usize, (copyCnt as usize) * 4);
         for (let zi = copyCnt; zi < this.valMetaCap; zi += 1) {
-          this.valAliasRegion[zi] = 0;
+          unsafe { this.valAliasRegion[zi] = 0;
           this.valAddrSpace[zi] = 0u8;
           this.valUniformity[zi] = 0u8;
           this.valSecLabel[zi] = 0u8;
-          this.valFlags[zi] = 0;
+          this.valFlags[zi] = 0; }
         }
       }
       this.valCount = vc;
@@ -1078,75 +1078,75 @@ export class MirModule {
   constructor() {
     this.tyCap = 64;
     this.tyCount = 0;
-    this.tyKind = alloc(64 * 4) as i32*;
+    unsafe { this.tyKind = alloc(64 * 4) as i32*;
     this.tyBits = alloc(64 * 4) as i32*;
     this.tyElem = alloc(64 * 4) as i32*;
     this.tyLenOrRank = alloc(64 * 4) as i32*;
     this.tyAddrSpace = alloc(64 * 4) as i32*;
     this.tyExtraStart = alloc(64 * 4) as i32*;
-    this.tyExtraCount = alloc(64 * 4) as i32*;
+    this.tyExtraCount = alloc(64 * 4) as i32*; }
     this.tyExtraCap = 64;
     this.tyExtraUsed = 0;
-    this.tyExtra = alloc(64 * 4) as i32*;
+    unsafe { this.tyExtra = alloc(64 * 4) as i32*; }
 
     this.structCap = 32;
     this.structCount = 0;
-    this.structNamePtr = alloc(32 * sizeof(usize)) as usize*;
+    unsafe { this.structNamePtr = alloc(32 * sizeof(usize)) as usize*;
     this.structNameLen = alloc(32 * 4) as i32*;
     this.structSize = alloc(32 * 4) as i32*;
     this.structAlign = alloc(32 * 4) as i32*;
     this.structRepr = alloc(32 * 4) as i32*;
     this.structIsValue = alloc(32) as u8*;
-    this.structIsManaged = alloc(32) as u8*;
+    this.structIsManaged = alloc(32) as u8*; }
     for (let si0 = 0; si0 < 32; si0 += 1) {
-      this.structIsValue[si0] = 0u8;
-      this.structIsManaged[si0] = 0u8;
+      unsafe { this.structIsValue[si0] = 0u8;
+      this.structIsManaged[si0] = 0u8; }
     }
-    this.structFieldStart = alloc(32 * 4) as i32*;
-    this.structFieldCount = alloc(32 * 4) as i32*;
+    unsafe { this.structFieldStart = alloc(32 * 4) as i32*;
+    this.structFieldCount = alloc(32 * 4) as i32*; }
 
     this.fieldCap = 64;
     this.fieldCount = 0;
-    this.fieldNamePtr = alloc(64 * sizeof(usize)) as usize*;
+    unsafe { this.fieldNamePtr = alloc(64 * sizeof(usize)) as usize*;
     this.fieldNameLen = alloc(64 * 4) as i32*;
     this.fieldTy = alloc(64 * 4) as i32*;
     this.fieldOffset = alloc(64 * 4) as i32*;
-    this.fieldSize = alloc(64 * 4) as i32*;
+    this.fieldSize = alloc(64 * 4) as i32*; }
 
     this.globalCap = 32;
     this.globalCount = 0;
-    this.globalNamePtr = alloc(32 * sizeof(usize)) as usize*;
+    unsafe { this.globalNamePtr = alloc(32 * sizeof(usize)) as usize*;
     this.globalNameLen = alloc(32 * 4) as i32*;
     this.globalTy = alloc(32 * 4) as i32*;
     this.globalInitKind = alloc(32) as u8*;
     this.globalInitBits = alloc(32 * 8) as i64*;
     this.globalAddrSpace = alloc(32) as u8*;
     this.globalLinkage = alloc(32) as u8*;
-    this.globalIsConst = alloc(32) as u8*;
+    this.globalIsConst = alloc(32) as u8*; }
 
     this.strCap = 32;
     this.strCount = 0;
-    this.strPtr = alloc(32 * sizeof(usize)) as usize*;
+    unsafe { this.strPtr = alloc(32 * sizeof(usize)) as usize*;
     this.strLen = alloc(32 * 4) as i32*;
-    this.strOffset = alloc(32 * 4) as i32*;
+    this.strOffset = alloc(32 * 4) as i32*; }
     this.dataLen = 0;
 
     this.certCap = 16;
     this.certCount = 0;
-    this.certKind = alloc(16) as u8*;
+    unsafe { this.certKind = alloc(16) as u8*;
     this.certValid = alloc(16) as u8*;
-    this.certLocId = alloc(16 * 4) as i32*;
+    this.certLocId = alloc(16 * 4) as i32*; }
 
     this.locCap = 64;
     this.locCount = 0;
-    this.locFileId = alloc(64 * 4) as i32*;
+    unsafe { this.locFileId = alloc(64 * 4) as i32*;
     this.locLine = alloc(64 * 4) as i32*;
     this.locCol = alloc(64 * 4) as i32*;
-    this.locInlinedFrom = alloc(64 * 4) as i32*;
+    this.locInlinedFrom = alloc(64 * 4) as i32*; }
 
     this.fnCap = 32;
     this.fnCount = 0;
-    this.fnPtrs = alloc(32 * sizeof(usize)) as usize*;
+    unsafe { this.fnPtrs = alloc(32 * sizeof(usize)) as usize*; }
 
     this.initPrimitiveTypes();
     // loc 0 = unknown
@@ -1166,13 +1166,13 @@ export class MirModule {
       this.tyExtraCount = growI32(this.tyExtraCount, this.tyCount, nc);
       this.tyCap = nc;
     }
-    this.tyKind[id] = kind;
+    unsafe { this.tyKind[id] = kind;
     this.tyBits[id] = bits;
     this.tyElem[id] = elem;
     this.tyLenOrRank[id] = lenOrRank;
     this.tyAddrSpace[id] = addrSpace;
     this.tyExtraStart[id] = extraStart;
-    this.tyExtraCount[id] = extraCount;
+    this.tyExtraCount[id] = extraCount; }
     this.tyCount = id + 1;
     return id;
   }
@@ -1215,7 +1215,7 @@ export class MirModule {
       this.tyExtra = growI32(this.tyExtra, this.tyExtraUsed, nc);
       this.tyExtraCap = nc;
     }
-    this.tyExtra[idx] = val;
+    unsafe { this.tyExtra[idx] = val; }
     this.tyExtraUsed = idx + 1;
     return idx;
   }
@@ -1223,7 +1223,7 @@ export class MirModule {
   typeEquals(a: i32, b: i32): bool {
     if (a == b) return true;
     if (a < 0 || b < 0 || a >= this.tyCount || b >= this.tyCount) return false;
-    if (this.tyKind[a] != this.tyKind[b]) return false;
+    unsafe { if (this.tyKind[a] != this.tyKind[b]) return false;
     if (this.tyBits[a] != this.tyBits[b]) return false;
     if (this.tyElem[a] != this.tyElem[b]) return false;
     if (this.tyLenOrRank[a] != this.tyLenOrRank[b]) return false;
@@ -1235,13 +1235,13 @@ export class MirModule {
     let sb = this.tyExtraStart[b];
     for (let i = 0; i < ec; i += 1) {
       if (this.tyExtra[sa + i] != this.tyExtra[sb + i]) return false;
-    }
+    } }
     return true;
   }
 
   private findSimpleType(kind: i32, bits: i32, elem: i32, lenOrRank: i32, addrSpace: i32, extraStart: i32): i32 {
     for (let i = 0; i < this.tyCount; i += 1) {
-      if (
+      unsafe { if (
         this.tyKind[i] == kind &&
         this.tyBits[i] == bits &&
         this.tyElem[i] == elem &&
@@ -1251,14 +1251,14 @@ export class MirModule {
         this.tyExtraStart[i] == extraStart
       ) {
         return i;
-      }
+      } }
     }
     return -1;
   }
 
   private internExtraType(kind: i32, bits: i32, elem: i32, lenOrRank: i32, addrSpace: i32, extraStart: i32, extraCount: i32): i32 {
     for (let i = MIR_PRIM_TYPE_COUNT; i < this.tyCount; i += 1) {
-      if (
+      unsafe { if (
         this.tyKind[i] == kind &&
         this.tyBits[i] == bits &&
         this.tyElem[i] == elem &&
@@ -1275,7 +1275,7 @@ export class MirModule {
           }
         }
         if (ok) return i;
-      }
+      } }
     }
     return this.pushRawType(kind, bits, elem, lenOrRank, addrSpace, extraStart, extraCount);
   }
@@ -1299,11 +1299,11 @@ export class MirModule {
   }
 
   internVecType(elemTy: i32, lanes: i32): i32 {
-    let eb = this.tyBits[elemTy] if elemTy >= 0 && elemTy < this.tyCount else 32;
+    unsafe { let eb = this.tyBits[elemTy] if elemTy >= 0 && elemTy < this.tyCount else 32;
     let totalBits = (eb * lanes) if lanes > 0 else 0;
     let hit = this.findSimpleType(MIR_TY_VEC, totalBits, elemTy, lanes, 0, 0);
     if (hit >= 0) return hit;
-    return this.pushRawType(MIR_TY_VEC, totalBits, elemTy, lanes, 0, 0, 0);
+    return this.pushRawType(MIR_TY_VEC, totalBits, elemTy, lanes, 0, 0, 0); }
   }
 
   internPtrType(elemTy: i32, addrSpace: i32): i32 {
@@ -1366,25 +1366,25 @@ export class MirModule {
 
   isIntOrBvType(ty: i32): bool {
     if (ty < 0 || ty >= this.tyCount) return false;
-    let k = this.tyKind[ty];
-    return k == MIR_TY_INT || k == MIR_TY_BV;
+    unsafe { let k = this.tyKind[ty];
+    return k == MIR_TY_INT || k == MIR_TY_BV; }
   }
 
   isFloatType(ty: i32): bool {
     if (ty < 0 || ty >= this.tyCount) return false;
-    let k = this.tyKind[ty];
-    return k == MIR_TY_F32 || k == MIR_TY_F64;
+    unsafe { let k = this.tyKind[ty];
+    return k == MIR_TY_F32 || k == MIR_TY_F64; }
   }
 
   isPtrType(ty: i32): bool {
     if (ty < 0 || ty >= this.tyCount) return false;
-    return this.tyKind[ty] == MIR_TY_PTR;
+    unsafe { return this.tyKind[ty] == MIR_TY_PTR; }
   }
 
   isIntLikeType(ty: i32): bool {
     if (ty < 0 || ty >= this.tyCount) return false;
-    let k = this.tyKind[ty];
-    return k == MIR_TY_BOOL || k == MIR_TY_INT || k == MIR_TY_BV || k == MIR_TY_PTR;
+    unsafe { let k = this.tyKind[ty];
+    return k == MIR_TY_BOOL || k == MIR_TY_INT || k == MIR_TY_BV || k == MIR_TY_PTR; }
   }
 
   addStruct(namePtr: usize, nameLen: i32, size: i32, align: i32, repr: i32, isValue: i32): i32 {
@@ -1399,14 +1399,14 @@ export class MirModule {
       this.structIsValue = growU8(this.structIsValue, this.structCount, nc);
       this.structIsManaged = growU8(this.structIsManaged, this.structCount, nc);
       for (let zi = this.structCount; zi < nc; zi += 1) {
-        this.structIsValue[zi] = 0u8;
-        this.structIsManaged[zi] = 0u8;
+        unsafe { this.structIsValue[zi] = 0u8;
+        this.structIsManaged[zi] = 0u8; }
       }
       this.structFieldStart = growI32(this.structFieldStart, this.structCount, nc);
       this.structFieldCount = growI32(this.structFieldCount, this.structCount, nc);
       this.structCap = nc;
     }
-    this.structNamePtr[id] = namePtr;
+    unsafe { this.structNamePtr[id] = namePtr;
     this.structNameLen[id] = nameLen;
     this.structSize[id] = size;
     this.structAlign[id] = align;
@@ -1414,7 +1414,7 @@ export class MirModule {
     this.structIsValue[id] = (1 if isValue != 0 else 0) as u8;
     this.structIsManaged[id] = 0u8;
     this.structFieldStart[id] = this.fieldCount;
-    this.structFieldCount[id] = 0;
+    this.structFieldCount[id] = 0; }
     this.structCount = id + 1;
     return id;
   }
@@ -1430,16 +1430,16 @@ export class MirModule {
       this.fieldSize = growI32(this.fieldSize, this.fieldCount, nc);
       this.fieldCap = nc;
     }
-    if (this.structFieldCount[structId] == 0) {
+    unsafe { if (this.structFieldCount[structId] == 0) {
       this.structFieldStart[structId] = fid;
     }
     this.fieldNamePtr[fid] = namePtr;
     this.fieldNameLen[fid] = nameLen;
     this.fieldTy[fid] = ty;
     this.fieldOffset[fid] = offset;
-    this.fieldSize[fid] = size;
+    this.fieldSize[fid] = size; }
     this.fieldCount = fid + 1;
-    this.structFieldCount[structId] += 1;
+    unsafe { this.structFieldCount[structId] += 1; }
     return fid;
   }
 
@@ -1457,14 +1457,14 @@ export class MirModule {
       this.globalIsConst = growU8(this.globalIsConst, this.globalCount, nc);
       this.globalCap = nc;
     }
-    this.globalNamePtr[id] = namePtr;
+    unsafe { this.globalNamePtr[id] = namePtr;
     this.globalNameLen[id] = nameLen;
     this.globalTy[id] = ty;
     this.globalInitKind[id] = initKind as u8;
     this.globalInitBits[id] = initBits;
     this.globalAddrSpace[id] = addrSpace as u8;
     this.globalLinkage[id] = linkage as u8;
-    this.globalIsConst[id] = (1 if isConst != 0 else 0) as u8;
+    this.globalIsConst[id] = (1 if isConst != 0 else 0) as u8; }
     this.globalCount = id + 1;
     return id;
   }
@@ -1478,9 +1478,9 @@ export class MirModule {
       this.strOffset = growI32(this.strOffset, this.strCount, nc);
       this.strCap = nc;
     }
-    this.strPtr[id] = ptr;
+    unsafe { this.strPtr[id] = ptr;
     this.strLen[id] = len;
-    this.strOffset[id] = offset;
+    this.strOffset[id] = offset; }
     this.strCount = id + 1;
     let end = offset + len;
     if (end > this.dataLen) this.dataLen = end;
@@ -1501,16 +1501,16 @@ export class MirModule {
       this.certLocId = growI32(this.certLocId, this.certCount, nc);
       this.certCap = nc;
     }
-    this.certKind[idx] = kind as u8;
+    unsafe { this.certKind[idx] = kind as u8;
     this.certValid[idx] = (1 if valid != 0 else 0) as u8;
-    this.certLocId[idx] = locId;
+    this.certLocId[idx] = locId; }
     this.certCount = idx + 1;
     return idx + 1;
   }
 
   invalidateCert(certId: i32): void {
     if (certId > 0 && certId <= this.certCount) {
-      this.certValid[certId - 1] = 0u8;
+      unsafe { this.certValid[certId - 1] = 0u8; }
     }
   }
 
@@ -1524,10 +1524,10 @@ export class MirModule {
       this.locInlinedFrom = growI32(this.locInlinedFrom, this.locCount, nc);
       this.locCap = nc;
     }
-    this.locFileId[id] = fileId;
+    unsafe { this.locFileId[id] = fileId;
     this.locLine[id] = line;
     this.locCol[id] = col;
-    this.locInlinedFrom[id] = inlinedFrom;
+    this.locInlinedFrom[id] = inlinedFrom; }
     this.locCount = id + 1;
     return id;
   }
@@ -1540,12 +1540,12 @@ export class MirModule {
       this.fnCap = nc;
     }
     fn.id = id;
-    this.fnPtrs[id] = fn as usize;
+    unsafe { this.fnPtrs[id] = fn as usize; }
     this.fnCount = id + 1;
     return id;
   }
 
   getFunc(idx: i32): MirFunc {
-    return this.fnPtrs[idx] as MirFunc;
+    unsafe { return this.fnPtrs[idx] as MirFunc; }
   }
 }

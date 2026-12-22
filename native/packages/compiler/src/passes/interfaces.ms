@@ -52,12 +52,12 @@ function concat3(a: String, mid: String, b: String): String {
   let mlen = mid.len as i32;
   let blen = b.len as i32;
   let total = alen + mlen + blen;
-  let buf = alloc((total + 1) as usize) as u8*;
+  unsafe { let buf = alloc((total + 1) as usize) as u8*;
   for (let i = 0; i < alen; i += 1) buf[i] = a.data[i];
   for (let j = 0; j < mlen; j += 1) buf[alen + j] = mid.data[j];
   for (let k = 0; k < blen; k += 1) buf[alen + mlen + k] = b.data[k];
   buf[total] = 0 as u8;
-  return String.fromBytes(buf, total as isize);
+  return String.fromBytes(buf, total as isize); }
 }
 
 function dynName(t: AstNode): String {

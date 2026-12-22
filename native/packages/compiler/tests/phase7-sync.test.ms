@@ -48,14 +48,14 @@ import {
 
 function bufContains(b: ByteBuffer, needle: u8*): bool {
   let nLen = 0;
-  while (needle[nLen] != 0u8) nLen += 1;
+  unsafe { while (needle[nLen] != 0u8) nLen += 1; }
   let bLen = b.len as i32;
   if (nLen <= 0 || bLen < nLen) return false;
   let d = b.data as u8*;
   for (let i = 0; i <= bLen - nLen; i += 1) {
     let ok = true;
     for (let j = 0; j < nLen; j += 1) {
-      if (d[i + j] != needle[j]) { ok = false; break; }
+      unsafe { if (d[i + j] != needle[j]) { ok = false; break; } }
     }
     if (ok) return true;
   }
@@ -111,33 +111,35 @@ export function test_bv_and_logic4_kleene(): i32 {
   if (bvSext32(0x800, 12) != -2048) return 5;
   if (bvSext32(0x7FF, 12) != 2047) return 6;
 
-  let rv = alloc(4) as i32*;
-  let ru = alloc(4) as i32*;
-  // 0 & X == 0 (definite)
-  logic4And(0, 0, 0, 1, 1, rv, ru);
-  if (rv[0] != 0 || ru[0] != 0) return 10;
-  // 1 & X == X
-  logic4And(1, 0, 0, 1, 1, rv, ru);
-  if (rv[0] != 0 || ru[0] != 1) return 11;
-  // 1 | Z == 1 (definite)
-  logic4Or(1, 0, 1, 1, 1, rv, ru);
-  if (rv[0] != 1 || ru[0] != 0) return 12;
-  // 0 | X == X
-  logic4Or(0, 0, 0, 1, 1, rv, ru);
-  if (rv[0] != 0 || ru[0] != 1) return 13;
-  // ~Z == X
-  logic4Not(1, 1, 1, rv, ru);
-  if (rv[0] != 0 || ru[0] != 1) return 14;
-  // 1 ^ X == X
-  logic4Xor(1, 0, 0, 1, 1, rv, ru);
-  if (rv[0] != 0 || ru[0] != 1) return 15;
-  // Resolve: Z + 1 -> 1; 0 + 1 -> X; Z + Z -> Z
-  logic4Resolve(1, 1, 1, 0, 1, rv, ru);
-  if (rv[0] != 1 || ru[0] != 0) return 16;
-  logic4Resolve(0, 0, 1, 0, 1, rv, ru);
-  if (rv[0] != 0 || ru[0] != 1) return 17;
-  logic4Resolve(1, 1, 1, 1, 1, rv, ru);
-  if (rv[0] != 1 || ru[0] != 1) return 18;
+  unsafe {
+    let rv = alloc(4) as i32*;
+    let ru = alloc(4) as i32*;
+    // 0 & X == 0 (definite)
+    logic4And(0, 0, 0, 1, 1, rv, ru);
+    if (rv[0] != 0 || ru[0] != 0) return 10;
+    // 1 & X == X
+    logic4And(1, 0, 0, 1, 1, rv, ru);
+    if (rv[0] != 0 || ru[0] != 1) return 11;
+    // 1 | Z == 1 (definite)
+    logic4Or(1, 0, 1, 1, 1, rv, ru);
+    if (rv[0] != 1 || ru[0] != 0) return 12;
+    // 0 | X == X
+    logic4Or(0, 0, 0, 1, 1, rv, ru);
+    if (rv[0] != 0 || ru[0] != 1) return 13;
+    // ~Z == X
+    logic4Not(1, 1, 1, rv, ru);
+    if (rv[0] != 0 || ru[0] != 1) return 14;
+    // 1 ^ X == X
+    logic4Xor(1, 0, 0, 1, 1, rv, ru);
+    if (rv[0] != 0 || ru[0] != 1) return 15;
+    // Resolve: Z + 1 -> 1; 0 + 1 -> X; Z + Z -> Z
+    logic4Resolve(1, 1, 1, 0, 1, rv, ru);
+    if (rv[0] != 1 || ru[0] != 0) return 16;
+    logic4Resolve(0, 0, 1, 0, 1, rv, ru);
+    if (rv[0] != 0 || ru[0] != 1) return 17;
+    logic4Resolve(1, 1, 1, 1, 1, rv, ru);
+    if (rv[0] != 1 || ru[0] != 1) return 18;
+  }
   return 0;
 }
 
@@ -150,22 +152,24 @@ export function test_bit_codec_unaligned(): i32 {
   let _f3 = sc.addField(24, 4, false, false);   // flags (LE, 0..15, byte 3)
   if (sc.totalBits != 28) return 1;
 
-  let inp = alloc(16) as i32*;
-  inp[0] = 5;
-  inp[1] = 27;
-  inp[2] = -123;
-  inp[3] = 11;
-  let buf = alloc(8) as u8*;
-  let nBytes = sc.encode(inp, buf);
-  if (nBytes != 4) return 2;
+  unsafe {
+    let inp = alloc(16) as i32*;
+    inp[0] = 5;
+    inp[1] = 27;
+    inp[2] = -123;
+    inp[3] = 11;
+    let buf = alloc(8) as u8*;
+    let nBytes = sc.encode(inp, buf);
+    if (nBytes != 4) return 2;
 
-  let out = alloc(16) as i32*;
-  let nFields = sc.decode(buf, out);
-  if (nFields != 4) return 3;
-  if (out[0] != 5) return 4;
-  if (out[1] != 27) return 5;
-  if (out[2] != -123) return 6;
-  if (out[3] != 11) return 7;
+    let out = alloc(16) as i32*;
+    let nFields = sc.decode(buf, out);
+    if (nFields != 4) return 3;
+    if (out[0] != 5) return 4;
+    if (out[1] != 27) return 5;
+    if (out[2] != -123) return 6;
+    if (out[3] != 11) return 7;
+  }
   return 0;
 }
 
@@ -174,19 +178,21 @@ export function test_sync_comb_cycle_checker(): i32 {
   // Acyclic counter with register feedback MUST pass
   let okSync = buildCounterSync();
   if (!okSync.checkCombinationalAcyclic()) return 1;
-  let topo = alloc(32) as i32*;
-  if (okSync.computeCombTopoOrder(topo) != 4) return 2;
+  unsafe {
+    let topo = alloc(32) as i32*;
+    if (okSync.computeCombTopoOrder(topo) != 4) return 2;
 
-  // Combinational loop w1 = ~w2; w2 = ~w1 MUST be rejected
-  let bad = new SyncModule();
-  let w1 = bad.addWire("w1" as usize, 2, 1);
-  let w2 = bad.addWire("w2" as usize, 2, 1);
-  bad.addCombAssign(w1, bad.eUnary(SYNC_EXPR_NOT, bad.eSig(w2), 1));
-  bad.addCombAssign(w2, bad.eUnary(SYNC_EXPR_NOT, bad.eSig(w1), 1));
-  if (bad.checkCombinationalAcyclic()) return 3;
-  if (bad.computeCombTopoOrder(topo) != -1) return 4;
-  let mod = new MirModule();
-  if (mirLowerSyncCycleStepper(mod, bad, "bad_sync" as usize, 8) != null) return 5;
+    // Combinational loop w1 = ~w2; w2 = ~w1 MUST be rejected
+    let bad = new SyncModule();
+    let w1 = bad.addWire("w1" as usize, 2, 1);
+    let w2 = bad.addWire("w2" as usize, 2, 1);
+    bad.addCombAssign(w1, bad.eUnary(SYNC_EXPR_NOT, bad.eSig(w2), 1));
+    bad.addCombAssign(w2, bad.eUnary(SYNC_EXPR_NOT, bad.eSig(w1), 1));
+    if (bad.checkCombinationalAcyclic()) return 3;
+    if (bad.computeCombTopoOrder(topo) != -1) return 4;
+    let mod = new MirModule();
+    if (mirLowerSyncCycleStepper(mod, bad, "bad_sync" as usize, 8) != null) return 5;
+  }
   return 0;
 }
 
@@ -213,7 +219,7 @@ export function test_gr1_synthesis_realizable_and_unrealizable(): i32 {
   let g = buildArbiterGr1();
   let res = synthesizeGr1(g);
   if (!res.realizable) return 1;
-  if (res.winMask[0] == 0u8) return 2;
+  unsafe { if (res.winMask[0] == 0u8) return 2; }
   // Simulate controller for both goals under alternating env moves
   let q = 0;
   let hitG0 = false;
@@ -250,20 +256,22 @@ export function test_rtc_event_statemachine(): i32 {
   sm.addTransition(1, 2, 0, 2, 20);
   sm.addTransition(2, 1, 1, 1, 11);
 
-  let act = alloc(4) as i32*;
-  let st = 0;
-  // Guard missing -> stays Idle, action=-1
-  st = sm.stepEvent(st, 1, 0, act);
-  if (st != 0 || act[0] != -1) return 1;
-  // Guard set -> Running, action=10
-  st = sm.stepEvent(st, 1, 1, act);
-  if (st != 1 || act[0] != 10) return 2;
-  // Unhandled event -> stays Running
-  st = sm.stepEvent(st, 99, 1, act);
-  if (st != 1 || act[0] != -1) return 3;
-  // Stop -> Stopped, action=20
-  st = sm.stepEvent(st, 2, 0, act);
-  if (st != 2 || act[0] != 20) return 4;
+  unsafe {
+    let act = alloc(4) as i32*;
+    let st = 0;
+    // Guard missing -> stays Idle, action=-1
+    st = sm.stepEvent(st, 1, 0, act);
+    if (st != 0 || act[0] != -1) return 1;
+    // Guard set -> Running, action=10
+    st = sm.stepEvent(st, 1, 1, act);
+    if (st != 1 || act[0] != 10) return 2;
+    // Unhandled event -> stays Running
+    st = sm.stepEvent(st, 99, 1, act);
+    if (st != 1 || act[0] != -1) return 3;
+    // Stop -> Stopped, action=20
+    st = sm.stepEvent(st, 2, 0, act);
+    if (st != 2 || act[0] != 20) return 4;
+  }
   return 0;
 }
 

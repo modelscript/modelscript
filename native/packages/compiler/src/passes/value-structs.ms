@@ -51,31 +51,31 @@ function isLvalue(e: AstNode): bool {
 function parseVariantFieldTag(name: String): i32 {
   let len = name.len as i32;
   if (len < 5) return -1;
-  if ((name.data[0] as i32) != '_' || (name.data[1] as i32) != 'v') return -1;
+  unsafe { if ((name.data[0] as i32) != '_' || (name.data[1] as i32) != 'v') return -1; }
   let i = 2;
   let tag = 0;
   let tagDigits = 0;
   while (i < len) {
-    let c = name.data[i] as i32;
+    unsafe { let c = name.data[i] as i32;
     if (c >= '0' && c <= '9') {
       tag = tag * 10 + (c - '0');
       tagDigits += 1;
       i += 1;
     } else {
       break;
-    }
+    } }
   }
-  if (tagDigits == 0 || i >= len || (name.data[i] as i32) != '_') return -1;
+  unsafe { if (tagDigits == 0 || i >= len || (name.data[i] as i32) != '_') return -1; }
   i += 1;
   let idxDigits = 0;
   while (i < len) {
-    let c = name.data[i] as i32;
+    unsafe { let c = name.data[i] as i32;
     if (c >= '0' && c <= '9') {
       idxDigits += 1;
       i += 1;
     } else {
       return -1;
-    }
+    } }
   }
   if (idxDigits == 0) return -1;
   return tag;
@@ -91,15 +91,15 @@ function parseCompactOverlayTag(candName: String, enumName: String): i32 {
   if (cLen <= prefixLen) return -1;
   if (!candName.startsWith(enumName)) return -1;
   let el = enumName.len as i32;
-  if ((candName.data[el] as i32) != '_' || (candName.data[el + 1] as i32) != '_' || (candName.data[el + 2] as i32) != 'v') {
+  unsafe { if ((candName.data[el] as i32) != '_' || (candName.data[el + 1] as i32) != '_' || (candName.data[el + 2] as i32) != 'v') {
     return -1;
-  }
+  } }
   let tag = 0;
   let i = prefixLen;
   while (i < cLen) {
-    let ch = candName.data[i] as i32;
+    unsafe { let ch = candName.data[i] as i32;
     if (ch < '0' || ch > '9') return -1;
-    tag = tag * 10 + (ch - '0');
+    tag = tag * 10 + (ch - '0'); }
     i += 1;
   }
   return tag;
@@ -136,11 +136,11 @@ function hasEarlierFieldWithTag(d: AstNode, stopAt: AstNode, tag: i32): bool {
 function suffixName(d: AstNode, suffix: String): String {
   let slen = suffix.len as i32;
   let total = d.nameLen + slen;
-  let buf = alloc((total + 1) as usize) as u8*;
+  unsafe { let buf = alloc((total + 1) as usize) as u8*;
   for (let i = 0; i < d.nameLen; i += 1) buf[i] = (d.namePtr as u8*)[i];
   for (let j = 0; j < slen; j += 1) buf[d.nameLen + j] = suffix.data[j];
   buf[total] = 0 as u8;
-  return String.fromBytes(buf, total as isize);
+  return String.fromBytes(buf, total as isize); }
 }
 
 function cloneFnName(d: AstNode): String {
@@ -161,7 +161,7 @@ function hasNameSuffix(name: String, suffix: String): bool {
   if (nlen <= slen) return false;
   let base = nlen - slen;
   for (let i = 0; i < slen; i += 1) {
-    if ((name.data[base + i] as i32) != (suffix.data[i] as i32)) return false;
+    unsafe { if ((name.data[base + i] as i32) != (suffix.data[i] as i32)) return false; }
   }
   return true;
 }

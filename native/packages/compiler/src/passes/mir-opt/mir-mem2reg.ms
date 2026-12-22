@@ -21,7 +21,7 @@ export function mirRunMem2Reg(mod: MirModule, fn: MirFunc): i32 {
   let scMark = scratchMark();
   let vc = fn.valCount;
 
-  let isSlot = scratchAlloc(vc as usize) as u8*;
+  unsafe { let isSlot = scratchAlloc(vc as usize) as u8*;
   let slotBad = scratchAlloc(vc as usize) as u8*;
   let storeCount = scratchAlloc((vc as usize) * 4) as i32*;
   let onlyStoreBlk = scratchAlloc((vc as usize) * 4) as i32*;
@@ -269,5 +269,5 @@ export function mirRunMem2Reg(mod: MirModule, fn: MirFunc): i32 {
     mirReplaceAllUses(fn, valMap);
   }
   scratchReset(scMark);
-  return promoted;
+  return promoted; }
 }

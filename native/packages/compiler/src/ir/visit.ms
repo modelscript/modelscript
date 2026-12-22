@@ -418,10 +418,10 @@ function compareKeyViews(a: String, b: String): i32 {
   let minLen = aLen if aLen < bLen else bLen;
   let i = 0;
   while (i < minLen) {
-    let ca = a.data[i] as i32;
+    unsafe { let ca = a.data[i] as i32;
     let cb = b.data[i] as i32;
     if (ca < cb) return -1;
-    if (ca > cb) return 1;
+    if (ca > cb) return 1; }
     i += 1;
   }
   if (aLen < bLen) return -1;

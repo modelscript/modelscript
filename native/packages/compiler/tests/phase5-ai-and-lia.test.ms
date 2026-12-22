@@ -111,11 +111,13 @@ export function test_known_bits_and_congruence_domains(): i32 {
   if (!kbIsNonZero(kbO)) return 9;
 
   // ReducedProduct no-overflow check vs overflow check
-  let noOvf = alloc(4 as usize) as i32*;
-  let rSmall = rpAdd(rpRange(0 as i64, 100 as i64, 32, true), rpRange(0 as i64, 50 as i64, 32, true), OVF_WRAP, noOvf);
-  if (noOvf[0] != 1 || rSmall.lo != (0 as i64) || rSmall.hi != (150 as i64)) return 10;
-  let rBig = rpAdd(rpRange(0 as i64, 2000000000 as i64, 32, true), rpRange(0 as i64, 1000000000 as i64, 32, true), OVF_WRAP, noOvf);
-  if (noOvf[0] != 0 || rBig.isBot) return 11;
+  unsafe {
+    let noOvf = alloc(4 as usize) as i32*;
+    let rSmall = rpAdd(rpRange(0 as i64, 100 as i64, 32, true), rpRange(0 as i64, 50 as i64, 32, true), OVF_WRAP, noOvf);
+    if (noOvf[0] != 1 || rSmall.lo != (0 as i64) || rSmall.hi != (150 as i64)) return 10;
+    let rBig = rpAdd(rpRange(0 as i64, 2000000000 as i64, 32, true), rpRange(0 as i64, 1000000000 as i64, 32, true), OVF_WRAP, noOvf);
+    if (noOvf[0] != 0 || rBig.isBot) return 11;
+  }
 
   return 0;
 }
@@ -153,36 +155,38 @@ export function test_exact_lra_and_lia_gomory_bb(): i32 {
   let s1 = new ExactLraSimplex();
   s1.internVar("x");
   s1.internVar("y");
-  let cs = alloc(16 as usize) as i64*;
-  cs[0] = 1 as i64; cs[1] = 0 as i64;
-  if (!s1.addConstraintInt(cs, 2, LRA_OP_GE, 2 as i64)) return 1;
-  cs[0] = 0 as i64; cs[1] = 1 as i64;
-  if (!s1.addConstraintInt(cs, 2, LRA_OP_GE, 3 as i64)) return 2;
-  cs[0] = 2 as i64; cs[1] = 3 as i64;
-  if (!s1.addConstraintInt(cs, 2, LRA_OP_LE, 12 as i64)) return 3;
-  if (s1.check(64) != EXACT_LRA_UNSAT) return 4;
-  let cert = s1.extractLraCert();
-  if (cert == null || !verifyLraIntFarkasCert(cert)) return 5;
+  unsafe {
+    let cs = alloc(16 as usize) as i64*;
+    cs[0] = 1 as i64; cs[1] = 0 as i64;
+    if (!s1.addConstraintInt(cs, 2, LRA_OP_GE, 2 as i64)) return 1;
+    cs[0] = 0 as i64; cs[1] = 1 as i64;
+    if (!s1.addConstraintInt(cs, 2, LRA_OP_GE, 3 as i64)) return 2;
+    cs[0] = 2 as i64; cs[1] = 3 as i64;
+    if (!s1.addConstraintInt(cs, 2, LRA_OP_LE, 12 as i64)) return 3;
+    if (s1.check(64) != EXACT_LRA_UNSAT) return 4;
+    let cert = s1.extractLraCert();
+    if (cert == null || !verifyLraIntFarkasCert(cert)) return 5;
 
-  // 2. Integer-only contradiction: 2*x + 2*y == 3 (SAT over Q, UNSAT over Z via Diophantine GCD)
-  let s2 = new ExactLraSimplex();
-  s2.internVar("x");
-  s2.internVar("y");
-  cs[0] = 2 as i64; cs[1] = 2 as i64;
-  s2.addConstraintInt(cs, 2, LRA_OP_EQ, 3 as i64);
-  if (s2.solveLia(32) != EXACT_LRA_UNSAT) return 6;
+    // 2. Integer-only contradiction: 2*x + 2*y == 3 (SAT over Q, UNSAT over Z via Diophantine GCD)
+    let s2 = new ExactLraSimplex();
+    s2.internVar("x");
+    s2.internVar("y");
+    cs[0] = 2 as i64; cs[1] = 2 as i64;
+    s2.addConstraintInt(cs, 2, LRA_OP_EQ, 3 as i64);
+    if (s2.solveLia(32) != EXACT_LRA_UNSAT) return 6;
 
-  // 3. Satisfiable integer system: 2*x + 3*y == 7, x >= 0, y >= 0 (solution x=2, y=1)
-  let s3 = new ExactLraSimplex();
-  s3.internVar("x");
-  s3.internVar("y");
-  cs[0] = 1 as i64; cs[1] = 0 as i64;
-  if (!s3.addConstraintInt(cs, 2, LRA_OP_GE, 0 as i64)) return 7;
-  cs[0] = 0 as i64; cs[1] = 1 as i64;
-  if (!s3.addConstraintInt(cs, 2, LRA_OP_GE, 0 as i64)) return 8;
-  cs[0] = 2 as i64; cs[1] = 3 as i64;
-  if (!s3.addConstraintInt(cs, 2, LRA_OP_EQ, 7 as i64)) return 9;
-  if (s3.solveLia(64) != EXACT_LRA_SAT) return 10;
+    // 3. Satisfiable integer system: 2*x + 3*y == 7, x >= 0, y >= 0 (solution x=2, y=1)
+    let s3 = new ExactLraSimplex();
+    s3.internVar("x");
+    s3.internVar("y");
+    cs[0] = 1 as i64; cs[1] = 0 as i64;
+    if (!s3.addConstraintInt(cs, 2, LRA_OP_GE, 0 as i64)) return 7;
+    cs[0] = 0 as i64; cs[1] = 1 as i64;
+    if (!s3.addConstraintInt(cs, 2, LRA_OP_GE, 0 as i64)) return 8;
+    cs[0] = 2 as i64; cs[1] = 3 as i64;
+    if (!s3.addConstraintInt(cs, 2, LRA_OP_EQ, 7 as i64)) return 9;
+    if (s3.solveLia(64) != EXACT_LRA_SAT) return 10;
+  }
 
   return 0;
 }
@@ -233,14 +237,16 @@ export function test_mir_abstract_interp_exact_machine_semantics(): i32 {
   mirAnalyzeFunc(fn);
 
   let ai = mirRunAbstractInterp(mod, fn, true);
-  // Shift left by 2 guarantees congruence 0 mod 4.
-  if (ai.rpValid[sh] == (0 as u8) || ai.rpCongStride[sh] != (4 as i64) || ai.rpCongOff[sh] != (0 as i64)) return 1;
-  // iv + 1 inside body (where iv in [0, 9]) is in [1, 10] -> proved nonzero divisor!
-  if (ai.provedNonZeroDivs < 1) return 2;
-  if ((fn.valFlags[denom] & VF_NONZERO) == 0 || (fn.valFlags[q] & VF_NOTRAP) == 0) return 3;
-  // f1 + f2 is definitely finite; fSum / 0.0 must be flagged mayBeNaN/mayBeInf!
-  if (ai.feValid[fSum] == (0 as u8) || ai.feMayBeNaN[fSum] != (0 as u8) || (fn.valFlags[fSum] & VF_FINITE) == 0) return 4;
-  if (ai.feValid[fBad] == (0 as u8) || ai.feMayBeNaN[fBad] == (0 as u8) || (fn.valFlags[fBad] & VF_FINITE) != 0) return 5;
+  unsafe {
+    // Shift left by 2 guarantees congruence 0 mod 4.
+    if (ai.rpValid[sh] == (0 as u8) || ai.rpCongStride[sh] != (4 as i64) || ai.rpCongOff[sh] != (0 as i64)) return 1;
+    // iv + 1 inside body (where iv in [0, 9]) is in [1, 10] -> proved nonzero divisor!
+    if (ai.provedNonZeroDivs < 1) return 2;
+    if ((fn.valFlags[denom] & VF_NONZERO) == 0 || (fn.valFlags[q] & VF_NOTRAP) == 0) return 3;
+    // f1 + f2 is definitely finite; fSum / 0.0 must be flagged mayBeNaN/mayBeInf!
+    if (ai.feValid[fSum] == (0 as u8) || ai.feMayBeNaN[fSum] != (0 as u8) || (fn.valFlags[fSum] & VF_FINITE) == 0) return 4;
+    if (ai.feValid[fBad] == (0 as u8) || ai.feMayBeNaN[fBad] == (0 as u8) || (fn.valFlags[fBad] & VF_FINITE) != 0) return 5;
+  }
   if (fBad < 0) return 6;
   return 0;
 }

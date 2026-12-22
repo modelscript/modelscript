@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Full Lean 4 proof replay bridge between `msc check --emit-certs-json` and `native/proofs/`.
-// Constructs real `OctFarkas.FarkasTerm`, `LraFarkas.LraTerm`, and `IntervalCmp.Interval`
-// values from emitted ProofCert JSON and checks them by applying the verified Lean 4 theorems:
+// Constructs real Lean 4 certificate values from emitted ProofCert JSON and checks them
+// by applying the verified Lean 4 theorems:
 //   - OctFarkas.oct_farkas_decidable_sound
 //   - LraFarkas.lra_farkas_decidable_sound
 //   - IntervalCmp.interval_cmp_sound
+//   - LratCheck.checkLrat_unsat
+//   - EufCheck.checkEufProof_sound
+//   - HornCheck.checkHornCert_sound
+//   - SosCheck.checkCholeskyPsd_nonneg
+//   - EgraphCheck.checkEgraphDerivation_sound
 // Rejects any `sorry` warning or non-zero Lean exit code.
 //
 // Usage:
@@ -43,7 +48,147 @@ function discoverFiles(entryPaths) {
 
 function fmtLeanInt(v) {
   const n = Math.trunc(v);
-  return n < 0 ? `(${n} : Int)` : `(${n} : Int)`;
+  return `(${n} : Int)`;
+}
+
+function fmtLeanIntList(arr) {
+  return `[${arr.map(fmtLeanInt).join(", ")}]`;
+}
+
+function fmtLeanLit(dimacsLit) {
+  const n = Math.trunc(dimacsLit);
+  if (n < 0) return `{ var := ${-n}, neg := true }`;
+  return `{ var := ${n}, neg := false }`;
+}
+
+function fmtEufTerm(terms, idx) {
+  const t = terms[idx];
+  if (!t) throw new Error(`Invalid EUF term index ${idx}`);
+  if (t.kind === 0) return `EufCheck.EufTerm.var ${Math.trunc(t.sym)}`;
+  const args = (t.args || []).map((a) => fmtEufTerm(terms, a)).join(", ");
+  return `EufCheck.EufTerm.app ${Math.trunc(t.sym)} [${args}]`;
+}
+
+function fmtEufStep(st) {
+  if (st.rule === 0) return `EufCheck.EufStep.refl (${fmtEufTerm(st._terms, st.a)})`;
+  if (st.rule === 1) return `EufCheck.EufStep.symm ${Math.trunc(st.p1)}`;
+  if (st.rule === 2) return `EufCheck.EufStep.trans ${Math.trunc(st.p1)} ${Math.trunc(st.p2)}`;
+  if (st.rule === 3) {
+    const la = st._terms[st.a];
+    const lb = st._terms[st.b];
+    const lArgs = (la.args || []).map((i) => fmtEufTerm(st._terms, i)).join(", ");
+    const rArgs = (lb.args || []).map((i) => fmtEufTerm(st._terms, i)).join(", ");
+    const prems = (st.prems || []).map((p) => Math.trunc(p)).join(", ");
+    return `EufCheck.EufStep.cong ${Math.trunc(la.sym)} [${lArgs}] [${rArgs}] [${prems}]`;
+  }
+  return `EufCheck.EufStep.hyp ${Math.trunc(st.p1)}`;
+}
+
+function chunkHypList(coeffs, rhs, dim) {
+  const out = [];
+  for (let i = 0; i < rhs.length; i++) {
+    const row = coeffs.slice(i * dim, (i + 1) * dim);
+    out.push(`{ coeffs := ${fmtLeanIntList(row)}, rhs := ${fmtLeanInt(rhs[i])} }`);
+  }
+  return `[${out.join(", ")}]`;
+}
+
+function chunkWeightList(weights, count, rowLen) {
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    out.push(fmtLeanIntList(weights.slice(i * rowLen, (i + 1) * rowLen)));
+  }
+  return `[${out.join(", ")}]`;
+}
+
+function fmtIntMat(flat, dim) {
+  const rows = [];
+  for (let i = 0; i < dim; i++) {
+    rows.push(fmtLeanIntList(flat.slice(i * dim, (i + 1) * dim)));
+  }
+  return `[${rows.join(", ")}]`;
+}
+
+function fmtEgExpr(exprs, idx) {
+  const e = exprs[idx];
+  if (!e) throw new Error(`Invalid E-graph expr index ${idx}`);
+  switch (e.kind) {
+    case 0:
+      return `EgraphCheck.EExpr.const ${fmtLeanInt(e.val)}`;
+    case 1:
+      return `EgraphCheck.EExpr.var ${Math.trunc(e.val)}`;
+    case 2:
+      return `EgraphCheck.EExpr.add (${fmtEgExpr(exprs, e.l)}) (${fmtEgExpr(exprs, e.r)})`;
+    case 3:
+      return `EgraphCheck.EExpr.sub (${fmtEgExpr(exprs, e.l)}) (${fmtEgExpr(exprs, e.r)})`;
+    case 4:
+      return `EgraphCheck.EExpr.mul (${fmtEgExpr(exprs, e.l)}) (${fmtEgExpr(exprs, e.r)})`;
+    case 5:
+      return `EgraphCheck.EExpr.neg (${fmtEgExpr(exprs, e.l)})`;
+    case 6:
+      return `EgraphCheck.EExpr.xor (${fmtEgExpr(exprs, e.l)}) (${fmtEgExpr(exprs, e.r)})`;
+    case 7:
+      return `EgraphCheck.EExpr.and (${fmtEgExpr(exprs, e.l)}) (${fmtEgExpr(exprs, e.r)})`;
+    case 8:
+      return `EgraphCheck.EExpr.or (${fmtEgExpr(exprs, e.l)}) (${fmtEgExpr(exprs, e.r)})`;
+    case 9:
+      return `EgraphCheck.EExpr.shl (${fmtEgExpr(exprs, e.l)}) (${fmtEgExpr(exprs, e.r)})`;
+    case 10:
+      return `EgraphCheck.EExpr.bitnot (${fmtEgExpr(exprs, e.l)})`;
+    default:
+      throw new Error(`Unknown E-graph expr kind ${e.kind}`);
+  }
+}
+
+const EG_RULE_NAMES = {
+  0: "refl",
+  1: "addZeroR",
+  2: "addZeroL",
+  3: "subZero",
+  4: "subSelf",
+  5: "mulOneR",
+  6: "mulOneL",
+  7: "mulZeroR",
+  8: "mulZeroL",
+  10: "andZero",
+  11: "orZero",
+  12: "xorZero",
+  13: "xorSelf",
+  14: "andSelf",
+  15: "orSelf",
+  16: "shlZero",
+  18: "andAllOnes",
+  19: "mulPow2Shl",
+  20: "mulTwoAdd",
+  23: "constFold",
+  24: "commCanon",
+  25: "assocAdd",
+  26: "assocMul",
+  27: "negNeg",
+  28: "notNot",
+};
+
+function buildEgDeriv(exprs, steps, stepIdx) {
+  const st = steps[stepIdx];
+  if (!st) throw new Error(`Invalid E-graph step index ${stepIdx}`);
+  if (st.rule === 100) return `EgraphCheck.EgDeriv.symm (${buildEgDeriv(exprs, steps, st.p1)})`;
+  if (st.rule === 101) {
+    return `EgraphCheck.EgDeriv.trans (${buildEgDeriv(exprs, steps, st.p1)}) (${buildEgDeriv(exprs, steps, st.p2)})`;
+  }
+  if (st.rule === 102) {
+    const k = exprs[st.from].kind;
+    const ctor = { 2: "congAdd", 3: "congSub", 4: "congMul", 6: "congXor", 7: "congAnd", 8: "congOr", 9: "congShl" }[k];
+    if (!ctor) throw new Error(`Invalid binary congruence op kind ${k}`);
+    return `EgraphCheck.EgDeriv.${ctor} (${buildEgDeriv(exprs, steps, st.p1)}) (${buildEgDeriv(exprs, steps, st.p2)})`;
+  }
+  if (st.rule === 103) {
+    const k = exprs[st.from].kind;
+    const ctor = k === 5 ? "congNeg" : "congNot";
+    return `EgraphCheck.EgDeriv.${ctor} (${buildEgDeriv(exprs, steps, st.p1)})`;
+  }
+  const rname = EG_RULE_NAMES[st.rule];
+  if (!rname) throw new Error(`Unknown E-graph rule id ${st.rule}`);
+  return `EgraphCheck.EgDeriv.rule .${rname} (${fmtEgExpr(exprs, st.from)}) (${fmtEgExpr(exprs, st.to)})`;
 }
 
 function scaleIntervalPair(iv) {
@@ -73,6 +218,11 @@ let verifiedCerts = 0;
 let octReplayed = 0;
 let lraReplayed = 0;
 let ivReplayed = 0;
+let lratReplayed = 0;
+let eufReplayed = 0;
+let hornReplayed = 0;
+let sosReplayed = 0;
+let egraphReplayed = 0;
 let failures = 0;
 const byKind = new Map();
 const leanTheorems = [];
@@ -185,6 +335,76 @@ for (const file of discoverFiles(targets)) {
         );
         ivReplayed++;
       }
+    } else if (kind === "lrat" && c.lrat && Array.isArray(c.lrat.clauses) && Array.isArray(c.lrat.steps)) {
+      const idx = leanTheorems.length;
+      const cnfLit = `[${c.lrat.clauses.map((cl) => `(${Math.trunc(cl.id)}, [${cl.lits.map(fmtLeanLit).join(", ")}])`).join(", ")}]`;
+      const stepsLit = `[${c.lrat.steps.map((st) => `{ id := ${Math.trunc(st.id)}, clause := [${st.lits.map(fmtLeanLit).join(", ")}], hints := [${st.hints.map(Math.trunc).join(", ")}] }`).join(", ")}]`;
+      leanTheorems.push(
+        `-- ${rel}:${c.line} (${c.fn}) [lrat]\n` +
+          `theorem cert_lrat_${idx} : ¬ ∃ α : Nat → Bool, LratCheck.Cnf.eval α (${cnfLit} : LratCheck.Cnf) = true :=\n` +
+          `  LratCheck.checkLrat_unsat ${cnfLit} ${stepsLit} (by decide)`,
+      );
+      lratReplayed++;
+    } else if (kind === "euf" && c.euf && Array.isArray(c.euf.terms) && Array.isArray(c.euf.steps)) {
+      const idx = leanTheorems.length;
+      const hypsLit = `[${(c.euf.hyps || []).map((h) => `{ lhs := ${fmtEufTerm(c.euf.terms, h.lhs)}, rhs := ${fmtEufTerm(c.euf.terms, h.rhs)} }`).join(", ")}]`;
+      const stepsLit = `[${c.euf.steps.map((st) => fmtEufStep({ ...st, _terms: c.euf.terms })).join(", ")}]`;
+      const goalLit = `{ lhs := ${fmtEufTerm(c.euf.terms, c.euf.goalLhs)}, rhs := ${fmtEufTerm(c.euf.terms, c.euf.goalRhs)} }`;
+      leanTheorems.push(
+        `-- ${rel}:${c.line} (${c.fn}) [euf]\n` +
+          `theorem cert_euf_${idx} {α : Type} (I : EufCheck.EufInterp α)\n` +
+          `    (hHyps : ∀ h ∈ (${hypsLit} : List EufCheck.EufEq), EufCheck.evalTerm I h.lhs = EufCheck.evalTerm I h.rhs) :\n` +
+          `    EufCheck.evalTerm I (${goalLit} : EufCheck.EufEq).lhs = EufCheck.evalTerm I (${goalLit} : EufCheck.EufEq).rhs :=\n` +
+          `  EufCheck.checkEufProof_sound I ${hypsLit} ${stepsLit} ${goalLit} hHyps (by decide)`,
+      );
+      eufReplayed++;
+    } else if (kind === "horn" && c.horn && typeof c.horn.numVars === "number") {
+      const idx = leanTheorems.length;
+      const h = c.horn;
+      const n = Math.trunc(h.numVars);
+      const sysLit =
+        `{ numVars := ${n}` +
+        `, init := ${chunkHypList(h.initCoeffs, h.initRhs, n)}` +
+        `, trans := ${chunkHypList(h.transCoeffs, h.transRhs, 2 * n)}` +
+        `, bad := ${chunkHypList(h.badCoeffs, h.badRhs, n)}` +
+        `, inv := ${chunkHypList(h.invCoeffs, h.invRhs, n)} }`;
+      const certLit =
+        `{ initWeights := ${chunkWeightList(h.initWeights, h.invCount, h.initCount)}` +
+        `, stepWeights := ${chunkWeightList(h.stepWeights, h.invCount, h.invCount + h.transCount)}` +
+        `, badWeights := ${fmtLeanIntList(h.badWeights)} }`;
+      leanTheorems.push(
+        `-- ${rel}:${c.line} (${c.fn}) [horn]\n` +
+          `theorem cert_horn_${idx} : ∀ (n : Nat) (s : List Int), HornCheck.Reachable (${sysLit}) n s → ¬ (∀ h ∈ (${sysLit} : HornCheck.HornSystem).bad, h.holds s) :=\n` +
+          `  HornCheck.checkHornCert_sound ${sysLit} ${certLit} (by decide)`,
+      );
+      hornReplayed++;
+    } else if (kind === "sos" && c.sos && typeof c.sos.dim === "number") {
+      const idx = leanTheorems.length;
+      const s = c.sos;
+      const n = Math.trunc(s.dim);
+      const d = fmtLeanInt(s.scaleDenom);
+      const qLit = fmtIntMat(s.qMat, n);
+      const lLit = fmtIntMat(s.lMat, n);
+      leanTheorems.push(
+        `-- ${rel}:${c.line} (${c.fn}) [sos]\n` +
+          `theorem cert_sos_${idx} (x : List Int) : 0 ≤ SosCheck.quadForm ${n} ${qLit} x :=\n` +
+          `  SosCheck.checkCholeskyPsd_nonneg ${n} ${d} ${qLit} ${lLit} x (by decide)`,
+      );
+      sosReplayed++;
+    } else if (kind === "egraph" && c.egraph && Array.isArray(c.egraph.exprs) && Array.isArray(c.egraph.steps)) {
+      const idx = leanTheorems.length;
+      const g = c.egraph;
+      const e1 = fmtEgExpr(g.exprs, g.goalFrom);
+      const e2 = fmtEgExpr(g.exprs, g.goalTo);
+      const goalStep = g.steps.findIndex((st) => st.from === g.goalFrom && st.to === g.goalTo);
+      const dIdx = goalStep >= 0 ? goalStep : g.steps.length - 1;
+      const derivLit = buildEgDeriv(g.exprs, g.steps, dIdx);
+      leanTheorems.push(
+        `-- ${rel}:${c.line} (${c.fn}) [egraph]\n` +
+          `theorem cert_egraph_${idx} (ρ : Nat → BitVec 32) : EgraphCheck.eval ρ (${e1}) = EgraphCheck.eval ρ (${e2}) :=\n` +
+          `  EgraphCheck.checkEgraphDerivation_sound ρ (${e1}) (${e2}) (${derivLit}) (by decide)`,
+      );
+      egraphReplayed++;
     }
     verifiedCerts++;
   }
@@ -224,7 +444,7 @@ if (failures === 0 && leanTheorems.length > 0 && fs.existsSync(proofsDir)) {
 
 const summary = [...byKind.entries()].map(([k, v]) => `${k}=${v}`).join(", ") || "none";
 const leanNote = leanChecked
-  ? `, lean=${leanTheorems.length} theorem(s) replayed (oct=${octReplayed}, lra=${lraReplayed}, iv=${ivReplayed})`
+  ? `, lean=${leanTheorems.length} theorem(s) replayed (oct=${octReplayed}, lra=${lraReplayed}, iv=${ivReplayed}, lrat=${lratReplayed}, euf=${eufReplayed}, horn=${hornReplayed}, sos=${sosReplayed}, egraph=${egraphReplayed})`
   : "";
 console.log(
   `Proof certs checked: ${verifiedCerts}/${totalCerts} verified across ${filesChecked} file(s) (${summary}${leanNote}), ${failures} failure(s)`,

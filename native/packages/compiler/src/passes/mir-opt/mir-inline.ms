@@ -31,16 +31,16 @@ import { mirVerifyUniformityPostInline } from "./mir-uniformity";
 
 @alloc(ManualScratch)
 export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
-  if (fn.blkCount <= 0 || fn.regCount != 1 || fn.blkParamCount[0] != 0) return 0;
+  unsafe { if (fn.blkCount <= 0 || fn.regCount != 1 || fn.blkParamCount[0] != 0) return 0; }
   // Bail if any block already has a linear value (loop edge would need linear balancing).
   for (let v = 0; v < fn.valCount; v += 1) {
-    if ((fn.getValFlags(v) & VF_LINEAR) != 0 || mod.tyKind[fn.valTy[v]] == MIR_TY_LINEAR) return 0;
+    unsafe { if ((fn.getValFlags(v) & VF_LINEAR) != 0 || mod.tyKind[fn.valTy[v]] == MIR_TY_LINEAR) return 0; }
   }
 
   // Detect any self-recursive tail call: last inst of block is CALL(fn.id) followed by TERM_RET(callDst).
   let hasTail = false;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
-    if (fn.blkTermOp[bi] != TERM_RET) continue;
+    unsafe { if (fn.blkTermOp[bi] != TERM_RET) continue;
     let last = fn.blkLastInst[bi];
     if (last < 0 || (fn.instOp[last] as i32) != MIR_OP_CALL) continue;
     if (fn.instExtra[last] != fn.id) continue;
@@ -48,7 +48,7 @@ export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
     if (fn.retTy == TY_MIR_VOID || fn.blkRetVal[bi] == dst) {
       hasTail = true;
       break;
-    }
+    } }
   }
   if (!hasTail) return 0;
 
@@ -57,7 +57,7 @@ export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
   let loopHdr = bld.addBlock(r0);
 
   // Move all instructions from bb0 into loopHdr (keeping STACK_SLOTs in preheader bb0 so they dominate all).
-  let cur = fn.blkFirstInst[0];
+  unsafe { let cur = fn.blkFirstInst[0];
   let moveHead = -1;
   let moveTail = -1;
   let moveCnt = 0;
@@ -104,7 +104,7 @@ export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
   fn.blkArg1Start[loopHdr] = fn.blkArg1Start[0];
   fn.blkArg1Count[loopHdr] = fn.blkArg1Count[0];
   fn.blkSwitchStart[loopHdr] = fn.blkSwitchStart[0];
-  fn.blkSwitchCount[loopHdr] = fn.blkSwitchCount[0];
+  fn.blkSwitchCount[loopHdr] = fn.blkSwitchCount[0]; }
 
   // Add loopHdr block params matching entry params, and rewrite uses in all blocks EXCEPT preheader bb0.
   let scMark = scratchMark();
@@ -112,8 +112,8 @@ export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
   let preArgStart = fn.argCount;
   for (let p = 0; p < fn.paramCount; p += 1) {
     let ep = fn.paramValStart + p;
-    let bp = bld.addBlockParam(loopHdr, fn.valTy[ep]);
-    valMap[ep] = bp;
+    unsafe { let bp = bld.addBlockParam(loopHdr, fn.valTy[ep]);
+    valMap[ep] = bp; }
   }
   // Rebuild bb0 terminator args using the original entry params (before rewrite!).
   let oldArgStart = fn.argCount;
@@ -128,7 +128,7 @@ export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
 
   let lim = fn.valCount;
   for (let bi = 1; bi < fn.blkCount; bi += 1) {
-    let ii = fn.blkFirstInst[bi];
+    unsafe { let ii = fn.blkFirstInst[bi];
     while (ii >= 0) {
       let ac = fn.instArgCount[ii] as i32;
       let as0 = fn.instArgStart[ii];
@@ -156,7 +156,7 @@ export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
         let ov = fn.argPool[fn.blkArg1Start[bi] + i];
         if (ov >= 0 && ov < lim && valMap[ov] != ov) fn.argPool[fn.blkArg1Start[bi] + i] = valMap[ov];
       }
-    }
+    } }
   }
   scratchReset(scMark);
 
@@ -165,7 +165,7 @@ export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
   // Rewrite every self-recursive tail call + ret into jmp loopHdr(args...).
   let converted = 0;
   for (let bi = 1; bi < fn.blkCount; bi += 1) {
-    if (fn.blkTermOp[bi] != TERM_RET) continue;
+    unsafe { if (fn.blkTermOp[bi] != TERM_RET) continue;
     let last = fn.blkLastInst[bi];
     if (last < 0 || (fn.instOp[last] as i32) != MIR_OP_CALL) continue;
     if (fn.instExtra[last] != fn.id) continue;
@@ -177,7 +177,7 @@ export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
     let jStart = fn.argCount;
     for (let ai = 0; ai < ac; ai += 1) fn.pushArg(fn.argPool[as0 + ai]);
     mirUnlinkInst(fn, last);
-    bld.setTermJmp(bi, loopHdr, jStart, ac);
+    bld.setTermJmp(bi, loopHdr, jStart, ac); }
     converted += 1;
   }
 
@@ -188,13 +188,13 @@ export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
 
 function mirFuncHasRetSlot(f: MirFunc): bool {
   for (let bi = 0; bi < f.blkCount; bi += 1) {
-    let ii = f.blkFirstInst[bi];
+    unsafe { let ii = f.blkFirstInst[bi];
     while (ii >= 0) {
       if ((f.instOp[ii] as i32) == MIR_OP_STACK_SLOT && f.instImm64[ii] == (3 as i64)) {
         return true;
       }
       ii = f.instNext[ii];
-    }
+    } }
   }
   return false;
 }
@@ -218,17 +218,17 @@ function canInlineCallee(caller: MirFunc, callee: MirFunc, mod: MirModule): bool
     return false;
   }
   if (callee.blkCount != 1 || callee.regCount != 1) return false;
-  if (callee.blkParamCount[0] != 0) return false;
+  unsafe { if (callee.blkParamCount[0] != 0) return false;
   if (callee.blkTermOp[0] != TERM_RET) return false;
-  if (callee.blkInstCount[0] > 16) return false;
+  if (callee.blkInstCount[0] > 16) return false; }
   if ((callee.effectMask & ~caller.effectMask) != 0) return false;
-  if (caller.regCount > 0 && (callee.effectMask & ~caller.regEffectMask[0]) != 0) return false;
+  unsafe { if (caller.regCount > 0 && (callee.effectMask & ~caller.regEffectMask[0]) != 0) return false; }
   // Bail on linear or secret values inside callee for simplicity/safety.
   for (let v = 0; v < callee.valCount; v += 1) {
-    if ((callee.getValFlags(v) & VF_LINEAR) != 0 || mod.tyKind[callee.valTy[v]] == MIR_TY_LINEAR) return false;
+    unsafe { if ((callee.getValFlags(v) & VF_LINEAR) != 0 || mod.tyKind[callee.valTy[v]] == MIR_TY_LINEAR) return false; }
     if (((callee.getValSecLabel(v) as i32) & SEC_SECRET) != 0) return false;
   }
-  let ii = callee.blkFirstInst[0];
+  unsafe { let ii = callee.blkFirstInst[0];
   while (ii >= 0) {
     let op = callee.instOp[ii] as i32;
     if (op == MIR_OP_STACK_SLOT || op == MIR_OP_LINEAR_MAKE || op == MIR_OP_LINEAR_CONSUME) return false;
@@ -239,7 +239,7 @@ function canInlineCallee(caller: MirFunc, callee: MirFunc, mod: MirModule): bool
       }
     }
     ii = callee.instNext[ii];
-  }
+  } }
   return true;
 }
 
@@ -256,7 +256,7 @@ function tryAllocFreeArgSpan(
 ): i32 {
   if (cac <= 0) return 0;
   if (cac == 1) {
-    if (tops[0] > 0) {
+    unsafe { if (tops[0] > 0) {
       tops[0] = tops[0] - 1;
       let idx = b1[tops[0]];
       let s = spanStart[idx];
@@ -285,11 +285,11 @@ function tryAllocFreeArgSpan(
         tops[1] = tops[1] + 1;
       }
       return s;
-    }
+    } }
     return -1;
   }
   if (cac == 2) {
-    if (tops[1] > 0) {
+    unsafe { if (tops[1] > 0) {
       tops[1] = tops[1] - 1;
       let idx = b2[tops[1]];
       let s = spanStart[idx];
@@ -312,10 +312,10 @@ function tryAllocFreeArgSpan(
         tops[0] = tops[0] + 1;
       }
       return s;
-    }
+    } }
     return -1;
   }
-  let k = tops[2] - 1;
+  unsafe { let k = tops[2] - 1;
   while (k >= 0) {
     let idx = b3[k];
     if (spanLen[idx] >= cac) {
@@ -337,7 +337,7 @@ function tryAllocFreeArgSpan(
       return s;
     }
     k -= 1;
-  }
+  } }
   return -1;
 }
 
@@ -352,7 +352,7 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
   let addArgs = 0;
   let anyInlineable = false;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
-    let regEff = fn.regEffectMask[fn.blkRegionId[bi]] if fn.blkRegionId[bi] >= 0 else fn.effectMask;
+    unsafe { let regEff = fn.regEffectMask[fn.blkRegionId[bi]] if fn.blkRegionId[bi] >= 0 else fn.effectMask;
     let ii = fn.blkFirstInst[bi];
     while (ii >= 0) {
       if ((fn.instOp[ii] as i32) == MIR_OP_CALL) {
@@ -378,7 +378,7 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
         }
       }
       ii = fn.instNext[ii];
-    }
+    } }
   }
   if (!anyInlineable) return 0;
 
@@ -387,7 +387,7 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
   let maxValOrig = fn.valCount;
 
   // Harvest free instruction slots, free value slots, and free argPool slices from already-unlinked insts.
-  let freeInsts = scratchAlloc(((origInstCount + 1) as usize) * 4) as i32*;
+  unsafe { let freeInsts = scratchAlloc(((origInstCount + 1) as usize) * 4) as i32*;
   let freeInstCnt = 0;
   let freeSpanStart = scratchAlloc(((origInstCount + 1) as usize) * 4) as i32*;
   let freeSpanLen = scratchAlloc(((origInstCount + 1) as usize) * 4) as i32*;
@@ -677,5 +677,5 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
       exit(2);
     }
   }
-  return inlined;
+  return inlined; }
 }

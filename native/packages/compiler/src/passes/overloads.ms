@@ -208,10 +208,10 @@ function cmpStr(a: String, b: String): i32 {
   let minLen = a.len if a.len < b.len else b.len;
   let i: isize = 0;
   while (i < minLen) {
-    let ca = a.data[i] as i32;
+    unsafe { let ca = a.data[i] as i32;
     let cb = b.data[i] as i32;
     if (ca < cb) return -1;
-    if (ca > cb) return 1;
+    if (ca > cb) return 1; }
     i += 1;
   }
   if (a.len < b.len) return -1;
@@ -240,7 +240,7 @@ function isExcludedOverloadMethod(mName: String): bool {
   if (mName.len <= 0) return true;
   if (viewEqLit(mName, "destructor" as u8*, 10)) return true;
   if (viewEqLit(mName, "new" as u8*, 3)) return true;
-  if (mName.len >= 2 && mName.data[0] == ('_' as u8) && mName.data[1] == ('_' as u8)) return true;
+  unsafe { if (mName.len >= 2 && mName.data[0] == ('_' as u8) && mName.data[1] == ('_' as u8)) return true; }
   return false;
 }
 
@@ -248,16 +248,16 @@ function isInternalOrGeneratedFn(fn: AstNode): bool {
   let nm = fn.nameView();
   if (nm.len <= 0) return true;
   if ((fn.op & DECL_FLAG_MDISPATCH) != 0) return true;
-  if (nm.len >= 2 && nm.data[0] == ('_' as u8) && nm.data[1] == ('_' as u8)) return true;
+  unsafe { if (nm.len >= 2 && nm.data[0] == ('_' as u8) && nm.data[1] == ('_' as u8)) return true; }
   if (viewEqLit(nm, "main" as u8*, 4)) return true;
   if (viewEqLit(nm, "_start" as u8*, 6)) return true;
   // Skip trait impl methods (`Trait__Type__method`) and vdispatch/vdisp wrappers.
   let len = nm.len as i32;
   let i = 0;
   while (i + 1 < len) {
-    if (nm.data[i] == ('_' as u8) && nm.data[i + 1] == ('_' as u8)) {
+    unsafe { if (nm.data[i] == ('_' as u8) && nm.data[i + 1] == ('_' as u8)) {
       return true;
-    }
+    } }
     i += 1;
   }
   return false;
@@ -855,7 +855,7 @@ function indexProgramFunctions(reg: OverloadRegistry): void {
         let ownerName = fn.extView();
         let fullName = fn.nameView();
         let prefixLen = ownerName.len + 1;
-        if (fullName.len > prefixLen && fullName.startsWith(ownerName) && fullName.data[ownerName.len] == ('_' as u8)) {
+        unsafe { if (fullName.len > prefixLen && fullName.startsWith(ownerName) && fullName.data[ownerName.len] == ('_' as u8)) {
           let mName = fullName.slice(prefixLen, fullName.len);
           if (!isExcludedOverloadMethod(mName)) {
             let isCtor = mName.equals(String.fromCString("constructor" as usize));
@@ -892,7 +892,7 @@ function indexProgramFunctions(reg: OverloadRegistry): void {
               }
             }
           }
-        }
+        } }
       }
     }
     cur = fn.next;
@@ -1028,7 +1028,7 @@ function keyMatchesOwnerMethod(keyName: String, ownerName: String, mName: String
   let oLen = ownerName.len;
   let mLen = mName.len;
   if (keyName.len != oLen + 1 + mLen) return false;
-  if (keyName.data[oLen] != ('_' as u8)) return false;
+  unsafe { if (keyName.data[oLen] != ('_' as u8)) return false; }
   if (!bytesSliceEqual(keyName.data as usize, oLen as i32, ownerName.data as usize, oLen as i32)) return false;
   return bytesSliceEqual((keyName.data as usize) + ((oLen + 1) as usize), mLen as i32, mName.data as usize, mLen as i32);
 }
@@ -1361,7 +1361,7 @@ function buildBranchCall(
   for (let i = 0; i < argCount; i += 1) {
     let sTy = curTy.ty if curTy != null else null;
     let pTy = getEntryParamTypeAt(entry, i);
-    let id = makeIdentView(argExprNames[i], line, col);
+    unsafe { let id = makeIdentView(argExprNames[i], line, col);
     // For union parameters narrowed by `if (__p_i is T_i)`, pass the bare identifier
     // so `passes/unions.ms` unboxes it cleanly via flow narrowing.
     // For class parameters narrowed by `if (x is SubCls)`, emit an explicit cast.
@@ -1383,7 +1383,7 @@ function buildBranchCall(
       }
     } else {
       appendChild(call, id);
-    }
+    } }
     if (curTy != null) curTy = curTy.next;
   }
   return call;
@@ -1423,7 +1423,7 @@ function buildGuardedBranchIf(
   col: i32
 ): AstNode? {
   // Prepare per-arg ident names (replaced with `__uN` for mixed union-of-poly-class bindings).
-  let callArgNames = alloc(argCount * 16) as String*;
+  unsafe { let callArgNames = alloc(argCount * 16) as String*;
   for (let i = 0; i < argCount; i += 1) {
     callArgNames[i] = paramNames[i];
   }
@@ -1502,7 +1502,7 @@ function buildGuardedBranchIf(
       }
     }
   }
-  return curBody.firstChild;
+  return curBody.firstChild; }
 }
 
 function buildChainOfGuards(
@@ -1575,7 +1575,7 @@ function getOrSynthesizeDispatcher(
 
   // 1. Enumerate concrete runtime domains and check exhaustiveness + diamond ambiguity.
   let domains = buildDispatchDomains(reg, staticArgTypes);
-  let domCountArr = alloc(argCount * 4) as i32*;
+  unsafe { let domCountArr = alloc(argCount * 4) as i32*;
   let domIdxArr = alloc(argCount * 4) as i32*;
   let domPtrArr = alloc(argCount * 8) as usize*;
   let totalTuples: i64 = 1;
@@ -1712,7 +1712,7 @@ function getOrSynthesizeDispatcher(
     baseEntry: baseEnt,
     branchEntries: sorted,
     next: reg.dispatchers,
-  };
+  }; }
   return dispName;
 }
 
@@ -2026,7 +2026,7 @@ class OverloadResolver {
     if (entry.hasReceiver && pStart != null) pStart = pStart.next;
     let pCount = entry.paramCount;
     if (pCount <= 0) return false;
-    let filled = alloc(pCount * 4) as i32*;
+    unsafe { let filled = alloc(pCount * 4) as i32*;
     for (let i = 0; i < pCount; i += 1) filled[i] = 0;
 
     let seenNamed = false;
@@ -2070,7 +2070,7 @@ class OverloadResolver {
       if (filled[idx] == 0 && p.right == null) return false;
       p = p.next;
       idx += 1;
-    }
+    } }
     return true;
   }
 
@@ -2080,7 +2080,7 @@ class OverloadResolver {
     let pCount = entry.paramCount;
     if (pCount <= 0) return;
 
-    let slots = alloc(pCount * 8) as usize*;
+    unsafe { let slots = alloc(pCount * 8) as usize*;
     for (let i = 0; i < pCount; i += 1) slots[i] = 0;
 
     let arg = call.firstChild;
@@ -2132,7 +2132,7 @@ class OverloadResolver {
       p = p.next;
       idx += 1;
     }
-    call.firstChild = outHead;
+    call.firstChild = outHead; }
   }
 
   private resolveCallAgainstFamily(

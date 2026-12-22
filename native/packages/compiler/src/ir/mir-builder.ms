@@ -25,14 +25,14 @@ function ensureBitBuf(): usize {
 
 export function f64ToBits(v: f64): i64 {
   let buf = ensureBitBuf();
-  (buf as f64*)[0] = v;
-  return (buf as i64*)[0];
+  unsafe { (buf as f64*)[0] = v;
+  return (buf as i64*)[0]; }
 }
 
 export function bitsToF64(bits: i64): f64 {
   let buf = ensureBitBuf();
-  (buf as i64*)[0] = bits;
-  return (buf as f64*)[0];
+  unsafe { (buf as i64*)[0] = bits;
+  return (buf as f64*)[0]; }
 }
 
 export class MirBuilder {
@@ -65,16 +65,16 @@ export class MirBuilder {
     let fn = this.fn;
     let v = fn.valCount;
     fn.ensureValCap(v + 1);
-    fn.valTy[v] = ty;
+    unsafe { fn.valTy[v] = ty;
     fn.valDefInst[v] = defInst;
     fn.valDefBlock[v] = defBlock;
-    fn.valIsParam[v] = isParam as u8;
+    fn.valIsParam[v] = isParam as u8; }
     if (fn.hasValMeta != 0) {
-      fn.valAliasRegion[v] = 0;
+      unsafe { fn.valAliasRegion[v] = 0;
       fn.valAddrSpace[v] = 0u8;
       fn.valUniformity[v] = 0u8;
       fn.valSecLabel[v] = 0u8;
-      fn.valFlags[v] = 0;
+      fn.valFlags[v] = 0; }
     }
     fn.valCount = v + 1;
     return v;
@@ -86,24 +86,24 @@ export class MirBuilder {
       let oldCnt = fn.valCount;
       fn.ensureValCap(v + 1);
       for (let i = oldCnt; i <= v; i += 1) {
-        fn.valTy[i] = 0;
+        unsafe { fn.valTy[i] = 0;
         fn.valDefInst[i] = -1;
         fn.valDefBlock[i] = -1;
-        fn.valIsParam[i] = 0u8;
+        fn.valIsParam[i] = 0u8; }
         if (fn.hasValMeta != 0) {
-          fn.valAliasRegion[i] = 0;
+          unsafe { fn.valAliasRegion[i] = 0;
           fn.valAddrSpace[i] = 0u8;
           fn.valUniformity[i] = 0u8;
           fn.valSecLabel[i] = 0u8;
-          fn.valFlags[i] = 0;
+          fn.valFlags[i] = 0; }
         }
       }
       fn.valCount = v + 1;
     }
-    fn.valTy[v] = ty;
+    unsafe { fn.valTy[v] = ty;
     fn.valDefInst[v] = defInst;
     fn.valDefBlock[v] = defBlock;
-    fn.valIsParam[v] = isParam as u8;
+    fn.valIsParam[v] = isParam as u8; }
     return v;
   }
 
@@ -111,14 +111,14 @@ export class MirBuilder {
     let fn = this.fn;
     let rid = fn.regCount;
     fn.ensureRegCap(rid + 1);
-    fn.regKind[rid] = kind;
+    unsafe { fn.regKind[rid] = kind;
     fn.regParent[rid] = parent;
     fn.regFirstBlock[rid] = -1;
     fn.regBlockCount[rid] = 0;
     fn.regMetaIdx[rid] = -1;
     fn.regEffectMask[rid] = effectMask;
     fn.regUniformity[rid] = uniformity;
-    fn.regDialectId[rid] = dialectId;
+    fn.regDialectId[rid] = dialectId; }
     fn.regCount = rid + 1;
     if (fn.rootRegion < 0 && parent < 0) fn.rootRegion = rid;
     this.curRegion = rid;
@@ -130,7 +130,7 @@ export class MirBuilder {
     let fn = this.fn;
     let bid = fn.blkCount;
     fn.ensureBlkCap(bid + 1);
-    fn.blkRegionId[bid] = regionId;
+    unsafe { fn.blkRegionId[bid] = regionId;
     fn.blkFirstInst[bid] = -1;
     fn.blkLastInst[bid] = -1;
     fn.blkInstCount[bid] = 0;
@@ -146,13 +146,13 @@ export class MirBuilder {
     fn.blkArg1Start[bid] = 0;
     fn.blkArg1Count[bid] = 0;
     fn.blkSwitchStart[bid] = 0;
-    fn.blkSwitchCount[bid] = 0;
+    fn.blkSwitchCount[bid] = 0; }
     fn.blkCount = bid + 1;
     if (regionId >= 0 && regionId < fn.regCount) {
-      if (fn.regFirstBlock[regionId] < 0) {
+      unsafe { if (fn.regFirstBlock[regionId] < 0) {
         fn.regFirstBlock[regionId] = bid;
       }
-      fn.regBlockCount[regionId] += 1;
+      fn.regBlockCount[regionId] += 1; }
     }
     this.curBlock = bid;
     this.curRegion = regionId;
@@ -163,13 +163,13 @@ export class MirBuilder {
   positionAtBlock(blockId: i32): void {
     this.curBlock = blockId;
     if (blockId >= 0 && blockId < this.fn.blkCount) {
-      this.curRegion = this.fn.blkRegionId[blockId];
+      unsafe { this.curRegion = this.fn.blkRegionId[blockId]; }
     }
   }
 
   blockIsTerminated(blockId: i32): bool {
     if (blockId < 0 || blockId >= this.fn.blkCount) return true;
-    return this.fn.blkTermOp[blockId] != TERM_NONE;
+    unsafe { return this.fn.blkTermOp[blockId] != TERM_NONE; }
   }
 
   addFuncParam(ty: i32): i32 {
@@ -185,28 +185,28 @@ export class MirBuilder {
   addBlockParam(blockId: i32, ty: i32): i32 {
     let fn = this.fn;
     let v = this.allocVal(ty, blockId, -1, 1);
-    if (fn.blkParamCount[blockId] == 0) {
+    unsafe { if (fn.blkParamCount[blockId] == 0) {
       fn.blkParamStart[blockId] = fn.argCount;
-    }
+    } }
     fn.pushArg(v);
-    fn.blkParamCount[blockId] += 1;
+    unsafe { fn.blkParamCount[blockId] += 1; }
     return v;
   }
 
   addBlockParamAt(blockId: i32, v: i32, ty: i32): i32 {
     let fn = this.fn;
     this.allocValAt(v, ty, blockId, -1, 1);
-    if (fn.blkParamCount[blockId] == 0) {
+    unsafe { if (fn.blkParamCount[blockId] == 0) {
       fn.blkParamStart[blockId] = fn.argCount;
-    }
+    } }
     fn.pushArg(v);
-    fn.blkParamCount[blockId] += 1;
+    unsafe { fn.blkParamCount[blockId] += 1; }
     return v;
   }
 
   private linkInst(bid: i32, idx: i32): void {
     let fn = this.fn;
-    let prev = fn.blkLastInst[bid];
+    unsafe { let prev = fn.blkLastInst[bid];
     fn.instBlockId[idx] = bid;
     fn.instPrev[idx] = prev;
     fn.instNext[idx] = -1;
@@ -216,7 +216,7 @@ export class MirBuilder {
       fn.blkFirstInst[bid] = idx;
     }
     fn.blkLastInst[bid] = idx;
-    fn.blkInstCount[bid] += 1;
+    fn.blkInstCount[bid] += 1; }
   }
 
   emitInstRawAt(
@@ -238,15 +238,15 @@ export class MirBuilder {
     if (ty != TY_MIR_VOID && dstVal >= 0) {
       dst = this.allocValAt(dstVal, ty, bid, idx, 0);
     }
-    fn.instOp[idx] = op as u16;
+    unsafe { fn.instOp[idx] = op as u16;
     fn.instFlags[idx] = flags as u16;
     fn.instTy[idx] = ty;
     fn.instDstVal[idx] = dst;
     fn.instArgStart[idx] = argStart;
     fn.instArgCount[idx] = argCount as u16;
-    fn.instExtra[idx] = extra;
+    fn.instExtra[idx] = extra; }
     fn.setInstLocId(idx, locId);
-    fn.instImm64[idx] = imm64;
+    unsafe { fn.instImm64[idx] = imm64; }
     fn.instCount = idx + 1;
     this.linkInst(bid, idx);
     return dst;
@@ -270,15 +270,15 @@ export class MirBuilder {
     if (ty != TY_MIR_VOID) {
       dst = this.allocVal(ty, bid, idx, 0);
     }
-    fn.instOp[idx] = op as u16;
+    unsafe { fn.instOp[idx] = op as u16;
     fn.instFlags[idx] = flags as u16;
     fn.instTy[idx] = ty;
     fn.instDstVal[idx] = dst;
     fn.instArgStart[idx] = argStart;
     fn.instArgCount[idx] = argCount as u16;
-    fn.instExtra[idx] = extra;
+    fn.instExtra[idx] = extra; }
     fn.setInstLocId(idx, locId);
-    fn.instImm64[idx] = imm64;
+    unsafe { fn.instImm64[idx] = imm64; }
     fn.instCount = idx + 1;
     this.linkInst(bid, idx);
     return dst;
@@ -309,14 +309,14 @@ export class MirBuilder {
   appendInstN(op: i32, ty: i32, flags: i32, extra: i32, imm64: i64, locId: i32, args: i32*, count: i32): i32 {
     let s = this.fn.argCount;
     for (let i = 0; i < count; i += 1) {
-      this.fn.pushArg(args[i]);
+      unsafe { this.fn.pushArg(args[i]); }
     }
     return this.emitInstRaw(op, ty, flags, extra, imm64, locId, s, count);
   }
 
   setTermJmp(blockId: i32, target: i32, argStart: i32, argCount: i32): void {
     let fn = this.fn;
-    fn.blkTermOp[blockId] = TERM_JMP;
+    unsafe { fn.blkTermOp[blockId] = TERM_JMP;
     fn.blkSucc0[blockId] = target;
     fn.blkSucc1[blockId] = -1;
     fn.blkCondVal[blockId] = -1;
@@ -326,7 +326,7 @@ export class MirBuilder {
     fn.blkArg1Start[blockId] = 0;
     fn.blkArg1Count[blockId] = 0;
     fn.blkSwitchStart[blockId] = 0;
-    fn.blkSwitchCount[blockId] = 0;
+    fn.blkSwitchCount[blockId] = 0; }
     fn.cfgDirty = 1;
   }
 
@@ -341,7 +341,7 @@ export class MirBuilder {
     elseArgCount: i32
   ): void {
     let fn = this.fn;
-    fn.blkTermOp[blockId] = TERM_BR;
+    unsafe { fn.blkTermOp[blockId] = TERM_BR;
     fn.blkCondVal[blockId] = condVal;
     fn.blkSucc0[blockId] = thenBlk;
     fn.blkSucc1[blockId] = elseBlk;
@@ -351,13 +351,13 @@ export class MirBuilder {
     fn.blkArg1Start[blockId] = elseArgStart;
     fn.blkArg1Count[blockId] = elseArgCount;
     fn.blkSwitchStart[blockId] = 0;
-    fn.blkSwitchCount[blockId] = 0;
+    fn.blkSwitchCount[blockId] = 0; }
     fn.cfgDirty = 1;
   }
 
   setTermSwitch(blockId: i32, condVal: i32, defaultBlk: i32, switchStart: i32, switchCount: i32): void {
     let fn = this.fn;
-    fn.blkTermOp[blockId] = TERM_SWITCH;
+    unsafe { fn.blkTermOp[blockId] = TERM_SWITCH;
     fn.blkCondVal[blockId] = condVal;
     fn.blkSucc0[blockId] = defaultBlk;
     fn.blkSucc1[blockId] = -1;
@@ -367,13 +367,13 @@ export class MirBuilder {
     fn.blkArg1Start[blockId] = 0;
     fn.blkArg1Count[blockId] = 0;
     fn.blkSwitchStart[blockId] = switchStart;
-    fn.blkSwitchCount[blockId] = switchCount;
+    fn.blkSwitchCount[blockId] = switchCount; }
     fn.cfgDirty = 1;
   }
 
   setTermRet(blockId: i32, retVal: i32): void {
     let fn = this.fn;
-    fn.blkTermOp[blockId] = TERM_RET;
+    unsafe { fn.blkTermOp[blockId] = TERM_RET;
     fn.blkRetVal[blockId] = retVal;
     fn.blkCondVal[blockId] = -1;
     fn.blkSucc0[blockId] = -1;
@@ -383,13 +383,13 @@ export class MirBuilder {
     fn.blkArg1Start[blockId] = 0;
     fn.blkArg1Count[blockId] = 0;
     fn.blkSwitchStart[blockId] = 0;
-    fn.blkSwitchCount[blockId] = 0;
+    fn.blkSwitchCount[blockId] = 0; }
     fn.cfgDirty = 1;
   }
 
   setTermUnreachable(blockId: i32): void {
     let fn = this.fn;
-    fn.blkTermOp[blockId] = TERM_UNREACHABLE;
+    unsafe { fn.blkTermOp[blockId] = TERM_UNREACHABLE;
     fn.blkRetVal[blockId] = -1;
     fn.blkCondVal[blockId] = -1;
     fn.blkSucc0[blockId] = -1;
@@ -399,13 +399,13 @@ export class MirBuilder {
     fn.blkArg1Start[blockId] = 0;
     fn.blkArg1Count[blockId] = 0;
     fn.blkSwitchStart[blockId] = 0;
-    fn.blkSwitchCount[blockId] = 0;
+    fn.blkSwitchCount[blockId] = 0; }
     fn.cfgDirty = 1;
   }
 
   setTermYield(blockId: i32, yieldVal: i32): void {
     let fn = this.fn;
-    fn.blkTermOp[blockId] = TERM_YIELD;
+    unsafe { fn.blkTermOp[blockId] = TERM_YIELD;
     fn.blkRetVal[blockId] = yieldVal;
     fn.blkCondVal[blockId] = -1;
     fn.blkSucc0[blockId] = -1;
@@ -415,7 +415,7 @@ export class MirBuilder {
     fn.blkArg1Start[blockId] = 0;
     fn.blkArg1Count[blockId] = 0;
     fn.blkSwitchStart[blockId] = 0;
-    fn.blkSwitchCount[blockId] = 0;
+    fn.blkSwitchCount[blockId] = 0; }
     fn.cfgDirty = 1;
   }
 
@@ -429,7 +429,7 @@ export class MirBuilder {
     let fn = this.fn;
     if (v < 0 || v >= fn.valCount) return;
     fn.ensureVerifyMeta();
-    fn.vmCertId[v] = certId;
+    unsafe { fn.vmCertId[v] = certId; }
   }
 }
 
@@ -459,19 +459,19 @@ export function computeFuncCanonicalHash(mod: MirModule, fn: MirFunc): String {
   }
   hashI32(b, fn.paramCount);
   for (let p = 0; p < fn.paramCount; p += 1) {
-    hashI32(b, fn.valTy[fn.paramValStart + p]);
+    unsafe { hashI32(b, fn.valTy[fn.paramValStart + p]); }
   }
   hashI32(b, fn.regCount);
   for (let r = 0; r < fn.regCount; r += 1) {
-    hashI32(b, fn.regKind[r]);
+    unsafe { hashI32(b, fn.regKind[r]);
     hashI32(b, fn.regParent[r]);
     hashI32(b, fn.regEffectMask[r]);
     hashI32(b, fn.regUniformity[r]);
-    hashI32(b, fn.regDialectId[r]);
+    hashI32(b, fn.regDialectId[r]); }
   }
   hashI32(b, fn.blkCount);
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
-    hashI32(b, fn.blkRegionId[bi]);
+    unsafe { hashI32(b, fn.blkRegionId[bi]);
     let pc = fn.blkParamCount[bi];
     hashI32(b, pc);
     for (let pi = 0; pi < pc; pi += 1) {
@@ -510,7 +510,7 @@ export function computeFuncCanonicalHash(mod: MirModule, fn: MirFunc): String {
     for (let i = 0; i < sc; i += 1) {
       hashI64(b, fn.switchVals[fn.blkSwitchStart[bi] + i]);
       hashI32(b, fn.switchTargets[fn.blkSwitchStart[bi] + i]);
-    }
+    } }
   }
   let hex = sha256Hex(b.toView());
   fn.canonicalSha256 = hex;

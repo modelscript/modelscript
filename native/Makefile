@@ -8,7 +8,7 @@ JOBS ?=
 JOB_FLAG := $(if $(JOBS),--jobs=$(JOBS),)
 
 .PHONY: help build build-native build-grammar build-stage0 regen-grammar \
-        verify verify-native test test-native test-bootstrap test-gc test-c23 test-c23-release \
+        verify verify-native verify-x64-selfhost test test-native test-bootstrap test-gc test-c23 test-c23-release \
         test-mir test-mir-opt test-mir-backends test-certs test-gpu test-phase6 \
         test-phase7 test-track1 test-posix test-lsp test-dap test-lint-fix test-x64 \
         test-fuzz test-all bench-native bench-incr clean-tmp
@@ -75,6 +75,9 @@ verify: regen-grammar
 verify-native:
 	$(NODE) tools/host/verify-native-msc.mjs
 
+verify-x64-selfhost:
+	$(NODE) tools/host/verify-x64-selfhost.mjs
+
 test:
 	$(NODE) tools/host/test-runner.mjs $(JOB_FLAG)
 
@@ -140,7 +143,10 @@ build-split:
 test-fuzz:
 	$(NODE) tools/host/fuzz-soundness.mjs
 
-test-all: test test-gc test-c23 test-mir-backends test-certs test-gpu test-phase6 test-phase7 test-track1 test-posix test-lsp test-dap test-lint-fix test-x64
+test-multi-target:
+	$(NODE) tools/host/test-multi-target.mjs
+
+test-all: test test-gc test-c23 test-mir-backends test-certs test-gpu test-phase6 test-phase7 test-track1 test-posix test-lsp test-dap test-lint-fix test-x64 test-multi-target
 
 bench-native:
 	$(NODE) tools/host/bench-wasm-vs-c23.mjs

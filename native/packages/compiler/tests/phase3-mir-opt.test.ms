@@ -66,10 +66,12 @@ import { mirRunSroa } from "../src/passes/mir-opt/mir-sroa";
 function countOp(fn: MirFunc, op: i32): i32 {
   let c = 0;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
-    let ii = fn.blkFirstInst[bi];
-    while (ii >= 0) {
-      if ((fn.instOp[ii] as i32) == op) c += 1;
-      ii = fn.instNext[ii];
+    unsafe {
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        if ((fn.instOp[ii] as i32) == op) c += 1;
+        ii = fn.instNext[ii];
+      }
     }
   }
   return c;
@@ -140,7 +142,7 @@ export function test_mir_sccp_strength_reduction_and_secret(): i32 {
   if (countOp(fn, MIR_OP_LSHR) != 1) return 5;
   if (countOp(fn, MIR_OP_AND) != 1) return 6;
   if (countOp(fn, MIR_OP_FADD) != 0) return 7;
-  if (fn.blkTermOp[bb0] != TERM_JMP) return 8;
+  unsafe { if (fn.blkTermOp[bb0] != TERM_JMP) return 8; }
   // OVF_TRAP add must be preserved
   if (countOp(fn, MIR_OP_ADD) != 1) return 9;
 
@@ -218,10 +220,12 @@ export function test_mir_licm(): i32 {
   bld.setTermRet(exit, c0);
 
   if (verifyMir(mod, null) != 0) return 1;
-  let preInstsBefore = fn.blkInstCount[pre];
-  let hoisted = mirRunLicm(mod, fn);
-  if (hoisted < 2) return 2;
-  if (fn.blkInstCount[pre] <= preInstsBefore) return 3;
+  unsafe {
+    let preInstsBefore = fn.blkInstCount[pre];
+    let hoisted = mirRunLicm(mod, fn);
+    if (hoisted < 2) return 2;
+    if (fn.blkInstCount[pre] <= preInstsBefore) return 3;
+  }
   if (verifyMir(mod, null) != 0) return 4;
   return 0;
 }
@@ -273,16 +277,18 @@ export function test_mir_tailrec_inline_dce_and_roundtrip(): i32 {
   // Verify inlinedFrom LocEntry recorded
   let foundInlined = false;
   for (let li = 1; li < mod.locCount; li += 1) {
-    if (mod.locInlinedFrom[li] == locCall) {
-      foundInlined = true;
-      break;
+    unsafe {
+      if (mod.locInlinedFrom[li] == locCall) {
+        foundInlined = true;
+        break;
+      }
     }
   }
   if (!foundInlined) return 5;
   if (mirRunFuncDce(mod, fn) < 1) return 6;
   if (verifyMir(mod, err) != 0) return 7;
   mirAnalyzeFunc(fn);
-  if (fn.blkLoopDepth[bbRec] != 1) return 8;
+  unsafe { if (fn.blkLoopDepth[bbRec] != 1) return 8; }
   computeFuncCanonicalHash(mod, fn);
 
   // Full optimizeMir + round-trip check

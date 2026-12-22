@@ -96,7 +96,7 @@ function namesEqual(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool {
 }
 
 function isWildcardName(namePtr: usize, nameLen: i32): bool {
-  return nameLen == 1 && ((namePtr as u8*)[0] as i32) == 95;
+  unsafe { return nameLen == 1 && ((namePtr as u8*)[0] as i32) == 95; }
 }
 
 function addDepUnique(head: ReactiveDep?, sigId: i32): ReactiveDep {
@@ -334,7 +334,7 @@ function makeHygieneName(state: ReactiveState, origPtr: usize, origLen: i32): St
   b.writeString("__rsh_" as u8*);
   b.writeDecimalI32(id);
   b.writeByte(95); // '_'
-  b.writeBytes(origPtr as u8*, origLen as isize);
+  unsafe { b.writeBytes(origPtr as u8*, origLen as isize); }
   return b.toView();
 }
 
@@ -990,7 +990,7 @@ function renameIdentInNode(node: AstNode?, oldPtr: usize, oldLen: i32, newPtr: u
 function emitDerivedAssignError(assignNode: AstNode, der: ReactiveDerived): void {
   let b = new ByteBuffer(96);
   b.writeString("Cannot assign to derived value '" as u8*);
-  b.writeBytes(der.displayPtr as u8*, der.displayLen as isize);
+  unsafe { b.writeBytes(der.displayPtr as u8*, der.displayLen as isize); }
   b.writeByte(39); // '\''
   diagErrorAtFileId(assignNode.fileId, assignNode.line, assignNode.col, b.toView());
 }

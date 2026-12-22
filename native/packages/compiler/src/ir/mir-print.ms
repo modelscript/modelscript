@@ -50,7 +50,7 @@ function writeHex64Fixed(b: ByteBuffer, v: i64): void {
 function writeEscapedBytes(b: ByteBuffer, ptr: usize, len: i32): void {
   b.writeByte(34); // '"'
   if (len > 0 && ptr != 0) {
-    let raw = ptr as u8*;
+    unsafe { let raw = ptr as u8*;
     for (let i = 0; i < len; i += 1) {
       let c = raw[i] as i32;
       if (c == 34 || c == 92) {
@@ -73,7 +73,7 @@ function writeEscapedBytes(b: ByteBuffer, ptr: usize, len: i32): void {
       } else {
         b.writeByte(c);
       }
-    }
+    } }
   }
   b.writeByte(34); // '"'
 }
@@ -92,7 +92,7 @@ function writeBlkArgs(b: ByteBuffer, fn: MirFunc, start: i32, count: i32): void 
   b.writeByte(40); // '('
   for (let i = 0; i < count; i += 1) {
     if (i > 0) b.writeString(", " as u8*);
-    writeValRef(b, fn.argPool[start + i]);
+    unsafe { writeValRef(b, fn.argPool[start + i]); }
   }
   b.writeByte(41); // ')'
 }
@@ -117,7 +117,7 @@ function printFunc(b: ByteBuffer, mod: MirModule, fn: MirFunc): void {
   b.writeString(" params=[" as u8*);
   for (let p = 0; p < fn.paramCount; p += 1) {
     if (p > 0) b.writeString(", " as u8*);
-    writeTypeRef(b, fn.valTy[fn.paramValStart + p]);
+    unsafe { writeTypeRef(b, fn.valTy[fn.paramValStart + p]); }
   }
   b.writeString("] sha256=" as u8*);
   let sv = fn.canonicalSha256;
@@ -145,19 +145,19 @@ function printFunc(b: ByteBuffer, mod: MirModule, fn: MirFunc): void {
     b.writeString("    region #" as u8*);
     b.writeDecimalI32(r);
     b.writeByte(32);
-    b.writeString(mirRegionKindName(fn.regKind[r]));
+    unsafe { b.writeString(mirRegionKindName(fn.regKind[r])); }
     b.writeString(" kind=" as u8*);
-    b.writeDecimalI32(fn.regKind[r]);
+    unsafe { b.writeDecimalI32(fn.regKind[r]); }
     b.writeString(" parent=" as u8*);
-    b.writeDecimalI32(fn.regParent[r]);
+    unsafe { b.writeDecimalI32(fn.regParent[r]); }
     b.writeString(" eff=" as u8*);
-    writeHexU32(b, fn.regEffectMask[r]);
+    unsafe { writeHexU32(b, fn.regEffectMask[r]); }
     b.writeString(" unif=" as u8*);
-    b.writeDecimalI32(fn.regUniformity[r]);
+    unsafe { b.writeDecimalI32(fn.regUniformity[r]); }
     b.writeString(" meta=" as u8*);
-    b.writeDecimalI32(fn.regMetaIdx[r]);
+    unsafe { b.writeDecimalI32(fn.regMetaIdx[r]); }
     b.writeString(" dialect=" as u8*);
-    b.writeDecimalI32(fn.regDialectId[r]);
+    unsafe { b.writeDecimalI32(fn.regDialectId[r]); }
     b.writeString(";\n" as u8*);
   }
 
@@ -165,9 +165,9 @@ function printFunc(b: ByteBuffer, mod: MirModule, fn: MirFunc): void {
     b.writeString("    bb" as u8*);
     b.writeDecimalI32(bi);
     b.writeString(" region=" as u8*);
-    b.writeDecimalI32(fn.blkRegionId[bi]);
+    unsafe { b.writeDecimalI32(fn.blkRegionId[bi]); }
     b.writeString(" (" as u8*);
-    let bpc = fn.blkParamCount[bi];
+    unsafe { let bpc = fn.blkParamCount[bi];
     let bps = fn.blkParamStart[bi];
     for (let pi = 0; pi < bpc; pi += 1) {
       if (pi > 0) b.writeString(", " as u8*);
@@ -304,7 +304,7 @@ function printFunc(b: ByteBuffer, mod: MirModule, fn: MirFunc): void {
           }
         }
       }
-    }
+    } }
     if (bi == 0 && fn.hasValMeta != 0) {
       for (let fp = 0; fp < fn.paramCount; fp += 1) {
         let pv = fn.paramValStart + fp;
@@ -331,7 +331,7 @@ function printFunc(b: ByteBuffer, mod: MirModule, fn: MirFunc): void {
       }
     }
 
-    let term = fn.blkTermOp[bi];
+    unsafe { let term = fn.blkTermOp[bi];
     b.writeString("      " as u8*);
     if (term == TERM_JMP) {
       b.writeString("jmp bb" as u8*);
@@ -381,7 +381,7 @@ function printFunc(b: ByteBuffer, mod: MirModule, fn: MirFunc): void {
       b.writeString("unreachable;\n" as u8*);
     } else {
       b.writeString("none;\n" as u8*);
-    }
+    } }
     b.writeString("    }\n" as u8*);
   }
 
@@ -401,44 +401,44 @@ export function printMir(mod: MirModule): ByteBuffer {
     b.writeString("  type " as u8*);
     writeTypeRef(b, ti);
     b.writeString(" = " as u8*);
-    b.writeString(mirTypeKindName(mod.tyKind[ti]));
+    unsafe { b.writeString(mirTypeKindName(mod.tyKind[ti])); }
     b.writeByte(32);
-    b.writeDecimalI32(mod.tyKind[ti]);
+    unsafe { b.writeDecimalI32(mod.tyKind[ti]); }
     b.writeByte(32);
-    b.writeDecimalI32(mod.tyBits[ti]);
+    unsafe { b.writeDecimalI32(mod.tyBits[ti]); }
     b.writeByte(32);
-    b.writeDecimalI32(mod.tyElem[ti]);
+    unsafe { b.writeDecimalI32(mod.tyElem[ti]); }
     b.writeByte(32);
-    b.writeDecimalI32(mod.tyLenOrRank[ti]);
+    unsafe { b.writeDecimalI32(mod.tyLenOrRank[ti]); }
     b.writeByte(32);
-    b.writeDecimalI32(mod.tyAddrSpace[ti]);
+    unsafe { b.writeDecimalI32(mod.tyAddrSpace[ti]); }
     b.writeByte(32);
-    b.writeDecimalI32(mod.tyExtraStart[ti]);
+    unsafe { b.writeDecimalI32(mod.tyExtraStart[ti]); }
     b.writeString(" [" as u8*);
-    let es = mod.tyExtraStart[ti];
+    unsafe { let es = mod.tyExtraStart[ti];
     let ec = mod.tyExtraCount[ti];
     for (let j = 0; j < ec; j += 1) {
       if (j > 0) b.writeString(", " as u8*);
       b.writeDecimalI32(mod.tyExtra[es + j]);
-    }
+    } }
     b.writeString("];\n" as u8*);
   }
 
   for (let si = 0; si < mod.structCount; si += 1) {
     b.writeString("  struct @" as u8*);
-    writeEscapedBytes(b, mod.structNamePtr[si], mod.structNameLen[si]);
+    unsafe { writeEscapedBytes(b, mod.structNamePtr[si], mod.structNameLen[si]); }
     b.writeString(" size=" as u8*);
-    b.writeDecimalI32(mod.structSize[si]);
+    unsafe { b.writeDecimalI32(mod.structSize[si]); }
     b.writeString(" align=" as u8*);
-    b.writeDecimalI32(mod.structAlign[si]);
+    unsafe { b.writeDecimalI32(mod.structAlign[si]); }
     b.writeString(" repr=" as u8*);
-    b.writeDecimalI32(mod.structRepr[si]);
+    unsafe { b.writeDecimalI32(mod.structRepr[si]); }
     b.writeString(" value=" as u8*);
-    b.writeDecimalI32(mod.structIsValue[si] as i32);
+    unsafe { b.writeDecimalI32(mod.structIsValue[si] as i32); }
     b.writeString(" managed=" as u8*);
-    b.writeDecimalI32(mod.structIsManaged[si] as i32);
+    unsafe { b.writeDecimalI32(mod.structIsManaged[si] as i32); }
     b.writeString(" {\n" as u8*);
-    let fs = mod.structFieldStart[si];
+    unsafe { let fs = mod.structFieldStart[si];
     let fc = mod.structFieldCount[si];
     for (let j = 0; j < fc; j += 1) {
       let fi = fs + j;
@@ -451,25 +451,25 @@ export function printMir(mod: MirModule): ByteBuffer {
       b.writeString(" size=" as u8*);
       b.writeDecimalI32(mod.fieldSize[fi]);
       b.writeString(";\n" as u8*);
-    }
+    } }
     b.writeString("  }\n" as u8*);
   }
 
   for (let gi = 0; gi < mod.globalCount; gi += 1) {
     b.writeString("  global @" as u8*);
-    writeEscapedBytes(b, mod.globalNamePtr[gi], mod.globalNameLen[gi]);
+    unsafe { writeEscapedBytes(b, mod.globalNamePtr[gi], mod.globalNameLen[gi]); }
     b.writeString(" ty=" as u8*);
-    writeTypeRef(b, mod.globalTy[gi]);
+    unsafe { writeTypeRef(b, mod.globalTy[gi]); }
     b.writeString(" init=" as u8*);
-    b.writeDecimalI32(mod.globalInitKind[gi] as i32);
+    unsafe { b.writeDecimalI32(mod.globalInitKind[gi] as i32); }
     b.writeString(" bits=" as u8*);
-    writeHex64Fixed(b, mod.globalInitBits[gi]);
+    unsafe { writeHex64Fixed(b, mod.globalInitBits[gi]); }
     b.writeString(" space=" as u8*);
-    b.writeDecimalI32(mod.globalAddrSpace[gi] as i32);
+    unsafe { b.writeDecimalI32(mod.globalAddrSpace[gi] as i32); }
     b.writeString(" link=" as u8*);
-    b.writeDecimalI32(mod.globalLinkage[gi] as i32);
+    unsafe { b.writeDecimalI32(mod.globalLinkage[gi] as i32); }
     b.writeString(" const=" as u8*);
-    b.writeDecimalI32(mod.globalIsConst[gi] as i32);
+    unsafe { b.writeDecimalI32(mod.globalIsConst[gi] as i32); }
     b.writeString(";\n" as u8*);
   }
 
@@ -477,9 +477,9 @@ export function printMir(mod: MirModule): ByteBuffer {
     b.writeString("  str #" as u8*);
     b.writeDecimalI32(sti);
     b.writeString(" off=" as u8*);
-    b.writeDecimalI32(mod.strOffset[sti]);
+    unsafe { b.writeDecimalI32(mod.strOffset[sti]); }
     b.writeByte(32);
-    writeEscapedBytes(b, mod.strPtr[sti], mod.strLen[sti]);
+    unsafe { writeEscapedBytes(b, mod.strPtr[sti], mod.strLen[sti]); }
     b.writeString(";\n" as u8*);
   }
 
@@ -487,11 +487,11 @@ export function printMir(mod: MirModule): ByteBuffer {
     b.writeString("  cert #" as u8*);
     b.writeDecimalI32(ci + 1);
     b.writeString(" kind=" as u8*);
-    b.writeDecimalI32(mod.certKind[ci] as i32);
+    unsafe { b.writeDecimalI32(mod.certKind[ci] as i32); }
     b.writeString(" valid=" as u8*);
-    b.writeDecimalI32(mod.certValid[ci] as i32);
+    unsafe { b.writeDecimalI32(mod.certValid[ci] as i32); }
     b.writeString(" loc=#" as u8*);
-    b.writeDecimalI32(mod.certLocId[ci]);
+    unsafe { b.writeDecimalI32(mod.certLocId[ci]); }
     b.writeString(";\n" as u8*);
   }
 
@@ -499,13 +499,13 @@ export function printMir(mod: MirModule): ByteBuffer {
     b.writeString("  loc #" as u8*);
     b.writeDecimalI32(li);
     b.writeString(" file=" as u8*);
-    b.writeDecimalI32(mod.locFileId[li]);
+    unsafe { b.writeDecimalI32(mod.locFileId[li]); }
     b.writeString(" line=" as u8*);
-    b.writeDecimalI32(mod.locLine[li]);
+    unsafe { b.writeDecimalI32(mod.locLine[li]); }
     b.writeString(" col=" as u8*);
-    b.writeDecimalI32(mod.locCol[li]);
+    unsafe { b.writeDecimalI32(mod.locCol[li]); }
     b.writeString(" inlined=" as u8*);
-    b.writeDecimalI32(mod.locInlinedFrom[li]);
+    unsafe { b.writeDecimalI32(mod.locInlinedFrom[li]); }
     b.writeString(";\n" as u8*);
   }
 

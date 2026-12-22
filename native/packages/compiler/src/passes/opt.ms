@@ -183,30 +183,30 @@ class BceBound {
 
 @alloc(ManualScratch)
 function optNewMutated(ptr: usize, len: i32, next: MutatedIdent?): MutatedIdent {
-  let n = scratchAlloc(sizeof(MutatedIdent)) as MutatedIdent;
+  unsafe { let n = scratchAlloc(sizeof(MutatedIdent)) as MutatedIdent;
   n.ptr = ptr;
   n.len = len;
   n.next = next;
-  return n;
+  return n; }
 }
 
 @alloc(ManualScratch)
 function optNewRead(ptr: usize, len: i32, next: ReadIdent?): ReadIdent {
-  let n = scratchAlloc(sizeof(ReadIdent)) as ReadIdent;
+  unsafe { let n = scratchAlloc(sizeof(ReadIdent)) as ReadIdent;
   n.ptr = ptr;
   n.len = len;
   n.next = next;
-  return n;
+  return n; }
 }
 
 @alloc(ManualScratch)
 function optNewFnRetHint(ptr: usize, len: i32, hint: i32, next: FnRetHint?): FnRetHint {
-  let n = scratchAlloc(sizeof(FnRetHint)) as FnRetHint;
+  unsafe { let n = scratchAlloc(sizeof(FnRetHint)) as FnRetHint;
   n.ptr = ptr;
   n.len = len;
   n.hint = hint;
   n.next = next;
-  return n;
+  return n; }
 }
 
 @alloc(ManualScratch)
@@ -222,7 +222,7 @@ function optNewConstBinding(
   typeHint: i32,
   next: ConstBinding?
 ): ConstBinding {
-  let n = scratchAlloc(sizeof(ConstBinding)) as ConstBinding;
+  unsafe { let n = scratchAlloc(sizeof(ConstBinding)) as ConstBinding;
   n.ptr = ptr;
   n.len = len;
   n.kind = kind;
@@ -233,7 +233,7 @@ function optNewConstBinding(
   n.isLocal = isLocal;
   n.typeHint = typeHint;
   n.next = next;
-  return n;
+  return n; }
 }
 
 @alloc(ManualScratch)
@@ -245,14 +245,14 @@ function optNewConstArrayBinding(
   allowFloat: i32,
   next: ConstArrayBinding?
 ): ConstArrayBinding {
-  let n = scratchAlloc(sizeof(ConstArrayBinding)) as ConstArrayBinding;
+  unsafe { let n = scratchAlloc(sizeof(ConstArrayBinding)) as ConstArrayBinding;
   n.ptr = ptr;
   n.len = len;
   n.arrNode = arrNode;
   n.elemCount = elemCount;
   n.allowFloat = allowFloat;
   n.next = next;
-  return n;
+  return n; }
 }
 
 @alloc(ManualScratch)
@@ -265,7 +265,7 @@ function optNewLicmEntry(
   tempLen: i32,
   next: LicmFieldEntry?
 ): LicmFieldEntry {
-  let n = scratchAlloc(sizeof(LicmFieldEntry)) as LicmFieldEntry;
+  unsafe { let n = scratchAlloc(sizeof(LicmFieldEntry)) as LicmFieldEntry;
   n.basePtr = basePtr;
   n.baseLen = baseLen;
   n.fieldPtr = fieldPtr;
@@ -273,7 +273,7 @@ function optNewLicmEntry(
   n.tempPtr = tempPtr;
   n.tempLen = tempLen;
   n.next = next;
-  return n;
+  return n; }
 }
 
 @alloc(ManualScratch)
@@ -294,7 +294,7 @@ function optNewCseEntry(
   varLen: i32,
   next: CseEntry?
 ): CseEntry {
-  let n = scratchAlloc(sizeof(CseEntry)) as CseEntry;
+  unsafe { let n = scratchAlloc(sizeof(CseEntry)) as CseEntry;
   n.op = op;
   n.lKind = lKind;
   n.lInt = lInt;
@@ -310,28 +310,28 @@ function optNewCseEntry(
   n.varPtr = varPtr;
   n.varLen = varLen;
   n.next = next;
-  return n;
+  return n; }
 }
 
 @alloc(ManualScratch)
 function optNewLenAlias(aliasPtr: usize, aliasLen: i32, boundBase: AstNode, next: LenAlias?): LenAlias {
-  let n = scratchAlloc(sizeof(LenAlias)) as LenAlias;
+  unsafe { let n = scratchAlloc(sizeof(LenAlias)) as LenAlias;
   n.aliasPtr = aliasPtr;
   n.aliasLen = aliasLen;
   n.boundBase = boundBase;
   n.next = next;
-  return n;
+  return n; }
 }
 
 @alloc(ManualScratch)
 function optNewBceBound(boundBase: AstNode, maxOff: i32, aliasPtr: usize, aliasLen: i32, next: BceBound?): BceBound {
-  let n = scratchAlloc(sizeof(BceBound)) as BceBound;
+  unsafe { let n = scratchAlloc(sizeof(BceBound)) as BceBound;
   n.boundBase = boundBase;
   n.maxOff = maxOff;
   n.aliasPtr = aliasPtr;
   n.aliasLen = aliasLen;
   n.next = next;
-  return n;
+  return n; }
 }
 
 function isCommutativeCseOp(op: i32): bool {
@@ -2767,7 +2767,7 @@ class OptPass {
     let pBytes = pView.data as u8*;
     let pLen = pView.len as i32;
     let scMark = scratchMark();
-    let digits = scratchAlloc(16) as u8*;
+    unsafe { let digits = scratchAlloc(16) as u8*;
     let tmp = scratchAlloc(16) as u8*;
     while (true) {
       let idx = this.licmCounter;
@@ -2807,7 +2807,7 @@ class OptPass {
         scratchReset(scMark);
         return String.new(namePtr, total as isize);
       }
-    }
+    } }
   }
 
   private findLicmEntry(head: LicmFieldEntry?, basePtr: usize, baseLen: i32, fieldPtr: usize, fieldLen: i32): LicmFieldEntry? {
@@ -3718,14 +3718,14 @@ class OptPass {
       if (l != null && r != null) {
         if (l.kind == NodeKind.Ident && isConstI32(r) &&
             ((cond.op == TK_GTE && r.intVal >= 0) || (cond.op == TK_GT && r.intVal >= -1))) {
-          idxPtrOut[0] = l.namePtr;
-          idxLenOut[0] = l.nameLen;
+          unsafe { idxPtrOut[0] = l.namePtr;
+          idxLenOut[0] = l.nameLen; }
           return true;
         }
         if (r.kind == NodeKind.Ident && isConstI32(l) &&
             ((cond.op == TK_LTE && l.intVal >= 0) || (cond.op == TK_LT && l.intVal >= -1))) {
-          idxPtrOut[0] = r.namePtr;
-          idxLenOut[0] = r.nameLen;
+          unsafe { idxPtrOut[0] = r.namePtr;
+          idxLenOut[0] = r.nameLen; }
           return true;
         }
       }
@@ -3839,7 +3839,7 @@ class OptPass {
         // Contract-driven BCE: `if (!(0 <= idx && idx < a.len)) { __trap(); }` proves `a[idx]` in subsequent statements.
         let trapCond = this.isTrapGuardIf(c);
         if (trapCond != null) {
-          let iPtrBuf = scratchAlloc(8) as usize*;
+          unsafe { let iPtrBuf = scratchAlloc(8) as usize*;
           let iLenBuf = scratchAlloc(4) as i32*;
           iPtrBuf[0] = 0;
           iLenBuf[0] = 0;
@@ -3862,7 +3862,7 @@ class OptPass {
                 }
               }
             }
-          }
+          } }
         }
         this.elideLoopBoundsChecks(c, curAliases, depth + 1);
         curAliases = this.invalidateLenAliasesForStmt(c, curAliases);

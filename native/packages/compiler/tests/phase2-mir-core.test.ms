@@ -115,9 +115,11 @@ export function test_mir_types_regions_and_roundtrip(): i32 {
   bld.setValMeta(v0, 2, AS_STORAGE_RO, UNIF_WORKGROUP, 0, VF_NOALIAS | VF_NOTRAP);
   bld.setValCert(v0, cert1);
   fn.ensureUncertMeta();
-  fn.umDistKind[v0] = DIST_UNIFORM as u8;
-  fn.umLoBits[v0] = f64ToBits(1.0);
-  fn.umHiBits[v0] = f64ToBits(2.5);
+  unsafe {
+    fn.umDistKind[v0] = DIST_UNIFORM as u8;
+    fn.umLoBits[v0] = f64ToBits(1.0);
+    fn.umHiBits[v0] = f64ToBits(2.5);
+  }
   if (bitsToF64(f64ToBits(3.25)) != 3.25) return 5;
   if (v1 < 0 || v2 < 0) return 6;
   bld.setTermRet(bb0, v0);
@@ -137,9 +139,11 @@ export function test_mir_types_regions_and_roundtrip(): i32 {
 
   // Verify exact bit preservation on floats after round-trip.
   let pfn = pm.getFunc(0);
-  if (pfn.instImm64[0] != negZeroBits) return 12;
-  if (pfn.instImm64[1] != infBits) return 13;
-  if (pfn.instImm64[2] != nanBits) return 14;
+  unsafe {
+    if (pfn.instImm64[0] != negZeroBits) return 12;
+    if (pfn.instImm64[1] != infBits) return 13;
+    if (pfn.instImm64[2] != nanBits) return 14;
+  }
   return 0;
 }
 
@@ -186,10 +190,12 @@ export function test_mir_cfg_dom_and_loops(): i32 {
   if (!mirDominates(fn, bb1, bb2)) return 3;
   if (!mirDominates(fn, bb1, bb3)) return 4;
   if (mirDominates(fn, bb4, bb5)) return 5;
-  if (fn.blkLoopDepth[bb1] != 1) return 6;
-  if (fn.blkLoopDepth[bb2] != 1) return 7;
-  if (fn.blkLoopDepth[bb3] != 0) return 8;
-  if (fn.blkLoopHeader[bb2] != bb1) return 9;
+  unsafe {
+    if (fn.blkLoopDepth[bb1] != 1) return 6;
+    if (fn.blkLoopDepth[bb2] != 1) return 7;
+    if (fn.blkLoopDepth[bb3] != 0) return 8;
+    if (fn.blkLoopHeader[bb2] != bb1) return 9;
+  }
   if (verifyMir(mod, null) != 0) return 10;
   return 0;
 }
@@ -278,7 +284,7 @@ export function test_mir_verify_all_7_invariants(): i32 {
     if (verifyMir(mod, err) == 0) return 6;
     // Allow when region & fn include EFF_MEM_READ
     fn.effectMask = EFF_MEM_READ;
-    fn.regEffectMask[r] = EFF_MEM_READ;
+    unsafe { fn.regEffectMask[r] = EFF_MEM_READ; }
     if (verifyMir(mod, err) != 0) return 7;
   }
 
@@ -294,7 +300,7 @@ export function test_mir_verify_all_7_invariants(): i32 {
     bld.setTermRet(bb0, -1);
     if (verifyMir(mod, err) == 0) return 8;
 
-    fn.regUniformity[rDiv] = UNIF_WORKGROUP;
+    unsafe { fn.regUniformity[rDiv] = UNIF_WORKGROUP; }
     if (verifyMir(mod, err) != 0) return 9;
 
     let mod2 = new MirModule();

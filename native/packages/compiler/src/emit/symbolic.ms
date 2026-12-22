@@ -100,7 +100,7 @@ function emitSymNode(buf: ByteBuffer, baseAddr: usize, node: AstNode?): usize {
   let myAddr = baseAddr + (buf.len as usize);
   let startLen = reserveZeros(buf, sizeof(SymbolicNodeRecord));
 
-  let nameAddr = emitStrToData(buf, baseAddr, node.namePtr as u8*, node.nameLen);
+  unsafe { let nameAddr = emitStrToData(buf, baseAddr, node.namePtr as u8*, node.nameLen);
   let nameLen = node.nameLen;
   let leftNode = node.left;
   switch (node.kind) {
@@ -134,7 +134,7 @@ function emitSymNode(buf: ByteBuffer, baseAddr: usize, node: AstNode?): usize {
   rec.nameLen = nameLen;
   rec.leftAddr = leftAddr;
   rec.rightAddr = rightAddr;
-  rec.nextAddr = nextAddr;
+  rec.nextAddr = nextAddr; }
   return myAddr;
 }
 
@@ -156,11 +156,11 @@ function countPropOverrides(recNode: AstNode?): i32 {
 }
 
 function joinDottedName(aPtr: u8*, aLen: isize, bPtr: u8*, bLen: isize): u8* {
-  let out = alloc(aLen + 1 + bLen) as u8*;
+  unsafe { let out = alloc(aLen + 1 + bLen) as u8*;
   copyBytes(out as usize, aPtr as usize, aLen);
   out[aLen] = 46u8; // '.'
   copyBytes((out as usize) + ((aLen + 1) as usize), bPtr as usize, bLen);
-  return out;
+  return out; }
 }
 
 function emitPropOverrides(
@@ -176,7 +176,7 @@ function emitPropOverrides(
   while (ovNode != null) {
     if (ovNode.kind == NodeKind.Prop) {
       let ovEntAddr = emitStrToData(buf, DATA_BASE, prefixPtr, prefixLen);
-      let ovNameAddr = emitStrToData(buf, DATA_BASE, ovNode.namePtr as u8*, ovNode.nameLen);
+      unsafe { let ovNameAddr = emitStrToData(buf, DATA_BASE, ovNode.namePtr as u8*, ovNode.nameLen);
       let ovVal = evalConstNumber(ovNode.right);
       let pIdx = propIdxPtr[0];
       let rec = ((buf.data as usize) + ((propStart + pIdx * sizeof(SymbolicPropertyRecord)) as usize)) as SymbolicPropertyRecord;
@@ -194,7 +194,7 @@ function emitPropOverrides(
         let subLen = prefixLen + 1 + ovNode.nameLen;
         let subBuf = joinDottedName(prefixPtr, prefixLen, ovNode.namePtr as u8*, ovNode.nameLen);
         emitPropOverrides(buf, propStart, propIdxPtr, subBuf, subLen, ovr);
-      }
+      } }
     }
     ovNode = ovNode.next;
   }
@@ -227,7 +227,7 @@ function emitAnnRecords(
     if (an.kind == NodeKind.Annotation) {
       let entAddr = emitStrToData(buf, DATA_BASE, entPtr, entLen);
       let tAddr = emitStrToData(buf, DATA_BASE, targetPtr, targetLen);
-      let aAddr = emitStrToData(buf, DATA_BASE, an.namePtr as u8*, an.nameLen);
+      unsafe { let aAddr = emitStrToData(buf, DATA_BASE, an.namePtr as u8*, an.nameLen);
       let argAddr: usize = emitStrToData(buf, DATA_BASE, an.extPtr as u8*, an.extLen) if an.extLen > 0 else 0;
       let aIdx = annIdxPtr[0];
       let rec = ((buf.data as usize) + ((annStart + aIdx * sizeof(SymbolicAnnotationRecord)) as usize)) as SymbolicAnnotationRecord;
@@ -251,7 +251,7 @@ function emitAnnRecords(
         }
       }
       rec.hasInt = 1 if hasIntFlag else 0;
-      annIdxPtr[0] = aIdx + 1;
+      annIdxPtr[0] = aIdx + 1; }
     }
     an = an.next;
   }
@@ -284,7 +284,7 @@ export function emitSymData(
       while (blk != null) {
         if (blk.kind == NodeKind.SymBlock) {
           annCount += countAnnList(blk.extra);
-          let entAddr = emitStrToData(buf, DATA_BASE, decl.namePtr as u8*, decl.nameLen);
+          unsafe { let entAddr = emitStrToData(buf, DATA_BASE, decl.namePtr as u8*, decl.nameLen);
           let blkAddr = emitStrToData(buf, DATA_BASE, blk.namePtr as u8*, blk.nameLen);
           let firstExprAddr = emitSymNode(buf, DATA_BASE, blk.firstChild);
           let exprCount = 0;
@@ -297,7 +297,7 @@ export function emitSymData(
           hdr.blkAddr = blkAddr;
           hdr.blkLen = blk.nameLen;
           hdr.firstExprAddr = firstExprAddr;
-          hdr.exprCount = exprCount;
+          hdr.exprCount = exprCount; }
           symIdx += 1;
         } else if (blk.kind == NodeKind.Prop) {
           annCount += countAnnList(blk.extra);
@@ -318,7 +318,7 @@ export function emitSymData(
     propPtrAddr = DATA_BASE + (buf.len as usize);
     let propStart = reserveZeros(buf, propCount * sizeof(SymbolicPropertyRecord));
 
-    let propIdxBox = alloc(4) as i32*;
+    unsafe { let propIdxBox = alloc(4) as i32*;
     propIdxBox[0] = 0;
     decl = prog.firstChild;
     while (decl != null) {
@@ -360,7 +360,7 @@ export function emitSymData(
         }
       }
       decl = decl.next;
-    }
+    } }
   }
 
   if (annCount > 0) {
@@ -368,7 +368,7 @@ export function emitSymData(
     annPtrAddr = DATA_BASE + (buf.len as usize);
     let annStart = reserveZeros(buf, annCount * sizeof(SymbolicAnnotationRecord));
 
-    let annIdxBox = alloc(4) as i32*;
+    unsafe { let annIdxBox = alloc(4) as i32*;
     annIdxBox[0] = 0;
     let sIdx = 0;
     let pIdx = 0;
@@ -414,7 +414,7 @@ export function emitSymData(
         }
       }
       decl = decl.next;
-    }
+    } }
   }
 
   out.symPtrAddr = symPtrAddr;

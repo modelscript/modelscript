@@ -177,33 +177,33 @@ function substTypeParamsNode(ty: AstNode?, paramHead: AstNode?, argHead: AstNode
 
 export function makeTupFieldName(idx: i32): String {
   let buf = alloc(16);
-  (buf as u8*)[0] = '_' as u8;
+  unsafe { (buf as u8*)[0] = '_' as u8; }
   let pos = 1;
   if (idx >= 10) {
-    (buf as u8*)[pos] = ('0' + (idx / 10)) as u8;
+    unsafe { (buf as u8*)[pos] = ('0' + (idx / 10)) as u8; }
     pos += 1;
   }
-  (buf as u8*)[pos] = ('0' + (idx % 10)) as u8;
+  unsafe { (buf as u8*)[pos] = ('0' + (idx % 10)) as u8; }
   pos += 1;
-  (buf as u8*)[pos] = 0 as u8;
-  return String.fromBytes(buf as u8*, pos as isize);
+  unsafe { (buf as u8*)[pos] = 0 as u8;
+  return String.fromBytes(buf as u8*, pos as isize); }
 }
 
 function appendTupTypeName(buf: usize, pos: i32, ty: AstNode?): i32 {
   if (ty == null) {
-    (buf as u8*)[pos] = 'i' as u8;
+    unsafe { (buf as u8*)[pos] = 'i' as u8;
     (buf as u8*)[pos + 1] = '3' as u8;
-    (buf as u8*)[pos + 2] = '2' as u8;
+    (buf as u8*)[pos + 2] = '2' as u8; }
     return pos + 3;
   }
   for (let i = 0; i < ty.nameLen && pos < 200; i++) {
-    let ch = (ty.namePtr as u8*)[i];
-    (buf as u8*)[pos] = ch;
+    unsafe { let ch = (ty.namePtr as u8*)[i];
+    (buf as u8*)[pos] = ch; }
     pos += 1;
   }
   let chNode = ty.firstChild;
   while (chNode != null && pos < 200) {
-    (buf as u8*)[pos] = '_' as u8;
+    unsafe { (buf as u8*)[pos] = '_' as u8; }
     pos += 1;
     pos = appendTupTypeName(buf, pos, chNode);
     chNode = chNode.next;
@@ -217,12 +217,12 @@ export function ensureTupleStruct(prog: AstNode, elemTypesHead: AstNode?, line: 
   let pos = 4;
   let cur = elemTypesHead;
   while (cur != null && pos < 220) {
-    (buf as u8*)[pos] = '_' as u8;
+    unsafe { (buf as u8*)[pos] = '_' as u8; }
     pos += 1;
     pos = appendTupTypeName(buf, pos, cur);
     cur = cur.next;
   }
-  (buf as u8*)[pos] = 0 as u8;
+  unsafe { (buf as u8*)[pos] = 0 as u8;
   let tupName = String.fromBytes(buf as u8*, pos as isize);
 
   // Deduplicate existing struct
@@ -249,7 +249,7 @@ export function ensureTupleStruct(prog: AstNode, elemTypesHead: AstNode?, line: 
     ec = ec.next;
   }
   appendChild(prog, st);
-  return tupName;
+  return tupName; }
 }
 
 function makeContractGuard(cond: AstNode, line: i32, col: i32): AstNode {
@@ -1386,7 +1386,7 @@ export extend Elaborator {
 
     // `@` sub-pattern binding: `name @ <inner>`
     if (pat.extPtr != 0 && pat.extLen > 0) {
-      if (!(pat.extLen == 1 && ((pat.extPtr as u8*)[0] as i32) == '_')) {
+      unsafe { if (!(pat.extLen == 1 && ((pat.extPtr as u8*)[0] as i32) == '_')) {
         let bv = pat.extView();
         if (recordOnly) {
           this.recordElabLocal(bv, scrTy, null);
@@ -1395,7 +1395,7 @@ export extend Elaborator {
           appendChild(targetBlk, bLet);
         }
         emitted = true;
-      }
+      } }
     }
 
     if (pat.op == 6) {
@@ -1404,7 +1404,7 @@ export extend Elaborator {
       let fixedIdx = 0;
       while (ch != null) {
         if (ch.kind == NodeKind.Ident && ch.op == 1) {
-          if (ch.nameLen > 0 && !(ch.nameLen == 1 && ((ch.namePtr as u8*)[0] as i32) == '_')) {
+          unsafe { if (ch.nameLen > 0 && !(ch.nameLen == 1 && ((ch.namePtr as u8*)[0] as i32) == '_')) {
             let restTy = this.buildSliceRestTypeNode(scrTy, ch.line, ch.col);
             if (recordOnly) {
               this.recordElabLocal(ch.nameView(), restTy, null);
@@ -1414,7 +1414,7 @@ export extend Elaborator {
               appendChild(targetBlk, rLet);
             }
             emitted = true;
-          }
+          } }
         } else if (ch.kind == NodeKind.Ident && ch.op == 2) {
           // anonymous rest `...`
         } else {
@@ -1449,7 +1449,7 @@ export extend Elaborator {
         let memTy = this.findUnionMemberType(scrTy, pat.nameView());
         if (memTy != null && pat.firstChild != null) {
           let arg = pat.firstChild;
-          if (arg != null && arg.kind == NodeKind.Ident && arg.nameLen > 0 && !(arg.nameLen == 1 && ((arg.namePtr as u8*)[0] as i32) == '_')) {
+          unsafe { if (arg != null && arg.kind == NodeKind.Ident && arg.nameLen > 0 && !(arg.nameLen == 1 && ((arg.namePtr as u8*)[0] as i32) == '_')) {
             if (recordOnly) {
               this.recordElabLocal(arg.nameView(), memTy, null);
             } else if (targetBlk != null) {
@@ -1457,7 +1457,7 @@ export extend Elaborator {
               appendChild(targetBlk, uLet);
             }
             emitted = true;
-          }
+          } }
         }
         return emitted;
       }
@@ -1467,7 +1467,7 @@ export extend Elaborator {
         let f: AstNode? = ev.payloadFields;
         let idx = 0;
         while (b != null) {
-          if (b.kind == NodeKind.Ident && !(b.nameLen == 1 && ((b.namePtr as u8*)[0] as i32) == '_')) {
+          unsafe { if (b.kind == NodeKind.Ident && !(b.nameLen == 1 && ((b.namePtr as u8*)[0] as i32) == '_')) {
             if (recordOnly) {
               let fTy = f.typeNode if f != null else null;
               this.recordElabLocal(b.nameView(), fTy, null);
@@ -1498,14 +1498,14 @@ export extend Elaborator {
               appendChild(targetBlk, makeLet(b.namePtr, b.nameLen, memVal, line, col));
             }
             emitted = true;
-          }
+          } }
           idx += 1;
           b = b.next;
           if (f != null) f = f.next;
         }
         return emitted;
       }
-      if (ev == null && !isTopLevel && pat.typeNode == null && pat.nameLen > 0 && !(pat.nameLen == 1 && ((pat.namePtr as u8*)[0] as i32) == '_')) {
+      unsafe { if (ev == null && !isTopLevel && pat.typeNode == null && pat.nameLen > 0 && !(pat.nameLen == 1 && ((pat.namePtr as u8*)[0] as i32) == '_')) {
         if (recordOnly) {
           this.recordElabLocal(pat.nameView(), scrTy, null);
         } else if (targetBlk != null) {
@@ -1513,7 +1513,7 @@ export extend Elaborator {
           appendChild(targetBlk, iLet);
         }
         emitted = true;
-      }
+      } }
     }
     return emitted;
   }
@@ -1629,8 +1629,8 @@ export extend Elaborator {
     let ch = pat.firstChild;
     let i = 0;
     while (ch != null && i < arity) {
-      let en = String.new(enumPtrs[i], enumLens[i]);
-      if (!this.patternCoversFiniteVal(ch, domKinds[i], en, combo[i])) return false;
+      unsafe { let en = String.new(enumPtrs[i], enumLens[i]);
+      if (!this.patternCoversFiniteVal(ch, domKinds[i], en, combo[i])) return false; }
       i += 1;
       ch = ch.next;
     }
@@ -1641,7 +1641,7 @@ export extend Elaborator {
     if (hasDefault) return;
     let arity = this.resolveTupleArity(scrTy, scrRaw);
     if (arity < 2 || arity > 4) return;
-    let domKinds = alloc((arity * 4) as isize) as i32*;
+    unsafe { let domKinds = alloc((arity * 4) as isize) as i32*;
     let domSizes = alloc((arity * 4) as isize) as i32*;
     let enumPtrs = alloc((arity * 8) as isize) as usize*;
     let enumLens = alloc((arity * 4) as isize) as i32*;
@@ -1722,7 +1722,7 @@ export extend Elaborator {
         idxs[pos] = 0;
         pos -= 1;
       }
-    }
+    } }
   }
 
   lowerStmtMatch(node: AstNode): void {
@@ -1970,7 +1970,7 @@ export extend Elaborator {
       let bIdx = 0;
       while (bCur != null) {
         let bNext = bCur.next;
-        if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && ((bCur.namePtr as u8*)[0] as i32) == '_')) {
+        unsafe { if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && ((bCur.namePtr as u8*)[0] as i32) == '_')) {
           let extExpr: AstNode? = null;
           if (isStructDestr) {
             let mp = newNode(NodeKind.Member, node.line, node.col);
@@ -2000,7 +2000,7 @@ export extend Elaborator {
             extExpr = makeElabIdx(feName, makeInt(bIdx, node.line, node.col), node.line, node.col);
           }
           appendChild(bodyBlk, makeLet(bCur.namePtr, bCur.nameLen, extExpr, node.line, node.col));
-        }
+        } }
         bIdx += 1;
         bCur = bNext;
       }
@@ -2599,7 +2599,7 @@ export extend Elaborator {
       let bCur = bindsHead;
       while (bCur != null) {
         let nxtB = bCur.next;
-        if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
+        unsafe { if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
           let mp = newNode(NodeKind.Member, bCur.line, bCur.col);
           mp.left = makeIdentView(dName, bCur.line, bCur.col);
           mp.namePtr = bCur.extPtr;
@@ -2607,7 +2607,7 @@ export extend Elaborator {
           let lNode = makeLet(bCur.namePtr, bCur.nameLen, mp, bCur.line, bCur.col);
           this.recordElabLocal(bCur.nameView(), null, mp);
           appendChild(node, lNode);
-        }
+        } }
         bCur = nxtB;
       }
     } else if (nr != null && rhsTup) {
@@ -2617,14 +2617,14 @@ export extend Elaborator {
         let nxtB = bCur.next;
         let nxtP = pCur.next;
         let valE = pCur.right;
-        if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
+        unsafe { if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
           let lNode = makeLet(bCur.namePtr, bCur.nameLen, valE, bCur.line, bCur.col);
           this.recordElabLocal(bCur.nameView(), null, valE);
           appendChild(node, lNode);
         } else if (valE != null) {
           valE.next = null;
           appendChild(node, makeElabExprStmt(valE, bCur.line, bCur.col));
-        }
+        } }
         bCur = nxtB;
         pCur = nxtP;
       }
@@ -2635,13 +2635,13 @@ export extend Elaborator {
         let nxtB = bCur.next;
         let nxtE = eCur.next;
         eCur.next = null;
-        if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
+        unsafe { if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
           let lNode = makeLet(bCur.namePtr, bCur.nameLen, eCur, bCur.line, bCur.col);
           this.recordElabLocal(bCur.nameView(), null, eCur);
           appendChild(node, lNode);
         } else {
           appendChild(node, makeElabExprStmt(eCur, bCur.line, bCur.col));
-        }
+        } }
         bCur = nxtB;
         eCur = nxtE;
       }
@@ -2655,7 +2655,7 @@ export extend Elaborator {
       let bi = 0;
       while (bCur != null) {
         let nxtB = bCur.next;
-        if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
+        unsafe { if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
           let idxE: AstNode? = null;
           if (isTupVal) {
             let mp = newNode(NodeKind.Member, bCur.line, bCur.col);
@@ -2670,7 +2670,7 @@ export extend Elaborator {
           let lNode = makeLet(bCur.namePtr, bCur.nameLen, idxE, bCur.line, bCur.col);
           this.recordElabLocal(bCur.nameView(), null, idxE);
           appendChild(node, lNode);
-        }
+        } }
         bCur = nxtB;
         bi += 1;
       }
@@ -2973,6 +2973,7 @@ export extend Elaborator {
     // Rewrite callable `interface Foo(...)` type references into `Fn` types before method hoisting / monomorphization
     this.lowerCallableTypesInDecl(prog.firstChild, 0);
 
+    let hasEqStruct = false;
     cur = prog.firstChild;
     while (cur != null) {
       let nxt = cur.next;
@@ -2985,6 +2986,9 @@ export extend Elaborator {
       } else if (cur.kind == NodeKind.Mmio) {
         lowerMmioDecl(prog, cur);
       } else if (cur.kind == NodeKind.Metaclass || cur.kind == NodeKind.Entity || cur.kind == NodeKind.Struct || cur.kind == NodeKind.Class) {
+        if (cur.kind == NodeKind.Struct && !hasEqStruct && declImplementsEq(cur)) {
+          hasEqStruct = true;
+        }
         if (cur.kind == NodeKind.Metaclass || cur.kind == NodeKind.Entity) {
           elaborateEntity(prog, cur, 0);
         }
@@ -3060,7 +3064,7 @@ export extend Elaborator {
         setLastCellBoxedFn(cur);
         this.boxOuterMutCapturedInFn(cur, null, null);
         this.lowerStmtNode(cur.right);
-        this.lowerValueStructEqInNode(cur.right, 0);
+        if (hasEqStruct) this.lowerValueStructEqInNode(cur.right, 0);
         this.releaseElabLocalsTo(null);
         this.curFn = null;
       } else if (cur.kind == NodeKind.Metaclass || cur.kind == NodeKind.Entity) {

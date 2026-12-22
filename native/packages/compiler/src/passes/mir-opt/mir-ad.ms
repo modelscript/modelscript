@@ -134,7 +134,7 @@ function adStorePtrOffsetF64(bld: MirBuilder, basePtr: i32, byteOff: i32, v: i32
 function adMakeFnSig(mod: MirModule, paramTys: i32*, paramCount: i32, retTy: i32, cc: i32, eff: i32): i32 {
   let start = mod.tyExtraUsed;
   for (let i = 0; i < paramCount; i += 1) {
-    mod.pushTypeExtra(paramTys[i]);
+    unsafe { mod.pushTypeExtra(paramTys[i]); }
   }
   return mod.internFnType(retTy, start, paramCount, cc, eff);
 }
@@ -142,23 +142,23 @@ function adMakeFnSig(mod: MirModule, paramTys: i32*, paramCount: i32, retTy: i32
 function adCountF64Params(fn: MirFunc): i32 {
   let k = 0;
   for (let i = 0; i < fn.paramCount; i += 1) {
-    if (fn.valTy[fn.paramValStart + i] == TY_MIR_F64) k += 1;
+    unsafe { if (fn.valTy[fn.paramValStart + i] == TY_MIR_F64) k += 1; }
   }
   return k;
 }
 
 function adGetOrZeroTan(bld: MirBuilder, tanMap: i32*, valCount: i32, v: i32): i32 {
-  if (v >= 0 && v < valCount && tanMap[v] >= 0) return tanMap[v];
+  unsafe { if (v >= 0 && v < valCount && tanMap[v] >= 0) return tanMap[v]; }
   return adZeroF64(bld);
 }
 
 function adGetOrCopyPrimal(primalMap: i32*, valCount: i32, v: i32): i32 {
-  if (v >= 0 && v < valCount && primalMap[v] >= 0) return primalMap[v];
+  unsafe { if (v >= 0 && v < valCount && primalMap[v] >= 0) return primalMap[v]; }
   return v;
 }
 
 function adGetOrZeroPrimal(bld: MirBuilder, primalMap: i32*, valCount: i32, v: i32): i32 {
-  if (v >= 0 && v < valCount && primalMap[v] >= 0) return primalMap[v];
+  unsafe { if (v >= 0 && v < valCount && primalMap[v] >= 0) return primalMap[v]; }
   return adZeroF64(bld);
 }
 
@@ -170,7 +170,7 @@ function adEmitCloneInst(
   valCount: i32,
   argBuf: i32*
 ): i32 {
-  let op = primalFn.instOp[ii] as i32;
+  unsafe { let op = primalFn.instOp[ii] as i32;
   let flags = primalFn.instFlags[ii] as i32;
   let ty = primalFn.instTy[ii];
   let ex = primalFn.instExtra[ii];
@@ -182,18 +182,18 @@ function adEmitCloneInst(
     let av = primalFn.argPool[as0 + ai];
     argBuf[ai] = adGetOrCopyPrimal(primalMap, valCount, av);
   }
-  return bld.appendInstN(op, ty, flags, ex, imm, locId, argBuf, ac);
+  return bld.appendInstN(op, ty, flags, ex, imm, locId, argBuf, ac); }
 }
 
 function adIntArrayInit(n: i32, initVal: i32): i32* {
   let sz = (n + 1) if n >= 0 else 1;
-  let arr = alloc((sz as usize) * 4) as i32*;
+  unsafe { let arr = alloc((sz as usize) * 4) as i32*;
   for (let i = 0; i < sz; i += 1) arr[i] = initVal;
-  return arr;
+  return arr; }
 }
 
 function adIsF64Op(primalFn: MirFunc, ii: i32): bool {
-  return primalFn.instTy[ii] == TY_MIR_F64;
+  unsafe { return primalFn.instTy[ii] == TY_MIR_F64; }
 }
 
 // ─── 1. Forward-Mode JVP ─────────────────────────────────────────────────────
@@ -214,13 +214,13 @@ function buildJvpInternal(
 
   let paramTys = adIntArrayInit(totalParams, TY_MIR_F64);
   for (let i = 0; i < pCount; i += 1) {
-    paramTys[i] = primalFn.valTy[primalFn.paramValStart + i];
+    unsafe { paramTys[i] = primalFn.valTy[primalFn.paramValStart + i]; }
   }
   for (let i = 0; i < fCount; i += 1) {
-    paramTys[pCount + i] = TY_MIR_F64;
+    unsafe { paramTys[pCount + i] = TY_MIR_F64; }
   }
   if (writePrimalPair) {
-    paramTys[pCount + fCount] = TY_MIR_PTR_U8;
+    unsafe { paramTys[pCount + fCount] = TY_MIR_PTR_U8; }
   }
   let sigTy = adMakeFnSig(mod, paramTys, totalParams, retTy, primalFn.cc, EFF_ALL);
   let jvpFn = new MirFunc(-1, outNamePtr, outNameLen, sigTy, retTy, LINK_EXPORT, primalFn.cc, EFF_ALL);
@@ -236,9 +236,9 @@ function buildJvpInternal(
   // Create blocks first so edge targets exist.
   for (let bi = 0; bi < primalFn.blkCount; bi += 1) {
     let nb = bld.addBlock(rootReg);
-    blkMap[bi] = nb;
-    blkFloatParamStart[bi] = 0;
-    blkFloatParamCount[bi] = 0;
+    unsafe { blkMap[bi] = nb; }
+    unsafe { blkFloatParamStart[bi] = 0; }
+    unsafe { blkFloatParamCount[bi] = 0; }
   }
 
   // Register function parameters contiguously at entry block 0 before block params.
@@ -247,18 +247,18 @@ function buildJvpInternal(
   let fk = 0;
   for (let i = 0; i < pCount; i += 1) {
     let oldPv = primalFn.paramValStart + i;
-    let pTy = primalFn.valTy[oldPv];
+    unsafe { let pTy = primalFn.valTy[oldPv];
     let newPv = bld.addFuncParam(pTy);
-    primalMap[oldPv] = newPv;
+    primalMap[oldPv] = newPv; }
   }
   for (let i = 0; i < pCount; i += 1) {
     let oldPv = primalFn.paramValStart + i;
-    let pTy = primalFn.valTy[oldPv];
+    unsafe { let pTy = primalFn.valTy[oldPv];
     if (pTy == TY_MIR_F64) {
       let dv = bld.addFuncParam(TY_MIR_F64);
       tanMap[oldPv] = dv;
       fk += 1;
-    }
+    } }
   }
   if (writePrimalPair) {
     outPairPtr = bld.addFuncParam(TY_MIR_PTR_U8);
@@ -269,7 +269,7 @@ function buildJvpInternal(
 
   // Add paired block parameters after function params so paramValStart..+paramCount stays contiguous.
   for (let bi = 0; bi < primalFn.blkCount; bi += 1) {
-    let nb = blkMap[bi];
+    unsafe { let nb = blkMap[bi];
     let bpc = primalFn.blkParamCount[bi];
     let bps = primalFn.blkParamStart[bi];
     let fpc = 0;
@@ -284,14 +284,14 @@ function buildJvpInternal(
         fpc += 1;
       }
     }
-    blkFloatParamCount[bi] = fpc;
+    blkFloatParamCount[bi] = fpc; }
   }
 
   let argBuf = adIntArrayInit(32, 0);
 
   // Lower blocks in RPO order so SSA definitions dominate uses.
   for (let ri = 0; ri < primalFn.rpoCount; ri += 1) {
-    let bi = primalFn.rpo[ri];
+    unsafe { let bi = primalFn.rpo[ri];
     let nb = blkMap[bi];
     bld.positionAtBlock(nb);
 
@@ -552,7 +552,7 @@ function buildJvpInternal(
       }
     } else {
       bld.setTermUnreachable(nb);
-    }
+    } }
   }
 
   // Ensure unreachable blocks have terminators if any existed.
@@ -603,10 +603,10 @@ export function mirBuildVjpFunc(
 
   let paramTys = adIntArrayInit(totalParams, TY_MIR_F64);
   for (let i = 0; i < pCount; i += 1) {
-    paramTys[i] = primalFn.valTy[primalFn.paramValStart + i];
+    unsafe { paramTys[i] = primalFn.valTy[primalFn.paramValStart + i]; }
   }
-  paramTys[pCount] = TY_MIR_F64;
-  paramTys[pCount + 1] = TY_MIR_PTR_U8;
+  unsafe { paramTys[pCount] = TY_MIR_F64; }
+  unsafe { paramTys[pCount + 1] = TY_MIR_PTR_U8; }
 
   let sigTy = adMakeFnSig(mod, paramTys, totalParams, TY_MIR_F64, primalFn.cc, EFF_ALL);
   let vjpFn = new MirFunc(-1, outNamePtr, outNameLen, sigTy, TY_MIR_F64, LINK_EXPORT, primalFn.cc, EFF_ALL);
@@ -621,9 +621,9 @@ export function mirBuildVjpFunc(
 
   for (let i = 0; i < pCount; i += 1) {
     let oldPv = primalFn.paramValStart + i;
-    let pTy = primalFn.valTy[oldPv];
+    unsafe { let pTy = primalFn.valTy[oldPv];
     let newPv = bld.addFuncParam(pTy);
-    primalMap[oldPv] = newPv;
+    primalMap[oldPv] = newPv; }
   }
   let seedDy = bld.addFuncParam(TY_MIR_F64);
   let gradOutPtr = bld.addFuncParam(TY_MIR_PTR_U8);
@@ -633,11 +633,11 @@ export function mirBuildVjpFunc(
   // Pre-allocate adjoint slots for all f64 values in entry block (zero-initialized).
   let zero0 = adZeroF64(bld);
   for (let v = 0; v < vc; v += 1) {
-    if (primalFn.valTy[v] == TY_MIR_F64) {
+    unsafe { if (primalFn.valTy[v] == TY_MIR_F64) {
       let sl = adAllocF64Slot(mod, bld);
       adjSlot[v] = sl;
       adStoreSlot(bld, sl, zero0);
-    }
+    } }
   }
   adStoreSlot(bld, retSlot, zero0);
 
@@ -648,7 +648,7 @@ export function mirBuildVjpFunc(
   if (multiBlock) {
     for (let bi = 0; bi < primalFn.blkCount; bi += 1) {
       let vs = bld.appendInst0(MIR_OP_STACK_SLOT, intPtrTy, 0, 4, 0 as i64, 0);
-      visitedSlots[bi] = vs;
+      unsafe { visitedSlots[bi] = vs; }
       bld.appendInst2(MIR_OP_STACK_STORE, TY_MIR_VOID, 0, 0, 0 as i64, 0, vs, zeroI);
     }
   }
@@ -657,18 +657,18 @@ export function mirBuildVjpFunc(
   if (multiBlock) {
     for (let bi = 0; bi < primalFn.blkCount; bi += 1) {
       let fb = bld.addBlock(rootReg);
-      blkFwdMap[bi] = fb;
-      let bpc = primalFn.blkParamCount[bi];
+      unsafe { blkFwdMap[bi] = fb; }
+      unsafe { let bpc = primalFn.blkParamCount[bi];
       let bps = primalFn.blkParamStart[bi];
       for (let pi = 0; pi < bpc; pi += 1) {
         let pv = primalFn.argPool[bps + pi];
         primalMap[pv] = bld.addBlockParam(fb, primalFn.valTy[pv]);
-      }
+      } }
     }
     bld.positionAtBlock(entryBlk);
-    bld.setTermJmp(entryBlk, blkFwdMap[0], 0, 0);
+    unsafe { bld.setTermJmp(entryBlk, blkFwdMap[0], 0, 0); }
   } else {
-    blkFwdMap[0] = entryBlk;
+    unsafe { blkFwdMap[0] = entryBlk; }
   }
 
   // Create reverse sweep exit block.
@@ -682,7 +682,7 @@ export function mirBuildVjpFunc(
   let totalRec = 0;
 
   for (let ri = 0; ri < primalFn.rpoCount; ri += 1) {
-    let bi = primalFn.rpo[ri];
+    unsafe { let bi = primalFn.rpo[ri];
     let fb = blkFwdMap[bi];
     bld.positionAtBlock(fb);
     if (multiBlock) {
@@ -735,7 +735,7 @@ export function mirBuildVjpFunc(
       bld.setTermJmp(fb, revStartBlk, 0, 0);
     } else {
       bld.setTermJmp(fb, revStartBlk, 0, 0);
-    }
+    } }
   }
 
   // Reverse sweep in reverse RPO order.
@@ -744,7 +744,7 @@ export function mirBuildVjpFunc(
 
   let rIdx = primalFn.rpoCount - 1;
   while (rIdx >= 0) {
-    let bi = primalFn.rpo[rIdx];
+    unsafe { let bi = primalFn.rpo[rIdx];
     let bodyBlk = curRevBlk;
     let nextRevBlk = curRevBlk;
     if (multiBlock) {
@@ -858,7 +858,7 @@ export function mirBuildVjpFunc(
       bld.setTermJmp(bodyBlk, nextRevBlk, 0, 0);
       curRevBlk = nextRevBlk;
       bld.positionAtBlock(curRevBlk);
-    }
+    } }
     rIdx -= 1;
   }
 
@@ -866,11 +866,11 @@ export function mirBuildVjpFunc(
   let outK = 0;
   for (let i = 0; i < pCount; i += 1) {
     let oldPv = primalFn.paramValStart + i;
-    if (primalFn.valTy[oldPv] == TY_MIR_F64) {
+    unsafe { if (primalFn.valTy[oldPv] == TY_MIR_F64) {
       let gVal = adLoadSlot(bld, adjSlot[oldPv]);
       adStorePtrOffsetF64(bld, gradOutPtr, outK * 8, gVal);
       outK += 1;
-    }
+    } }
   }
   let primalRes = adLoadSlot(bld, retSlot);
   bld.setTermRet(curRevBlk, primalRes);
@@ -893,9 +893,9 @@ function adAccumDualSlot(
   val: i32,
   dVal: i32
 ): void {
-  if (idx < 0 || adjSlot[idx] < 0) return;
-  adAccumSlot(bld, adjSlot[idx], val);
-  adAccumSlot(bld, dAdjSlot[idx], dVal);
+  unsafe { if (idx < 0 || adjSlot[idx] < 0) return; }
+  unsafe { adAccumSlot(bld, adjSlot[idx], val); }
+  unsafe { adAccumSlot(bld, dAdjSlot[idx], dVal); }
 }
 
 export function mirBuildHvpFunc(
@@ -912,12 +912,12 @@ export function mirBuildHvpFunc(
 
   let paramTys = adIntArrayInit(totalParams, TY_MIR_F64);
   for (let i = 0; i < pCount; i += 1) {
-    paramTys[i] = primalFn.valTy[primalFn.paramValStart + i];
+    unsafe { paramTys[i] = primalFn.valTy[primalFn.paramValStart + i]; }
   }
   for (let i = 0; i < fCount; i += 1) {
-    paramTys[pCount + i] = TY_MIR_F64;
+    unsafe { paramTys[pCount + i] = TY_MIR_F64; }
   }
-  paramTys[pCount + fCount] = TY_MIR_PTR_U8;
+  unsafe { paramTys[pCount + fCount] = TY_MIR_PTR_U8; }
 
   let sigTy = adMakeFnSig(mod, paramTys, totalParams, TY_MIR_VOID, primalFn.cc, EFF_ALL);
   let hvpFn = new MirFunc(-1, outNamePtr, outNameLen, sigTy, TY_MIR_VOID, LINK_EXPORT, primalFn.cc, EFF_ALL);
@@ -932,26 +932,26 @@ export function mirBuildHvpFunc(
 
   for (let i = 0; i < pCount; i += 1) {
     let oldPv = primalFn.paramValStart + i;
-    primalMap[oldPv] = bld.addFuncParam(primalFn.valTy[oldPv]);
+    unsafe { primalMap[oldPv] = bld.addFuncParam(primalFn.valTy[oldPv]); }
   }
   for (let i = 0; i < pCount; i += 1) {
     let oldPv = primalFn.paramValStart + i;
-    if (primalFn.valTy[oldPv] == TY_MIR_F64) {
+    unsafe { if (primalFn.valTy[oldPv] == TY_MIR_F64) {
       tanMap[oldPv] = bld.addFuncParam(TY_MIR_F64);
-    }
+    } }
   }
   let hvpOutPtr = bld.addFuncParam(TY_MIR_PTR_U8);
 
   let zero0 = adZeroF64(bld);
   for (let v = 0; v < vc; v += 1) {
-    if (primalFn.valTy[v] == TY_MIR_F64) {
+    unsafe { if (primalFn.valTy[v] == TY_MIR_F64) {
       let s1 = adAllocF64Slot(mod, bld);
       let s2 = adAllocF64Slot(mod, bld);
       adjSlot[v] = s1;
       dAdjSlot[v] = s2;
       adStoreSlot(bld, s1, zero0);
       adStoreSlot(bld, s2, zero0);
-    }
+    } }
   }
 
   let argBuf = adIntArrayInit(32, 0);
@@ -961,7 +961,7 @@ export function mirBuildHvpFunc(
 
   // Forward pass: compute primal (p) and directional tangent (dp).
   for (let ri = 0; ri < primalFn.rpoCount; ri += 1) {
-    let bi = primalFn.rpo[ri];
+    unsafe { let bi = primalFn.rpo[ri];
     let ii = primalFn.blkFirstInst[bi];
     while (ii >= 0) {
       let op = primalFn.instOp[ii] as i32;
@@ -1072,18 +1072,18 @@ export function mirBuildHvpFunc(
     }
     if (primalFn.blkTermOp[bi] == TERM_RET) {
       retVal = primalFn.blkRetVal[bi];
-    }
+    } }
   }
 
   // Seed adjoint at output: bar_y = 1.0, dbar_y = 0.0.
-  if (retVal >= 0 && retVal < vc && adjSlot[retVal] >= 0) {
+  unsafe { if (retVal >= 0 && retVal < vc && adjSlot[retVal] >= 0) {
     adStoreSlot(bld, adjSlot[retVal], adOneF64(bld));
-  }
+  } }
 
   // Reverse-tangent sweep (bar, dbar).
   let k = instCnt - 1;
   while (k >= 0) {
-    let ii = instList[k];
+    unsafe { let ii = instList[k];
     let op = primalFn.instOp[ii] as i32;
     let dst = primalFn.instDstVal[ii];
     let ac = primalFn.instArgCount[ii] as i32;
@@ -1181,18 +1181,18 @@ export function mirBuildHvpFunc(
           adAccumDualSlot(bld, adjSlot, dAdjSlot, b, adSelF64(bld, cond, zero0, bar), adSelF64(bld, cond, zero0, dbar));
         }
       }
-    }
+    } }
     k -= 1;
   }
 
   let outK = 0;
   for (let i = 0; i < pCount; i += 1) {
     let oldPv = primalFn.paramValStart + i;
-    if (primalFn.valTy[oldPv] == TY_MIR_F64) {
+    unsafe { if (primalFn.valTy[oldPv] == TY_MIR_F64) {
       let hv = adLoadSlot(bld, dAdjSlot[oldPv]);
       adStorePtrOffsetF64(bld, hvpOutPtr, outK * 8, hv);
       outK += 1;
-    }
+    } }
   }
   bld.setTermRet(entryBlk, -1);
 
@@ -1214,14 +1214,14 @@ export function mirColorSparseJacobian(
   outColors: i32*
 ): i32 {
   if (nCols <= 0) return 0;
-  for (let c = 0; c < nCols; c += 1) outColors[c] = -1;
+  for (let c = 0; c < nCols; c += 1) unsafe { outColors[c] = -1; }
   if (nRows <= 0) {
-    for (let c = 0; c < nCols; c += 1) outColors[c] = 0;
+    for (let c = 0; c < nCols; c += 1) unsafe { outColors[c] = 0; }
     return 1;
   }
 
   // Build transpose adjacency (column -> list of rows) for fast distance-2 lookup.
-  let nnz = rowPtr[nRows];
+  unsafe { let nnz = rowPtr[nRows];
   let colCounts = adIntArrayInit(nCols + 1, 0);
   for (let p = 0; p < nnz; p += 1) {
     let c = colIdx[p];
@@ -1267,7 +1267,7 @@ export function mirColorSparseJacobian(
     outColors[c] = chosen;
     if (chosen > maxColor) maxColor = chosen;
   }
-  return maxColor + 1;
+  return maxColor + 1; }
 }
 
 // Greedy distance-1 vertex coloring for symmetric sparse CSR Hessian (n x n).
@@ -1279,23 +1279,23 @@ export function mirColorSparseHessian(
   outColors: i32*
 ): i32 {
   if (n <= 0) return 0;
-  for (let i = 0; i < n; i += 1) outColors[i] = -1;
+  for (let i = 0; i < n; i += 1) unsafe { outColors[i] = -1; }
   let forbidden = adIntArrayInit(n + 1, -1);
   let maxColor = -1;
   for (let r = 0; r < n; r += 1) {
-    let rs = rowPtr[r];
+    unsafe { let rs = rowPtr[r];
     let re = rowPtr[r + 1];
     for (let p = rs; p < re; p += 1) {
       let nb = colIdx[p];
       if (nb >= 0 && nb < n && nb != r && outColors[nb] >= 0) {
         forbidden[outColors[nb]] = r;
       }
-    }
+    } }
     let chosen = 0;
-    while (chosen < n && forbidden[chosen] == r) {
+    unsafe { while (chosen < n && forbidden[chosen] == r) {
       chosen += 1;
-    }
-    outColors[r] = chosen;
+    } }
+    unsafe { outColors[r] = chosen; }
     if (chosen > maxColor) maxColor = chosen;
   }
   return maxColor + 1;
@@ -1323,7 +1323,7 @@ export function mirCheckpointedScanSchedule(
   let count = 0;
   let step = 0;
   while (step < totalSteps && count < slots) {
-    outCheckpoints[count] = step;
+    unsafe { outCheckpoints[count] = step; }
     count += 1;
     step += stride;
   }

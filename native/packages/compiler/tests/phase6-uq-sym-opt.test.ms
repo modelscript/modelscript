@@ -150,12 +150,14 @@ function buildQuadObj(mod: MirModule): MirFunc {
 }
 
 function sqrCallback(x: f64*, y: f64*, _ctx: usize): void {
-  y[0] = x[0] * x[0];
+  unsafe { y[0] = x[0] * x[0]; }
 }
 
 function nonlinResCallback(x: f64*, f: f64*, _ctx: usize): void {
-  f[0] = x[0] * x[0] - 4.0;
-  f[1] = x[1] - x[0] - 1.0;
+  unsafe {
+    f[0] = x[0] * x[0] - 4.0;
+    f[1] = x[1] - x[0] - 1.0;
+  }
 }
 
 export function test_std_uq_philox_sobol_ut_pce_pbox(): i32 {
@@ -171,78 +173,80 @@ export function test_std_uq_philox_sobol_ut_pce_pbox(): i32 {
   if (o3.r0 == o1.r0 && o3.r1 == o1.r1) return 2;
   let u = philoxUniformF64(o1.r0);
   if (!(u > 0.0 && u < 1.0)) return 3;
-  let zPair = alloc(2 * 8) as f64*;
-  philoxBoxMuller(o1.r0, o1.r1, zPair);
-  if (zPair[0] != zPair[0] || zPair[1] != zPair[1]) return 4;
+  unsafe {
+    let zPair = alloc(2 * 8) as f64*;
+    philoxBoxMuller(o1.r0, o1.r1, zPair);
+    if (zPair[0] != zPair[0] || zPair[1] != zPair[1]) return 4;
 
-  // 2. Sobol QMC 1D integral of x^2 over [0, 1] -> 1/3
-  let nQmc = 256;
-  let qVals = alloc((nQmc as usize) * 8) as f64*;
-  for (let i = 0; i < nQmc; i += 1) {
-    let x = sobolSample1D(i as u32);
-    qVals[i] = x * x;
-  }
-  let qs = uqMeanVar(qVals, nQmc);
-  if (abs(qs.mean - (1.0 / 3.0)) > 0.01) return 5;
-  let pt4 = alloc(4 * 8) as f64*;
-  sobolSampleND(15u32, 4, pt4);
-  for (let d = 0; d < 4; d += 1) {
-    if (pt4[d] < 0.0 || pt4[d] >= 1.0) return 6;
-  }
+    // 2. Sobol QMC 1D integral of x^2 over [0, 1] -> 1/3
+    let nQmc = 256;
+    let qVals = alloc((nQmc as usize) * 8) as f64*;
+    for (let i = 0; i < nQmc; i += 1) {
+      let x = sobolSample1D(i as u32);
+      qVals[i] = x * x;
+    }
+    let qs = uqMeanVar(qVals, nQmc);
+    if (abs(qs.mean - (1.0 / 3.0)) > 0.01) return 5;
+    let pt4 = alloc(4 * 8) as f64*;
+    sobolSampleND(15u32, 4, pt4);
+    for (let d = 0; d < 4; d += 1) {
+      if (pt4[d] < 0.0 || pt4[d] >= 1.0) return 6;
+    }
 
-  // 3. Jansen Sobol sensitivity indices on y = 2*x1 + x2 (S1 = 4/5 = 0.8, S2 = 1/5 = 0.2)
-  let nSob = 200;
-  let yA = alloc((nSob as usize) * 8) as f64*;
-  let yB = alloc((nSob as usize) * 8) as f64*;
-  let yAB0 = alloc((nSob as usize) * 8) as f64*;
-  let yAB1 = alloc((nSob as usize) * 8) as f64*;
-  let pA = alloc(4 * 8) as f64*;
-  for (let i = 0; i < nSob; i += 1) {
-    sobolSampleND((i + 1) as u32, 4, pA);
-    let a0 = pA[0]; let a1 = pA[1];
-    let b0 = pA[2]; let b1 = pA[3];
-    yA[i] = 2.0 * a0 + a1;
-    yB[i] = 2.0 * b0 + b1;
-    yAB0[i] = 2.0 * b0 + a1;
-    yAB1[i] = 2.0 * a0 + b1;
-  }
-  let s1 = uqSobolFirstOrder(yA, yB, yAB0, nSob);
-  let sT1 = uqSobolTotalEffect(yA, yAB0, nSob);
-  if (abs(s1 - 0.8) > 0.15 || abs(sT1 - 0.8) > 0.15) return 7;
+    // 3. Jansen Sobol sensitivity indices on y = 2*x1 + x2 (S1 = 4/5 = 0.8, S2 = 1/5 = 0.2)
+    let nSob = 200;
+    let yA = alloc((nSob as usize) * 8) as f64*;
+    let yB = alloc((nSob as usize) * 8) as f64*;
+    let yAB0 = alloc((nSob as usize) * 8) as f64*;
+    let yAB1 = alloc((nSob as usize) * 8) as f64*;
+    let pA = alloc(4 * 8) as f64*;
+    for (let i = 0; i < nSob; i += 1) {
+      sobolSampleND((i + 1) as u32, 4, pA);
+      let a0 = pA[0]; let a1 = pA[1];
+      let b0 = pA[2]; let b1 = pA[3];
+      yA[i] = 2.0 * a0 + a1;
+      yB[i] = 2.0 * b0 + b1;
+      yAB0[i] = 2.0 * b0 + a1;
+      yAB1[i] = 2.0 * a0 + b1;
+    }
+    let s1 = uqSobolFirstOrder(yA, yB, yAB0, nSob);
+    let sT1 = uqSobolTotalEffect(yA, yAB0, nSob);
+    if (abs(s1 - 0.8) > 0.15 || abs(sT1 - 0.8) > 0.15) return 7;
 
-  // 4. Unscented Transform on y = x^2, x ~ N(2, 0.25): E[y] = 4.25, Var[y] = 4.125
-  let muX = alloc(8) as f64*;
-  let covX = alloc(8) as f64*;
-  let muY = alloc(8) as f64*;
-  let covY = alloc(8) as f64*;
-  muX[0] = 2.0;
-  covX[0] = 0.25;
-  if (!utPropagate(sqrCallback, 0 as usize, muX, covX, 1, 1, 1.0, 2.0, 0.0, muY, covY)) return 8;
-  if (abs(muY[0] - 4.25) > 1e-6 || abs(covY[0] - 4.125) > 1e-6) return 9;
+    // 4. Unscented Transform on y = x^2, x ~ N(2, 0.25): E[y] = 4.25, Var[y] = 4.125
+    let muX = alloc(8) as f64*;
+    let covX = alloc(8) as f64*;
+    let muY = alloc(8) as f64*;
+    let covY = alloc(8) as f64*;
+    muX[0] = 2.0;
+    covX[0] = 0.25;
+    if (!utPropagate(sqrCallback, 0 as usize, muX, covX, 1, 1, 1.0, 2.0, 0.0, muY, covY)) return 8;
+    if (abs(muY[0] - 4.25) > 1e-6 || abs(covY[0] - 4.125) > 1e-6) return 9;
 
-  // 5. Hermite PCE deg 2 on y = 3 + 2*xi0 + xi1^2 = 4 + 2*He1(xi0) + sqrt(2)*He2(xi1)
-  // Exact mean = 4.0, variance = 4 + 2 = 6.0, Sudret S1(0) = 4/6, S1(1) = 2/6
-  let nFit = 64;
-  let samp = alloc(((nFit * 2) as usize) * 8) as f64*;
-  let ys = alloc((nFit as usize) * 8) as f64*;
-  for (let i = 0; i < nFit; i += 1) {
-    let o = philox4x32_10(i as u32, 0u32, 0u32, 0u32, k0);
-    let zp = alloc(2 * 8) as f64*;
-    philoxBoxMuller(o.r0, o.r1, zp);
-    samp[i * 2] = zp[0];
-    samp[i * 2 + 1] = zp[1];
-    ys[i] = 3.0 + 2.0 * zp[0] + zp[1] * zp[1];
+    // 5. Hermite PCE deg 2 on y = 3 + 2*xi0 + xi1^2 = 4 + 2*He1(xi0) + sqrt(2)*He2(xi1)
+    // Exact mean = 4.0, variance = 4 + 2 = 6.0, Sudret S1(0) = 4/6, S1(1) = 2/6
+    let nFit = 64;
+    let samp = alloc(((nFit * 2) as usize) * 8) as f64*;
+    let ys = alloc((nFit as usize) * 8) as f64*;
+    for (let i = 0; i < nFit; i += 1) {
+      let o = philox4x32_10(i as u32, 0u32, 0u32, 0u32, k0);
+      let zp = alloc(2 * 8) as f64*;
+      philoxBoxMuller(o.r0, o.r1, zp);
+      samp[i * 2] = zp[0];
+      samp[i * 2 + 1] = zp[1];
+      ys[i] = 3.0 + 2.0 * zp[0] + zp[1] * zp[1];
+    }
+    let pce = new PceSurrogate(2, 2, PCE_HERMITE);
+    if (!pce.fit(samp, ys, nFit, 0.0)) return 10;
+    if (abs(pce.mean() - 4.0) > 1e-6) return 11;
+    if (abs(pce.variance() - 6.0) > 1e-6) return 12;
+    if (abs(pce.sobolFirstOrder(0) - (4.0 / 6.0)) > 1e-6) return 13;
+    if (abs(pce.sobolTotalOrder(1) - (2.0 / 6.0)) > 1e-6) return 14;
+    let testPt = alloc(2 * 8) as f64*;
+    testPt[0] = 0.5; testPt[1] = -1.2;
+    let expectedPt = 3.0 + 2.0 * 0.5 + 1.44;
+    if (abs(pce.eval(testPt) - expectedPt) > 1e-6) return 15;
   }
-  let pce = new PceSurrogate(2, 2, PCE_HERMITE);
-  if (!pce.fit(samp, ys, nFit, 0.0)) return 10;
-  if (abs(pce.mean() - 4.0) > 1e-6) return 11;
-  if (abs(pce.variance() - 6.0) > 1e-6) return 12;
-  if (abs(pce.sobolFirstOrder(0) - (4.0 / 6.0)) > 1e-6) return 13;
-  if (abs(pce.sobolTotalOrder(1) - (2.0 / 6.0)) > 1e-6) return 14;
-  let testPt = alloc(2 * 8) as f64*;
-  testPt[0] = 0.5; testPt[1] = -1.2;
-  let expectedPt = 3.0 + 2.0 * 0.5 + 1.44;
-  if (abs(pce.eval(testPt) - expectedPt) > 1e-6) return 15;
 
   // 6. Kushner-Dynkin stochastic barrier bound
   let pFail = kushnerDynkinFailureBound(0.1, 0.02, 5.0, 1.0);
@@ -289,11 +293,13 @@ export function test_mir_symbolic_dae_connect_blt_homotopy_and_lower(): i32 {
   if (elim != 1) return 2;
 
   // 2. Homotopy continuation on x^2 - 4 = 0, y - x - 1 = 0 -> (2, 3)
-  let x0 = alloc(2 * 8) as f64*;
-  let xSol = alloc(2 * 8) as f64*;
-  x0[0] = 1.0; x0[1] = 1.5;
-  if (!homotopyInit(x0, 2, nonlinResCallback, 0 as usize, xSol)) return 3;
-  if (abs(xSol[0] - 2.0) > 1e-8 || abs(xSol[1] - 3.0) > 1e-8) return 4;
+  unsafe {
+    let x0 = alloc(2 * 8) as f64*;
+    let xSol = alloc(2 * 8) as f64*;
+    x0[0] = 1.0; x0[1] = 1.5;
+    if (!homotopyInit(x0, 2, nonlinResCallback, 0 as usize, xSol)) return 3;
+    if (abs(xSol[0] - 2.0) > 1e-8 || abs(xSol[1] - 3.0) > 1e-8) return 4;
+  }
 
   // 3. Harmonic oscillator + bouncing-ball `when`/`reinit` lowering & round-trip
   let sys = new SymbolicDaeSystem();
@@ -335,14 +341,16 @@ export function test_mir_opt_region_lp_nlp_ocp(): i32 {
   lp.setObj(1, -2 as i64);
   lp.setBounds(0, 0 as i64, 3 as i64);
   lp.setBounds(1, 0 as i64, 2 as i64);
-  let row = alloc(2 * 8) as i64*;
-  row[0] = 1 as i64; row[1] = 1 as i64;
-  lp.addIneqLe(row, 4 as i64);
-  let xOpt = alloc(2 * 8) as f64*;
-  let objOut = alloc(8) as f64*;
-  if (!solveOptLp(lp, xOpt, objOut)) return 1;
-  if (abs(objOut[0] - (-11.0)) > 0.01) return 2;
-  if (abs(xOpt[0] - 3.0) > 0.01 || abs(xOpt[1] - 1.0) > 0.01) return 3;
+  unsafe {
+    let row = alloc(2 * 8) as i64*;
+    row[0] = 1 as i64; row[1] = 1 as i64;
+    lp.addIneqLe(row, 4 as i64);
+    let xOpt = alloc(2 * 8) as f64*;
+    let objOut = alloc(8) as f64*;
+    if (!solveOptLp(lp, xOpt, objOut)) return 1;
+    if (abs(objOut[0] - (-11.0)) > 0.01) return 2;
+    if (abs(xOpt[0] - 3.0) > 0.01 || abs(xOpt[1] - 1.0) > 0.01) return 3;
+  }
 
   // 2. Smooth NLP + Double-Integrator OCP lowering in REG_OPT
   let mod = new MirModule();

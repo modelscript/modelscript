@@ -49,17 +49,21 @@ import {
   computeGpuF64ConstOkMask,
   failGpuEmit,
   isGpuDeviceFnIdx,
-  validateGpuTypesAndOps,
+  validateGpuTypesAndOpsEx,
 } from "./wgsl-mir";
 import {
   CAST_BITCAST,
+  CAST_FPEXT,
   CAST_FPTOSI,
   CAST_FPTOUI,
   CAST_FPTRUNC,
   CAST_INTTOPTR,
   CAST_PTRTOINT,
+  CAST_SEXT,
   CAST_SITOFP,
+  CAST_TRUNC,
   CAST_UITOFP,
+  CAST_ZEXT,
   CC_KERNEL,
   MIR_CC_EQ,
   MIR_CC_NE,
@@ -169,7 +173,7 @@ function wOp(b: ByteBuffer, op: i32, wc: i32): void {
 }
 
 function wStrWords(b: ByteBuffer, ptr: usize, len: i32): void {
-  let s = ptr as u8*;
+  unsafe { let s = ptr as u8*;
   let i = 0;
   while (i < len) {
     let w = 0;
@@ -178,7 +182,7 @@ function wStrWords(b: ByteBuffer, ptr: usize, len: i32): void {
     }
     w32(b, w);
     i += 4;
-  }
+  } }
   if ((len % 4) == 0) w32(b, 0);
 }
 
@@ -187,19 +191,39 @@ function strWordCount(len: i32): i32 {
 }
 
 function bitsToF64S(bits: i64): f64 {
-  let p = alloc(8) as i64*;
+  unsafe { let p = alloc(8) as i64*;
   p[0] = bits;
-  return (p as f64*)[0];
+  return (p as f64*)[0]; }
 }
 
 function f64BitsToF32Word(bits: i64): i32 {
   let f: f32 = bitsToF64S(bits) as f32;
-  let p = alloc(4) as f32*;
+  unsafe { let p = alloc(4) as f32*;
   p[0] = f;
-  return (p as i32*)[0];
+  return (p as i32*)[0]; }
 }
 
 const SPV_SHARED_BUF_BASE: i32 = 100000;
+
+// Opt-in 64-bit SPIR-V capabilities (default false so existing fail-loud checks stay strict).
+let gSpvEnableF64: bool = false;
+let gSpvEnableI64: bool = false;
+
+export function setSpirvEnableF64(enabled: bool): void {
+  gSpvEnableF64 = enabled;
+}
+
+export function setSpirvEnableI64(enabled: bool): void {
+  gSpvEnableI64 = enabled;
+}
+
+export function getSpirvEnableF64(): bool {
+  return gSpvEnableF64;
+}
+
+export function getSpirvEnableI64(): bool {
+  return gSpvEnableI64;
+}
 
 class SpvMirEmitter {
   mod: MirModule;
@@ -227,6 +251,9 @@ class SpvMirEmitter {
   tI32: i32;
   tU32: i32;
   tF32: i32;
+  tI64: i32;
+  tU64: i32;
+  tF64: i32;
   tVec3U32: i32;
   tVec4U32: i32;
   tFnVoid: i32;
@@ -234,6 +261,9 @@ class SpvMirEmitter {
   tPtrFnI32: i32;
   tPtrFnU32: i32;
   tPtrFnF32: i32;
+  tPtrFnI64: i32;
+  tPtrFnU64: i32;
+  tPtrFnF64: i32;
   tPtrInputVec3U32: i32;
   tPtrInputU32: i32;
   tPtrWgF32: i32;
@@ -242,9 +272,15 @@ class SpvMirEmitter {
   tPtrSbI32: i32;
   tPtrSbU32: i32;
   tPtrSbF32: i32;
+  tPtrSbI64: i32;
+  tPtrSbU64: i32;
+  tPtrSbF64: i32;
   tPtrUniI32: i32;
   tPtrUniU32: i32;
   tPtrUniF32: i32;
+  tPtrUniI64: i32;
+  tPtrUniU64: i32;
+  tPtrUniF64: i32;
   idGlslExt: i32;
 
   // Constant cache (kind: 0=i32, 1=u32, 2=f32bits)
@@ -253,6 +289,12 @@ class SpvMirEmitter {
   cKind: i32*;
   cVal: i32*;
   cId: i32*;
+  // 64-bit constant cache (kind: 4=i64, 5=u64, 6=f64bits)
+  c64Count: i32;
+  c64Cap: i32;
+  c64Kind: i32*;
+  c64Val: i64*;
+  c64Id: i32*;
   cTrue: i32;
   cFalse: i32;
 
@@ -296,7 +338,7 @@ class SpvMirEmitter {
   constructor(mod: MirModule, prog: GpuProgramInfo) {
     this.mod = mod;
     this.prog = prog;
-    this.fn = mod.getFunc(prog.kernelIds[0]);
+    unsafe { this.fn = mod.getFunc(prog.kernelIds[0]); }
     this.cfg = new GpuCfgInfo(0);
     this.f64ConstOk = 0 as u8*;
     this.isDeviceFn = false;
@@ -313,19 +355,28 @@ class SpvMirEmitter {
     this.fnBuf = new ByteBuffer(8192);
 
     this.tVoid = 0; this.tBool = 0; this.tI32 = 0; this.tU32 = 0; this.tF32 = 0;
+    this.tI64 = 0; this.tU64 = 0; this.tF64 = 0;
     this.tVec3U32 = 0; this.tVec4U32 = 0; this.tFnVoid = 0;
     this.tPtrFnBool = 0; this.tPtrFnI32 = 0; this.tPtrFnU32 = 0; this.tPtrFnF32 = 0;
+    this.tPtrFnI64 = 0; this.tPtrFnU64 = 0; this.tPtrFnF64 = 0;
     this.tPtrInputVec3U32 = 0; this.tPtrInputU32 = 0;
     this.tPtrWgF32 = 0; this.tPtrWgI32 = 0; this.tPtrWgU32 = 0;
     this.tPtrSbI32 = 0; this.tPtrSbU32 = 0; this.tPtrSbF32 = 0;
+    this.tPtrSbI64 = 0; this.tPtrSbU64 = 0; this.tPtrSbF64 = 0;
     this.tPtrUniI32 = 0; this.tPtrUniU32 = 0; this.tPtrUniF32 = 0;
+    this.tPtrUniI64 = 0; this.tPtrUniU64 = 0; this.tPtrUniF64 = 0;
     this.idGlslExt = 0;
 
     this.cCount = 0;
     this.cCap = 64;
-    this.cKind = alloc(64 * 4) as i32*;
+    unsafe { this.cKind = alloc(64 * 4) as i32*;
     this.cVal = alloc(64 * 4) as i32*;
-    this.cId = alloc(64 * 4) as i32*;
+    this.cId = alloc(64 * 4) as i32*; }
+    this.c64Count = 0;
+    this.c64Cap = 32;
+    unsafe { this.c64Kind = alloc(32 * 4) as i32*;
+    this.c64Val = alloc(32 * 8) as i64*;
+    this.c64Id = alloc(32 * 4) as i32*; }
     this.cTrue = 0;
     this.cFalse = 0;
 
@@ -333,10 +384,10 @@ class SpvMirEmitter {
     this.idSgIdVar = 0; this.idSgSizeVar = 0; this.idSgInvIdVar = 0;
     this.idWgArrVar = 0;
 
-    this.sharedVarId = alloc(((prog.sharedCount + 1) as usize) * 4) as i32*;
+    unsafe { this.sharedVarId = alloc(((prog.sharedCount + 1) as usize) * 4) as i32*;
     for (let i = 0; i <= prog.sharedCount; i += 1) this.sharedVarId[i] = 0;
     this.devFnIdByModIdx = alloc(((mod.fnCount + 1) as usize) * 4) as i32*;
-    for (let i = 0; i <= mod.fnCount; i += 1) this.devFnIdByModIdx[i] = 0;
+    for (let i = 0; i <= mod.fnCount; i += 1) this.devFnIdByModIdx[i] = 0; }
 
     this.bufCount = 0;
     this.bufVarId = 0 as i32*;
@@ -362,38 +413,38 @@ class SpvMirEmitter {
     this.isDeviceFn = isDeviceFn;
     this.blkOpen = false;
     this.depth = 0;
-    this.emittedBlocks = alloc(((fn.blkCount + 1) as usize) * 4) as i32*;
-    for (let i = 0; i <= fn.blkCount; i += 1) this.emittedBlocks[i] = 0;
+    unsafe { this.emittedBlocks = alloc(((fn.blkCount + 1) as usize) * 4) as i32*;
+    for (let i = 0; i <= fn.blkCount; i += 1) this.emittedBlocks[i] = 0; }
 
     let pc = fn.paramCount + 1;
     let vc = fn.valCount + 1;
     this.bufCount = 0;
-    this.bufVarId = alloc((pc as usize) * 4) as i32*;
+    unsafe { this.bufVarId = alloc((pc as usize) * 4) as i32*;
     this.bufElemKind = alloc((pc as usize) * 4) as i32*;
-    this.bufIdxByParam = alloc((pc as usize) * 4) as i32*;
+    this.bufIdxByParam = alloc((pc as usize) * 4) as i32*; }
     this.uniCount = 0;
     this.uniVarId = 0;
-    this.uniIdxByParam = alloc((pc as usize) * 4) as i32*;
+    unsafe { this.uniIdxByParam = alloc((pc as usize) * 4) as i32*; }
     for (let i = 0; i < pc; i += 1) {
-      this.bufVarId[i] = 0;
+      unsafe { this.bufVarId[i] = 0;
       this.bufElemKind[i] = 0;
       this.bufIdxByParam[i] = -1;
-      this.uniIdxByParam[i] = -1;
+      this.uniIdxByParam[i] = -1; }
     }
 
-    this.ptrBufMap = alloc((vc as usize) * 4) as i32*;
+    unsafe { this.ptrBufMap = alloc((vc as usize) * 4) as i32*;
     this.ptrIdxMap = alloc((vc as usize) * 4) as i32*;
     this.valVar = alloc((vc as usize) * 4) as i32*;
     this.slotVar = alloc((vc as usize) * 4) as i32*;
     this.slotBufMap = alloc((vc as usize) * 4) as i32*;
-    this.slotPromoted = alloc((vc as usize) * 4) as i32*;
+    this.slotPromoted = alloc((vc as usize) * 4) as i32*; }
     for (let i = 0; i < vc; i += 1) {
-      this.ptrBufMap[i] = -1;
+      unsafe { this.ptrBufMap[i] = -1;
       this.ptrIdxMap[i] = -1;
       this.valVar[i] = 0;
       this.slotVar[i] = 0;
       this.slotBufMap[i] = -1;
-      this.slotPromoted[i] = 0;
+      this.slotPromoted[i] = 0; }
     }
     this.pCopyVars = 0 as i32*;
     this.maxEdgeArgs = 0;
@@ -405,24 +456,30 @@ class SpvMirEmitter {
     let acId = this.id();
     if (bIdx >= SPV_SHARED_BUF_BASE) {
       let slot = bIdx - SPV_SHARED_BUF_BASE;
-      let ek = this.prog.sharedElemKind[slot];
+      unsafe { let ek = this.prog.sharedElemKind[slot];
       let ePtrType = this.tPtrWgF32 if ek == 2 else (this.tPtrWgU32 if ek == 1 else this.tPtrWgI32);
       wOp(b, 65, 5); // OpAccessChain into Workgroup array
-      w32(b, ePtrType); w32(b, acId); w32(b, this.sharedVarId[slot]); w32(b, idxId);
+      w32(b, ePtrType); w32(b, acId); w32(b, this.sharedVarId[slot]); w32(b, idxId); }
       return acId;
     }
-    let ek = this.bufElemKind[bIdx];
-    let ePtrType = this.tPtrSbF32 if ek == 2 else (this.tPtrSbU32 if ek == 1 else this.tPtrSbI32);
+    unsafe { let ek = this.bufElemKind[bIdx];
+    let ePtrType = this.tPtrSbF64 if ek == 5 else (
+      this.tPtrSbU64 if ek == 4 else (
+        this.tPtrSbI64 if ek == 3 else (
+          this.tPtrSbF32 if ek == 2 else (this.tPtrSbU32 if ek == 1 else this.tPtrSbI32)
+        )
+      )
+    );
     wOp(b, 65, 6); // OpAccessChain into StorageBuffer runtime array
-    w32(b, ePtrType); w32(b, acId); w32(b, this.bufVarId[bIdx]); w32(b, this.cI32(0)); w32(b, idxId);
+    w32(b, ePtrType); w32(b, acId); w32(b, this.bufVarId[bIdx]); w32(b, this.cI32(0)); w32(b, idxId); }
     return acId;
   }
 
   private bufElemKindOf(bIdx: i32): i32 {
     if (bIdx >= SPV_SHARED_BUF_BASE) {
-      return this.prog.sharedElemKind[bIdx - SPV_SHARED_BUF_BASE];
+      unsafe { return this.prog.sharedElemKind[bIdx - SPV_SHARED_BUF_BASE]; }
     }
-    return this.bufElemKind[bIdx];
+    unsafe { return this.bufElemKind[bIdx]; }
   }
 
   private id(): i32 {
@@ -432,18 +489,22 @@ class SpvMirEmitter {
   }
 
   private typeKindCode(ty: i32): i32 {
-    // 0=bool, 1=i32, 2=u32, 3=f32
+    // 0=bool, 1=i32, 2=u32, 3=f32, 4=i64, 5=u64, 6=f64
     if (ty <= 0 || ty >= this.mod.tyCount) return 1;
-    let k = this.mod.tyKind[ty];
+    unsafe { let k = this.mod.tyKind[ty];
     if (k == MIR_TY_BOOL) return 0;
     if (k == MIR_TY_F32) return 3;
     if (k == MIR_TY_F64) {
+      if (gSpvEnableF64) return 6;
       failGpuEmit("[spirv-mir] " as u8*, "unsupported scalar type 'f64' (no silent truncation to f32)" as u8*, 0 as u8*);
+    }
+    if (k == MIR_TY_INT && this.mod.tyBits[ty] == 64 && gSpvEnableI64) {
+      return 5 if this.mod.tyLenOrRank[ty] == 0 else 4;
     }
     if (k == MIR_TY_INT && this.mod.tyBits[ty] != 32) {
       failGpuEmit("[spirv-mir] " as u8*, "unsupported integer width (only 32-bit i32/u32 supported)" as u8*, 0 as u8*);
     }
-    if (k == MIR_TY_INT && this.mod.tyLenOrRank[ty] == 0) return 2;
+    if (k == MIR_TY_INT && this.mod.tyLenOrRank[ty] == 0) return 2; }
     return 1;
   }
 
@@ -452,6 +513,9 @@ class SpvMirEmitter {
     if (kc == 0) return this.tBool;
     if (kc == 2) return this.tU32;
     if (kc == 3) return this.tF32;
+    if (kc == 4) return this.tI64;
+    if (kc == 5) return this.tU64;
+    if (kc == 6) return this.tF64;
     return this.tI32;
   }
 
@@ -460,22 +524,25 @@ class SpvMirEmitter {
     if (kc == 0) return this.tPtrFnBool;
     if (kc == 2) return this.tPtrFnU32;
     if (kc == 3) return this.tPtrFnF32;
+    if (kc == 4) return this.tPtrFnI64;
+    if (kc == 5) return this.tPtrFnU64;
+    if (kc == 6) return this.tPtrFnF64;
     return this.tPtrFnI32;
   }
 
   private getConst(kind: i32, val: i32): i32 {
     for (let i = 0; i < this.cCount; i += 1) {
-      if (this.cKind[i] == kind && this.cVal[i] == val) return this.cId[i];
+      unsafe { if (this.cKind[i] == kind && this.cVal[i] == val) return this.cId[i]; }
     }
     if (this.cCount >= this.cCap) {
       let nc = this.cCap * 2;
-      let nk = alloc((nc as usize) * 4) as i32*;
+      unsafe { let nk = alloc((nc as usize) * 4) as i32*;
       let nv = alloc((nc as usize) * 4) as i32*;
       let ni = alloc((nc as usize) * 4) as i32*;
       for (let i = 0; i < this.cCount; i += 1) {
         nk[i] = this.cKind[i]; nv[i] = this.cVal[i]; ni[i] = this.cId[i];
       }
-      this.cKind = nk; this.cVal = nv; this.cId = ni; this.cCap = nc;
+      this.cKind = nk; this.cVal = nv; this.cId = ni; } this.cCap = nc;
     }
     let cid = this.id();
     let tid = this.tI32 if kind == 0 else (this.tU32 if kind == 1 else this.tF32);
@@ -483,38 +550,74 @@ class SpvMirEmitter {
     w32(this.typeBuf, tid);
     w32(this.typeBuf, cid);
     w32(this.typeBuf, val);
-    this.cKind[this.cCount] = kind;
+    unsafe { this.cKind[this.cCount] = kind;
     this.cVal[this.cCount] = val;
-    this.cId[this.cCount] = cid;
+    this.cId[this.cCount] = cid; }
     this.cCount += 1;
+    return cid;
+  }
+
+  private getConst64(kind: i32, val: i64): i32 {
+    for (let i = 0; i < this.c64Count; i += 1) {
+      unsafe { if (this.c64Kind[i] == kind && this.c64Val[i] == val) return this.c64Id[i]; }
+    }
+    if (this.c64Count >= this.c64Cap) {
+      let nc = this.c64Cap * 2;
+      unsafe { let nk = alloc((nc as usize) * 4) as i32*;
+      let nv = alloc((nc as usize) * 8) as i64*;
+      let ni = alloc((nc as usize) * 4) as i32*;
+      for (let i = 0; i < this.c64Count; i += 1) {
+        nk[i] = this.c64Kind[i]; nv[i] = this.c64Val[i]; ni[i] = this.c64Id[i];
+      }
+      this.c64Kind = nk; this.c64Val = nv; this.c64Id = ni; } this.c64Cap = nc;
+    }
+    let cid = this.id();
+    let tid = this.tI64 if kind == 4 else (this.tU64 if kind == 5 else this.tF64);
+    let lo = (val & (0xffffffff as i64)) as i32;
+    let hi = ((val >> (32 as i64)) & (0xffffffff as i64)) as i32;
+    wOp(this.typeBuf, 43, 5); // OpConstant (64-bit)
+    w32(this.typeBuf, tid);
+    w32(this.typeBuf, cid);
+    w32(this.typeBuf, lo);
+    w32(this.typeBuf, hi);
+    unsafe { this.c64Kind[this.c64Count] = kind;
+    this.c64Val[this.c64Count] = val;
+    this.c64Id[this.c64Count] = cid; }
+    this.c64Count += 1;
     return cid;
   }
 
   private cI32(v: i32): i32 { return this.getConst(0, v); }
   private cU32(v: i32): i32 { return this.getConst(1, v); }
   private cF32Word(bits: i32): i32 { return this.getConst(2, bits); }
+  private cI64(v: i64): i32 { return this.getConst64(4, v); }
+  private cU64(v: i64): i32 { return this.getConst64(5, v); }
+  private cF64Bits(bits: i64): i32 { return this.getConst64(6, bits); }
 
   private emitZeroVal(ty: i32): i32 {
     let kc = this.typeKindCode(ty);
     if (kc == 0) return this.cFalse;
     if (kc == 2) return this.cU32(0);
     if (kc == 3) return this.cF32Word(0);
+    if (kc == 4) return this.cI64(0 as i64);
+    if (kc == 5) return this.cU64(0 as i64);
+    if (kc == 6) return this.cF64Bits(0 as i64);
     return this.cI32(0);
   }
 
   private emitLoad(val: i32): i32 {
-    let ty = this.fn.valTy[val];
+    unsafe { let ty = this.fn.valTy[val];
     let st = this.spvTypeOf(ty);
     let r = this.id();
     wOp(this.fnBuf, 61, 4); // OpLoad
     w32(this.fnBuf, st);
     w32(this.fnBuf, r);
     w32(this.fnBuf, this.valVar[val]);
-    return r;
+    return r; }
   }
 
   private emitLoadAs(val: i32, wantKind: i32): i32 {
-    let gotKind = this.typeKindCode(this.fn.valTy[val]);
+    unsafe { let gotKind = this.typeKindCode(this.fn.valTy[val]);
     let lv = this.emitLoad(val);
     if (gotKind == wantKind) return lv;
     if (gotKind == 1 && wantKind == 2) {
@@ -527,20 +630,30 @@ class SpvMirEmitter {
       wOp(this.fnBuf, 124, 4); w32(this.fnBuf, this.tI32); w32(this.fnBuf, bc); w32(this.fnBuf, lv);
       return bc;
     }
-    return lv;
+    if (gotKind == 4 && wantKind == 5) {
+      let bc = this.id();
+      wOp(this.fnBuf, 124, 4); w32(this.fnBuf, this.tU64); w32(this.fnBuf, bc); w32(this.fnBuf, lv);
+      return bc;
+    }
+    if (gotKind == 5 && wantKind == 4) {
+      let bc = this.id();
+      wOp(this.fnBuf, 124, 4); w32(this.fnBuf, this.tI64); w32(this.fnBuf, bc); w32(this.fnBuf, lv);
+      return bc;
+    }
+    return lv; }
   }
 
   private emitStoreVal(dst: i32, resId: i32): void {
-    if (dst < 0 || dst >= this.fn.valCount || this.valVar[dst] == 0) return;
+    unsafe { if (dst < 0 || dst >= this.fn.valCount || this.valVar[dst] == 0) return; }
     wOp(this.fnBuf, 62, 3); // OpStore
-    w32(this.fnBuf, this.valVar[dst]);
+    unsafe { w32(this.fnBuf, this.valVar[dst]); }
     w32(this.fnBuf, resId);
   }
 
   private emitEdgeCopies(targetBlk: i32, argStart: i32, argCount: i32): void {
     let fn = this.fn;
     if (argCount <= 0 || targetBlk < 0 || targetBlk >= fn.blkCount) return;
-    let pStart = fn.blkParamStart[targetBlk];
+    unsafe { let pStart = fn.blkParamStart[targetBlk];
     let pCount = fn.blkParamCount[targetBlk];
     let n = argCount if argCount < pCount else pCount;
     if (n <= 0) return;
@@ -565,14 +678,14 @@ class SpvMirEmitter {
       let r = this.id();
       wOp(this.fnBuf, 61, 4); w32(this.fnBuf, st); w32(this.fnBuf, r); w32(this.fnBuf, tv);
       this.emitStoreVal(dst, r);
-    }
+    } }
   }
 
   private emitInst(ii: i32): void {
     let mod = this.mod;
     let fn = this.fn;
     let b = this.fnBuf;
-    let op = fn.instOp[ii] as i32;
+    unsafe { let op = fn.instOp[ii] as i32;
     let ty = fn.instTy[ii];
     let dst = fn.instDstVal[ii];
     let ex = fn.instExtra[ii];
@@ -583,6 +696,10 @@ class SpvMirEmitter {
     // Skip typeKindCode on elided f64 float literals (consumed strictly by CAST_FPTRUNC -> f32).
     if (op == MIR_OP_CONST_FLOAT && ty >= 0 && ty < mod.tyCount && mod.tyKind[ty] == MIR_TY_F64) {
       if (dst >= 0 && dst < fn.valCount && this.f64ConstOk[dst] == (1 as u8)) return;
+      if (gSpvEnableF64) {
+        if (hasDst) this.emitStoreVal(dst, this.cF64Bits(imm));
+        return;
+      }
       failGpuEmit("[spirv-mir] " as u8*, "unsupported 'f64' float constant in GPU kernel" as u8*, 0 as u8*);
       return;
     }
@@ -628,7 +745,11 @@ class SpvMirEmitter {
       }
       case MIR_OP_CONST_INT: {
         if (!hasDst) return;
-        let cv = this.cU32(imm as i32) if dKind == 2 else this.cI32(imm as i32);
+        let cv = this.cI64(imm) if dKind == 4 else (
+          this.cU64(imm) if dKind == 5 else (
+            this.cU32(imm as i32) if dKind == 2 else this.cI32(imm as i32)
+          )
+        );
         this.emitStoreVal(dst, cv);
         return;
       }
@@ -716,7 +837,13 @@ class SpvMirEmitter {
           return;
         }
         let ek = this.bufElemKindOf(bIdx);
-        let eType = this.tF32 if ek == 2 else (this.tU32 if ek == 1 else this.tI32);
+        let eType = this.tF64 if ek == 5 else (
+          this.tU64 if ek == 4 else (
+            this.tI64 if ek == 3 else (
+              this.tF32 if ek == 2 else (this.tU32 if ek == 1 else this.tI32)
+            )
+          )
+        );
         let acId = this.emitPtrAccessChain(bIdx, iVal);
         let ldId = this.id();
         wOp(b, 61, 4); w32(b, eType); w32(b, ldId); w32(b, acId);
@@ -727,6 +854,12 @@ class SpvMirEmitter {
         } else if (ek == 1 && dKind == 1) {
           finalId = this.id();
           wOp(b, 124, 4); w32(b, this.tI32); w32(b, finalId); w32(b, ldId);
+        } else if (ek == 3 && dKind == 5) {
+          finalId = this.id();
+          wOp(b, 124, 4); w32(b, this.tU64); w32(b, finalId); w32(b, ldId);
+        } else if (ek == 4 && dKind == 4) {
+          finalId = this.id();
+          wOp(b, 124, 4); w32(b, this.tI64); w32(b, finalId); w32(b, ldId);
         }
         this.emitStoreVal(dst, finalId);
         return;
@@ -743,7 +876,13 @@ class SpvMirEmitter {
           return;
         }
         let ek = this.bufElemKindOf(bIdx);
-        let wantKind = 3 if ek == 2 else (2 if ek == 1 else 1);
+        let wantKind = 6 if ek == 5 else (
+          5 if ek == 4 else (
+            4 if ek == 3 else (
+              3 if ek == 2 else (2 if ek == 1 else 1)
+            )
+          )
+        );
         let acId = this.emitPtrAccessChain(bIdx, iVal);
         let vId = this.emitLoadAs(valV, wantKind);
         wOp(b, 62, 3); w32(b, acId); w32(b, vId);
@@ -896,26 +1035,30 @@ class SpvMirEmitter {
       case MIR_OP_FDIV:
       case MIR_OP_FREM: {
         if (!hasDst || ac < 2) return;
-        let a0 = this.emitLoadAs(fn.argPool[ast], 3);
-        let a1 = this.emitLoadAs(fn.argPool[ast + 1], 3);
+        let fk = 6 if dKind == 6 else 3;
+        let fType = this.tF64 if fk == 6 else this.tF32;
+        let a0 = this.emitLoadAs(fn.argPool[ast], fk);
+        let a1 = this.emitLoadAs(fn.argPool[ast + 1], fk);
         let sop = 129; // OpFAdd
         if (op == MIR_OP_FSUB) sop = 131; // OpFSub
         else if (op == MIR_OP_FMUL) sop = 133; // OpFMul
         else if (op == MIR_OP_FDIV) sop = 136; // OpFDiv
         else if (op == MIR_OP_FREM) sop = 140; // OpFRem
         let r = this.id();
-        wOp(b, sop, 5); w32(b, this.tF32); w32(b, r); w32(b, a0); w32(b, a1);
+        wOp(b, sop, 5); w32(b, fType); w32(b, r); w32(b, a0); w32(b, a1);
         this.emitStoreVal(dst, r);
         return;
       }
       case MIR_OP_FMA: {
         if (!hasDst || ac < 3) return;
-        let a0 = this.emitLoadAs(fn.argPool[ast], 3);
-        let a1 = this.emitLoadAs(fn.argPool[ast + 1], 3);
-        let a2 = this.emitLoadAs(fn.argPool[ast + 2], 3);
+        let fk = 6 if dKind == 6 else 3;
+        let fType = this.tF64 if fk == 6 else this.tF32;
+        let a0 = this.emitLoadAs(fn.argPool[ast], fk);
+        let a1 = this.emitLoadAs(fn.argPool[ast + 1], fk);
+        let a2 = this.emitLoadAs(fn.argPool[ast + 2], fk);
         let r = this.id();
         wOp(b, 12, 8); // OpExtInst GLSL.std.450 Fma (50)
-        w32(b, this.tF32); w32(b, r); w32(b, this.idGlslExt); w32(b, 50);
+        w32(b, fType); w32(b, r); w32(b, this.idGlslExt); w32(b, 50);
         w32(b, a0); w32(b, a1); w32(b, a2);
         this.emitStoreVal(dst, r);
         return;
@@ -930,9 +1073,11 @@ class SpvMirEmitter {
       }
       case MIR_OP_FNEG: {
         if (!hasDst || ac < 1) return;
-        let a0 = this.emitLoadAs(fn.argPool[ast], 3);
+        let fk = 6 if dKind == 6 else 3;
+        let fType = this.tF64 if fk == 6 else this.tF32;
+        let a0 = this.emitLoadAs(fn.argPool[ast], fk);
         let r = this.id();
-        wOp(b, 127, 4); w32(b, this.tF32); w32(b, r); w32(b, a0); // OpFNegate
+        wOp(b, 127, 4); w32(b, fType); w32(b, r); w32(b, a0); // OpFNegate
         this.emitStoreVal(dst, r);
         return;
       }
@@ -955,7 +1100,9 @@ class SpvMirEmitter {
       case MIR_OP_ICMP: {
         if (!hasDst || ac < 2) return;
         let isU = ex >= MIR_CC_ULT && ex <= MIR_CC_UGE;
-        let wk = 2 if isU else 1;
+        let opK = this.typeKindCode(fn.valTy[fn.argPool[ast]]);
+        let is64 = opK == 4 || opK == 5;
+        let wk = (5 if isU else 4) if is64 else (2 if isU else 1);
         let a0 = this.emitLoadAs(fn.argPool[ast], wk);
         let a1 = this.emitLoadAs(fn.argPool[ast + 1], wk);
         let sop = 170; // OpIEqual
@@ -975,8 +1122,9 @@ class SpvMirEmitter {
       }
       case MIR_OP_FCMP: {
         if (!hasDst || ac < 2) return;
-        let a0 = this.emitLoadAs(fn.argPool[ast], 3);
-        let a1 = this.emitLoadAs(fn.argPool[ast + 1], 3);
+        let fk = 6 if this.typeKindCode(fn.valTy[fn.argPool[ast]]) == 6 else 3;
+        let a0 = this.emitLoadAs(fn.argPool[ast], fk);
+        let a1 = this.emitLoadAs(fn.argPool[ast + 1], fk);
         let sop = 180; // OpFOrdEqual
         if (ex == MIR_CC_NE) sop = 183; // OpFUnordNotEqual
         else if (ex == MIR_CC_SLT || ex == MIR_CC_ULT) sop = 184; // OpFOrdLessThan
@@ -1009,22 +1157,31 @@ class SpvMirEmitter {
           return;
         }
         let r = this.id();
-        if (ex == CAST_BITCAST || (sKind == 1 && dKind == 2) || (sKind == 2 && dKind == 1)) {
+        if (ex == CAST_BITCAST || (sKind == 1 && dKind == 2) || (sKind == 2 && dKind == 1) || (sKind == 4 && dKind == 5) || (sKind == 5 && dKind == 4)) {
           wOp(b, 124, 4); w32(b, dType); w32(b, r); w32(b, sv); // OpBitcast
-        } else if (ex == CAST_SITOFP || (sKind == 1 && dKind == 3)) {
-          wOp(b, 112, 4); w32(b, this.tF32); w32(b, r); w32(b, sv); // OpConvertSToF
-        } else if (ex == CAST_UITOFP || (sKind == 2 && dKind == 3)) {
-          wOp(b, 111, 4); w32(b, this.tF32); w32(b, r); w32(b, sv); // OpConvertUToF
-        } else if (ex == CAST_FPTOSI || (sKind == 3 && dKind == 1)) {
-          wOp(b, 110, 4); w32(b, this.tI32); w32(b, r); w32(b, sv); // OpConvertFToS
-        } else if (ex == CAST_FPTOUI || (sKind == 3 && dKind == 2)) {
-          wOp(b, 109, 4); w32(b, this.tU32); w32(b, r); w32(b, sv); // OpConvertFToU
-        } else if (sKind == 0 && (dKind == 1 || dKind == 2)) {
-          let one = this.cU32(1) if dKind == 2 else this.cI32(1);
-          let zero = this.cU32(0) if dKind == 2 else this.cI32(0);
+        } else if (ex == CAST_FPEXT || ex == CAST_FPTRUNC || ((sKind == 3 && dKind == 6) || (sKind == 6 && dKind == 3))) {
+          wOp(b, 115, 4); w32(b, dType); w32(b, r); w32(b, sv); // OpFConvert
+        } else if (ex == CAST_SEXT || (sKind == 1 && dKind == 4)) {
+          wOp(b, 114, 4); w32(b, dType); w32(b, r); w32(b, sv); // OpSConvert
+        } else if (ex == CAST_ZEXT || (sKind == 2 && dKind == 5)) {
+          wOp(b, 113, 4); w32(b, dType); w32(b, r); w32(b, sv); // OpUConvert
+        } else if (ex == CAST_TRUNC && (dKind == 1 || dKind == 2)) {
+          let sop = 113 if dKind == 2 else 114;
+          wOp(b, sop, 4); w32(b, dType); w32(b, r); w32(b, sv); // OpUConvert / OpSConvert
+        } else if (ex == CAST_SITOFP || ((sKind == 1 || sKind == 4) && (dKind == 3 || dKind == 6))) {
+          wOp(b, 112, 4); w32(b, dType); w32(b, r); w32(b, sv); // OpConvertSToF
+        } else if (ex == CAST_UITOFP || ((sKind == 2 || sKind == 5) && (dKind == 3 || dKind == 6))) {
+          wOp(b, 111, 4); w32(b, dType); w32(b, r); w32(b, sv); // OpConvertUToF
+        } else if (ex == CAST_FPTOSI || ((sKind == 3 || sKind == 6) && (dKind == 1 || dKind == 4))) {
+          wOp(b, 110, 4); w32(b, dType); w32(b, r); w32(b, sv); // OpConvertFToS
+        } else if (ex == CAST_FPTOUI || ((sKind == 3 || sKind == 6) && (dKind == 2 || dKind == 5))) {
+          wOp(b, 109, 4); w32(b, dType); w32(b, r); w32(b, sv); // OpConvertFToU
+        } else if (sKind == 0 && (dKind == 1 || dKind == 2 || dKind == 4 || dKind == 5)) {
+          let one = this.cU64(1 as i64) if dKind == 5 else (this.cI64(1 as i64) if dKind == 4 else (this.cU32(1) if dKind == 2 else this.cI32(1)));
+          let zero = this.cU64(0 as i64) if dKind == 5 else (this.cI64(0 as i64) if dKind == 4 else (this.cU32(0) if dKind == 2 else this.cI32(0)));
           wOp(b, 169, 6); w32(b, dType); w32(b, r); w32(b, sv); w32(b, one); w32(b, zero);
-        } else if (dKind == 0 && (sKind == 1 || sKind == 2)) {
-          let zero = this.cU32(0) if sKind == 2 else this.cI32(0);
+        } else if (dKind == 0 && (sKind == 1 || sKind == 2 || sKind == 4 || sKind == 5)) {
+          let zero = this.cU64(0 as i64) if sKind == 5 else (this.cI64(0 as i64) if sKind == 4 else (this.cU32(0) if sKind == 2 else this.cI32(0)));
           wOp(b, 171, 5); w32(b, this.tBool); w32(b, r); w32(b, sv); w32(b, zero);
         } else {
           failGpuEmit("[spirv-mir] " as u8*, "unsupported cast operation in GPU kernel" as u8*, 0 as u8*);
@@ -1157,7 +1314,7 @@ class SpvMirEmitter {
         failGpuEmit("[spirv-mir] " as u8*, "unsupported MIR opcode: " as u8*, mirOpName(op));
         return;
       }
-    }
+    } }
   }
 
   private startBlock(lbl: i32): void {
@@ -1175,26 +1332,26 @@ class SpvMirEmitter {
 
   private emitRetVal(rv: i32): void {
     if (!this.blkOpen) return;
-    if (this.isDeviceFn && this.fn.retTy != TY_MIR_VOID && this.mod.tyKind[this.fn.retTy] != MIR_TY_VOID && rv >= 0) {
+    unsafe { if (this.isDeviceFn && this.fn.retTy != TY_MIR_VOID && this.mod.tyKind[this.fn.retTy] != MIR_TY_VOID && rv >= 0) {
       let lv = this.emitLoad(rv);
       wOp(this.fnBuf, 254, 2); // OpReturnValue
       w32(this.fnBuf, lv);
       this.blkOpen = false;
       return;
-    }
+    } }
     wOp(this.fnBuf, 253, 1); // OpReturn
     this.blkOpen = false;
   }
 
   private emitRet(): void {
     if (!this.blkOpen) return;
-    if (this.isDeviceFn && this.fn.retTy != TY_MIR_VOID && this.mod.tyKind[this.fn.retTy] != MIR_TY_VOID) {
+    unsafe { if (this.isDeviceFn && this.fn.retTy != TY_MIR_VOID && this.mod.tyKind[this.fn.retTy] != MIR_TY_VOID) {
       let zv = this.emitZeroVal(this.fn.retTy);
       wOp(this.fnBuf, 254, 2); // OpReturnValue
       w32(this.fnBuf, zv);
       this.blkOpen = false;
       return;
-    }
+    } }
     wOp(this.fnBuf, 253, 1); // OpReturn
     this.blkOpen = false;
   }
@@ -1206,11 +1363,11 @@ class SpvMirEmitter {
   }
 
   private emitInstsOf(bi: i32): void {
-    let ii = this.fn.blkFirstInst[bi];
+    unsafe { let ii = this.fn.blkFirstInst[bi];
     while (ii >= 0) {
       this.emitInst(ii);
       ii = this.fn.instNext[ii];
-    }
+    } }
   }
 
   private isLoopExitEdge(targetBlk: i32, loopHdr: i32, loopMerge: i32, loopContBlk: i32): bool {
@@ -1285,7 +1442,7 @@ class SpvMirEmitter {
       }
 
       // Structured natural loop using OpLoopMerge.
-      if (cfg.isLoopHdr[cur] != (0 as u8) && !allowEnter) {
+      unsafe { if (cfg.isLoopHdr[cur] != (0 as u8) && !allowEnter) {
         let lm = cfg.loopMerge[cur];
         let lc = cfg.loopContBlk[cur];
         let innerHdrLbl = this.id();
@@ -1321,19 +1478,19 @@ class SpvMirEmitter {
           this.emitUnreach();
         }
         break;
-      }
+      } }
       allowEnter = false;
 
-      if (this.emittedBlocks[cur] > 0 && cfg.hasBarrierOrSg[cur] != (0 as u8)) {
+      unsafe { if (this.emittedBlocks[cur] > 0 && cfg.hasBarrierOrSg[cur] != (0 as u8)) {
         failGpuEmit("[spirv-mir] " as u8*, "cannot structure CFG without duplicating barrier/subgroup block" as u8*, 0 as u8*);
       }
       if (this.emittedBlocks[cur] > 4) {
         failGpuEmit("[spirv-mir] " as u8*, "CFG block duplication limit exceeded in structured SPIR-V emitter" as u8*, 0 as u8*);
       }
-      this.emittedBlocks[cur] += 1;
+      this.emittedBlocks[cur] += 1; }
 
       this.emitInstsOf(cur);
-      let top = fn.blkTermOp[cur];
+      unsafe { let top = fn.blkTermOp[cur];
       if (top == TERM_RET || top == TERM_UNREACHABLE) {
         if (top == TERM_RET) this.emitRetVal(fn.blkRetVal[cur]);
         else this.emitRet();
@@ -1532,7 +1689,7 @@ class SpvMirEmitter {
         break;
       } else {
         break;
-      }
+      } }
     }
     this.depth -= 1;
   }
@@ -1542,7 +1699,7 @@ class SpvMirEmitter {
     let vc = fn.valCount;
     let maxEdge = 0;
     for (let bi = 0; bi < fn.blkCount; bi += 1) {
-      if (fn.blkArg0Count[bi] > maxEdge) maxEdge = fn.blkArg0Count[bi];
+      unsafe { if (fn.blkArg0Count[bi] > maxEdge) maxEdge = fn.blkArg0Count[bi];
       if (fn.blkArg1Count[bi] > maxEdge) maxEdge = fn.blkArg1Count[bi];
       let ii = fn.blkFirstInst[bi];
       while (ii >= 0) {
@@ -1552,10 +1709,10 @@ class SpvMirEmitter {
           if (dst >= 0 && dst < vc) this.slotPromoted[dst] = 1;
         }
         ii = fn.instNext[ii];
-      }
+      } }
     }
     for (let bi = 0; bi < fn.blkCount; bi += 1) {
-      let ii = fn.blkFirstInst[bi];
+      unsafe { let ii = fn.blkFirstInst[bi];
       while (ii >= 0) {
         let op = fn.instOp[ii] as i32;
         let ac = fn.instArgCount[ii] as i32;
@@ -1568,7 +1725,7 @@ class SpvMirEmitter {
           }
         }
         ii = fn.instNext[ii];
-      }
+      } }
     }
     this.maxEdgeArgs = maxEdge;
     return maxEdge;
@@ -1579,15 +1736,15 @@ class SpvMirEmitter {
     let fn = this.fn;
     let vc = fn.valCount;
     for (let p = 0; p < fn.paramCount; p += 1) {
-      if (skipParams && this.uniIdxByParam[p] < 0) continue;
+      unsafe { if (skipParams && this.uniIdxByParam[p] < 0) continue; }
       let pv = fn.paramValStart + p;
-      if (mod.tyKind[fn.valTy[pv]] == MIR_TY_PTR) continue;
+      unsafe { if (mod.tyKind[fn.valTy[pv]] == MIR_TY_PTR) continue; }
       let vid = this.id();
-      wOp(this.fnBuf, 59, 4); w32(this.fnBuf, this.spvFnPtrTypeOf(fn.valTy[pv])); w32(this.fnBuf, vid); w32(this.fnBuf, SC_FUNCTION);
-      this.valVar[pv] = vid;
+      unsafe { wOp(this.fnBuf, 59, 4); w32(this.fnBuf, this.spvFnPtrTypeOf(fn.valTy[pv])); w32(this.fnBuf, vid); w32(this.fnBuf, SC_FUNCTION);
+      this.valVar[pv] = vid; }
     }
     for (let bi = 0; bi < fn.blkCount; bi += 1) {
-      let bps = fn.blkParamStart[bi];
+      unsafe { let bps = fn.blkParamStart[bi];
       let bpc = fn.blkParamCount[bi];
       for (let pi = 0; pi < bpc; pi += 1) {
         let pv = fn.argPool[bps + pi];
@@ -1622,17 +1779,27 @@ class SpvMirEmitter {
           }
         }
         ii = fn.instNext[ii];
-      }
+      } }
     }
     if (this.maxEdgeArgs > 1) {
-      let totalPc = 4 * this.maxEdgeArgs;
-      this.pCopyVars = alloc((totalPc as usize) * 4) as i32*;
-      for (let bk = 0; bk < 4; bk += 1) {
-        let pft = this.tPtrFnBool if bk == 0 else (this.tPtrFnI32 if bk == 1 else (this.tPtrFnU32 if bk == 2 else this.tPtrFnF32));
+      let bkMax = 7;
+      let totalPc = bkMax * this.maxEdgeArgs;
+      unsafe { this.pCopyVars = alloc((totalPc as usize) * 4) as i32*; }
+      for (let bk = 0; bk < bkMax; bk += 1) {
+        let pft = this.tPtrFnBool if bk == 0 else (
+          this.tPtrFnI32 if bk == 1 else (
+            this.tPtrFnU32 if bk == 2 else (
+              this.tPtrFnF32 if bk == 3 else (
+                this.tPtrFnI64 if bk == 4 else (this.tPtrFnU64 if bk == 5 else this.tPtrFnF64)
+              )
+            )
+          )
+        );
+        if (pft == 0) continue;
         for (let k = 0; k < this.maxEdgeArgs; k += 1) {
           let tid = this.id();
           wOp(this.fnBuf, 59, 4); w32(this.fnBuf, pft); w32(this.fnBuf, tid); w32(this.fnBuf, SC_FUNCTION);
-          this.pCopyVars[bk * this.maxEdgeArgs + k] = tid;
+          unsafe { this.pCopyVars[bk * this.maxEdgeArgs + k] = tid; }
         }
       }
     }
@@ -1655,7 +1822,7 @@ class SpvMirEmitter {
     let usesSgBallot = false;
     let usesWgMem = false;
 
-    let kUsesGid = alloc(((prog.kernelCount + 1) as usize)) as u8*;
+    unsafe { let kUsesGid = alloc(((prog.kernelCount + 1) as usize)) as u8*;
     let kUsesWgId = alloc(((prog.kernelCount + 1) as usize)) as u8*;
     let kUsesLid = alloc(((prog.kernelCount + 1) as usize)) as u8*;
     let kUsesNumWg = alloc(((prog.kernelCount + 1) as usize)) as u8*;
@@ -1692,9 +1859,44 @@ class SpvMirEmitter {
       }
     }
     let usesSubgroup = usesSgId || usesSgSize || usesSgInvId || usesSgArith || usesSgShuffle || usesSgBallot;
+    let usesF64 = false;
+    let usesI64 = false;
+    if (gSpvEnableF64 || gSpvEnableI64) {
+      for (let ki = 0; ki < prog.kernelCount; ki += 1) {
+        let sfn = kFns[ki] as MirFunc;
+        let sm = kMasks[ki] as u8*;
+        for (let v = 0; v < sfn.valCount; v += 1) {
+          let vt = sfn.valTy[v];
+          if (vt < 0 || vt >= mod.tyCount) continue;
+          let vk = mod.tyKind[vt];
+          if (gSpvEnableF64 && vk == MIR_TY_F64 && sm[v] != (1 as u8)) usesF64 = true;
+          if (gSpvEnableI64 && vk == MIR_TY_INT && mod.tyBits[vt] == 64) usesI64 = true;
+          if (vk == MIR_TY_PTR) {
+            let et = mod.tyElem[vt];
+            if (et >= 0 && et < mod.tyCount) {
+              if (gSpvEnableF64 && mod.tyKind[et] == MIR_TY_F64) usesF64 = true;
+              if (gSpvEnableI64 && mod.tyKind[et] == MIR_TY_INT && mod.tyBits[et] == 64) usesI64 = true;
+            }
+          }
+        }
+      }
+      for (let di = 0; di < prog.deviceCount; di += 1) {
+        let dfn = dFns[di] as MirFunc;
+        let dm = dMasks[di] as u8*;
+        for (let v = 0; v < dfn.valCount; v += 1) {
+          let vt = dfn.valTy[v];
+          if (vt < 0 || vt >= mod.tyCount) continue;
+          let vk = mod.tyKind[vt];
+          if (gSpvEnableF64 && vk == MIR_TY_F64 && dm[v] != (1 as u8)) usesF64 = true;
+          if (gSpvEnableI64 && vk == MIR_TY_INT && mod.tyBits[vt] == 64) usesI64 = true;
+        }
+      }
+    }
 
     // 2. Capabilities & ExtInstImport
     wOp(this.capBuf, 17, 2); w32(this.capBuf, 1); // OpCapability Shader
+    if (usesF64) { wOp(this.capBuf, 17, 2); w32(this.capBuf, 10); } // OpCapability Float64
+    if (usesI64) { wOp(this.capBuf, 17, 2); w32(this.capBuf, 11); } // OpCapability Int64
     if (usesSubgroup) {
       wOp(this.capBuf, 17, 2); w32(this.capBuf, 61); // GroupNonUniform
       if (usesSgArith) { wOp(this.capBuf, 17, 2); w32(this.capBuf, 63); } // GroupNonUniformArithmetic
@@ -1713,12 +1915,26 @@ class SpvMirEmitter {
     this.tI32 = this.id(); wOp(this.typeBuf, 21, 4); w32(this.typeBuf, this.tI32); w32(this.typeBuf, 32); w32(this.typeBuf, 1);
     this.tU32 = this.id(); wOp(this.typeBuf, 21, 4); w32(this.typeBuf, this.tU32); w32(this.typeBuf, 32); w32(this.typeBuf, 0);
     this.tF32 = this.id(); wOp(this.typeBuf, 22, 3); w32(this.typeBuf, this.tF32); w32(this.typeBuf, 32);
+    if (usesI64) {
+      this.tI64 = this.id(); wOp(this.typeBuf, 21, 4); w32(this.typeBuf, this.tI64); w32(this.typeBuf, 64); w32(this.typeBuf, 1);
+      this.tU64 = this.id(); wOp(this.typeBuf, 21, 4); w32(this.typeBuf, this.tU64); w32(this.typeBuf, 64); w32(this.typeBuf, 0);
+    }
+    if (usesF64) {
+      this.tF64 = this.id(); wOp(this.typeBuf, 22, 3); w32(this.typeBuf, this.tF64); w32(this.typeBuf, 64);
+    }
     this.tFnVoid = this.id(); wOp(this.typeBuf, 33, 3); w32(this.typeBuf, this.tFnVoid); w32(this.typeBuf, this.tVoid);
 
     this.tPtrFnBool = this.id(); wOp(this.typeBuf, 32, 4); w32(this.typeBuf, this.tPtrFnBool); w32(this.typeBuf, SC_FUNCTION); w32(this.typeBuf, this.tBool);
     this.tPtrFnI32 = this.id(); wOp(this.typeBuf, 32, 4); w32(this.typeBuf, this.tPtrFnI32); w32(this.typeBuf, SC_FUNCTION); w32(this.typeBuf, this.tI32);
     this.tPtrFnU32 = this.id(); wOp(this.typeBuf, 32, 4); w32(this.typeBuf, this.tPtrFnU32); w32(this.typeBuf, SC_FUNCTION); w32(this.typeBuf, this.tU32);
     this.tPtrFnF32 = this.id(); wOp(this.typeBuf, 32, 4); w32(this.typeBuf, this.tPtrFnF32); w32(this.typeBuf, SC_FUNCTION); w32(this.typeBuf, this.tF32);
+    if (usesI64) {
+      this.tPtrFnI64 = this.id(); wOp(this.typeBuf, 32, 4); w32(this.typeBuf, this.tPtrFnI64); w32(this.typeBuf, SC_FUNCTION); w32(this.typeBuf, this.tI64);
+      this.tPtrFnU64 = this.id(); wOp(this.typeBuf, 32, 4); w32(this.typeBuf, this.tPtrFnU64); w32(this.typeBuf, SC_FUNCTION); w32(this.typeBuf, this.tU64);
+    }
+    if (usesF64) {
+      this.tPtrFnF64 = this.id(); wOp(this.typeBuf, 32, 4); w32(this.typeBuf, this.tPtrFnF64); w32(this.typeBuf, SC_FUNCTION); w32(this.typeBuf, this.tF64);
+    }
 
     this.cTrue = this.id(); wOp(this.typeBuf, 41, 3); w32(this.typeBuf, this.tBool); w32(this.typeBuf, this.cTrue);
     this.cFalse = this.id(); wOp(this.typeBuf, 42, 3); w32(this.typeBuf, this.tBool); w32(this.typeBuf, this.cFalse);
@@ -1861,9 +2077,9 @@ class SpvMirEmitter {
     }
 
     // 7. Emit all @compute kernel entry points.
-    let sbStructId = alloc(3 * 4) as i32*;
-    let sbPtrStructId = alloc(3 * 4) as i32*;
-    for (let k = 0; k < 3; k += 1) { sbStructId[k] = 0; sbPtrStructId[k] = 0; }
+    let sbStructId = alloc(6 * 4) as i32*;
+    let sbPtrStructId = alloc(6 * 4) as i32*;
+    for (let k = 0; k < 6; k += 1) { sbStructId[k] = 0; sbPtrStructId[k] = 0; }
     let bindIdx = 0;
     let execModeBuf = new ByteBuffer(256);
 
@@ -1886,7 +2102,10 @@ class SpvMirEmitter {
           let eTy = mod.tyElem[pTy];
           let ek = 0;
           if (eTy >= 0 && eTy < mod.tyCount) {
-            if (mod.tyKind[eTy] == MIR_TY_F32) ek = 2;
+            if (mod.tyKind[eTy] == MIR_TY_F64 && gSpvEnableF64) ek = 5;
+            else if (mod.tyKind[eTy] == MIR_TY_INT && mod.tyBits[eTy] == 64 && gSpvEnableI64 && mod.tyLenOrRank[eTy] == 0) ek = 4;
+            else if (mod.tyKind[eTy] == MIR_TY_INT && mod.tyBits[eTy] == 64 && gSpvEnableI64) ek = 3;
+            else if (mod.tyKind[eTy] == MIR_TY_F32) ek = 2;
             else if (mod.tyKind[eTy] == MIR_TY_INT && mod.tyBits[eTy] == 32 && mod.tyLenOrRank[eTy] == 0) ek = 1;
             else if (mod.tyKind[eTy] == MIR_TY_INT && mod.tyBits[eTy] == 32) ek = 0;
             else failGpuEmit("[spirv-mir] " as u8*, "unsupported storage buffer element type (only f32/i32/u32 supported)" as u8*, 0 as u8*);
@@ -1894,10 +2113,17 @@ class SpvMirEmitter {
             failGpuEmit("[spirv-mir] " as u8*, "invalid storage buffer element type" as u8*, 0 as u8*);
           }
           if (sbStructId[ek] == 0) {
-            let elemSpvT = this.tF32 if ek == 2 else (this.tU32 if ek == 1 else this.tI32);
+            let elemSpvT = this.tF64 if ek == 5 else (
+              this.tU64 if ek == 4 else (
+                this.tI64 if ek == 3 else (
+                  this.tF32 if ek == 2 else (this.tU32 if ek == 1 else this.tI32)
+                )
+              )
+            );
+            let stride = 8 if ek >= 3 else 4;
             let rArr = this.id();
             wOp(this.typeBuf, 29, 3); w32(this.typeBuf, rArr); w32(this.typeBuf, elemSpvT);
-            wOp(this.decBuf, 71, 4); w32(this.decBuf, rArr); w32(this.decBuf, 6); w32(this.decBuf, 4); // ArrayStride 4
+            wOp(this.decBuf, 71, 4); w32(this.decBuf, rArr); w32(this.decBuf, 6); w32(this.decBuf, stride); // ArrayStride 4 or 8
             let sId = this.id();
             wOp(this.typeBuf, 30, 3); w32(this.typeBuf, sId); w32(this.typeBuf, rArr);
             wOp(this.decBuf, 71, 3); w32(this.decBuf, sId); w32(this.decBuf, 2); // Block
@@ -1910,7 +2136,10 @@ class SpvMirEmitter {
             sbPtrStructId[ek] = psId;
             if (ek == 0) this.tPtrSbI32 = peId;
             else if (ek == 1) this.tPtrSbU32 = peId;
-            else this.tPtrSbF32 = peId;
+            else if (ek == 2) this.tPtrSbF32 = peId;
+            else if (ek == 3) this.tPtrSbI64 = peId;
+            else if (ek == 4) this.tPtrSbU64 = peId;
+            else this.tPtrSbF64 = peId;
           }
           let vId = this.id();
           wOp(this.varBuf, 59, 4); w32(this.varBuf, sbPtrStructId[ek]); w32(this.varBuf, vId); w32(this.varBuf, SC_STORAGE_BUFFER);
@@ -1932,15 +2161,41 @@ class SpvMirEmitter {
       if (this.uniCount > 0) {
         let uStruct = this.id();
         let needUniI = false; let needUniU = false; let needUniF = false;
+        let needUniI64 = false; let needUniU64 = false; let needUniF64 = false;
         wOp(this.typeBuf, 30, 2 + this.uniCount); w32(this.typeBuf, uStruct);
         let mIdx = 0;
+        let uOff = 0;
         for (let p = 0; p < fn.paramCount; p += 1) {
           if (this.uniIdxByParam[p] < 0) continue;
           let kc = this.typeKindCode(fn.valTy[fn.paramValStart + p]);
-          if (kc == 3) { w32(this.typeBuf, this.tF32); needUniF = true; }
-          else if (kc == 2 || kc == 0) { w32(this.typeBuf, this.tU32); needUniU = true; }
-          else { w32(this.typeBuf, this.tI32); needUniI = true; }
-          wOp(this.decBuf, 72, 5); w32(this.decBuf, uStruct); w32(this.decBuf, mIdx); w32(this.decBuf, 35); w32(this.decBuf, mIdx * 4);
+          if (kc == 6) {
+            if ((uOff & 7) != 0) uOff += 4;
+            w32(this.typeBuf, this.tF64); needUniF64 = true;
+            wOp(this.decBuf, 72, 5); w32(this.decBuf, uStruct); w32(this.decBuf, mIdx); w32(this.decBuf, 35); w32(this.decBuf, uOff);
+            uOff += 8;
+          } else if (kc == 5) {
+            if ((uOff & 7) != 0) uOff += 4;
+            w32(this.typeBuf, this.tU64); needUniU64 = true;
+            wOp(this.decBuf, 72, 5); w32(this.decBuf, uStruct); w32(this.decBuf, mIdx); w32(this.decBuf, 35); w32(this.decBuf, uOff);
+            uOff += 8;
+          } else if (kc == 4) {
+            if ((uOff & 7) != 0) uOff += 4;
+            w32(this.typeBuf, this.tI64); needUniI64 = true;
+            wOp(this.decBuf, 72, 5); w32(this.decBuf, uStruct); w32(this.decBuf, mIdx); w32(this.decBuf, 35); w32(this.decBuf, uOff);
+            uOff += 8;
+          } else if (kc == 3) {
+            w32(this.typeBuf, this.tF32); needUniF = true;
+            wOp(this.decBuf, 72, 5); w32(this.decBuf, uStruct); w32(this.decBuf, mIdx); w32(this.decBuf, 35); w32(this.decBuf, uOff);
+            uOff += 4;
+          } else if (kc == 2 || kc == 0) {
+            w32(this.typeBuf, this.tU32); needUniU = true;
+            wOp(this.decBuf, 72, 5); w32(this.decBuf, uStruct); w32(this.decBuf, mIdx); w32(this.decBuf, 35); w32(this.decBuf, uOff);
+            uOff += 4;
+          } else {
+            w32(this.typeBuf, this.tI32); needUniI = true;
+            wOp(this.decBuf, 72, 5); w32(this.decBuf, uStruct); w32(this.decBuf, mIdx); w32(this.decBuf, 35); w32(this.decBuf, uOff);
+            uOff += 4;
+          }
           mIdx += 1;
         }
         wOp(this.decBuf, 71, 3); w32(this.decBuf, uStruct); w32(this.decBuf, 2);
@@ -1949,6 +2204,9 @@ class SpvMirEmitter {
         if (needUniI && this.tPtrUniI32 == 0) { this.tPtrUniI32 = this.id(); wOp(this.typeBuf, 32, 4); w32(this.typeBuf, this.tPtrUniI32); w32(this.typeBuf, SC_UNIFORM); w32(this.typeBuf, this.tI32); }
         if (needUniU && this.tPtrUniU32 == 0) { this.tPtrUniU32 = this.id(); wOp(this.typeBuf, 32, 4); w32(this.typeBuf, this.tPtrUniU32); w32(this.typeBuf, SC_UNIFORM); w32(this.typeBuf, this.tU32); }
         if (needUniF && this.tPtrUniF32 == 0) { this.tPtrUniF32 = this.id(); wOp(this.typeBuf, 32, 4); w32(this.typeBuf, this.tPtrUniF32); w32(this.typeBuf, SC_UNIFORM); w32(this.typeBuf, this.tF32); }
+        if (needUniI64 && this.tPtrUniI64 == 0) { this.tPtrUniI64 = this.id(); wOp(this.typeBuf, 32, 4); w32(this.typeBuf, this.tPtrUniI64); w32(this.typeBuf, SC_UNIFORM); w32(this.typeBuf, this.tI64); }
+        if (needUniU64 && this.tPtrUniU64 == 0) { this.tPtrUniU64 = this.id(); wOp(this.typeBuf, 32, 4); w32(this.typeBuf, this.tPtrUniU64); w32(this.typeBuf, SC_UNIFORM); w32(this.typeBuf, this.tU64); }
+        if (needUniF64 && this.tPtrUniF64 == 0) { this.tPtrUniF64 = this.id(); wOp(this.typeBuf, 32, 4); w32(this.typeBuf, this.tPtrUniF64); w32(this.typeBuf, SC_UNIFORM); w32(this.typeBuf, this.tF64); }
         this.uniVarId = this.id();
         wOp(this.varBuf, 59, 4); w32(this.varBuf, uPtrS); w32(this.varBuf, this.uniVarId); w32(this.varBuf, SC_UNIFORM);
         wOp(this.decBuf, 71, 4); w32(this.decBuf, this.uniVarId); w32(this.decBuf, 34); w32(this.decBuf, 0);
@@ -1991,8 +2249,20 @@ class SpvMirEmitter {
         if (uidx < 0) continue;
         let pv = fn.paramValStart + p;
         let kc = this.typeKindCode(fn.valTy[pv]);
-        let uPtrT = this.tPtrUniF32 if kc == 3 else (this.tPtrUniU32 if (kc == 2 || kc == 0) else this.tPtrUniI32);
-        let uElemT = this.tF32 if kc == 3 else (this.tU32 if (kc == 2 || kc == 0) else this.tI32);
+        let uPtrT = this.tPtrUniF64 if kc == 6 else (
+          this.tPtrUniU64 if kc == 5 else (
+            this.tPtrUniI64 if kc == 4 else (
+              this.tPtrUniF32 if kc == 3 else (this.tPtrUniU32 if (kc == 2 || kc == 0) else this.tPtrUniI32)
+            )
+          )
+        );
+        let uElemT = this.tF64 if kc == 6 else (
+          this.tU64 if kc == 5 else (
+            this.tI64 if kc == 4 else (
+              this.tF32 if kc == 3 else (this.tU32 if (kc == 2 || kc == 0) else this.tI32)
+            )
+          )
+        );
         let acId = this.id();
         wOp(this.fnBuf, 65, 5); w32(this.fnBuf, uPtrT); w32(this.fnBuf, acId); w32(this.fnBuf, this.uniVarId); w32(this.fnBuf, this.cI32(uidx));
         let lv = this.id();
@@ -2032,7 +2302,7 @@ class SpvMirEmitter {
     out.writeBytes(this.fnBuf.data, this.fnBuf.len);
     let _keepSc = SC_UNIFORM_CONST + CC_KERNEL;
     if (_keepSc < 0) return out;
-    return out;
+    return out; }
   }
 }
 
@@ -2048,7 +2318,7 @@ export function emitSpirvMir(mod: MirModule): ByteBuffer {
     return empty;
   }
 
-  let kFns = alloc((prog.kernelCount as usize) * 8) as usize*;
+  unsafe { let kFns = alloc((prog.kernelCount as usize) * 8) as usize*;
   let kCfgs = alloc((prog.kernelCount as usize) * 8) as usize*;
   let kMasks = alloc((prog.kernelCount as usize) * 8) as usize*;
   let dFns = alloc(((prog.deviceCount + 1) as usize) * 8) as usize*;
@@ -2058,7 +2328,7 @@ export function emitSpirvMir(mod: MirModule): ByteBuffer {
   for (let di = 0; di < prog.deviceCount; di += 1) {
     let dfn = mod.getFunc(prog.deviceIds[di]);
     let dm = computeGpuF64ConstOkMask(mod, dfn);
-    validateGpuTypesAndOps(mod, dfn, "[spirv-mir] " as u8*, dm);
+    validateGpuTypesAndOpsEx(mod, dfn, "[spirv-mir] " as u8*, dm, gSpvEnableF64, gSpvEnableI64);
     let dcfg = analyzeGpuCfg(dfn);
     if (!dcfg.reducible) {
       failGpuEmit("[spirv-mir] " as u8*, "irreducible CFG is not supported in @device helper" as u8*, 0 as u8*);
@@ -2071,7 +2341,7 @@ export function emitSpirvMir(mod: MirModule): ByteBuffer {
   for (let ki = 0; ki < prog.kernelCount; ki += 1) {
     let fn = mod.getFunc(prog.kernelIds[ki]);
     let f64ConstOk = computeGpuF64ConstOkMask(mod, fn);
-    validateGpuTypesAndOps(mod, fn, "[spirv-mir] " as u8*, f64ConstOk);
+    validateGpuTypesAndOpsEx(mod, fn, "[spirv-mir] " as u8*, f64ConstOk, gSpvEnableF64, gSpvEnableI64);
     let unifErr = new ByteBuffer(256);
     if (mirAnalyzeUniformity(mod, fn, unifErr) > 0) {
       unifErr.writeByte(0);
@@ -2089,5 +2359,5 @@ export function emitSpirvMir(mod: MirModule): ByteBuffer {
   }
 
   let em = new SpvMirEmitter(mod, prog);
-  return em.emitModule(kFns, kCfgs, kMasks, dFns, dCfgs, dMasks);
+  return em.emitModule(kFns, kCfgs, kMasks, dFns, dCfgs, dMasks); }
 }

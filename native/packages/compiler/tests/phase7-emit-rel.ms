@@ -50,9 +50,11 @@ export function main(): i32 {
 
   let mode = 0;
   if (argumentCount() > 0) {
-    let buf = alloc(64) as u8*;
-    let n = getArgument(0, buf as usize, 64);
-    if (n == 3 && buf[0] == 99u8 && buf[1] == 50u8 && buf[2] == 51u8) mode = 1;
+    unsafe {
+      let buf = alloc(64) as u8*;
+      let n = getArgument(0, buf as usize, 64);
+      if (n == 3 && buf[0] == 99u8 && buf[1] == 50u8 && buf[2] == 51u8) mode = 1;
+    }
   }
 
   let out = emitC23Mir(mod) if mode == 1 else emitWasmMir(mod);

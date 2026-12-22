@@ -21,7 +21,7 @@ export class ShadowedSymbol {
 }
 
 export function makeMangledName(modId: i32, name: String): String {
-  let buf = alloc(name.len + 16) as u8*;
+  unsafe { let buf = alloc(name.len + 16) as u8*;
   buf[0] = '_' as u8;
   buf[1] = 'm' as u8;
   let pos: isize = 2;
@@ -48,15 +48,15 @@ export function makeMangledName(modId: i32, name: String): String {
   buf[pos] = '_' as u8;
   pos += 1;
   if (name.len > 0) copyBytes((buf as usize) + (pos as usize), name.data as usize, name.len);
-  return String.fromBytes(buf, pos + name.len);
+  return String.fromBytes(buf, pos + name.len); }
 }
 
 export function findPrivateSymbol(head: usize, name: String): usize {
   let cur = head;
   while (cur != 0) {
-    let ps = cur as PrivateSymbol;
+    unsafe { let ps = cur as PrivateSymbol;
     if (bytesSliceEqual(ps.oldPtr, ps.oldLen, name.data as usize, name.len)) return cur;
-    cur = ps.next;
+    cur = ps.next; }
   }
   return 0;
 }
@@ -64,9 +64,9 @@ export function findPrivateSymbol(head: usize, name: String): usize {
 export function isShadowed(shadowHead: usize, name: String): bool {
   let cur = shadowHead;
   while (cur != 0) {
-    let ss = cur as ShadowedSymbol;
+    unsafe { let ss = cur as ShadowedSymbol;
     if (bytesSliceEqual(ss.ptr, ss.len, name.data as usize, name.len)) return true;
-    cur = ss.next;
+    cur = ss.next; }
   }
   return false;
 }
@@ -75,10 +75,10 @@ export function isShadowed(shadowHead: usize, name: String): bool {
 function pushShadow(shadowHead: usize, name: String): usize {
   if (name.len <= 0 || (name.data as usize) == 0) return shadowHead;
   let ssPtr = scratchAlloc(sizeof(ShadowedSymbol));
-  let ss = ssPtr as ShadowedSymbol;
+  unsafe { let ss = ssPtr as ShadowedSymbol;
   ss.ptr = name.data as usize;
   ss.len = name.len as i32;
-  ss.next = shadowHead;
+  ss.next = shadowHead; }
   return ssPtr;
 }
 
@@ -88,9 +88,9 @@ function rewriteNodeSymbol(node: AstNode, privHead: usize, shadowHead: usize): v
   if (isShadowed(shadowHead, name)) return;
   let psPtr = findPrivateSymbol(privHead, name);
   if (psPtr != 0) {
-    let ps = psPtr as PrivateSymbol;
+    unsafe { let ps = psPtr as PrivateSymbol;
     node.namePtr = ps.newPtr;
-    node.nameLen = ps.newLen;
+    node.nameLen = ps.newLen; }
   }
 }
 

@@ -53,19 +53,19 @@ export function setEmitErrorTrace(enabled: bool): void {
 
 function stripModulePrefix(name: String): String {
   let len = name.len as i32;
-  if (len < 4 || (name.data[0] as i32) != '_' || (name.data[1] as i32) != 'm') return name;
+  unsafe { if (len < 4 || (name.data[0] as i32) != '_' || (name.data[1] as i32) != 'm') return name; }
   let i = 2;
   while (i < len) {
-    let ch = name.data[i] as i32;
+    unsafe { let ch = name.data[i] as i32;
     if (ch >= '0' && ch <= '9') {
       i += 1;
     } else {
       break;
-    }
+    } }
   }
-  if (i > 2 && i < len - 1 && (name.data[i] as i32) == '_') {
+  unsafe { if (i > 2 && i < len - 1 && (name.data[i] as i32) == '_') {
     return name.slice((i + 1) as isize, name.len);
-  }
+  } }
   return name;
 }
 
@@ -262,7 +262,7 @@ function isVdispatchName(name: String): bool {
     let ok = true;
     let j = 0;
     while (j < nLen) {
-      if (name.data[i + j] != needle[j]) { ok = false; break; }
+      unsafe { if (name.data[i + j] != needle[j]) { ok = false; break; } }
       j += 1;
     }
     if (ok) return true;
@@ -667,14 +667,14 @@ class ThrowsPass {
     let cur = this.throwFns;
     while (cur != null) {
       let cn = cur.name;
-      if (
+      unsafe { if (
         cn.len == wantLen &&
         cn.data[tLen] == ('_' as u8) &&
         cn.startsWith(typeName) &&
         bytesSliceEqual((cn.data as usize) + ((tLen + 1) as usize), mLen as i32, methodName.data as usize, mLen as i32)
       ) {
         return cur;
-      }
+      } }
       cur = cur.next;
     }
     return null;

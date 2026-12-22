@@ -42,13 +42,13 @@ import { findConcreteDecl, inferExprTypeNodeRef } from "./monomorph";
 import { findTypeCleanupFn } from "./resources";
 
 function stripModPrefixView(sv: String): String {
-  if (sv.len >= 4 && sv.data[0] == 95u8 && sv.data[1] == 109u8) { // "_m"
+  unsafe { if (sv.len >= 4 && sv.data[0] == 95u8 && sv.data[1] == 109u8) { // "_m"
     let i: isize = 2;
     while (i < sv.len && sv.data[i] >= 48u8 && sv.data[i] <= 57u8) i += 1;
     if (i > 2 && i < sv.len && sv.data[i] == 95u8) {
       return sv.slice(i + 1, sv.len);
     }
-  }
+  } }
   return sv;
 }
 
@@ -60,7 +60,7 @@ function unwrapOptType(ty: AstNode?): AstNode? {
 }
 
 function appendMangledTypeName(buf: ByteBuffer, ty: AstNode): void {
-  buf.writeBytes(ty.namePtr as u8*, ty.nameLen as isize);
+  unsafe { buf.writeBytes(ty.namePtr as u8*, ty.nameLen as isize); }
   let ch = ty.firstChild;
   while (ch != null) {
     buf.writeString("__" as u8*);
@@ -121,7 +121,7 @@ function isNumericPrimTypeNode(ty: AstNode?): bool {
 
 function isValidIntKey(ptr: usize, len: i32): bool {
   if (len <= 0) return false;
-  let b = ptr as u8*;
+  unsafe { let b = ptr as u8*;
   let i = 0;
   if (b[0] == ('-' as u8)) {
     if (len == 1) return false;
@@ -131,12 +131,12 @@ function isValidIntKey(ptr: usize, len: i32): bool {
     let c = b[i] as i32;
     if (c < ('0' as i32) || c > ('9' as i32)) return false;
     i += 1;
-  }
+  } }
   return true;
 }
 
 function parseIntKey(ptr: usize, len: i32): i64 {
-  let b = ptr as u8*;
+  unsafe { let b = ptr as u8*;
   let i = 0;
   let neg = false;
   if (len > 0 && b[0] == ('-' as u8)) {
@@ -149,7 +149,7 @@ function parseIntKey(ptr: usize, len: i32): i64 {
     i += 1;
   }
   if (neg) v = -v;
-  return v;
+  return v; }
 }
 
 function makeStringViewLit(svTypeName: String, bytesPtr: usize, bytesLen: i32, fileId: i32, line: i32, col: i32): AstNode {
@@ -1072,7 +1072,7 @@ class NewExprPass {
       if (n.firstChild != null) {
         let b = new ByteBuffer(128);
         b.writeString("class '" as u8*);
-        b.writeBytes(ty.namePtr as u8*, ty.nameLen);
+        unsafe { b.writeBytes(ty.namePtr as u8*, ty.nameLen); }
         b.writeString("' has no constructor, cannot pass arguments to 'new'" as u8*);
         diagErrorAtFileIdSpan(n.fileId, line, col, n.getEndLine(), n.getEndCol(), b.toView());
       }

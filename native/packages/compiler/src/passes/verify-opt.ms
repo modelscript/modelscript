@@ -203,13 +203,13 @@ function proveExprEquiv(before: AstNode, after: AstNode): i32 {
 function collectLinearPolyOpt(e: AstNode?, tab: LraTableau, coeffs: f64*, constOut: f64*, sign: f64, depth: i32): bool {
   if (e == null || depth > 16) return false;
   if (e.kind == NodeKind.Int) {
-    constOut[0] = constOut[0] + sign * (e.intVal as f64);
+    unsafe { constOut[0] = constOut[0] + sign * (e.intVal as f64); }
     return true;
   }
   if (e.kind == NodeKind.Ident) {
     let v = tab.internVar(e.nameView());
     if (v < 0) return false;
-    coeffs[v] = coeffs[v] + sign;
+    unsafe { coeffs[v] = coeffs[v] + sign; }
     return true;
   }
   if (e.kind == NodeKind.Unary && e.op == TK_MINUS) {
@@ -242,7 +242,7 @@ function proveLinearEquiv(before: AstNode, after: AstNode): i32 {
   let ops: i32 = 0;
   while (ops < 2) {
     let tab = new LraTableau();
-    let coeffs = alloc((LRA_MAX_USER_VARS * 8) as usize) as f64*;
+    unsafe { let coeffs = alloc((LRA_MAX_USER_VARS * 8) as usize) as f64*;
     let cOut = alloc(8 as usize) as f64*;
     let i: i32 = 0;
     while (i < LRA_MAX_USER_VARS) {
@@ -254,7 +254,7 @@ function proveLinearEquiv(before: AstNode, after: AstNode): i32 {
     if (!collectLinearPolyOpt(after, tab, coeffs, cOut, -1.0, 0)) return VAL_UNVALIDATED;
     let op = LRA_OP_LT if ops == 0 else LRA_OP_GT;
     let ok = tab.addConstraint(coeffs, tab.userCount, op, -cOut[0]);
-    if (!ok) return VAL_UNVALIDATED;
+    if (!ok) return VAL_UNVALIDATED; }
     if (tab.check(64) != LRA_UNSAT) return VAL_MISMATCH;
     ops += 1;
   }

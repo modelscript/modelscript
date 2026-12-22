@@ -30,14 +30,14 @@ function ensureAstBitBuf(): usize {
 
 export function astF64ToBits(v: f64): i64 {
   let buf = ensureAstBitBuf();
-  (buf as f64*)[0] = v;
-  return (buf as i64*)[0];
+  unsafe { (buf as f64*)[0] = v;
+  return (buf as i64*)[0]; }
 }
 
 export function astBitsToF64(bits: i64): f64 {
   let buf = ensureAstBitBuf();
-  (buf as i64*)[0] = bits;
-  return (buf as f64*)[0];
+  unsafe { (buf as i64*)[0] = bits;
+  return (buf as f64*)[0]; }
 }
 
 export const DECL_FLAG_EXPORT: i32 = 1;
@@ -230,11 +230,11 @@ export class AstNode {
 
 export function newNode(kind: i32, line: i32, col: i32): AstNode {
   if (gAstPoolEnabled) {
-    let n = pool2Alloc(sizeof(AstNode) as usize) as AstNode;
+    unsafe { let n = pool2Alloc(sizeof(AstNode) as usize) as AstNode;
     n.kind = kind;
     n.line = line;
     n.col = col;
-    return n;
+    return n; }
   }
   return AstNode { kind: kind, line: line, col: col };
 }

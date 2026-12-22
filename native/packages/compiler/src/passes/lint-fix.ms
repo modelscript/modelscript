@@ -117,7 +117,7 @@ function lineColToOffset(src: String, line: i32, col: i32): i32 {
   let curLine = 1;
   let i = 0;
   while (curLine < line && i < n) {
-    if (data[i] == ('\n' as u8)) curLine += 1;
+    unsafe { if (data[i] == ('\n' as u8)) curLine += 1; }
     i += 1;
   }
   if (curLine != line) return -1;
@@ -136,27 +136,27 @@ function offsetToLineCol(src: String, off: i32, outLine: i32*, outCol: i32*): vo
   let ln = 1;
   let cl = 1;
   for (let i = 0; i < target; i += 1) {
-    if (data[i] == ('\n' as u8)) {
+    unsafe { if (data[i] == ('\n' as u8)) {
       ln += 1;
       cl = 1;
     } else {
       cl += 1;
-    }
+    } }
   }
-  outLine[0] = ln;
-  outCol[0] = cl;
+  unsafe { outLine[0] = ln;
+  outCol[0] = cl; }
 }
 
 function lineStartOffset(data: u8*, pos: i32): i32 {
   let i = pos;
-  while (i > 0 && data[i - 1] != ('\n' as u8)) i -= 1;
+  unsafe { while (i > 0 && data[i - 1] != ('\n' as u8)) i -= 1; }
   return i;
 }
 
 function lineEndWithNewlineOffset(data: u8*, n: i32, pos: i32): i32 {
   let i = pos;
-  while (i < n && data[i] != ('\n' as u8)) i += 1;
-  if (i < n && data[i] == ('\n' as u8)) i += 1;
+  unsafe { while (i < n && data[i] != ('\n' as u8)) i += 1;
+  if (i < n && data[i] == ('\n' as u8)) i += 1; }
   return i;
 }
 
@@ -164,25 +164,25 @@ function matchLitAt(data: u8*, n: i32, pos: i32, lit: String): bool {
   let len = lit.len as i32;
   if (pos < 0 || pos + len > n) return false;
   for (let i = 0; i < len; i += 1) {
-    if (data[pos + i] != lit.data[i]) return false;
+    unsafe { if (data[pos + i] != lit.data[i]) return false; }
   }
   return true;
 }
 
 function matchKeywordAt(data: u8*, n: i32, pos: i32, kw: String): bool {
   if (!matchLitAt(data, n, pos, kw)) return false;
-  if (pos > 0 && isIdentByte(data[pos - 1])) return false;
+  unsafe { if (pos > 0 && isIdentByte(data[pos - 1])) return false; }
   let after = pos + (kw.len as i32);
-  if (after < n && isIdentByte(data[after])) return false;
+  unsafe { if (after < n && isIdentByte(data[after])) return false; }
   return true;
 }
 
 function skipSimpleExprBackward(data: u8*, endPos: i32): i32 {
   let i = endPos;
-  while (i > 0 && isWsByte(data[i - 1])) i -= 1;
+  unsafe { while (i > 0 && isWsByte(data[i - 1])) i -= 1; }
   if (i <= 0) return -1;
   while (i > 0) {
-    let ch = data[i - 1];
+    unsafe { let ch = data[i - 1];
     if (ch == (')' as u8)) {
       let depth = 1;
       i -= 1;
@@ -210,16 +210,16 @@ function skipSimpleExprBackward(data: u8*, endPos: i32): i32 {
       break;
     } else {
       return -1;
-    }
+    } }
   }
   return i;
 }
 
 function skipSimpleExprForward(data: u8*, n: i32, startPos: i32): i32 {
   let i = startPos;
-  while (i < n && isWsByte(data[i])) i += 1;
+  unsafe { while (i < n && isWsByte(data[i])) i += 1; }
   if (i >= n) return -1;
-  if (data[i] == ('(' as u8)) {
+  unsafe { if (data[i] == ('(' as u8)) {
     let depth = 1;
     i += 1;
     while (i < n && depth > 0) {
@@ -251,7 +251,7 @@ function skipSimpleExprForward(data: u8*, n: i32, startPos: i32): i32 {
       }
     }
     return i;
-  }
+  } }
   return -1;
 }
 
@@ -280,7 +280,7 @@ function makeFixFromOffsets(
   isSafe: bool
 ): LintFix? {
   if (startOff < 0 || endOff < startOff || endOff > (src.len as i32)) return null;
-  let slBuf = alloc(8) as i32*;
+  unsafe { let slBuf = alloc(8) as i32*;
   let scBuf = ((slBuf as usize) + 4) as i32*;
   offsetToLineCol(src, startOff, slBuf, scBuf);
   let sl = slBuf[0];
@@ -299,7 +299,7 @@ function makeFixFromOffsets(
     message: message,
     isSafe: isSafe,
     next: null,
-  };
+  }; }
 }
 
 function hasExistingFixAtSpan(fixes: LintFixList, fileId: i32, ruleCode: String, startLine: i32, startCol: i32): bool {
@@ -335,16 +335,16 @@ function buildFixForFinding(f: LintFinding, src: String): LintFix? {
       // Only safely auto-remove single-line import statements with nothing else on the line.
       let semiSeen = false;
       for (let i = ls; i < startOff; i += 1) {
-        if (!isWsByte(data[i])) return null;
+        unsafe { if (!isWsByte(data[i])) return null; }
       }
       for (let i = ls; i < le; i += 1) {
-        if (data[i] == (';' as u8)) {
+        unsafe { if (data[i] == (';' as u8)) {
           semiSeen = true;
           for (let j = i + 1; j < le; j += 1) {
             if (!isWsByte(data[j]) && !isLineEndByte(data[j])) return null;
           }
           break;
-        }
+        } }
       }
       if (!semiSeen) return null;
       return makeFixFromOffsets(src, f.fileId, f.ruleNum, ls, le, "", "remove unused import", true);
@@ -356,7 +356,7 @@ function buildFixForFinding(f: LintFinding, src: String): LintFix? {
       let scan = off;
       let limit = off + 128;
       if (limit > n) limit = n;
-      while (scan < limit && data[scan] != ('\n' as u8)) {
+      unsafe { while (scan < limit && data[scan] != ('\n' as u8)) {
         if (matchKeywordAt(data, n, scan, "let")) {
           let after = scan + 3;
           if (after < n && isWsByte(data[after])) {
@@ -364,7 +364,7 @@ function buildFixForFinding(f: LintFinding, src: String): LintFix? {
           }
         }
         scan += 1;
-      }
+      } }
       return null;
     }
 
@@ -372,11 +372,11 @@ function buildFixForFinding(f: LintFinding, src: String): LintFix? {
       let asOff = lineColToOffset(src, node.line, node.col);
       if (asOff < 0 || !matchKeywordAt(data, n, asOff, "as")) return null;
       let cutStart = asOff;
-      while (cutStart > 0 && isWsByte(data[cutStart - 1])) cutStart -= 1;
+      unsafe { while (cutStart > 0 && isWsByte(data[cutStart - 1])) cutStart -= 1; }
       let p = asOff + 2;
-      while (p < n && isWsByte(data[p])) p += 1;
+      unsafe { while (p < n && isWsByte(data[p])) p += 1;
       if (p >= n || !isIdentByte(data[p])) return null;
-      while (p < n && isIdentByte(data[p])) p += 1;
+      while (p < n && isIdentByte(data[p])) p += 1; }
       return makeFixFromOffsets(src, f.fileId, f.ruleNum, cutStart, p, "", "remove redundant cast", true);
     }
 
@@ -388,20 +388,20 @@ function buildFixForFinding(f: LintFinding, src: String): LintFix? {
       let le = lineEndWithNewlineOffset(data, n, off);
       // Verify the statement occupies its own single line ending with `;`.
       for (let i = ls; i < off; i += 1) {
-        if (!isWsByte(data[i])) return null;
+        unsafe { if (!isWsByte(data[i])) return null; }
       }
       let semiIdx = -1;
       let eqIdx = -1;
       for (let i = ls; i < le; i += 1) {
-        if (data[i] == ('=' as u8) && eqIdx < 0) eqIdx = i;
+        unsafe { if (data[i] == ('=' as u8) && eqIdx < 0) eqIdx = i;
         if (data[i] == (';' as u8)) {
           semiIdx = i;
           break;
-        }
+        } }
       }
       if (eqIdx < 0 || semiIdx < 0) return null;
       for (let i = semiIdx + 1; i < le; i += 1) {
-        if (!isWsByte(data[i]) && !isLineEndByte(data[i])) return null;
+        unsafe { if (!isWsByte(data[i]) && !isLineEndByte(data[i])) return null; }
       }
       return makeFixFromOffsets(src, f.fileId, f.ruleNum, ls, le, "", "remove self-assignment", true);
     }
@@ -414,7 +414,7 @@ function buildFixForFinding(f: LintFinding, src: String): LintFix? {
       else if (matchLitAt(data, n, opOff, "!=")) opLen = 2;
       else return null;
       let p = opOff + opLen;
-      while (p < n && isWsByte(data[p])) p += 1;
+      unsafe { while (p < n && isWsByte(data[p])) p += 1; }
       let litLen = 0;
       if (matchKeywordAt(data, n, p, "true")) litLen = 4;
       else if (matchKeywordAt(data, n, p, "false")) litLen = 5;
@@ -422,13 +422,13 @@ function buildFixForFinding(f: LintFinding, src: String): LintFix? {
       let cmpEnd = p + litLen;
       if (!f.fixNegate) {
         let cutStart = opOff;
-        while (cutStart > 0 && isWsByte(data[cutStart - 1])) cutStart -= 1;
+        unsafe { while (cutStart > 0 && isWsByte(data[cutStart - 1])) cutStart -= 1; }
         return makeFixFromOffsets(src, f.fileId, f.ruleNum, cutStart, cmpEnd, "", "remove redundant boolean comparison", true);
       }
       let lhsStart = skipSimpleExprBackward(data, opOff);
       if (lhsStart < 0) return null;
       let lhsEnd = opOff;
-      while (lhsEnd > lhsStart && isWsByte(data[lhsEnd - 1])) lhsEnd -= 1;
+      unsafe { while (lhsEnd > lhsStart && isWsByte(data[lhsEnd - 1])) lhsEnd -= 1; }
       if (lhsEnd <= lhsStart) return null;
       let lhsView = String.new((data as usize) + (lhsStart as usize), (lhsEnd - lhsStart) as isize);
       let rep = `!${lhsView}`;
@@ -444,13 +444,13 @@ function buildFixForFinding(f: LintFinding, src: String): LintFix? {
       else if (matchLitAt(data, n, opOff, "!=")) opLen = 2;
       else return null;
       let p = opOff;
-      while (p > 0 && isWsByte(data[p - 1])) p -= 1;
+      unsafe { while (p > 0 && isWsByte(data[p - 1])) p -= 1; }
       let cmpStart = -1;
       if (p >= 4 && matchKeywordAt(data, n, p - 4, "true")) cmpStart = p - 4;
       else if (p >= 5 && matchKeywordAt(data, n, p - 5, "false")) cmpStart = p - 5;
       else return null;
       let rhsStart = opOff + opLen;
-      while (rhsStart < n && isWsByte(data[rhsStart])) rhsStart += 1;
+      unsafe { while (rhsStart < n && isWsByte(data[rhsStart])) rhsStart += 1; }
       if (!f.fixNegate) {
         return makeFixFromOffsets(src, f.fileId, f.ruleNum, cmpStart, rhsStart, "", "remove redundant boolean comparison", true);
       }
@@ -464,10 +464,10 @@ function buildFixForFinding(f: LintFinding, src: String): LintFix? {
 
     case LINT_FIX_REMOVE_DOUBLE_BANG: {
       let off = lineColToOffset(src, node.line, node.col);
-      if (off < 0 || off >= n || data[off] != ('!' as u8)) return null;
+      unsafe { if (off < 0 || off >= n || data[off] != ('!' as u8)) return null; }
       let p = off + 1;
-      while (p < n && isWsByte(data[p])) p += 1;
-      if (p >= n || data[p] != ('!' as u8)) return null;
+      unsafe { while (p < n && isWsByte(data[p])) p += 1;
+      if (p >= n || data[p] != ('!' as u8)) return null; }
       let endOff = p + 1;
       return makeFixFromOffsets(src, f.fileId, f.ruleNum, off, endOff, "", "remove redundant double negation '!!'", true);
     }
@@ -535,10 +535,10 @@ export function applyLintFixes(src: String, fixes: LintFixList): String {
     let sOff = lineColToOffset(src, cur.startLine, cur.startCol);
     let eOff = lineColToOffset(src, cur.endLine, cur.endCol);
     if (sOff >= 0 && eOff >= sOff && eOff <= n) {
-      let slot = (edits + ((count as usize) * editSz)) as ResolvedEdit;
+      unsafe { let slot = (edits + ((count as usize) * editSz)) as ResolvedEdit;
       slot.startOff = sOff;
       slot.endOff = eOff;
-      slot.fix = cur;
+      slot.fix = cur; }
       count += 1;
     }
     cur = cur.next;
@@ -548,7 +548,7 @@ export function applyLintFixes(src: String, fixes: LintFixList): String {
 
   // Insertion sort by `(startOff, endOff)` ascending.
   for (let i = 1; i < count; i += 1) {
-    let curSlot = (edits + ((i as usize) * editSz)) as ResolvedEdit;
+    unsafe { let curSlot = (edits + ((i as usize) * editSz)) as ResolvedEdit;
     let keyS = curSlot.startOff;
     let keyE = curSlot.endOff;
     let keyF = curSlot.fix;
@@ -567,7 +567,7 @@ export function applyLintFixes(src: String, fixes: LintFixList): String {
     let insSlot = (edits + (((j + 1) as usize) * editSz)) as ResolvedEdit;
     insSlot.startOff = keyS;
     insSlot.endOff = keyE;
-    insSlot.fix = keyF;
+    insSlot.fix = keyF; }
   }
 
   // Single-pass forward build skipping overlapping edits.
@@ -575,7 +575,7 @@ export function applyLintFixes(src: String, fixes: LintFixList): String {
   let srcData = src.data as usize;
   let cursor = 0;
   for (let i = 0; i < count; i += 1) {
-    let ed = (edits + ((i as usize) * editSz)) as ResolvedEdit;
+    unsafe { let ed = (edits + ((i as usize) * editSz)) as ResolvedEdit;
     if (ed.startOff < cursor) continue;
     if (ed.startOff > cursor) {
       out.writeBytes((srcData + (cursor as usize)) as u8*, (ed.startOff - cursor) as isize);
@@ -584,10 +584,10 @@ export function applyLintFixes(src: String, fixes: LintFixList): String {
     if (rep.isValid() && rep.len > 0) {
       out.writeBytes(rep.data, rep.len);
     }
-    cursor = ed.endOff;
+    cursor = ed.endOff; }
   }
   if (cursor < n) {
-    out.writeBytes((srcData + (cursor as usize)) as u8*, (n - cursor) as isize);
+    unsafe { out.writeBytes((srcData + (cursor as usize)) as u8*, (n - cursor) as isize); }
   }
   return out.toView();
 }

@@ -7,11 +7,41 @@ import { alloc, arenaInit } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import {
+  QUERY_CLAIM_CLAIMED,
+  QUERY_CLAIM_CYCLE,
+  QUERY_CLAIM_HIT,
+  QUERY_CLAIM_WAIT,
   QUERY_DUR_HIGH,
   QUERY_DUR_LOW,
   QUERY_DUR_MED,
+  queryCheckMemoWith,
   queryMemoBackdates,
+  queryMemoValLen,
+  queryMemoValPtr,
+  queryNew,
 } from "@modelscript/query/query";
+import {
+  QSH_MAGIC,
+  QSH_SLAB_OFFSET,
+  querySharedClaimForMemo,
+  querySharedComputedCount,
+  querySharedDedupHits,
+  querySharedHasWaitCycle,
+  querySharedHashKey,
+  querySharedInit,
+  querySharedPrewarmBegin,
+  querySharedPrewarmPublish,
+  querySharedPrewarmWorkspace,
+  querySharedPublish,
+  querySharedPublishForMemo,
+  querySharedSetWaitingOn,
+  querySharedSlotOwner,
+  querySharedSlotState,
+  querySharedTryClaim,
+  querySharedTryClaimNonBlocking,
+  querySharedValLen,
+  querySharedValPtr,
+} from "@modelscript/query/shared-query";
 import {
   AstNode,
   DECL_FLAG_EXPORT,
@@ -148,17 +178,19 @@ export function test_qdb2_and_mirb2_roundtrip(): i32 {
   if (snapLen <= 40) return 2;
   let db2 = compilerDbNew(".msc-cache-unused");
   if (compilerDbLoadQdb2(db2, snapBuf, snapLen) != 0) return 3;
-  let outBox = alloc(8) as u64*;
-  if (!compilerDbLookupSignature(db2, 1, outBox)) return 4;
-  if (outBox[0] != sigHash) return 5;
-  if (db2.modCount != 1 || db2.modSrcHashes[0] != (0xaaaaaaaaaaaaaaaa as u64) || db2.modSigHashes[0] != sigHash) return 17;
-  let bodyBox = alloc(8) as u64*;
-  let fnSigBox = alloc(8) as u64*;
-  if (!compilerDbLookupFn(db2, 0xbbbbbbbbbbbbbbbb as u64, 0, bodyBox, fnSigBox)) return 18;
-  if (bodyBox[0] != (0xcccccccccccccccc as u64) || fnSigBox[0] != (0xdddddddddddddddd as u64)) return 19;
+  unsafe {
+    let outBox = alloc(8) as u64*;
+    if (!compilerDbLookupSignature(db2, 1, outBox)) return 4;
+    if (outBox[0] != sigHash) return 5;
+    if (db2.modCount != 1 || db2.modSrcHashes[0] != (0xaaaaaaaaaaaaaaaa as u64) || db2.modSigHashes[0] != sigHash) return 17;
+    let bodyBox = alloc(8) as u64*;
+    let fnSigBox = alloc(8) as u64*;
+    if (!compilerDbLookupFn(db2, 0xbbbbbbbbbbbbbbbb as u64, 0, bodyBox, fnSigBox)) return 18;
+    if (bodyBox[0] != (0xcccccccccccccccc as u64) || fnSigBox[0] != (0xdddddddddddddddd as u64)) return 19;
 
-  // Corrupt checksum byte MUST be rejected
-  (snapBuf as u8*)[snapLen - 1] = ((snapBuf as u8*)[snapLen - 1] ^ 0xffu8);
+    // Corrupt checksum byte MUST be rejected
+    (snapBuf as u8*)[snapLen - 1] = ((snapBuf as u8*)[snapLen - 1] ^ 0xffu8);
+  }
   let dbBad = compilerDbNew(".msc-cache-unused");
   if (compilerDbLoadQdb2(dbBad, snapBuf, snapLen) >= 0) return 20;
 
@@ -182,7 +214,7 @@ export function test_qdb2_and_mirb2_roundtrip(): i32 {
   if (decMod.fnCount != 1) return 8;
   let decFn = decMod.getFunc(0);
   if (decFn.blkCount != 1 || decFn.instCount != 1) return 9;
-  if (decFn.instImm64[0] != (42 as i64)) return 10;
+  unsafe { if (decFn.instImm64[0] != (42 as i64)) return 10; }
 
   // Best-effort disk roundtrip (silently skipped if cwd is read-only)
   let tmpDir: String = "dist/.query-cache-test-tmp";
@@ -253,44 +285,168 @@ export function test_dirty_classification_early_cutoff(): i32 {
   compilerDbRecordModule(prev, "src/mid.ms", 200 as u64, 2000 as u64);
   compilerDbRecordModule(prev, "src/lib.ms", 300 as u64, 3000 as u64);
 
-  let status = alloc(4 * 4) as i32*;
-  let inv = alloc(4) as u8*;
+  unsafe {
+    let status = alloc(4 * 4) as i32*;
+    let inv = alloc(4) as u8*;
 
-  // Case 1: Body-only edit in lib.ms (srcHash changes 300 -> 301, sigHash stays 3000)
-  let curBody = compilerDbNew(".msc-cache-unused");
-  compilerDbRecordModule(curBody, "src/app.ms", 100 as u64, 1000 as u64);
-  compilerDbRecordModule(curBody, "src/mid.ms", 200 as u64, 2000 as u64);
-  compilerDbRecordModule(curBody, "src/lib.ms", 301 as u64, 3000 as u64);
-  compilerDbRecordImport(curBody, 0, 1);
-  compilerDbRecordImport(curBody, 1, 2);
+    // Case 1: Body-only edit in lib.ms (srcHash changes 300 -> 301, sigHash stays 3000)
+    let curBody = compilerDbNew(".msc-cache-unused");
+    compilerDbRecordModule(curBody, "src/app.ms", 100 as u64, 1000 as u64);
+    compilerDbRecordModule(curBody, "src/mid.ms", 200 as u64, 2000 as u64);
+    compilerDbRecordModule(curBody, "src/lib.ms", 301 as u64, 3000 as u64);
+    compilerDbRecordImport(curBody, 0, 1);
+    compilerDbRecordImport(curBody, 1, 2);
 
-  let dirty1 = compilerDbClassifyDirtyModules(curBody, prev, status, inv, 4);
-  if (dirty1 != 1) return 1;
-  if (status[0] != DIRTY_CLEAN || inv[0] != 0u8) return 2;
-  if (status[1] != DIRTY_CLEAN || inv[1] != 0u8) return 3;
-  if (status[2] != DIRTY_BODY_ONLY || inv[2] != 1u8) return 4;
+    let dirty1 = compilerDbClassifyDirtyModules(curBody, prev, status, inv, 4);
+    if (dirty1 != 1) return 1;
+    if (status[0] != DIRTY_CLEAN || inv[0] != 0u8) return 2;
+    if (status[1] != DIRTY_CLEAN || inv[1] != 0u8) return 3;
+    if (status[2] != DIRTY_BODY_ONLY || inv[2] != 1u8) return 4;
 
-  // Case 2: Signature edit in lib.ms (srcHash 300 -> 302, sigHash 3000 -> 3999)
-  // MUST invalidate lib.ms AND transitively invalidate mid.ms and app.ms!
-  let curSig = compilerDbNew(".msc-cache-unused");
-  compilerDbRecordModule(curSig, "src/app.ms", 100 as u64, 1000 as u64);
-  compilerDbRecordModule(curSig, "src/mid.ms", 200 as u64, 2000 as u64);
-  compilerDbRecordModule(curSig, "src/lib.ms", 302 as u64, 3999 as u64);
-  compilerDbRecordImport(curSig, 0, 1);
-  compilerDbRecordImport(curSig, 1, 2);
+    // Case 2: Signature edit in lib.ms (srcHash 300 -> 302, sigHash 3000 -> 3999)
+    // MUST invalidate lib.ms AND transitively invalidate mid.ms and app.ms!
+    let curSig = compilerDbNew(".msc-cache-unused");
+    compilerDbRecordModule(curSig, "src/app.ms", 100 as u64, 1000 as u64);
+    compilerDbRecordModule(curSig, "src/mid.ms", 200 as u64, 2000 as u64);
+    compilerDbRecordModule(curSig, "src/lib.ms", 302 as u64, 3999 as u64);
+    compilerDbRecordImport(curSig, 0, 1);
+    compilerDbRecordImport(curSig, 1, 2);
 
-  let dirty2 = compilerDbClassifyDirtyModules(curSig, prev, status, inv, 4);
-  if (dirty2 != 3) return 5;
-  if (status[2] != DIRTY_SIG_CHANGED || inv[2] != 1u8) return 6;
-  if (status[1] != DIRTY_CLEAN || inv[1] != 1u8) return 7;
-  if (status[0] != DIRTY_CLEAN || inv[0] != 1u8) return 8;
+    let dirty2 = compilerDbClassifyDirtyModules(curSig, prev, status, inv, 4);
+    if (dirty2 != 3) return 5;
+    if (status[2] != DIRTY_SIG_CHANGED || inv[2] != 1u8) return 6;
+    if (status[1] != DIRTY_CLEAN || inv[1] != 1u8) return 7;
+    if (status[0] != DIRTY_CLEAN || inv[0] != 1u8) return 8;
 
-  // Case 3: New file added
-  let curNew = compilerDbNew(".msc-cache-unused");
-  compilerDbRecordModule(curNew, "src/app.ms", 100 as u64, 1000 as u64);
-  compilerDbRecordModule(curNew, "src/extra.ms", 400 as u64, 4000 as u64);
-  let dirty3 = compilerDbClassifyDirtyModules(curNew, prev, status, inv, 4);
-  if (dirty3 != 1 || status[1] != DIRTY_NEW_FILE) return 9;
+    // Case 3: New file added
+    let curNew = compilerDbNew(".msc-cache-unused");
+    compilerDbRecordModule(curNew, "src/app.ms", 100 as u64, 1000 as u64);
+    compilerDbRecordModule(curNew, "src/extra.ms", 400 as u64, 4000 as u64);
+    let dirty3 = compilerDbClassifyDirtyModules(curNew, prev, status, inv, 4);
+    if (dirty3 != 1 || status[1] != DIRTY_NEW_FILE) return 9;
+  }
+  return 0;
+}
+
+export function test_qsh1_atomic_table_and_dedup(): i32 {
+  arenaInit(8);
+  let base = alloc((QSH_SLAB_OFFSET + 4096) as usize);
+  if (querySharedInit(base, 4096) != 0) return 1;
+  unsafe {
+    if ((base as i32*)[0] != QSH_MAGIC) return 2;
+  }
+  if (querySharedComputedCount(base) != 0) return 3;
+  if (querySharedDedupHits(base) != 0) return 4;
+
+  unsafe {
+    let slotBox = alloc(4) as i32*;
+    let keyHash = querySharedHashKey(10, 42, 7);
+    if (querySharedTryClaim(base, keyHash, 1, slotBox as usize) != QUERY_CLAIM_CLAIMED) return 5;
+    let s1 = slotBox[0];
+    if (querySharedSlotState(base, s1) != 1 || querySharedSlotOwner(base, s1) != 1) return 6;
+
+    let payload: String = "hello-qsh1";
+    if (querySharedPublish(base, s1, payload.data as usize, payload.len as i32) != 0) return 7;
+    if (querySharedSlotState(base, s1) != 2) return 8;
+    if (querySharedComputedCount(base) != 1) return 9;
+
+    if (querySharedTryClaim(base, keyHash, 2, slotBox as usize) != QUERY_CLAIM_HIT) return 10;
+    let s2 = slotBox[0];
+    if (s2 != s1) return 11;
+    if (querySharedDedupHits(base) != 1) return 12;
+    let vp = querySharedValPtr(base, s2);
+    let vl = querySharedValLen(base, s2);
+    if (vl != (payload.len as i32)) return 13;
+    if (!String.fromBytes(vp as u8*, vl as isize).equals(payload)) return 14;
+
+    // Bridge two separate QueryDb instances through QSH1
+    let db1 = queryNew(4096);
+    let db2 = queryNew(4096);
+    let memoBox = alloc(4) as i32*;
+    let bSt1 = querySharedClaimForMemo(base, db1 as usize, 20, 99, 3, 1, slotBox as usize, memoBox as usize);
+    if (bSt1 != QUERY_CLAIM_CLAIMED) return 15;
+    let bridgeVal: String = "sig-99-v1";
+    if (querySharedPublishForMemo(base, db1 as usize, memoBox[0], slotBox[0], bridgeVal.data as usize, bridgeVal.len as i32) != 0) return 16;
+
+    let bSt2 = querySharedClaimForMemo(base, db2 as usize, 20, 99, 3, 2, slotBox as usize, memoBox as usize);
+    if (bSt2 != QUERY_CLAIM_HIT) return 17;
+    let localHit = queryCheckMemoWith(db2, 20, 99, 3);
+    if (localHit < 0) return 18;
+    let lvp = queryMemoValPtr(db2, localHit);
+    let lvl = queryMemoValLen(db2, localHit);
+    if (lvl != (bridgeVal.len as i32)) return 19;
+    if (!String.fromBytes(lvp as u8*, lvl as isize).equals(bridgeVal)) return 20;
+  }
+  return 0;
+}
+
+export function test_qsh1_cycle_detection_and_prewarm(): i32 {
+  arenaInit(8);
+  let base = alloc((QSH_SLAB_OFFSET + 4096) as usize);
+  if (querySharedInit(base, 4096) != 0) return 1;
+
+  unsafe {
+    let slotBox = alloc(4) as i32*;
+    let kA = querySharedHashKey(30, 1, 0);
+    let kB = querySharedHashKey(30, 2, 0);
+
+    // Worker 1 claims A; self-reclaim MUST detect cycle immediately.
+    if (querySharedTryClaim(base, kA, 1, slotBox as usize) != QUERY_CLAIM_CLAIMED) return 2;
+    let slotA = slotBox[0];
+    if (querySharedTryClaim(base, kA, 1, slotBox as usize) != QUERY_CLAIM_CYCLE) return 3;
+
+    // Worker 2 claims B; simulate wait-for edge 1 -> 2, then worker 2 asks for A -> cycle!
+    if (querySharedTryClaim(base, kB, 2, slotBox as usize) != QUERY_CLAIM_CLAIMED) return 4;
+    querySharedSetWaitingOn(base, 1, 2);
+    if (!querySharedHasWaitCycle(base, 2, 1)) return 5;
+    if (querySharedTryClaim(base, kA, 2, slotBox as usize) != QUERY_CLAIM_CYCLE) return 6;
+    querySharedSetWaitingOn(base, 1, 0);
+
+    // 3-worker transitive wait-for cycle: 1 -> 2 -> 3 -> 1
+    querySharedSetWaitingOn(base, 1, 2);
+    querySharedSetWaitingOn(base, 2, 3);
+    if (!querySharedHasWaitCycle(base, 3, 1)) return 7;
+    querySharedSetWaitingOn(base, 1, 0);
+    querySharedSetWaitingOn(base, 2, 0);
+
+    // Non-blocking claim returns QUERY_CLAIM_WAIT for in-progress peer slot (no cycle).
+    if (querySharedTryClaimNonBlocking(base, kA, 3, slotBox as usize) != QUERY_CLAIM_WAIT) return 8;
+
+    // Prewarm workspace batch: key 10 (pre-published), key 11 (held by worker 1), key 12 & 13 (fresh).
+    let k10 = querySharedHashKey(40, 10, 0);
+    if (querySharedPrewarmBegin(base, k10, 1, slotBox as usize) != QUERY_CLAIM_CLAIMED) return 9;
+    let v10: String = "prewarm-10";
+    if (querySharedPrewarmPublish(base, slotBox[0], v10.data as usize, v10.len as i32) != 0) return 10;
+
+    let k11 = querySharedHashKey(40, 11, 0);
+    if (querySharedPrewarmBegin(base, k11, 1, slotBox as usize) != QUERY_CLAIM_CLAIMED) return 11;
+
+    let keyIds = alloc(16) as i32*;
+    keyIds[0] = 10;
+    keyIds[1] = 11;
+    keyIds[2] = 12;
+    keyIds[3] = 13;
+    let claimedBox = alloc(4) as i32*;
+    let hitsBox = alloc(4) as i32*;
+    let cyclesBox = alloc(4) as i32*;
+    let db = queryNew(4096);
+    let ready = querySharedPrewarmWorkspace(
+      base,
+      db as usize,
+      40,
+      keyIds as usize,
+      4,
+      2,
+      claimedBox as usize,
+      hitsBox as usize,
+      cyclesBox as usize
+    );
+    if (ready != 3) return 12;
+    if (hitsBox[0] != 1 || claimedBox[0] != 2 || cyclesBox[0] != 0) return 13;
+    if (queryCheckMemoWith(db, 40, 10, 0) < 0) return 14;
+    // Clean up slotA reference sanity
+    if (querySharedSlotState(base, slotA) != 1) return 15;
+  }
   return 0;
 }
 
@@ -305,5 +461,9 @@ export function main(): i32 {
   if (r4 != 0) return 50 + r4;
   let r5 = test_dirty_classification_early_cutoff();
   if (r5 != 0) return 70 + r5;
+  let r6 = test_qsh1_atomic_table_and_dedup();
+  if (r6 != 0) return 90 + r6;
+  let r7 = test_qsh1_cycle_detection_and_prewarm();
+  if (r7 != 0) return 120 + r7;
   return 0;
 }

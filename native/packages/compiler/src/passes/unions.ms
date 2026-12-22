@@ -91,10 +91,10 @@ function compareStringViews(a: String, b: String): i32 {
   let minLen = aLen if aLen < bLen else bLen;
   let i = 0;
   while (i < minLen) {
-    let ca = a.data[i] as i32;
+    unsafe { let ca = a.data[i] as i32;
     let cb = b.data[i] as i32;
     if (ca < cb) return -1;
-    if (ca > cb) return 1;
+    if (ca > cb) return 1; }
     i += 1;
   }
   if (aLen < bLen) return -1;
@@ -1677,31 +1677,31 @@ function isPow2I32(v: i32): bool {
 function parseCompactVariantTag(name: String): i32 {
   let len = name.len as i32;
   if (len < 5) return -1;
-  if ((name.data[0] as i32) != '_' || (name.data[1] as i32) != 'v') return -1;
+  unsafe { if ((name.data[0] as i32) != '_' || (name.data[1] as i32) != 'v') return -1; }
   let i = 2;
   let tag = 0;
   let tagDigits = 0;
   while (i < len) {
-    let c = name.data[i] as i32;
+    unsafe { let c = name.data[i] as i32;
     if (c >= '0' && c <= '9') {
       tag = tag * 10 + (c - '0');
       tagDigits += 1;
       i += 1;
     } else {
       break;
-    }
+    } }
   }
-  if (tagDigits == 0 || i >= len || (name.data[i] as i32) != '_') return -1;
+  unsafe { if (tagDigits == 0 || i >= len || (name.data[i] as i32) != '_') return -1; }
   i += 1;
   let idxDigits = 0;
   while (i < len) {
-    let c = name.data[i] as i32;
+    unsafe { let c = name.data[i] as i32;
     if (c >= '0' && c <= '9') {
       idxDigits += 1;
       i += 1;
     } else {
       return -1;
-    }
+    } }
   }
   if (idxDigits == 0) return -1;
   return tag;
@@ -1909,39 +1909,39 @@ class CompactEnumsPass {
         nv.equals(String.fromCString("bool" as usize)) ||
         nv.equals(String.fromCString("str" as usize)) ||
         nv.equals(String.fromCString("string" as usize))) {
-      outBuf[0] = 4;
-      outBuf[1] = 4;
+      unsafe { outBuf[0] = 4;
+      outBuf[1] = 4; }
       return true;
     }
     if (nv.equals(String.fromCString("i8" as usize)) || nv.equals(String.fromCString("u8" as usize))) {
-      outBuf[0] = 1;
-      outBuf[1] = 1;
+      unsafe { outBuf[0] = 1;
+      outBuf[1] = 1; }
       return true;
     }
     if (nv.equals(String.fromCString("i16" as usize)) || nv.equals(String.fromCString("u16" as usize))) {
-      outBuf[0] = 2;
-      outBuf[1] = 2;
+      unsafe { outBuf[0] = 2;
+      outBuf[1] = 2; }
       return true;
     }
     if (nv.equals(String.fromCString("i64" as usize)) ||
         nv.equals(String.fromCString("u64" as usize)) ||
         nv.equals(String.fromCString("f64" as usize))) {
-      outBuf[0] = 8;
-      outBuf[1] = 8;
+      unsafe { outBuf[0] = 8;
+      outBuf[1] = 8; }
       return true;
     }
     if (nv.equals(String.fromCString("void" as usize)) || nv.equals(String.fromCString("never" as usize))) {
-      outBuf[0] = 0;
-      outBuf[1] = 1;
+      unsafe { outBuf[0] = 0;
+      outBuf[1] = 1; }
       return true;
     }
     if (nv.equals(String.fromCString("__array" as usize)) && ty.firstChild != null) {
-      let elemBuf = alloc(8) as i32*;
+      unsafe { let elemBuf = alloc(8) as i32*;
       if (!this.computeTypeSizeAlign(ty.firstChild, elemBuf, depth + 1)) return false;
       let rn = ty.right;
       let arrLen = rn.intVal if (rn != null && rn.kind == NodeKind.Int) else 0;
       outBuf[0] = elemBuf[0] * arrLen;
-      outBuf[1] = elemBuf[1] if elemBuf[1] > 0 else 1;
+      outBuf[1] = elemBuf[1] if elemBuf[1] > 0 else 1; }
       return true;
     }
 
@@ -1953,13 +1953,13 @@ class CompactEnumsPass {
     let le = this.findLayout(nv);
     if (le != null) {
       if (!le.isValue) {
-        outBuf[0] = 4;
-        outBuf[1] = 4;
+        unsafe { outBuf[0] = 4;
+        outBuf[1] = 4; }
         return true;
       }
       if (le.size <= 0) return false;
-      outBuf[0] = le.size;
-      outBuf[1] = le.align if le.align > 0 else 4;
+      unsafe { outBuf[0] = le.size;
+      outBuf[1] = le.align if le.align > 0 else 4; }
       return true;
     }
     return false;
@@ -1971,12 +1971,12 @@ class CompactEnumsPass {
     }
     let fr = fNode.right;
     if (fr != null && fr.kind == NodeKind.Float) {
-      outBuf[0] = 8;
-      outBuf[1] = 8;
+      unsafe { outBuf[0] = 8;
+      outBuf[1] = 8; }
       return true;
     }
-    outBuf[0] = 4;
-    outBuf[1] = 4;
+    unsafe { outBuf[0] = 4;
+    outBuf[1] = 4; }
     return true;
   }
 
@@ -1988,7 +1988,7 @@ class CompactEnumsPass {
     let maxPayloadBytes = 0;
     let maxAlign = 4;
     let maxVariantAlign = 1;
-    let fBuf = alloc(8) as i32*;
+    unsafe { let fBuf = alloc(8) as i32*;
 
     let f = d.firstChild;
     while (f != null && f.kind != NodeKind.Field) f = f.next;
@@ -2068,7 +2068,7 @@ class CompactEnumsPass {
     outBuf[2] = maxAlign;
     outBuf[3] = maxPayloadBytes;
     // Encode payloadAlign in outBuf[4]
-    outBuf[4] = payloadAlign;
+    outBuf[4] = payloadAlign; }
     return true;
   }
 
@@ -2097,7 +2097,7 @@ class CompactEnumsPass {
     // Fixed-point size/align computation (treating compactable tagged enums as compact!).
     let changed = true;
     let pass = 0;
-    let fBuf = alloc(8) as i32*;
+    unsafe { let fBuf = alloc(8) as i32*;
     let mBuf = alloc(20) as i32*;
     while (changed && pass < 16) {
       changed = false;
@@ -2149,11 +2149,11 @@ class CompactEnumsPass {
         }
         le = le.next;
       }
-    }
+    } }
   }
 
   private compactCandidate(le: TypeLayoutEntry): void {
-    let mBuf = alloc(20) as i32*;
+    unsafe { let mBuf = alloc(20) as i32*;
     if (!this.measureTaggedEnum(le.decl, mBuf)) return;
     let seqSize = mBuf[0];
     let compactSize = mBuf[1];
@@ -2253,7 +2253,7 @@ class CompactEnumsPass {
         payloadTy = makeInlineArrayTypeAst(String.fromCString("u32" as usize), words4, line, col);
       }
       appendChild(d, makeField("_payload" as usize, 8, payloadTy, line, col));
-    }
+    } }
   }
 
   private unwrapOptName(ty: AstNode?): String {

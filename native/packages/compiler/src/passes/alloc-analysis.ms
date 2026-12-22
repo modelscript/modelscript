@@ -74,7 +74,7 @@ import {
   getWarnRcCycle,
   getWarnRedundantStackGuard,
 } from "./alloc-config";
-import { inferExprTypeNodeRef } from "./monomorph";
+import { inferExprTypeNodeRef, monoIdxBuild, monoIdxClear } from "./monomorph";
 
 // Placement tier constants matching `enum Alloc` in `@modelscript/std/mem/arena`.
 export const ALLOC_TIER_UNSET: i32 = 0;
@@ -112,6 +112,21 @@ const MAX_TRACKED_PARAMS: i32 = 30;
 const MAX_LOCALS_PER_FN: i32 = 512;
 const MAX_SITES_PER_FN: i32 = 256;
 const MAX_FN_COUNT: i32 = 4096;
+const FN_HASH_CAP: i32 = 8192;
+const FN_HASH_MASK: i32 = 8191;
+const INIT_STRUCT_HASH_CAP: i32 = 1024;
+const INIT_GLOBAL_HASH_CAP: i32 = 512;
+
+function fnv1a32Alloc(ptr: usize, len: i32): u32 {
+  unsafe { let b = ptr as u8*;
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  while (i < len) {
+    h = (h ^ (b[i] as u32)) * (16777619 as u32);
+    i += 1;
+  }
+  return h; }
+}
 const MAX_SUBTYPE_EDGES: i32 = 2048;
 const MAX_SPECIALIZE_CLONES: i32 = 256;
 const MAX_CLONE_BODY_STMTS: i32 = 80;
@@ -160,7 +175,7 @@ function nodeNameEq(n: AstNode, lit: u8*, litLen: i32): bool {
 
 function parseVariantFieldTagAlloc(namePtr: usize, nameLen: i32): i32 {
   if (nameLen < 5) return -1;
-  let b = namePtr as u8*;
+  unsafe { let b = namePtr as u8*;
   if (b[0] != ('_' as u8) || b[1] != ('v' as u8)) return -1;
   let i = 2;
   let tag = 0;
@@ -188,7 +203,7 @@ function parseVariantFieldTagAlloc(namePtr: usize, nameLen: i32): i32 {
     }
   }
   if (idxDigits == 0) return -1;
-  return tag;
+  return tag; }
 }
 
 function makeJoinedName(a: String, suffix: u8*, suffixLen: i32): String {
@@ -203,23 +218,23 @@ function makeJoinedName(a: String, suffix: u8*, suffixLen: i32): String {
 function makeJoinedNameScratch(a: String, suffix: u8*, suffixLen: i32): String {
   let total = a.len + (suffixLen as isize);
   let bufPtr = scratchAlloc((total + 1) as usize);
-  let buf = bufPtr as u8*;
+  unsafe { let buf = bufPtr as u8*;
   if (a.len > 0) copyBytes(bufPtr, a.data as usize, a.len as usize);
   if (suffixLen > 0) copyBytes(bufPtr + (a.len as usize), suffix as usize, suffixLen as usize);
   buf[total] = 0u8;
-  return String.fromBytes(buf, total);
+  return String.fromBytes(buf, total); }
 }
 
 @alloc(ManualScratch)
 function makeMethodNameScratch(typeName: String, methodName: String): String {
   let total = typeName.len + 1 + methodName.len;
   let bufPtr = scratchAlloc((total + 1) as usize);
-  let buf = bufPtr as u8*;
+  unsafe { let buf = bufPtr as u8*;
   if (typeName.len > 0) copyBytes(bufPtr, typeName.data as usize, typeName.len as usize);
   buf[typeName.len] = 95u8; // '_'
   if (methodName.len > 0) copyBytes(bufPtr + ((typeName.len + 1) as usize), methodName.data as usize, methodName.len as usize);
   buf[total] = 0u8;
-  return String.fromBytes(buf, total);
+  return String.fromBytes(buf, total); }
 }
 
 class AllocAnnParseResult {
@@ -485,10 +500,10 @@ class ExprProv {
 @alloc(ManualScratch)
 function makeEmptyProv(): ExprProv {
   let pPtr = scratchAlloc(sizeof(ExprProv));
-  let p = pPtr as ExprProv;
+  unsafe { let p = pPtr as ExprProv;
   p.siteIdx = -1;
   p.localIdx = -1;
-  return p;
+  return p; }
 }
 
 function mergeProv(a: ExprProv, b: ExprProv): ExprProv {
@@ -525,8 +540,15 @@ class AllocAnalysisPass {
   private prog: AstNode;
   private fns: usize; // FnSummary[MAX_FN_COUNT] pointer array
   private fnCount: i32;
+  private fnHashSlots: usize; // i32[FN_HASH_CAP], -1 = empty
   private structsHead: StructSizeEntry?;
+  private structHashPtrs: usize; // StructSizeEntry*[structHashCap]
+  private structHashCap: i32;
+  private structHashCount: i32;
   private globalsHead: GlobalNameEntry?;
+  private globalHashPtrs: usize; // GlobalNameEntry*[globalHashCap]
+  private globalHashCap: i32;
+  private globalHashCount: i32;
   private subtypes: usize; // SubtypeEdge[MAX_SUBTYPE_EDGES] pointer array
   private subtypeCount: i32;
   private hasHeapRuntime: i32;
@@ -578,8 +600,30 @@ class AllocAnalysisPass {
     this.prog = prog;
     this.fns = alloc((MAX_FN_COUNT * 8) as usize);
     this.fnCount = 0;
+    this.fnHashSlots = alloc((FN_HASH_CAP * 4) as usize);
+    let fhInit = 0;
+    while (fhInit < FN_HASH_CAP) {
+      unsafe { ((this.fnHashSlots as i32*))[fhInit] = -1; }
+      fhInit += 1;
+    }
     this.structsHead = null;
+    this.structHashCap = INIT_STRUCT_HASH_CAP;
+    this.structHashCount = 0;
+    this.structHashPtrs = alloc((INIT_STRUCT_HASH_CAP * 8) as usize);
+    let shInit = 0;
+    while (shInit < INIT_STRUCT_HASH_CAP) {
+      unsafe { ((this.structHashPtrs as usize*))[shInit] = 0; }
+      shInit += 1;
+    }
     this.globalsHead = null;
+    this.globalHashCap = INIT_GLOBAL_HASH_CAP;
+    this.globalHashCount = 0;
+    this.globalHashPtrs = alloc((INIT_GLOBAL_HASH_CAP * 8) as usize);
+    let ghInit = 0;
+    while (ghInit < INIT_GLOBAL_HASH_CAP) {
+      unsafe { ((this.globalHashPtrs as usize*))[ghInit] = 0; }
+      ghInit += 1;
+    }
     this.subtypes = alloc((MAX_SUBTYPE_EDGES * 8) as usize);
     this.subtypeCount = 0;
     this.hasHeapRuntime = 0;
@@ -625,38 +669,171 @@ class AllocAnalysisPass {
   }
 
   private getFn(idx: i32): FnSummary {
-    return ((this.fns as usize*)[idx]) as FnSummary;
+    unsafe { return ((this.fns as usize*)[idx]) as FnSummary; }
+  }
+
+  private insertFnHash(idx: i32): void {
+    let f = this.getFn(idx);
+    if (f.nameLen <= 0 || f.namePtr == 0) return;
+    unsafe { let slots = this.fnHashSlots as i32*;
+    let slot = (fnv1a32Alloc(f.namePtr, f.nameLen) as i32) & FN_HASH_MASK;
+    let probes = 0;
+    while (probes < FN_HASH_CAP) {
+      let cur = slots[slot];
+      if (cur < 0) {
+        slots[slot] = idx;
+        return;
+      }
+      let ef = this.getFn(cur);
+      if (ef.nameLen == f.nameLen && bytesSliceEqual(ef.namePtr, ef.nameLen, f.namePtr, f.nameLen)) {
+        // Keep earliest index to preserve exact linear-scan `findFnIdx` semantics.
+        return;
+      }
+      slot = (slot + 1) & FN_HASH_MASK;
+      probes += 1;
+    } }
   }
 
   private setFn(idx: i32, f: FnSummary): void {
-    (this.fns as usize*)[idx] = f as usize;
+    unsafe { (this.fns as usize*)[idx] = f as usize; }
+    this.insertFnHash(idx);
   }
 
-  private getLocal(idx: i32): LocalSlot {
-    return ((this.locals as usize*)[idx]) as LocalSlot;
-  }
-
-  private setLocal(idx: i32, l: LocalSlot): void {
-    (this.locals as usize*)[idx] = l as usize;
-  }
-
-  private getSite(idx: i32): AllocSite {
-    return ((this.sitesArr as usize*)[idx]) as AllocSite;
-  }
-
-  private setSite(idx: i32, s: AllocSite): void {
-    (this.sitesArr as usize*)[idx] = s as usize;
-  }
-
-  private findFnIdx(namePtr: usize, nameLen: i32): i32 {
+  private growStructHash(): void {
+    let oldCap = this.structHashCap;
+    unsafe { let oldArr = this.structHashPtrs as usize*;
+    let newCap = oldCap * 2;
+    let newMask = newCap - 1;
+    let newBuf = alloc((newCap * 8) as usize);
+    let newArr = newBuf as usize*;
+    let z = 0;
+    while (z < newCap) {
+      newArr[z] = 0;
+      z += 1;
+    }
     let i = 0;
-    while (i < this.fnCount) {
-      let f = this.getFn(i);
-      if (f.nameLen == nameLen && bytesSliceEqual(f.namePtr, f.nameLen, namePtr, nameLen)) {
-        return i;
+    while (i < oldCap) {
+      let p = oldArr[i];
+      if (p != 0) {
+        let se = p as StructSizeEntry;
+        let slot = (fnv1a32Alloc(se.namePtr, se.nameLen) as i32) & newMask;
+        while (newArr[slot] != 0) slot = (slot + 1) & newMask;
+        newArr[slot] = p;
       }
       i += 1;
     }
+    this.structHashPtrs = newBuf;
+    this.structHashCap = newCap; }
+  }
+
+  private insertStructHash(se: StructSizeEntry): void {
+    if (se.nameLen <= 0 || se.namePtr == 0) return;
+    if ((this.structHashCount + 1) * 2 >= this.structHashCap) {
+      this.growStructHash();
+    }
+    let mask = this.structHashCap - 1;
+    unsafe { let arr = this.structHashPtrs as usize*;
+    let slot = (fnv1a32Alloc(se.namePtr, se.nameLen) as i32) & mask;
+    while (true) {
+      let p = arr[slot];
+      if (p == 0) {
+        arr[slot] = se as usize;
+        this.structHashCount += 1;
+        return;
+      }
+      let existing = p as StructSizeEntry;
+      if (existing.nameLen == se.nameLen && bytesSliceEqual(existing.namePtr, existing.nameLen, se.namePtr, se.nameLen)) {
+        // Latest-inserted wins to match `this.structsHead` prepend order.
+        arr[slot] = se as usize;
+        return;
+      }
+      slot = (slot + 1) & mask;
+    } }
+  }
+
+  private growGlobalHash(): void {
+    let oldCap = this.globalHashCap;
+    unsafe { let oldArr = this.globalHashPtrs as usize*;
+    let newCap = oldCap * 2;
+    let newMask = newCap - 1;
+    let newBuf = alloc((newCap * 8) as usize);
+    let newArr = newBuf as usize*;
+    let z = 0;
+    while (z < newCap) {
+      newArr[z] = 0;
+      z += 1;
+    }
+    let i = 0;
+    while (i < oldCap) {
+      let p = oldArr[i];
+      if (p != 0) {
+        let g = p as GlobalNameEntry;
+        let slot = (fnv1a32Alloc(g.namePtr, g.nameLen) as i32) & newMask;
+        while (newArr[slot] != 0) slot = (slot + 1) & newMask;
+        newArr[slot] = p;
+      }
+      i += 1;
+    }
+    this.globalHashPtrs = newBuf;
+    this.globalHashCap = newCap; }
+  }
+
+  private insertGlobalHash(g: GlobalNameEntry): void {
+    if (g.nameLen <= 0 || g.namePtr == 0) return;
+    if ((this.globalHashCount + 1) * 2 >= this.globalHashCap) {
+      this.growGlobalHash();
+    }
+    let mask = this.globalHashCap - 1;
+    unsafe { let arr = this.globalHashPtrs as usize*;
+    let slot = (fnv1a32Alloc(g.namePtr, g.nameLen) as i32) & mask;
+    while (true) {
+      let p = arr[slot];
+      if (p == 0) {
+        arr[slot] = g as usize;
+        this.globalHashCount += 1;
+        return;
+      }
+      let existing = p as GlobalNameEntry;
+      if (existing.nameLen == g.nameLen && bytesSliceEqual(existing.namePtr, existing.nameLen, g.namePtr, g.nameLen)) {
+        // Latest-inserted wins to match `this.globalsHead` prepend order.
+        arr[slot] = g as usize;
+        return;
+      }
+      slot = (slot + 1) & mask;
+    } }
+  }
+
+  private getLocal(idx: i32): LocalSlot {
+    unsafe { return ((this.locals as usize*)[idx]) as LocalSlot; }
+  }
+
+  private setLocal(idx: i32, l: LocalSlot): void {
+    unsafe { (this.locals as usize*)[idx] = l as usize; }
+  }
+
+  private getSite(idx: i32): AllocSite {
+    unsafe { return ((this.sitesArr as usize*)[idx]) as AllocSite; }
+  }
+
+  private setSite(idx: i32, s: AllocSite): void {
+    unsafe { (this.sitesArr as usize*)[idx] = s as usize; }
+  }
+
+  private findFnIdx(namePtr: usize, nameLen: i32): i32 {
+    if (nameLen <= 0 || namePtr == 0) return -1;
+    unsafe { let slots = this.fnHashSlots as i32*;
+    let slot = (fnv1a32Alloc(namePtr, nameLen) as i32) & FN_HASH_MASK;
+    let probes = 0;
+    while (probes < FN_HASH_CAP) {
+      let cur = slots[slot];
+      if (cur < 0) return -1;
+      let f = this.getFn(cur);
+      if (f.nameLen == nameLen && bytesSliceEqual(f.namePtr, f.nameLen, namePtr, nameLen)) {
+        return cur;
+      }
+      slot = (slot + 1) & FN_HASH_MASK;
+      probes += 1;
+    } }
     return -1;
   }
 
@@ -665,13 +842,17 @@ class AllocAnalysisPass {
   }
 
   private findGlobalEntry(namePtr: usize, nameLen: i32): GlobalNameEntry? {
-    let cur = this.globalsHead;
-    while (cur != null) {
-      let g = cur;
+    if (nameLen <= 0 || namePtr == 0) return null;
+    let mask = this.globalHashCap - 1;
+    unsafe { let arr = this.globalHashPtrs as usize*;
+    let slot = (fnv1a32Alloc(namePtr, nameLen) as i32) & mask;
+    while (true) {
+      let p = arr[slot];
+      if (p == 0) return null;
+      let g = p as GlobalNameEntry;
       if (g.nameLen == nameLen && bytesSliceEqual(g.namePtr, g.nameLen, namePtr, nameLen)) return g;
-      cur = g.next;
-    }
-    return null;
+      slot = (slot + 1) & mask;
+    } }
   }
 
   private isGlobalName(namePtr: usize, nameLen: i32): bool {
@@ -679,13 +860,17 @@ class AllocAnalysisPass {
   }
 
   private findStructEntry(namePtr: usize, nameLen: i32): StructSizeEntry? {
-    let cur = this.structsHead;
-    while (cur != null) {
-      let e = cur;
+    if (nameLen <= 0 || namePtr == 0) return null;
+    let mask = this.structHashCap - 1;
+    unsafe { let arr = this.structHashPtrs as usize*;
+    let slot = (fnv1a32Alloc(namePtr, nameLen) as i32) & mask;
+    while (true) {
+      let p = arr[slot];
+      if (p == 0) return null;
+      let e = p as StructSizeEntry;
       if (e.nameLen == nameLen && bytesSliceEqual(e.namePtr, e.nameLen, namePtr, nameLen)) return e;
-      cur = e.next;
-    }
-    return null;
+      slot = (slot + 1) & mask;
+    } }
   }
 
   private estimateFieldSize(tyNode: AstNode?, depth: i32): i32 {
@@ -759,13 +944,13 @@ class AllocAnalysisPass {
   }
 
   private stripModuleManglePrefix(sv: String): String {
-    if (sv.len >= 4 && sv.data[0] == 95u8 && sv.data[1] == 109u8) { // "_m"
+    unsafe { if (sv.len >= 4 && sv.data[0] == 95u8 && sv.data[1] == 109u8) { // "_m"
       let i: isize = 2;
       while (i < sv.len && sv.data[i] >= 48u8 && sv.data[i] <= 57u8) i += 1;
       if (i > 2 && i < sv.len && sv.data[i] == 95u8) {
         return sv.slice(i + 1, sv.len);
       }
-    }
+    } }
     return sv;
   }
 
@@ -878,6 +1063,7 @@ class AllocAnalysisPass {
           next: this.globalsHead,
         };
         this.globalsHead = g;
+        this.insertGlobalHash(g);
         // Validate `@alloc(...)` on global `let` if present
         let gAnn = parseAllocAnnotation(d.extra, false);
         let gTier = gAnn.tier;
@@ -949,6 +1135,7 @@ class AllocAnalysisPass {
           next: this.structsHead,
         };
         this.structsHead = se;
+        this.insertStructHash(se);
 
         // Class inheritance edge: `sub extends base`
         if (d.kind == NodeKind.Class) {
@@ -1032,8 +1219,8 @@ class AllocAnalysisPass {
           let p = d.firstChild;
           while (p != null) {
             if (p.kind == NodeKind.Param && f.paramCount < MAX_TRACKED_PARAMS) {
-              (f.paramNamePtrs as usize*)[f.paramCount] = p.namePtr;
-              (f.paramNameLens as i32*)[f.paramCount] = p.nameLen;
+              unsafe { (f.paramNamePtrs as usize*)[f.paramCount] = p.namePtr;
+              (f.paramNameLens as i32*)[f.paramCount] = p.nameLen; }
               f.paramCount += 1;
             }
             p = p.next;
@@ -1063,8 +1250,8 @@ class AllocAnalysisPass {
               let pi = 0;
               while (pi < f.paramCount) {
                 f.paramEscapes = f.paramEscapes | ((1 as u32) << (pi as u32));
-                (f.paramEscapeLines as i32*)[pi] = d.line;
-                (f.paramEscapeReasons as i32*)[pi] = ESC_EXTERN;
+                unsafe { (f.paramEscapeLines as i32*)[pi] = d.line;
+                (f.paramEscapeReasons as i32*)[pi] = ESC_EXTERN; }
                 pi += 1;
               }
             }
@@ -1149,7 +1336,7 @@ class AllocAnalysisPass {
       childPtr: childPtr,
       childLen: childLen,
     };
-    (this.subtypes as usize*)[this.subtypeCount] = e as usize;
+    unsafe { (this.subtypes as usize*)[this.subtypeCount] = e as usize; }
     this.subtypeCount += 1;
   }
 
@@ -1246,7 +1433,7 @@ class AllocAnalysisPass {
       }
     }
     let slotPtr = scratchAlloc(sizeof(LocalSlot));
-    let slot = slotPtr as LocalSlot;
+    unsafe { let slot = slotPtr as LocalSlot;
     slot.namePtr = namePtr;
     slot.nameLen = nameLen;
     slot.typeNamePtr = typeNamePtr;
@@ -1265,7 +1452,7 @@ class AllocAnalysisPass {
     let idx = this.localCount;
     this.setLocal(idx, slot);
     this.localCount += 1;
-    return idx;
+    return idx; }
   }
 
   private findOrCreateSite(
@@ -1396,8 +1583,8 @@ class AllocAnalysisPass {
           if ((prov.paramMask & bit) != (0 as u32)) {
             if ((fnS.paramEscapes & bit) == (0 as u32)) {
               fnS.paramEscapes = fnS.paramEscapes | bit;
-              (fnS.paramEscapeLines as i32*)[pi] = line;
-              (fnS.paramEscapeReasons as i32*)[pi] = reason;
+              unsafe { (fnS.paramEscapeLines as i32*)[pi] = line;
+              (fnS.paramEscapeReasons as i32*)[pi] = reason; }
               this.changed = 1;
             }
           }
@@ -1641,25 +1828,25 @@ class AllocAnalysisPass {
     let underIdx: isize = -1;
     let ci: isize = calleeName.len - 1;
     while (ci > 0) {
-      if (calleeName.data[ci] == 95u8) { // '_'
+      unsafe { if (calleeName.data[ci] == 95u8) { // '_'
         underIdx = ci;
         break;
-      }
+      } }
       ci -= 1;
     }
     if (underIdx > 0 && underIdx + 1 < calleeName.len && this.subtypeCount > 0) {
       let basePart = calleeName.slice(0, underIdx);
       let methodSuffix = calleeName.slice(underIdx, calleeName.len);
       // Multi-hop BFS up to 8 inheritance hops over subtype edges
-      (this.bfsPtrs as usize*)[0] = basePart.data as usize;
-      (this.bfsLens as i32*)[0] = basePart.len as i32;
+      unsafe { (this.bfsPtrs as usize*)[0] = basePart.data as usize;
+      (this.bfsLens as i32*)[0] = basePart.len as i32; }
       let qHead = 0;
       let qTail = 1;
       let hop = 0;
       while (qHead < qTail && hop < 8) {
         let levelEnd = qTail;
         while (qHead < levelEnd) {
-          let curPtr = (this.bfsPtrs as usize*)[qHead];
+          unsafe { let curPtr = (this.bfsPtrs as usize*)[qHead];
           let curLen = (this.bfsLens as i32*)[qHead];
           let ei = 0;
           while (ei < this.subtypeCount) {
@@ -1702,7 +1889,7 @@ class AllocAnalysisPass {
               }
             }
             ei += 1;
-          }
+          } }
           qHead += 1;
         }
         hop += 1;
@@ -3402,7 +3589,7 @@ class AllocAnalysisPass {
         while (pi < fnS.paramCount) {
           let bit = (1 as u32) << (pi as u32);
           if ((fnS.paramEscapes & bit) != (0 as u32)) {
-            let pName = String.new((fnS.paramNamePtrs as usize*)[pi], (fnS.paramNameLens as i32*)[pi] as isize);
+            unsafe { let pName = String.new((fnS.paramNamePtrs as usize*)[pi], (fnS.paramNameLens as i32*)[pi] as isize);
             let escLine = (fnS.paramEscapeLines as i32*)[pi];
             let escReason = (fnS.paramEscapeReasons as i32*)[pi];
             let an = fnS.noRetainAnnNode;
@@ -3419,7 +3606,7 @@ class AllocAnalysisPass {
             let fid = an.fileId if (an != null && an.fileId > 0) else fnS.node.fileId;
             let ln = an.line if (an != null && an.line > 0) else fnS.node.line;
             let cl = an.col if (an != null && an.col > 0) else fnS.node.col;
-            diagErrorAtFileId(fid, ln, cl, mb.toView());
+            diagErrorAtFileId(fid, ln, cl, mb.toView()); }
             break;
           }
           pi += 1;
@@ -3497,7 +3684,7 @@ class AllocAnalysisPass {
           diagErrorAtFileId(s.node.fileId, s.node.line, s.node.col, mb.toView());
         }
 
-        if (fnS.isAllocatorInternal != 0) {
+        unsafe { if (fnS.isAllocatorInternal != 0) {
           inferred = ALLOC_TIER_ARENA;
         } else if (this.isReturnedValueStructSelfAlloc(fnS, s) && s.knownSize > 0 && s.knownSize <= stackLimit) {
           // Value struct constructor `this = alloc(sizeof(T))`: copied by value into caller frame on return!
@@ -3595,7 +3782,7 @@ class AllocAnalysisPass {
           inferred = ALLOC_TIER_RC;
         } else {
           inferred = ALLOC_TIER_ARENA;
-        }
+        } }
 
         if (warnPtrLaunder && fnS.isAllocatorInternal == 0 && s.escapeReason == ESC_PTR_LAUNDER) {
           let mb = new ByteBuffer(192);
@@ -4154,7 +4341,7 @@ class AllocAnalysisPass {
       if (elemOffset < rawName.len) {
         let elemCand = rawName.slice(elemOffset, rawName.len);
         let sepPos = prefixLen + 6;
-        let prevChar: u8 = rawName.data[sepPos - 1] if sepPos > 0 else 0u8;
+        unsafe { let prevChar: u8 = rawName.data[sepPos - 1] if sepPos > 0 else 0u8;
         let resolved = this.resolveElemStructCandidate(elemCand, prevChar, rawName, sepPos);
         if (resolved.len > 0) return resolved;
         // Handle leading '_' if `Vector__` is immediately followed by `___mN_Name`
@@ -4163,14 +4350,14 @@ class AllocAnalysisPass {
           if (this.findStructEntry(trimmed.data as usize, trimmed.len as i32) != null) {
             return trimmed;
           }
-        }
+        } }
         return elemCand;
       }
     } else if (stripped.startsWith(String.fromCString("HashMap__" as usize))) {
       let keyStart = prefixLen + 9;
       let sep = keyStart + 1;
       while (sep + 1 < rawName.len) {
-        if (rawName.data[sep] == 95u8 && rawName.data[sep + 1] == 95u8) {
+        unsafe { if (rawName.data[sep] == 95u8 && rawName.data[sep + 1] == 95u8) {
           let keyCand = rawName.slice(keyStart, sep);
           let keyOk = this.isPrimitiveTypeName(keyCand) || this.findStructEntry(keyCand.data as usize, keyCand.len as i32) != null;
           if (!keyOk && keyStart > 0 && rawName.data[keyStart - 1] == 95u8) {
@@ -4183,7 +4370,7 @@ class AllocAnalysisPass {
             let resolved = this.resolveElemStructCandidate(valCand, prevChar, rawName, sep);
             if (resolved.len > 0) return resolved;
           }
-        }
+        } }
         sep += 1;
       }
     }
@@ -4191,16 +4378,16 @@ class AllocAnalysisPass {
     let lastSep: isize = -1;
     let i: isize = 0;
     while (i + 1 < rawName.len) {
-      if (rawName.data[i] == 95u8 && rawName.data[i + 1] == 95u8) {
+      unsafe { if (rawName.data[i] == 95u8 && rawName.data[i + 1] == 95u8) {
         lastSep = i;
-      }
+      } }
       i += 1;
     }
     if (lastSep < 0 || lastSep + 2 >= rawName.len) return String.new(0, 0);
     let elemName = rawName.slice(lastSep + 2, rawName.len);
-    let prevChar: u8 = rawName.data[lastSep - 1] if lastSep > 0 else 0u8;
+    unsafe { let prevChar: u8 = rawName.data[lastSep - 1] if lastSep > 0 else 0u8;
     let resolvedLast = this.resolveElemStructCandidate(elemName, prevChar, rawName, lastSep);
-    if (resolvedLast.len > 0) return resolvedLast;
+    if (resolvedLast.len > 0) return resolvedLast; }
     return elemName;
   }
 
@@ -4209,7 +4396,7 @@ class AllocAnalysisPass {
   // and warns on any class that lies on a directed strong reference cycle.
   private rcCycleDfs(cur: i32, target: i32, adj: usize, visited: usize, depth: i32): bool {
     if (depth > 256) return false;
-    let e = ((adj as usize*)[cur]) as RcCycleEdge?;
+    unsafe { let e = ((adj as usize*)[cur]) as RcCycleEdge?;
     while (e != null) {
       let nxt = e.toIdx;
       if (nxt == target) return true;
@@ -4218,17 +4405,17 @@ class AllocAnalysisPass {
         if (this.rcCycleDfs(nxt, target, adj, visited, depth + 1)) return true;
       }
       e = e.next;
-    }
+    } }
     return false;
   }
 
   private findClassIdxInTable(classes: usize, classCount: i32, namePtr: usize, nameLen: i32): i32 {
     let i = 0;
     while (i < classCount) {
-      let se = ((classes as usize*)[i]) as StructSizeEntry;
+      unsafe { let se = ((classes as usize*)[i]) as StructSizeEntry;
       if (se.nameLen == nameLen && bytesSliceEqual(se.namePtr, se.nameLen, namePtr, nameLen)) {
         return i;
-      }
+      } }
       i += 1;
     }
     return -1;
@@ -4302,9 +4489,9 @@ class AllocAnalysisPass {
       }
     }
     if (targetIdx >= 0) {
-      let head = ((adj as usize*)[fromIdx]) as RcCycleEdge?;
+      unsafe { let head = ((adj as usize*)[fromIdx]) as RcCycleEdge?;
       let edge = RcCycleEdge { toIdx: targetIdx, next: head };
-      (adj as usize*)[fromIdx] = edge as usize;
+      (adj as usize*)[fromIdx] = edge as usize; }
     }
   }
 
@@ -4325,7 +4512,7 @@ class AllocAnalysisPass {
     cur = this.structsHead;
     while (cur != null) {
       if (cur.isClass != 0 && cur.declNode != null) {
-        (classes as usize*)[idx] = cur as usize;
+        unsafe { (classes as usize*)[idx] = cur as usize; }
         idx += 1;
       }
       cur = cur.next;
@@ -4334,7 +4521,7 @@ class AllocAnalysisPass {
     let adj = alloc((classCount * 8) as usize);
     let ci = 0;
     while (ci < classCount) {
-      let se = ((classes as usize*)[ci]) as StructSizeEntry;
+      unsafe { let se = ((classes as usize*)[ci]) as StructSizeEntry;
       // Walk class fields AND inherited superclass fields (up to 8 hops)
       let curDecl: AstNode? = se.declNode;
       let hops = 0;
@@ -4352,7 +4539,7 @@ class AllocAnalysisPass {
         if (baseSe == null || baseSe.declNode == curDecl) break;
         curDecl = baseSe.declNode;
         hops += 1;
-      }
+      } }
       ci += 1;
     }
 
@@ -4361,11 +4548,11 @@ class AllocAnalysisPass {
     while (u < classCount) {
       let k = 0;
       while (k < classCount) {
-        (visited as u8*)[k] = 0u8;
+        unsafe { (visited as u8*)[k] = 0u8; }
         k += 1;
       }
       if (this.rcCycleDfs(u, u, adj, visited, 0)) {
-        let se = ((classes as usize*)[u]) as StructSizeEntry;
+        unsafe { let se = ((classes as usize*)[u]) as StructSizeEntry;
         se.isCyclic = 1;
         if (getWarnRcCycle()) {
           let decl = se.declNode;
@@ -4377,7 +4564,7 @@ class AllocAnalysisPass {
             mb.writeString("' can form a reference cycle under RC; consider Weak<T> on back-references" as u8*);
             diagWarnAtFileId(decl.fileId, decl.line, decl.col, mb.toView());
           }
-        }
+        } }
       }
       u += 1;
     }
@@ -5362,6 +5549,7 @@ class AllocAnalysisPass {
   }
 
   public run(): void {
+    monoIdxBuild(this.prog);
     this.indexProgram();
     this.runFixedPoint();
     this.checkScopedEscapes();
@@ -5375,10 +5563,13 @@ class AllocAnalysisPass {
     if (this.hasRcRuntime != 0) {
       // Mark RC-managed classes and synthesize field destructors BEFORE lowering emits `rcSetRawDtor`.
       this.markRcManagedClasses();
+      monoIdxClear();
       synthesizeFieldDestructorsOnly(this.prog);
       this.refreshDestructors();
+      monoIdxBuild(this.prog);
     }
     this.applyLowering();
+    monoIdxClear();
   }
 }
 

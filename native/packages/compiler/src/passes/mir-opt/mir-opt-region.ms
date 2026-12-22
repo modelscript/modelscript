@@ -50,16 +50,16 @@ export const OPT_KIND_OCP: i32 = 2;
 
 function optIntArr(n: i32, initVal: i32): i32* {
   let sz = (n + 1) if n >= 0 else 1;
-  let arr = alloc((sz as usize) * 4) as i32*;
+  unsafe { let arr = alloc((sz as usize) * 4) as i32*;
   for (let i = 0; i < sz; i += 1) arr[i] = initVal;
-  return arr;
+  return arr; }
 }
 
 function optI64Arr(n: i32): i64* {
   let sz = (n + 1) if n >= 0 else 1;
-  let arr = alloc((sz as usize) * 8) as i64*;
+  unsafe { let arr = alloc((sz as usize) * 8) as i64*;
   for (let i = 0; i < sz; i += 1) arr[i] = 0 as i64;
-  return arr;
+  return arr; }
 }
 
 function optConstF64(bld: MirBuilder, v: f64): i32 {
@@ -97,7 +97,7 @@ function optAllocI32Slot(mod: MirModule, bld: MirBuilder): i32 {
 
 function optMakeFnSig(mod: MirModule, paramTys: i32*, paramCount: i32, retTy: i32, cc: i32, eff: i32): i32 {
   let s = mod.tyExtraUsed;
-  for (let i = 0; i < paramCount; i += 1) mod.pushTypeExtra(paramTys[i]);
+  for (let i = 0; i < paramCount; i += 1) unsafe { mod.pushTypeExtra(paramTys[i]); }
   return mod.internFnType(retTy, s, paramCount, cc, eff);
 }
 
@@ -123,19 +123,19 @@ export class OptLpProblem {
     this.lo = optI64Arr(this.nVars);
     this.hi = optI64Arr(this.nVars);
     for (let i = 0; i < this.nVars; i += 1) {
-      this.lo[i] = 0 as i64;
-      this.hi[i] = 1000 as i64;
+      unsafe { this.lo[i] = 0 as i64; }
+      unsafe { this.hi[i] = 1000 as i64; }
     }
   }
 
   setObj(varIdx: i32, coeff: i64): void {
-    if (varIdx >= 0 && varIdx < this.nVars) this.c[varIdx] = coeff;
+    if (varIdx >= 0 && varIdx < this.nVars) unsafe { this.c[varIdx] = coeff; }
   }
 
   setBounds(varIdx: i32, loVal: i64, hiVal: i64): void {
     if (varIdx >= 0 && varIdx < this.nVars) {
-      this.lo[varIdx] = loVal;
-      this.hi[varIdx] = hiVal;
+      unsafe { this.lo[varIdx] = loVal; }
+      unsafe { this.hi[varIdx] = hiVal; }
     }
   }
 
@@ -143,9 +143,9 @@ export class OptLpProblem {
     if (this.nIneq >= this.maxIneq) return -1;
     let r = this.nIneq;
     for (let v = 0; v < this.nVars; v += 1) {
-      this.aMat[r * this.nVars + v] = rowCoeffs[v];
+      unsafe { this.aMat[r * this.nVars + v] = rowCoeffs[v]; }
     }
-    this.bVec[r] = rhs;
+    unsafe { this.bVec[r] = rhs; }
     this.nIneq = r + 1;
     return r;
   }
@@ -153,7 +153,7 @@ export class OptLpProblem {
 
 function buildAndCheckLp(prob: OptLpProblem, scale: i64, hasObjBound: bool, objBound: i64, outSol: f64*): bool {
   let tab = new ExactLraSimplex();
-  let names = alloc((prob.nVars as usize) * sizeof(usize)) as usize*;
+  unsafe { let names = alloc((prob.nVars as usize) * sizeof(usize)) as usize*;
   let single = optI64Arr(prob.nVars);
   for (let v = 0; v < prob.nVars; v += 1) {
     let nm: String = "x";
@@ -171,11 +171,11 @@ function buildAndCheckLp(prob: OptLpProblem, scale: i64, hasObjBound: bool, objB
     single[v] = 1 as i64;
     if (!tab.addConstraintInt(single, prob.nVars, LRA_OP_GE, prob.lo[v] * scale)) return false;
     if (!tab.addConstraintInt(single, prob.nVars, LRA_OP_LE, prob.hi[v] * scale)) return false;
-  }
+  } }
   let row = optI64Arr(prob.nVars);
   for (let r = 0; r < prob.nIneq; r += 1) {
-    for (let v = 0; v < prob.nVars; v += 1) row[v] = prob.aMat[r * prob.nVars + v];
-    if (!tab.addConstraintInt(row, prob.nVars, LRA_OP_LE, prob.bVec[r] * scale)) return false;
+    for (let v = 0; v < prob.nVars; v += 1) unsafe { row[v] = prob.aMat[r * prob.nVars + v]; }
+    unsafe { if (!tab.addConstraintInt(row, prob.nVars, LRA_OP_LE, prob.bVec[r] * scale)) return false; }
   }
   if (hasObjBound) {
     if (!tab.addConstraintInt(prob.c, prob.nVars, LRA_OP_LE, objBound)) return false;
@@ -184,9 +184,9 @@ function buildAndCheckLp(prob: OptLpProblem, scale: i64, hasObjBound: bool, objB
   if ((outSol as usize) != 0) {
     let sF = scale as f64;
     for (let v = 0; v < prob.nVars; v += 1) {
-      let rd = tab.valRD[v];
+      unsafe { let rd = tab.valRD[v];
       let val = ((tab.valRN[v] as f64) / ((rd if rd != (0 as i64) else (1 as i64)) as f64)) / sF;
-      outSol[v] = val;
+      outSol[v] = val; }
     }
   }
   return true;
@@ -206,17 +206,17 @@ export function solveOptLp(prob: OptLpProblem, outX: f64*, outObj: f64*): bool {
   let objLo: i64 = 0 as i64;
   let objHi: i64 = 0 as i64;
   for (let v = 0; v < n; v += 1) {
-    let cv = prob.c[v];
+    unsafe { let cv = prob.c[v];
     if (cv > (0 as i64)) {
       objLo += cv * prob.lo[v] * scale;
       objHi += cv * prob.hi[v] * scale;
     } else if (cv < (0 as i64)) {
       objLo += cv * prob.hi[v] * scale;
       objHi += cv * prob.lo[v] * scale;
-    }
+    } }
   }
 
-  let bestX = alloc((n as usize) * 8) as f64*;
+  unsafe { let bestX = alloc((n as usize) * 8) as f64*;
   for (let v = 0; v < n; v += 1) bestX[v] = outX[v];
 
   let lo = objLo;
@@ -238,7 +238,7 @@ export function solveOptLp(prob: OptLpProblem, outX: f64*, outObj: f64*): bool {
     outX[v] = bestX[v];
     objVal += (prob.c[v] as f64) * bestX[v];
   }
-  if ((outObj as usize) != 0) outObj[0] = objVal;
+  if ((outObj as usize) != 0) outObj[0] = objVal; }
   return true;
 }
 
@@ -257,9 +257,9 @@ export function mirLowerOptNlpFunc(
   let nVars = objFn.paramCount;
 
   let paramTys = optIntArr(3, TY_MIR_F64);
-  paramTys[0] = TY_MIR_PTR_U8;
-  paramTys[1] = TY_MIR_F64;
-  paramTys[2] = TY_MIR_I32;
+  unsafe { paramTys[0] = TY_MIR_PTR_U8; }
+  unsafe { paramTys[1] = TY_MIR_F64; }
+  unsafe { paramTys[2] = TY_MIR_I32; }
   let sig = optMakeFnSig(mod, paramTys, 3, TY_MIR_F64, objFn.cc, EFF_ALL);
   let fn = new MirFunc(-1, outNamePtr, outNameLen, sig, TY_MIR_F64, LINK_EXPORT, objFn.cc, EFF_ALL);
   let bld = new MirBuilder(mod, fn);
@@ -293,10 +293,10 @@ export function mirLowerOptNlpFunc(
   bld.positionAtBlock(bodyBlk);
   let args = optIntArr(nVars + 2, 0);
   for (let k = 0; k < nVars; k += 1) {
-    args[k] = optLoadPtrF64(bld, xPtr, k * 8);
+    unsafe { args[k] = optLoadPtrF64(bld, xPtr, k * 8); }
   }
-  args[nVars] = optConstF64(bld, 1.0);
-  args[nVars + 1] = gradBuf;
+  unsafe { args[nVars] = optConstF64(bld, 1.0); }
+  unsafe { args[nVars + 1] = gradBuf; }
   let curObj = bld.appendInstN(MIR_OP_CALL, TY_MIR_F64, 0, vjpFn.id, 0 as i64, 0, args, nVars + 2);
   bld.appendInst2(MIR_OP_STACK_STORE, TY_MIR_VOID, 0, 0, 0 as i64, 0, objSlot, curObj);
 
@@ -313,7 +313,7 @@ export function mirLowerOptNlpFunc(
 
   bld.positionAtBlock(exitBlk);
   let fArgs = optIntArr(nVars, 0);
-  for (let k = 0; k < nVars; k += 1) fArgs[k] = optLoadPtrF64(bld, xPtr, k * 8);
+  for (let k = 0; k < nVars; k += 1) unsafe { fArgs[k] = optLoadPtrF64(bld, xPtr, k * 8); }
   let finalObj = bld.appendInstN(MIR_OP_CALL, TY_MIR_F64, 0, objFn.id, 0 as i64, 0, fArgs, nVars);
   bld.setTermRet(exitBlk, finalObj);
 
@@ -342,7 +342,7 @@ export function mirBuildOcpDoubleIntegratorObj(
   let bb = bld.addBlock(rootReg);
 
   let uVals = optIntArr(m, 0);
-  for (let k = 0; k < m; k += 1) uVals[k] = bld.addFuncParam(TY_MIR_F64);
+  for (let k = 0; k < m; k += 1) unsafe { uVals[k] = bld.addFuncParam(TY_MIR_F64); }
 
   let p = optConstF64(bld, 0.0);
   let v = optConstF64(bld, 0.0);
@@ -351,12 +351,12 @@ export function mirBuildOcpDoubleIntegratorObj(
   let halfDtSq = optConstF64(bld, 0.5 * dt * dt);
 
   for (let k = 0; k < m; k += 1) {
-    let uk = uVals[k];
+    unsafe { let uk = uVals[k];
     let pNext = bld.appendInst2(MIR_OP_FADD, TY_MIR_F64, 0, 0, 0 as i64, 0, p, bld.appendInst2(MIR_OP_FADD, TY_MIR_F64, 0, 0, 0 as i64, 0, bld.appendInst2(MIR_OP_FMUL, TY_MIR_F64, 0, 0, 0 as i64, 0, v, dtV), bld.appendInst2(MIR_OP_FMUL, TY_MIR_F64, 0, 0, 0 as i64, 0, halfDtSq, uk)));
     let vNext = bld.appendInst2(MIR_OP_FADD, TY_MIR_F64, 0, 0, 0 as i64, 0, v, bld.appendInst2(MIR_OP_FMUL, TY_MIR_F64, 0, 0, 0 as i64, 0, dtV, uk));
     cost = bld.appendInst2(MIR_OP_FADD, TY_MIR_F64, 0, 0, 0 as i64, 0, cost, bld.appendInst2(MIR_OP_FMUL, TY_MIR_F64, 0, 0, 0 as i64, 0, uk, uk));
     p = pNext;
-    v = vNext;
+    v = vNext; }
   }
 
   let pErr = bld.appendInst2(MIR_OP_FSUB, TY_MIR_F64, 0, 0, 0 as i64, 0, p, optConstF64(bld, 1.0));

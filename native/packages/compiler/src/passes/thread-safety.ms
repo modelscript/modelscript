@@ -92,7 +92,7 @@ class StrippedName {
 function stripModuleMangle(namePtr: usize, nameLen: i32): StrippedName {
   let p = namePtr;
   let l = nameLen;
-  if (l > 3 && (p as u8*)[0] == ('_' as u8) && (p as u8*)[1] == ('m' as u8)) {
+  unsafe { if (l > 3 && (p as u8*)[0] == ('_' as u8) && (p as u8*)[1] == ('m' as u8)) {
     let k = 2;
     while (k < l && (p as u8*)[k] >= ('0' as u8) && (p as u8*)[k] <= ('9' as u8)) {
       k += 1;
@@ -101,7 +101,7 @@ function stripModuleMangle(namePtr: usize, nameLen: i32): StrippedName {
       p = p + ((k + 1) as usize);
       l = l - (k + 1);
     }
-  }
+  } }
   return new StrippedName(p, l);
 }
 
@@ -191,7 +191,7 @@ function isRuntimeInternalGlobalName(namePtr: usize, nameLen: i32): bool {
   let p = s.ptr;
   let l = s.len;
   if (l <= 0) return true;
-  if (l >= 2 && (p as u8*)[0] == ('_' as u8) && (p as u8*)[1] == ('_' as u8)) return true;
+  unsafe { if (l >= 2 && (p as u8*)[0] == ('_' as u8) && (p as u8*)[1] == ('_' as u8)) return true; }
   if (sliceEqLit(p, l, "gArena" as u8*, 6)) return true;
   if (sliceEqLit(p, l, "gScratch" as u8*, 8)) return true;
   if (sliceEqLit(p, l, "gScratchB" as u8*, 9)) return true;
@@ -446,11 +446,11 @@ function emitMutableClassError(node: AstNode, te: TsTypeEntry): void {
   let cls = stripModuleMangle(te.decl.namePtr, te.decl.nameLen);
   let b = new ByteBuffer(192);
   b.writeString("cannot share mutable class '" as u8*);
-  b.writeBytes(cls.ptr as u8*, cls.len);
+  unsafe { b.writeBytes(cls.ptr as u8*, cls.len); }
   b.writeString("' across threads (" as u8*);
   if (te.badFieldLen > 0) {
     b.writeString("field '" as u8*);
-    b.writeBytes(te.badFieldPtr as u8*, te.badFieldLen);
+    unsafe { b.writeBytes(te.badFieldPtr as u8*, te.badFieldLen); }
     if (te.badReason == REASON_MUTATED_FIELD) {
       b.writeString("' is mutated outside constructor" as u8*);
     } else if (te.badReason == REASON_RAW_PTR) {
@@ -469,7 +469,7 @@ function emitGlobalRaceError(node: AstNode, globNamePtr: usize, globNameLen: i32
   let g = stripModuleMangle(globNamePtr, globNameLen);
   let b = new ByteBuffer(160);
   b.writeString("unsynchronized write to global '" as u8*);
-  b.writeBytes(g.ptr as u8*, g.len);
+  unsafe { b.writeBytes(g.ptr as u8*, g.len); }
   b.writeString("' from concurrent thread; use Atomic<T> or Locked<T>" as u8*);
   diagErrorAtFileId(node.fileId, node.line, node.col, b.toView());
 }
@@ -528,7 +528,7 @@ class ThreadSafetyChecker {
   findFnMethod(typePtr: usize, typeLen: i32, methodPtr: usize, methodLen: i32): TsFnEntry? {
     if (typeLen <= 0 || methodLen <= 0) return null;
     let total = typeLen + 1 + methodLen;
-    let buf = alloc(total) as u8*;
+    unsafe { let buf = alloc(total) as u8*;
     let i = 0;
     while (i < typeLen) {
       buf[i] = (typePtr as u8*)[i];
@@ -540,7 +540,7 @@ class ThreadSafetyChecker {
       buf[typeLen + 1 + j] = (methodPtr as u8*)[j];
       j += 1;
     }
-    return this.findFn(buf as usize, total);
+    return this.findFn(buf as usize, total); }
   }
 
   findLocal(namePtr: usize, nameLen: i32): TsLocalEntry? {

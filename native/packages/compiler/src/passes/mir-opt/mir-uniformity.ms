@@ -63,7 +63,7 @@ function intersectPostDom(aIn: i32, bIn: i32, ipdom: i32*, revRpoPos: i32*, vexi
   let steps = 0;
   while (a != b && steps < limit) {
     if (a == vexit || b == vexit || a < 0 || b < 0) return vexit;
-    let pa = revRpoPos[a];
+    unsafe { let pa = revRpoPos[a];
     let pb = revRpoPos[b];
     if (pa < 0 || pb < 0) return vexit;
     while (pa > pb && steps < limit) {
@@ -79,7 +79,7 @@ function intersectPostDom(aIn: i32, bIn: i32, ipdom: i32*, revRpoPos: i32*, vexi
       pb = revRpoPos[b];
       if (pb < 0) return vexit;
       steps += 1;
-    }
+    } }
     steps += 1;
   }
   return a if a == b else vexit;
@@ -90,15 +90,15 @@ function intersectPostDom(aIn: i32, bIn: i32, ipdom: i32*, revRpoPos: i32*, vexi
 export function mirComputePostDoms(fn: MirFunc): i32* {
   let n = fn.blkCount;
   if (n <= 0) {
-    let empty = alloc(4) as i32*;
+    unsafe { let empty = alloc(4) as i32*;
     empty[0] = -1;
-    return empty;
+    return empty; }
   }
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
 
   let vexit = n;
   let sz = n + 1;
-  let ipdom = alloc((sz as usize) * 4) as i32*;
+  unsafe { let ipdom = alloc((sz as usize) * 4) as i32*;
   let isExit = alloc(sz as usize) as u8*;
   let revRpoPos = alloc((sz as usize) * 4) as i32*;
   let revRpo = alloc((sz as usize) * 4) as i32*;
@@ -239,15 +239,15 @@ export function mirComputePostDoms(fn: MirFunc): i32* {
   for (let i = 0; i < n; i += 1) {
     if (ipdom[i] == -2 || ipdom[i] == vexit) ipdom[i] = -1;
   }
-  return ipdom;
+  return ipdom; }
 }
 
 function collectLoopMembers(fn: MirFunc, h: i32, outMask: u8*, work: i32*): bool {
   let n = fn.blkCount;
-  for (let i = 0; i < n; i += 1) outMask[i] = 0 as u8;
+  unsafe { for (let i = 0; i < n; i += 1) outMask[i] = 0 as u8; }
   let wp = 0;
   let hasBack = false;
-  let ps = fn.blkPredStart[h];
+  unsafe { let ps = fn.blkPredStart[h];
   let pc = fn.blkPredCount[h];
   for (let pi = 0; pi < pc; pi += 1) {
     let u = fn.preds[ps + pi];
@@ -259,12 +259,12 @@ function collectLoopMembers(fn: MirFunc, h: i32, outMask: u8*, work: i32*): bool
         wp += 1;
       }
     }
-  }
+  } }
   if (!hasBack) return false;
-  outMask[h] = 1 as u8;
+  unsafe { outMask[h] = 1 as u8; }
   while (wp > 0) {
     wp -= 1;
-    let cur = work[wp];
+    unsafe { let cur = work[wp];
     if (cur == h) continue;
     let cps = fn.blkPredStart[cur];
     let cpc = fn.blkPredCount[cur];
@@ -275,7 +275,7 @@ function collectLoopMembers(fn: MirFunc, h: i32, outMask: u8*, work: i32*): bool
         work[wp] = p;
         wp += 1;
       }
-    }
+    } }
   }
   return true;
 }
@@ -289,7 +289,7 @@ export function mirAnalyzeUniformity(mod: MirModule, fn: MirFunc, errOut: ByteBu
   let vc = fn.valCount;
   let ipdom = mirComputePostDoms(fn);
 
-  let blkUnif = alloc(((n + 1) as usize) * 4) as i32*;
+  unsafe { let blkUnif = alloc(((n + 1) as usize) * 4) as i32*;
   let valUnif = alloc(((vc + 1) as usize) * 4) as i32*;
   for (let i = 0; i <= n; i += 1) blkUnif[i] = UNIF_WORKGROUP;
   for (let i = 0; i <= vc; i += 1) valUnif[i] = UNIF_WORKGROUP;
@@ -364,6 +364,7 @@ export function mirAnalyzeUniformity(mod: MirModule, fn: MirFunc, errOut: ByteBu
   stampBuf[0] = 0;
 
   let raiseFromToStop = (startBlk: i32, stopBlk: i32, condU: i32): bool => {
+    unsafe {
     if (condU <= UNIF_WORKGROUP || startBlk < 0 || startBlk >= n || startBlk == stopBlk) return false;
     let stp = stampBuf[0] + 1;
     stampBuf[0] = stp;
@@ -411,9 +412,11 @@ export function mirAnalyzeUniformity(mod: MirModule, fn: MirFunc, errOut: ByteBu
       }
     }
     return ch;
+    }
   };
 
   let raiseCtrl = (srcBlk: i32, condU: i32): bool => {
+    unsafe {
     if (condU <= UNIF_WORKGROUP) return false;
     let stopBlk = ipdom[srcBlk];
     let stp = stampBuf[0] + 1;
@@ -494,6 +497,7 @@ export function mirAnalyzeUniformity(mod: MirModule, fn: MirFunc, errOut: ByteBu
       }
     }
     return ch;
+    }
   };
 
   let maxIter = n * 8 + 16;
@@ -745,7 +749,7 @@ export function mirAnalyzeUniformity(mod: MirModule, fn: MirFunc, errOut: ByteBu
       ii = fn.instNext[ii];
     }
   }
-  return errs;
+  return errs; }
 }
 
 // Re-verifies GPU uniformity invariants on a CC_KERNEL function after inlining

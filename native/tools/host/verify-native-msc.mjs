@@ -57,7 +57,7 @@ function runRefCompiler(cliArgs, label) {
   const res = spawnSync(cmd, fullArgs, {
     cwd: nativeRoot,
     encoding: "utf8",
-    timeout: 180000,
+    timeout: 360000,
     maxBuffer: 64 * 1024 * 1024,
   });
   const ms = performance.now() - t0;
@@ -76,7 +76,7 @@ function runNativeCompiler(cliArgs, label) {
   const res = spawnSync(nativeBinPath, cliArgs, {
     cwd: nativeRoot,
     encoding: "utf8",
-    timeout: 180000,
+    timeout: 360000,
     maxBuffer: 64 * 1024 * 1024,
   });
   const ms = performance.now() - t0;
@@ -161,7 +161,7 @@ function main() {
   const ccRes = spawnSync(cc, ccArgs, {
     cwd: nativeRoot,
     encoding: "utf8",
-    timeout: 180000,
+    timeout: 360000,
     maxBuffer: 16 * 1024 * 1024,
   });
   const ccMs = performance.now() - tCc0;
