@@ -77,6 +77,8 @@ const ALU_XOR: i32 = 6;
 const ALU_CMP: i32 = 7;
 
 // ─── Shift op group indices (/reg in ModRM for 0xC1/0xD3) ────────────────────
+const SH_ROL: i32 = 0;
+const SH_ROR: i32 = 1;
 const SH_SHL: i32 = 4;
 const SH_SHR: i32 = 5;
 const SH_SAR: i32 = 7;
@@ -133,6 +135,13 @@ export class X64Encoder {
   fixCount: i32;
   fixCap: i32;
 
+  // Jump-table rel32 fixups (patch [jtblFixOff] = lblOffset[tgtLbl] - lblOffset[baseLbl])
+  jtblFixOff: i32*;
+  jtblFixBaseLbl: i32*;
+  jtblFixTgtLbl: i32*;
+  jtblFixCount: i32;
+  jtblFixCap: i32;
+
   // External ELF64 relocations
   relOff: i32*;
   relSym: i32*;
@@ -153,6 +162,12 @@ export class X64Encoder {
     unsafe { this.fixOff = alloc(64 * 4) as i32*;
     this.fixLbl = alloc(64 * 4) as i32*;
     this.fixAddend = alloc(64 * 4) as i32*; }
+
+    this.jtblFixCap = 32;
+    this.jtblFixCount = 0;
+    unsafe { this.jtblFixOff = alloc(32 * 4) as i32*;
+    this.jtblFixBaseLbl = alloc(32 * 4) as i32*;
+    this.jtblFixTgtLbl = alloc(32 * 4) as i32*; }
 
     this.relCap = 64;
     this.relCount = 0;
@@ -306,6 +321,27 @@ export class X64Encoder {
     this.relCount = i + 1;
   }
 
+  addJtblFixup(off: i32, baseLbl: i32, tgtLbl: i32): void {
+    let i = this.jtblFixCount;
+    if (i + 1 > this.jtblFixCap) {
+      let nc = this.jtblFixCap * 2;
+      this.jtblFixOff = encGrowI32(this.jtblFixOff, this.jtblFixCount, nc);
+      this.jtblFixBaseLbl = encGrowI32(this.jtblFixBaseLbl, this.jtblFixCount, nc);
+      this.jtblFixTgtLbl = encGrowI32(this.jtblFixTgtLbl, this.jtblFixCount, nc);
+      this.jtblFixCap = nc;
+    }
+    unsafe { this.jtblFixOff[i] = off;
+    this.jtblFixBaseLbl[i] = baseLbl;
+    this.jtblFixTgtLbl[i] = tgtLbl; }
+    this.jtblFixCount = i + 1;
+  }
+
+  emitJtblRel32(baseLbl: i32, tgtLbl: i32): void {
+    let off = this.pos();
+    this.i32le(0);
+    this.addJtblFixup(off, baseLbl, tgtLbl);
+  }
+
   // Returns 0 on success, -1 if any referenced label is unbound.
   resolveFixups(): i32 {
     for (let i = 0; i < this.fixCount; i += 1) {
@@ -314,6 +350,15 @@ export class X64Encoder {
       let off = this.fixOff[i];
       let target = this.lblOffset[lbl];
       let rel = target - (off + 4) + this.fixAddend[i];
+      this.patchI32(off, rel); }
+    }
+    for (let i = 0; i < this.jtblFixCount; i += 1) {
+      unsafe { let bLbl = this.jtblFixBaseLbl[i];
+      let tLbl = this.jtblFixTgtLbl[i];
+      if (bLbl < 0 || bLbl >= this.lblCount || this.lblBound[bLbl] == 0u8) return -1;
+      if (tLbl < 0 || tLbl >= this.lblCount || this.lblBound[tLbl] == 0u8) return -1;
+      let off = this.jtblFixOff[i];
+      let rel = this.lblOffset[tLbl] - this.lblOffset[bLbl];
       this.patchI32(off, rel); }
     }
     return 0;
@@ -612,6 +657,12 @@ export class X64Encoder {
     this.emitMemSIB(dst, base, idx, scaleLog2, disp);
   }
 
+  movsxdR32SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void {
+    this.rex(true, dst, idx, base, false);
+    this.b1(0x63);
+    this.emitMemSIB(dst, base, idx, scaleLog2, disp);
+  }
+
   // Store 32-bit immediate to memory [base + disp]
   movMI32(base: i32, disp: i32, imm: i32): void {
     this.rex(false, 0, 0, base, false);
@@ -722,6 +773,42 @@ export class X64Encoder {
   xorRI64(dst: i32, imm: i32): void { this.aluRI(ALU_XOR, true, dst, imm); }
   xorRI32(dst: i32, imm: i32): void { this.aluRI(ALU_XOR, false, dst, imm); }
 
+  private aluMR(grp: i32, w64: bool, base: i32, disp: i32, src: i32): void {
+    this.rex(w64, src, 0, base, false);
+    this.b1(grp * 8 + 1);
+    this.emitMem(src, base, disp);
+  }
+
+  addMR64(base: i32, disp: i32, src: i32): void { this.aluMR(ALU_ADD, true, base, disp, src); }
+  addMR32(base: i32, disp: i32, src: i32): void { this.aluMR(ALU_ADD, false, base, disp, src); }
+  subMR64(base: i32, disp: i32, src: i32): void { this.aluMR(ALU_SUB, true, base, disp, src); }
+  subMR32(base: i32, disp: i32, src: i32): void { this.aluMR(ALU_SUB, false, base, disp, src); }
+  andMR64(base: i32, disp: i32, src: i32): void { this.aluMR(ALU_AND, true, base, disp, src); }
+  andMR32(base: i32, disp: i32, src: i32): void { this.aluMR(ALU_AND, false, base, disp, src); }
+  orMR64(base: i32, disp: i32, src: i32): void { this.aluMR(ALU_OR, true, base, disp, src); }
+  orMR32(base: i32, disp: i32, src: i32): void { this.aluMR(ALU_OR, false, base, disp, src); }
+  xorMR64(base: i32, disp: i32, src: i32): void { this.aluMR(ALU_XOR, true, base, disp, src); }
+  xorMR32(base: i32, disp: i32, src: i32): void { this.aluMR(ALU_XOR, false, base, disp, src); }
+
+  private aluRM(grp: i32, w64: bool, dst: i32, base: i32, disp: i32): void {
+    this.rex(w64, dst, 0, base, false);
+    this.b1(grp * 8 + 3);
+    this.emitMem(dst, base, disp);
+  }
+
+  addRM64(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_ADD, true, dst, base, disp); }
+  addRM32(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_ADD, false, dst, base, disp); }
+  subRM64(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_SUB, true, dst, base, disp); }
+  subRM32(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_SUB, false, dst, base, disp); }
+  andRM64(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_AND, true, dst, base, disp); }
+  andRM32(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_AND, false, dst, base, disp); }
+  orRM64(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_OR, true, dst, base, disp); }
+  orRM32(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_OR, false, dst, base, disp); }
+  xorRM64(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_XOR, true, dst, base, disp); }
+  xorRM32(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_XOR, false, dst, base, disp); }
+  cmpRM64(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_CMP, true, dst, base, disp); }
+  cmpRM32(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_CMP, false, dst, base, disp); }
+
   cmpRR64(a: i32, b: i32): void { this.aluRR(ALU_CMP, true, a, b); }
   cmpRR32(a: i32, b: i32): void { this.aluRR(ALU_CMP, false, a, b); }
   cmpRI64(a: i32, imm: i32): void { this.aluRI(ALU_CMP, true, a, imm); }
@@ -763,6 +850,30 @@ export class X64Encoder {
       this.modrm(3, dst, src);
       this.i32le(imm);
     }
+  }
+
+  mulR64(src: i32): void {
+    this.rex(true, 0, 0, src, false);
+    this.b1(0xf7);
+    this.modrm(3, 4, src);
+  }
+
+  mulR32(src: i32): void {
+    this.rex(false, 0, 0, src, false);
+    this.b1(0xf7);
+    this.modrm(3, 4, src);
+  }
+
+  imul1R64(src: i32): void {
+    this.rex(true, 0, 0, src, false);
+    this.b1(0xf7);
+    this.modrm(3, 5, src);
+  }
+
+  imul1R32(src: i32): void {
+    this.rex(false, 0, 0, src, false);
+    this.b1(0xf7);
+    this.modrm(3, 5, src);
   }
 
   idivR64(src: i32): void {
@@ -811,6 +922,28 @@ export class X64Encoder {
     }
   }
 
+  private shiftMI(grp: i32, w64: bool, base: i32, disp: i32, imm: i32): void {
+    this.rex(w64, 0, 0, base, false);
+    let cnt = imm & (63 if w64 else 31);
+    if (cnt == 1) {
+      this.b1(0xd1);
+      this.emitMem(grp, base, disp);
+    } else {
+      this.b1(0xc1);
+      this.emitMem(grp, base, disp);
+      this.b1(cnt);
+    }
+  }
+
+  rolMI64(base: i32, disp: i32, imm: i32): void { this.shiftMI(0, true, base, disp, imm); }
+  rolMI32(base: i32, disp: i32, imm: i32): void { this.shiftMI(0, false, base, disp, imm); }
+  rorMI64(base: i32, disp: i32, imm: i32): void { this.shiftMI(1, true, base, disp, imm); }
+  rorMI32(base: i32, disp: i32, imm: i32): void { this.shiftMI(1, false, base, disp, imm); }
+
+  rolRCL64(dst: i32): void { this.shiftRCL(SH_ROL, true, dst); }
+  rolRCL32(dst: i32): void { this.shiftRCL(SH_ROL, false, dst); }
+  rorRCL64(dst: i32): void { this.shiftRCL(SH_ROR, true, dst); }
+  rorRCL32(dst: i32): void { this.shiftRCL(SH_ROR, false, dst); }
   shlRCL64(dst: i32): void { this.shiftRCL(SH_SHL, true, dst); }
   shlRCL32(dst: i32): void { this.shiftRCL(SH_SHL, false, dst); }
   shrRCL64(dst: i32): void { this.shiftRCL(SH_SHR, true, dst); }
@@ -818,12 +951,74 @@ export class X64Encoder {
   sarRCL64(dst: i32): void { this.shiftRCL(SH_SAR, true, dst); }
   sarRCL32(dst: i32): void { this.shiftRCL(SH_SAR, false, dst); }
 
+  rolRI64(dst: i32, imm: i32): void { this.shiftRI(SH_ROL, true, dst, imm); }
+  rolRI32(dst: i32, imm: i32): void { this.shiftRI(SH_ROL, false, dst, imm); }
+  rorRI64(dst: i32, imm: i32): void { this.shiftRI(SH_ROR, true, dst, imm); }
+  rorRI32(dst: i32, imm: i32): void { this.shiftRI(SH_ROR, false, dst, imm); }
   shlRI64(dst: i32, imm: i32): void { this.shiftRI(SH_SHL, true, dst, imm); }
   shlRI32(dst: i32, imm: i32): void { this.shiftRI(SH_SHL, false, dst, imm); }
   shrRI64(dst: i32, imm: i32): void { this.shiftRI(SH_SHR, true, dst, imm); }
   shrRI32(dst: i32, imm: i32): void { this.shiftRI(SH_SHR, false, dst, imm); }
   sarRI64(dst: i32, imm: i32): void { this.shiftRI(SH_SAR, true, dst, imm); }
   sarRI32(dst: i32, imm: i32): void { this.shiftRI(SH_SAR, false, dst, imm); }
+
+  // Bit-manipulation instructions (SSE4.2 / BMI1 / baseline BSF/BSR)
+  popcntRR64(dst: i32, src: i32): void {
+    this.b1(0xf3);
+    this.rex(true, dst, 0, src, false);
+    this.b2(0x0f, 0xb8);
+    this.modrm(3, dst, src);
+  }
+  popcntRR32(dst: i32, src: i32): void {
+    this.b1(0xf3);
+    this.rex(false, dst, 0, src, false);
+    this.b2(0x0f, 0xb8);
+    this.modrm(3, dst, src);
+  }
+  bsfRR64(dst: i32, src: i32): void {
+    this.rex(true, dst, 0, src, false);
+    this.b2(0x0f, 0xbc);
+    this.modrm(3, dst, src);
+  }
+  bsfRR32(dst: i32, src: i32): void {
+    this.rex(false, dst, 0, src, false);
+    this.b2(0x0f, 0xbc);
+    this.modrm(3, dst, src);
+  }
+  bsrRR64(dst: i32, src: i32): void {
+    this.rex(true, dst, 0, src, false);
+    this.b2(0x0f, 0xbd);
+    this.modrm(3, dst, src);
+  }
+  bsrRR32(dst: i32, src: i32): void {
+    this.rex(false, dst, 0, src, false);
+    this.b2(0x0f, 0xbd);
+    this.modrm(3, dst, src);
+  }
+  tzcntRR64(dst: i32, src: i32): void {
+    this.b1(0xf3);
+    this.rex(true, dst, 0, src, false);
+    this.b2(0x0f, 0xbc);
+    this.modrm(3, dst, src);
+  }
+  tzcntRR32(dst: i32, src: i32): void {
+    this.b1(0xf3);
+    this.rex(false, dst, 0, src, false);
+    this.b2(0x0f, 0xbc);
+    this.modrm(3, dst, src);
+  }
+  lzcntRR64(dst: i32, src: i32): void {
+    this.b1(0xf3);
+    this.rex(true, dst, 0, src, false);
+    this.b2(0x0f, 0xbd);
+    this.modrm(3, dst, src);
+  }
+  lzcntRR32(dst: i32, src: i32): void {
+    this.b1(0xf3);
+    this.rex(false, dst, 0, src, false);
+    this.b2(0x0f, 0xbd);
+    this.modrm(3, dst, src);
+  }
 
   negR64(dst: i32): void {
     this.rex(true, 0, 0, dst, false);
@@ -1447,6 +1642,13 @@ export class X64Encoder {
   vmovdquYMSIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.vex3RMSIB(2, 1, 0, 1, 0, dst, base, idx, scaleLog2, disp, 0x6f); }
   vmovdquMYSIB(base: i32, idx: i32, scaleLog2: i32, disp: i32, src: i32): void { this.vex3RMSIB(2, 1, 0, 1, 0, src, base, idx, scaleLog2, disp, 0x7f); }
 
+  // 128-bit VEX unaligned loads / stores / moves (avoids AVX-SSE transition stalls)
+  vmovdquXX(dst: i32, src: i32): void { if (dst != src) this.vex3RR(2, 1, 0, 0, 0, dst, src, 0x6f); }
+  vmovdquXM(dst: i32, base: i32, disp: i32): void { this.vex3RM(2, 1, 0, 0, 0, dst, base, disp, 0x6f); }
+  vmovdquMX(base: i32, disp: i32, src: i32): void { this.vex3RM(2, 1, 0, 0, 0, src, base, disp, 0x7f); }
+  vmovdquXMSIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.vex3RMSIB(2, 1, 0, 0, 0, dst, base, idx, scaleLog2, disp, 0x6f); }
+  vmovdquMXSIB(base: i32, idx: i32, scaleLog2: i32, disp: i32, src: i32): void { this.vex3RMSIB(2, 1, 0, 0, 0, src, base, idx, scaleLog2, disp, 0x7f); }
+
   vmovupsYY(dst: i32, src: i32): void { if (dst != src) this.vex3RR(0, 1, 0, 1, 0, dst, src, 0x10); }
   vmovupsYM(dst: i32, base: i32, disp: i32): void { this.vex3RM(0, 1, 0, 1, 0, dst, base, disp, 0x10); }
   vmovupsMY(base: i32, disp: i32, src: i32): void { this.vex3RM(0, 1, 0, 1, 0, src, base, disp, 0x11); }
@@ -1468,6 +1670,8 @@ export class X64Encoder {
   vcmppsYYYI(dst: i32, a: i32, b: i32, pred: i32): void { this.vex3RRI(0, 1, 0, 1, a, dst, b, 0xc2, pred); }
   vblendvpsYYYY(dst: i32, a: i32, b: i32, mask: i32): void { this.vex3RRI(1, 3, 0, 1, a, dst, b, 0x4a, (mask & 0xf) << 4); }
   vfmadd231psYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 1, a, dst, b, 0xb8); }
+  vfmadd132psYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 1, a, dst, b, 0x98); }
+  vfmadd213psYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 1, a, dst, b, 0xa8); }
   vfmadd231psYYMSIB(dst: i32, a: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.vex3RMSIB(1, 2, 0, 1, a, dst, base, idx, scaleLog2, disp, 0xb8); }
 
   // 256-bit packed f64x4 (AVX / FMA)
@@ -1482,6 +1686,8 @@ export class X64Encoder {
   vcmppdYYYI(dst: i32, a: i32, b: i32, pred: i32): void { this.vex3RRI(1, 1, 0, 1, a, dst, b, 0xc2, pred); }
   vblendvpdYYYY(dst: i32, a: i32, b: i32, mask: i32): void { this.vex3RRI(1, 3, 0, 1, a, dst, b, 0x4b, (mask & 0xf) << 4); }
   vfmadd231pdYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 1, 1, a, dst, b, 0xb8); }
+  vfmadd132pdYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 1, 1, a, dst, b, 0x98); }
+  vfmadd213pdYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 1, 1, a, dst, b, 0xa8); }
   vfmadd231pdYYMSIB(dst: i32, a: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.vex3RMSIB(1, 2, 1, 1, a, dst, base, idx, scaleLog2, disp, 0xb8); }
 
   // 256-bit packed i32x8 (AVX2)
@@ -1497,11 +1703,29 @@ export class X64Encoder {
   vpxorYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 1, a, dst, b, 0xef); }
   vpcmpeqdYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 1, a, dst, b, 0x76); }
   vpcmpgtdYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 1, a, dst, b, 0x66); }
+  vpcmpeqbXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 0, a, dst, b, 0x74); }
+  vpcmpgtbXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 0, a, dst, b, 0x64); }
+  vpcmpeqwXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 0, a, dst, b, 0x75); }
+  vpcmpgtwXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 0, a, dst, b, 0x65); }
+  vpcmpeqdXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 0, a, dst, b, 0x76); }
+  vpcmpgtdXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 0, a, dst, b, 0x66); }
+  vpxorXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 0, a, dst, b, 0xef); }
+  vpcmpeqqXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 0, a, dst, b, 0x29); }
+  vpcmpgtqXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 0, a, dst, b, 0x37); }
+
+  // 256-bit packed i64x4 & widening (AVX2)
+  vpaddqYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 1, a, dst, b, 0xd4); }
+  vpsubqYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 1, a, dst, b, 0xfb); }
+  vpcmpeqqYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 1, a, dst, b, 0x29); }
+  vpcmpgtqYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 1, a, dst, b, 0x37); }
+  vpmovsxdqYX(dstYmm: i32, srcXmm: i32): void { this.vex3RR(1, 2, 0, 1, 0, dstYmm, srcXmm, 0x25); }
+  vpmovzxdqYX(dstYmm: i32, srcXmm: i32): void { this.vex3RR(1, 2, 0, 1, 0, dstYmm, srcXmm, 0x35); }
 
   // Broadcast & lane extract (AVX2)
   vbroadcastssYX(dstYmm: i32, srcXmm: i32): void { this.vex3RR(1, 2, 0, 1, 0, dstYmm, srcXmm, 0x18); }
   vbroadcastsdYX(dstYmm: i32, srcXmm: i32): void { this.vex3RR(1, 2, 0, 1, 0, dstYmm, srcXmm, 0x19); }
   vpbroadcastdYX(dstYmm: i32, srcXmm: i32): void { this.vex3RR(1, 2, 0, 1, 0, dstYmm, srcXmm, 0x58); }
+  vpbroadcastqYX(dstYmm: i32, srcXmm: i32): void { this.vex3RR(1, 2, 0, 1, 0, dstYmm, srcXmm, 0x59); }
   vextractf128XYI(dstXmm: i32, srcYmm: i32, imm: i32): void { this.vex3RRI(1, 3, 0, 1, 0, srcYmm, dstXmm, 0x19, imm & 1); }
   vextracti128XYI(dstXmm: i32, srcYmm: i32, imm: i32): void { this.vex3RRI(1, 3, 0, 1, 0, srcYmm, dstXmm, 0x39, imm & 1); }
 }

@@ -9,6 +9,10 @@ import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { MirFunc, MirModule } from "../ir/mir";
 import {
+  BUILTIN_CLZ32,
+  BUILTIN_CLZ64,
+  BUILTIN_CTZ32,
+  BUILTIN_CTZ64,
   BUILTIN_F32_ABS,
   BUILTIN_F32_CEIL,
   BUILTIN_F32_FLOOR,
@@ -25,6 +29,12 @@ import {
   BUILTIN_F64_NEAREST,
   BUILTIN_F64_SQRT,
   BUILTIN_F64_TRUNC,
+  BUILTIN_POPCNT32,
+  BUILTIN_POPCNT64,
+  BUILTIN_ROTL32,
+  BUILTIN_ROTL64,
+  BUILTIN_ROTR32,
+  BUILTIN_ROTR64,
   BUILTIN_TRAP,
 } from "../ir/types";
 import {
@@ -834,6 +844,50 @@ function a64EmitFunc(
             let is64 = extra == BUILTIN_F64_FLOOR || extra == BUILTIN_F64_CEIL || extra == BUILTIN_F64_TRUNC || extra == BUILTIN_F64_NEAREST;
             let rm = 2 if (extra == BUILTIN_F64_FLOOR || extra == BUILTIN_F32_FLOOR) else (1 if (extra == BUILTIN_F64_CEIL || extra == BUILTIN_F32_CEIL) else (3 if (extra == BUILTIN_F64_TRUNC || extra == BUILTIN_F32_TRUNC) else 0));
             if (a0 >= 0 && dst >= 0) { a64LoadFVal(enc, mod, fn, a0, 16); enc.frint(16, 16, rm, is64); a64StoreFVal(enc, mod, fn, dst, 16); }
+          } else if (extra == BUILTIN_CLZ32 || extra == BUILTIN_CLZ64) {
+            if (a0 >= 0 && dst >= 0) {
+              let opc = (0xdac01000 as i32) if extra == BUILTIN_CLZ64 else 0x5ac01000;
+              a64LoadVal(enc, a0, A64_TMP0);
+              enc.insn(opc | (A64_TMP0 << 5) | A64_TMP0);
+              a64StoreVal(enc, dst, A64_TMP0);
+            }
+          } else if (extra == BUILTIN_CTZ32 || extra == BUILTIN_CTZ64) {
+            if (a0 >= 0 && dst >= 0) {
+              let rbitOpc = (0xdac00000 as i32) if extra == BUILTIN_CTZ64 else 0x5ac00000;
+              let clzOpc = (0xdac01000 as i32) if extra == BUILTIN_CTZ64 else 0x5ac01000;
+              a64LoadVal(enc, a0, A64_TMP0);
+              enc.insn(rbitOpc | (A64_TMP0 << 5) | A64_TMP0);
+              enc.insn(clzOpc | (A64_TMP0 << 5) | A64_TMP0);
+              a64StoreVal(enc, dst, A64_TMP0);
+            }
+          } else if (extra == BUILTIN_POPCNT32 || extra == BUILTIN_POPCNT64) {
+            if (a0 >= 0 && dst >= 0) {
+              let lLoop = enc.newLabel();
+              let lDone = enc.newLabel();
+              a64LoadVal(enc, a0, A64_TMP0);
+              if (extra == BUILTIN_POPCNT32) enc.uxtw(A64_TMP0, A64_TMP0);
+              enc.movz(A64_TMP2, 0, 0);
+              enc.bindLabel(lLoop);
+              enc.cmpImm(A64_TMP0, 0);
+              enc.bCondLbl(A64_EQ, lDone);
+              enc.subImm(A64_TMP1, A64_TMP0, 1);
+              enc.andRR(A64_TMP0, A64_TMP0, A64_TMP1);
+              enc.addImm(A64_TMP2, A64_TMP2, 1);
+              enc.bLbl(lLoop);
+              enc.bindLabel(lDone);
+              a64StoreVal(enc, dst, A64_TMP2);
+            }
+          } else if (extra == BUILTIN_ROTL32 || extra == BUILTIN_ROTL64 || extra == BUILTIN_ROTR32 || extra == BUILTIN_ROTR64) {
+            if (ac >= 2 && dst >= 0) {
+              let is64 = extra == BUILTIN_ROTL64 || extra == BUILTIN_ROTR64;
+              let isRotl = extra == BUILTIN_ROTL32 || extra == BUILTIN_ROTL64;
+              let rorOpc = (0x9ac02c00 as i32) if is64 else 0x1ac02c00;
+              a64LoadVal(enc, a0, A64_TMP0);
+              a64LoadVal(enc, a1, A64_TMP1);
+              if (isRotl) enc.subRR(A64_TMP1, A64_XZR, A64_TMP1);
+              enc.insn(rorOpc | (A64_TMP1 << 16) | (A64_TMP0 << 5) | A64_TMP0);
+              a64StoreVal(enc, dst, A64_TMP0);
+            }
           }
         }
 

@@ -30,11 +30,18 @@ import {
   getEmitWasmNames,
   getSanitizeOverflow,
   getWasmTailCall,
+  getX64CpuLevel,
+  isX64CpuExplicit,
   setEmitBoundsCheck,
   setEmitSharedMemory,
   setEmitWasmNames,
   setSanitizeOverflow,
   setWasmTailCall,
+  setX64CpuExplicit,
+  setX64CpuLevel,
+  X64_CPU_V1,
+  X64_CPU_V2,
+  X64_CPU_V3,
 } from "./emit/config";
 import { emitWasmMir, setWasmRelaxedSimd } from "./emit/wasm-mir";
 import { emitWgslMir } from "./emit/wgsl-mir";
@@ -567,6 +574,7 @@ export function main(): i32 {
   let cacheDirPrefix: String = "--cache-dir=";
   let tablesPrefix: String = "--tables=";
   let simdWidthPrefix: String = "--simd-width=";
+  let cpuPrefix: String = "--cpu=";
   let ruleFilterPrefix: String = "--rule=";
   let disableRulePrefix: String = "--disable-rule=";
   let lintRuleFilter: String = "";
@@ -1053,8 +1061,27 @@ export function main(): i32 {
           let sw = parsePositiveI32(arg.slice(simdWidthPrefix.len, arg.len));
           if (sw == 128 || sw == 256) {
             setSimdWidth(sw);
+            if (sw == 256 && !isX64CpuExplicit()) {
+              setX64CpuLevel(X64_CPU_V3);
+            }
           } else {
             diagError("unknown --simd-width value (expected 128 or 256)");
+            return 1;
+          }
+        } else if (arg.startsWith(cpuPrefix)) {
+          let cv = arg.slice(cpuPrefix.len, arg.len);
+          setX64CpuExplicit(true);
+          if (cv == "baseline" || cv == "v1" || cv == "x86-64-v1") {
+            setX64CpuLevel(X64_CPU_V1);
+          } else if (cv == "v2" || cv == "x86-64-v2") {
+            setX64CpuLevel(X64_CPU_V2);
+          } else if (cv == "v3" || cv == "x86-64-v3") {
+            setX64CpuLevel(X64_CPU_V3);
+          } else if (cv == "native") {
+            setX64CpuLevel(X64_CPU_V3);
+            setSimdWidth(256);
+          } else {
+            diagError("unknown --cpu value (expected baseline, v1, v2, v3, or native)");
             return 1;
           }
         } else if (arg.startsWith(dashPrefix)) {
@@ -1138,6 +1165,7 @@ export function main(): i32 {
   );
   if (emitElfX64Mode) flagHash = hashMixI32(flagHash, 0x783634);
   if (emitObjX64Mode) flagHash = hashMixI32(flagHash, 0x783635);
+  flagHash = hashMixI32(flagHash, getX64CpuLevel() + 0x637075);
   let entryKeyHex = formatHash64Hex(hashMixBytes(flagHash, inPath.data as usize, inPath.len as i32));
   let prevCdb = compilerDbNew(cacheDir);
   let hasPrevCdb = false;

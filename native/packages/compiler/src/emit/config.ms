@@ -34,6 +34,38 @@ let wasmTailCall: bool = false;
 let gEmitBoundsCheck: i32 = 1;
 let gSanitizeOverflow: i32 = 0;
 
+// x86-64 target CPU microarchitecture feature levels (`--cpu=baseline|v2|v3|native`)
+export const X64_CPU_V1: i32 = 0; // baseline x86-64: SSE2, SWAR popcnt, bsf/bsr + cmov
+export const X64_CPU_V2: i32 = 1; // x86-64-v2: SSE4.2 + POPCNT
+export const X64_CPU_V3: i32 = 2; // x86-64-v3: AVX2 + FMA + BMI1/BMI2 + POPCNT + TZCNT/LZCNT
+
+let gX64CpuLevel: i32 = X64_CPU_V1;
+let gX64CpuExplicit: bool = false;
+
+export function setX64CpuLevel(lvl: i32): void {
+  if (lvl >= X64_CPU_V1 && lvl <= X64_CPU_V3) gX64CpuLevel = lvl;
+}
+
+export function getX64CpuLevel(): i32 {
+  return gX64CpuLevel;
+}
+
+export function setX64CpuExplicit(v: bool): void {
+  gX64CpuExplicit = v;
+}
+
+export function isX64CpuExplicit(): bool {
+  return gX64CpuExplicit;
+}
+
+export function x64HasPopcnt(): bool {
+  return gX64CpuLevel >= X64_CPU_V2;
+}
+
+export function x64HasBmi1(): bool {
+  return gX64CpuLevel >= X64_CPU_V3;
+}
+
 export function setEmitWasmNames(enabled: bool): void {
   emitWasmNames = enabled;
 }

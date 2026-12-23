@@ -1399,7 +1399,7 @@ function runEgraphOnBlock(
 
 @alloc(ManualScratch)
 export function mirRunEgraph(mod: MirModule, fn: MirFunc, fastMath: bool): i32 {
-  if (fn.blkCount <= 0 || fn.valCount <= 0) return 0;
+  if (fn.blkCount <= 0 || fn.valCount <= 0 || fn.usePool1) return 0;
   let pool0Save = scratchMark();
   let pool1Save = scratchMarkPool(1);
 
@@ -1413,6 +1413,7 @@ export function mirRunEgraph(mod: MirModule, fn: MirFunc, fastMath: bool): i32 {
 
   let totalRewrites = 0;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
+    let blkPool1 = scratchMarkPool(1);
     totalRewrites += runEgraphOnBlock(
       mod,
       fn,
@@ -1427,6 +1428,7 @@ export function mirRunEgraph(mod: MirModule, fn: MirFunc, fastMath: bool): i32 {
       valMap,
       origVc
     );
+    scratchResetPool(1, blkPool1);
   }
 
   if (totalRewrites > 0) {

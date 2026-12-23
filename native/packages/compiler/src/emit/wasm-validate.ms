@@ -858,6 +858,33 @@ function wLiftBody(
         continue;
       }
 
+      // i32/i64 bitop opcodes (clz, ctz, popcnt) -> decode cleanly; unvalidated in live paths
+      if ((op >= 0x67 && op <= 0x69) || (op >= 0x79 && op <= 0x7b)) {
+        if (!st.dead) {
+          let a = st.pop();
+          if (a < 0) { res.status = CODEGEN_VAL_MISMATCH; res.retDefOff = opOff; return res; }
+          res.status = CODEGEN_VAL_UNVALIDATED;
+          res.retDefOff = opOff;
+          res.reason = "WASM bitop opcode" as u8*;
+          return res;
+        }
+        continue;
+      }
+
+      // i32/i64 rotate opcodes (rotl, rotr) -> decode cleanly; unvalidated in live paths
+      if (op == 0x77 || op == 0x78 || op == 0x89 || op == 0x8a) {
+        if (!st.dead) {
+          let b = st.pop();
+          let a = st.pop();
+          if (a < 0 || b < 0) { res.status = CODEGEN_VAL_MISMATCH; res.retDefOff = opOff; return res; }
+          res.status = CODEGEN_VAL_UNVALIDATED;
+          res.retDefOff = opOff;
+          res.reason = "WASM rotate opcode" as u8*;
+          return res;
+        }
+        continue;
+      }
+
       // i32 ALU (0x6a..0x76) & i64 ALU (0x7c..0x88)
       if ((op >= 0x6a && op <= 0x76) || (op >= 0x7c && op <= 0x88)) {
         let bw = 32 if op <= 0x76 else 64;
@@ -976,9 +1003,27 @@ function wLiftBody(
       // 0xfd prefix (v128 SIMD)
       if (op == 0xfd) {
         let simdOp = cur.readU32Leb();
+        if (!cur.ok) {
+          res.status = CODEGEN_VAL_MISMATCH;
+          res.retDefOff = opOff;
+          res.reason = "truncated WASM v128 SIMD opcode" as u8*;
+          return res;
+        }
         if (simdOp == 0x0c) {
           // v128.const (16-byte immediate)
+          if (cur.pos + 16 > bodyEnd) {
+            res.status = CODEGEN_VAL_MISMATCH;
+            res.retDefOff = opOff;
+            res.reason = "truncated WASM v128.const immediate" as u8*;
+            return res;
+          }
           cur.pos = cur.pos + 16;
+        } else if (simdOp >= 167 && simdOp <= 170) {
+          // i64x2.extend_low/high_i32x4_s/u (no immediate)
+          res.status = CODEGEN_VAL_UNVALIDATED;
+          res.retDefOff = opOff;
+          res.reason = "WASM i64x2.extend v128 SIMD opcode" as u8*;
+          return res;
         }
         res.status = CODEGEN_VAL_UNVALIDATED;
         res.retDefOff = opOff;

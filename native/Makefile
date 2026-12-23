@@ -11,7 +11,7 @@ JOB_FLAG := $(if $(JOBS),--jobs=$(JOBS),)
         verify verify-native verify-x64-selfhost test test-native test-bootstrap test-gc test-c23 test-c23-release \
         test-mir test-mir-opt test-mir-backends test-certs test-gpu test-phase6 \
         test-phase7 test-track1 test-posix test-lsp test-dap test-lint-fix test-x64 \
-        test-fuzz test-all bench-native bench-incr clean-tmp
+        test-fuzz test-all bench-native bench-patho bench-incr clean-tmp
 
 help:
 	@echo "ModelScript Native (zero-pnpm Makefile)"
@@ -44,6 +44,7 @@ help:
 	@echo "  make test-fuzz          Soundness fuzzer"
 	@echo "  make test-all           Run full test suite (all 14 suites)"
 	@echo "  make bench-native       WASM-MIR vs C23-MIR benchmark parity"
+	@echo "  make bench-patho        7-kernel pathological x64/WASM/C23 benchmark"
 	@echo "  make clean-tmp          Remove temporary scratch dirs under dist/"
 
 build:
@@ -153,6 +154,9 @@ test-all: test test-gc test-c23 test-mir-backends test-certs test-gpu test-phase
 
 bench-native:
 	$(NODE) tools/host/bench-wasm-vs-c23.mjs
+
+bench-patho:
+	$(NODE) tools/host/bench-x64-pathological.mjs
 
 bench-incr:
 	@set -eu; \

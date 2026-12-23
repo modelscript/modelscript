@@ -7,7 +7,7 @@
 //   - Exact overflow-mode (OVF_WRAP vs OVF_TRAP/EXACT) & div/rem trap analysis
 //   - Optional annotation of proved VF_NONZERO, VF_NOTRAP, VF_FINITE flags on MirFunc
 // Zero generics; Stage-0 bootstrap compatible.
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { MirFunc, MirModule } from "../../ir/mir";
 import { mirAnalyzeFunc } from "../../ir/mir-cfg";
 import {
@@ -21,10 +21,12 @@ import {
   CAST_UITOFP,
   CAST_ZEXT,
   instOvfMode,
+  LINK_INTERNAL,
   MIR_OP_ADD,
   MIR_OP_AND,
   MIR_OP_ASHR,
   MIR_OP_BITNOT,
+  MIR_OP_CALL,
   MIR_OP_CAST,
   MIR_OP_CONST_BOOL,
   MIR_OP_CONST_FLOAT,
@@ -33,6 +35,7 @@ import {
   MIR_OP_FADD,
   MIR_OP_FDIV,
   MIR_OP_FMUL,
+  MIR_OP_FN_ADDR,
   MIR_OP_FNEG,
   MIR_OP_FSUB,
   MIR_OP_GHOST_ASSERT,
@@ -51,6 +54,7 @@ import {
   MIR_OP_STACK_LOAD,
   MIR_OP_STACK_SLOT,
   MIR_OP_STACK_STORE,
+  MIR_OP_STR_ADDR,
   MIR_OP_SUB,
   MIR_OP_UDIV,
   MIR_OP_UREM,
@@ -61,6 +65,7 @@ import {
   MIR_TY_INT,
   TERM_BR,
   VF_FINITE,
+  VF_NOALIAS,
   VF_NONZERO,
   VF_NOTRAP,
 } from "../../ir/mir-types";
@@ -110,11 +115,16 @@ import {
   rpZext,
 } from "../../verify/ai-domains";
 
+@alloc(ManualScratch)
 function bitsToF64(bits: i64): f64 {
-  unsafe { let buf = alloc(8 as usize) as i64*;
+  let m = scratchMark();
+  let out = 0.0;
+  unsafe { let buf = scratchAlloc(8 as usize) as i64*;
   buf[0] = bits;
   let fp = buf as f64*;
-  return fp[0]; }
+  out = fp[0]; }
+  scratchReset(m);
+  return out;
 }
 
 function intTypeWidth(mod: MirModule, ty: i32): i32 {
@@ -227,62 +237,130 @@ function feStore(arr: usize*, idx: i32, v: FloatError): void {
   unsafe { arr[idx] = v as usize; }
 }
 
+// Module-level interprocedural integer interval cache (populated by mirRunInterprocAttrProp).
+let gIpaIntvOff: i32* = 0 as i32*;
+let gIpaIntvOffLen: i32 = 0;
+let gIpaIntvLo: i64* = 0 as i64*;
+let gIpaIntvHi: i64* = 0 as i64*;
+let gIpaIntvValid: u8* = 0 as u8*;
+
+export function mirClearInterprocIntervals(): void {
+  gIpaIntvOff = 0 as i32*;
+  gIpaIntvOffLen = 0;
+  gIpaIntvLo = 0 as i64*;
+  gIpaIntvHi = 0 as i64*;
+  gIpaIntvValid = 0 as u8*;
+}
+
+function normalizeConstForIntType(raw: i64, width: i32, isSigned: bool): i64 {
+  if (width <= 0 || width >= 64) return raw;
+  if (width == 1) return (1 as i64) if (raw != (0 as i64)) else (0 as i64);
+  let mask: u64 = ((1 as u64) << (width as u64)) - (1 as u64);
+  let masked: u64 = (raw as u64) & mask;
+  if (!isSigned) return masked as i64;
+  let sh = 64 - width;
+  return ((masked as i64) << (sh as i64)) >> (sh as i64);
+}
+
+@alloc(ManualScratch)
 export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags: bool): MirAiResult {
   let vc = fn.valCount;
   let nb = fn.blkCount;
   let res = new MirAiResult(vc);
   if (vc <= 0 || nb <= 0) return res;
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
+  let scMark = scratchMark();
 
-  unsafe { let rpoPos = alloc(((nb + 1) as usize) * 4) as i32*;
+  unsafe { let rpoPos = scratchAlloc(((nb + 1) as usize) * 4) as i32*;
   for (let i = 0; i <= nb; i += 1) rpoPos[i] = -1;
   for (let ri = 0; ri < fn.rpoCount; ri += 1) rpoPos[fn.rpo[ri]] = ri;
 
+  // Detect whether any value requires float-domain tracking.
+  let hasFloat = false;
+  for (let v = 0; v < vc; v += 1) {
+    if (isFloatTy(mod, fn.valTy[v]) || isStackSlotVal(fn, v)) {
+      hasFloat = true;
+      break;
+    }
+  }
+
+  // Allocate one bottom element per value once and reuse across all blocks.
+  let valBotRp = scratchAlloc((vc as usize) * 8) as usize*;
+  let valBotFe = scratchAlloc((vc as usize) * 8) as usize* if hasFloat else (0 as usize*);
+  for (let v = 0; v < vc; v += 1) {
+    let ty = fn.valTy[v];
+    rpStore(valBotRp, v, rpBot(intTypeWidth(mod, ty), intTypeSigned(mod, ty)));
+    if (hasFloat) feStore(valBotFe, v, feBot(mod.tyKind[ty] == MIR_TY_F32));
+  }
+
   // Per-block incoming abstract state (values indexed 0..vc-1; stack slots share value indices).
-  let blkReach = alloc((nb as usize)) as u8*;
-  let blkVisits = alloc((nb as usize) * 4) as i32*;
-  let blkInRp = alloc((nb as usize) * 8) as usize*;
-  let blkInFe = alloc((nb as usize) * 8) as usize*;
+  let blkReach = scratchAlloc(nb as usize) as u8*;
+  let blkVisits = scratchAlloc((nb as usize) * 4) as i32*;
+  let blkInRp = scratchAlloc((nb as usize) * 8) as usize*;
+  let blkInFe = scratchAlloc((nb as usize) * 8) as usize* if hasFloat else (0 as usize*);
   for (let bi = 0; bi < nb; bi += 1) {
     blkReach[bi] = 0 as u8;
     blkVisits[bi] = 0;
-    let rpa = alloc((vc as usize) * 8) as usize*;
-    let fea = alloc((vc as usize) * 8) as usize*;
-    for (let v = 0; v < vc; v += 1) {
-      let ty = fn.valTy[v];
-      let w = intTypeWidth(mod, ty);
-      let sgn = intTypeSigned(mod, ty);
-      rpStore(rpa, v, rpBot(w, sgn));
-      feStore(fea, v, feBot(mod.tyKind[ty] == MIR_TY_F32));
-    }
+    let rpa = scratchAlloc((vc as usize) * 8) as usize*;
+    for (let v = 0; v < vc; v += 1) rpa[v] = valBotRp[v];
     blkInRp[bi] = rpa as usize;
-    blkInFe[bi] = fea as usize;
+    if (hasFloat) {
+      let fea = scratchAlloc((vc as usize) * 8) as usize*;
+      for (let v = 0; v < vc; v += 1) fea[v] = valBotFe[v];
+      blkInFe[bi] = fea as usize;
+    }
   }
 
   // Entry block starts at TOP for all values (params unknown).
   blkReach[0] = 1 as u8;
   let entryRp = blkInRp[0] as usize*;
-  let entryFe = blkInFe[0] as usize*;
+  let entryFe = blkInFe[0] as usize* if hasFloat else (0 as usize*);
   for (let v = 0; v < vc; v += 1) {
     let ty = fn.valTy[v];
     let isSlot = isStackSlotVal(fn, v);
     if (isIntOrBoolTy(mod, ty) || isSlot) {
       rpStore(entryRp, v, rpTop(intTypeWidth(mod, ty) if !isSlot else 32, intTypeSigned(mod, ty) if !isSlot else true));
     }
-    if (isFloatTy(mod, ty) || isSlot) {
+    if (hasFloat && (isFloatTy(mod, ty) || isSlot)) {
       feStore(entryFe, v, feTop(mod.tyKind[ty] == MIR_TY_F32));
     }
   }
+  // Seed entry parameter intervals from whole-program interprocedural propagation (Wave 4B).
+  if (fn.id >= 0 && fn.id < gIpaIntvOffLen && (gIpaIntvOff as usize) != 0) {
+    let baseOff = gIpaIntvOff[fn.id];
+    if (baseOff >= 0) {
+      let entryParamMatch = fn.blkParamCount[0] == fn.paramCount;
+      let eps = fn.blkParamStart[0];
+      for (let p = 0; p < fn.paramCount; p += 1) {
+        let slot = baseOff + p;
+        if (gIpaIntvValid[slot] == 0u8) continue;
+        let pv = fn.paramValStart + p;
+        if (pv >= 0 && pv < vc && isIntOrBoolTy(mod, fn.valTy[pv])) {
+          let ty = fn.valTy[pv];
+          let seeded = rpRange(gIpaIntvLo[slot], gIpaIntvHi[slot], intTypeWidth(mod, ty), intTypeSigned(mod, ty));
+          rpStore(entryRp, pv, seeded);
+          if (entryParamMatch) {
+            let epv = fn.argPool[eps + p];
+            if (epv >= 0 && epv < vc && epv != pv && isIntOrBoolTy(mod, fn.valTy[epv])) {
+              rpStore(entryRp, epv, seeded);
+            }
+          }
+        }
+      }
+    }
+  }
 
-  let curRp = alloc((vc as usize) * 8) as usize*;
-  let curFe = alloc((vc as usize) * 8) as usize*;
-  let valFromSlot = alloc((vc as usize) * 4) as i32*;
-  let outFlag = alloc(4 as usize) as i32*;
+  let curRp = scratchAlloc((vc as usize) * 8) as usize*;
+  let curFe = scratchAlloc((vc as usize) * 8) as usize* if hasFloat else (0 as usize*);
+  let valFromSlot = scratchAlloc((vc as usize) * 4) as i32*;
+  let outFlag = scratchAlloc(4 as usize) as i32*;
 
   // Run widening fixpoint phase (mode=0), then 2 narrowing passes (mode=1).
   let phase = 0;
   while (phase < 2) {
-    let maxIter = (nb * 4 + 8) if phase == 0 else 2;
+    let maxIter = nb * 4 + 8;
+    if (maxIter > 32) maxIter = 32;
+    if (phase != 0) maxIter = 2;
     let iter = 0;
     let changed = true;
     while (changed && iter < maxIter) {
@@ -303,10 +381,10 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
         blkVisits[bi] = blkVisits[bi] + 1;
 
         let inRp = blkInRp[bi] as usize*;
-        let inFe = blkInFe[bi] as usize*;
+        let inFe = blkInFe[bi] as usize* if hasFloat else (0 as usize*);
         for (let v = 0; v < vc; v += 1) {
           curRp[v] = inRp[v];
-          curFe[v] = inFe[v];
+          if (hasFloat) curFe[v] = inFe[v];
           valFromSlot[v] = -1;
         }
 
@@ -325,13 +403,13 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
             let valV = fn.argPool[as0 + 1];
             if (slotV >= 0 && slotV < vc && valV >= 0 && valV < vc) {
               curRp[slotV] = curRp[valV];
-              curFe[slotV] = curFe[valV];
+              if (hasFloat) curFe[slotV] = curFe[valV];
             }
           } else if (op == MIR_OP_STACK_LOAD && ac >= 1 && dst >= 0 && dst < vc) {
             let slotV = fn.argPool[as0];
             if (slotV >= 0 && slotV < vc) {
               curRp[dst] = curRp[slotV];
-              curFe[dst] = curFe[slotV];
+              if (hasFloat) curFe[dst] = curFe[slotV];
               valFromSlot[dst] = slotV;
             }
           } else if (op == MIR_OP_CONST_INT && dst >= 0 && dst < vc) {
@@ -340,13 +418,15 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
             let bv: i64 = (1 as i64) if fn.instImm64[ii] != (0 as i64) else (0 as i64);
             rpStore(curRp, dst, rpConst(bv, 1, false));
           } else if (op == MIR_OP_CONST_FLOAT && dst >= 0 && dst < vc) {
-            let fv = bitsToF64(fn.instImm64[ii]);
-            feStore(curFe, dst, feConst(fv, mod.tyKind[ty] == MIR_TY_F32));
+            if (hasFloat) {
+              let fv = bitsToF64(fn.instImm64[ii]);
+              feStore(curFe, dst, feConst(fv, mod.tyKind[ty] == MIR_TY_F32));
+            }
           } else if (op == MIR_OP_COPY && ac >= 1 && dst >= 0 && dst < vc) {
             let src = fn.argPool[as0];
             if (src >= 0 && src < vc) {
               curRp[dst] = curRp[src];
-              curFe[dst] = curFe[src];
+              if (hasFloat) curFe[dst] = curFe[src];
               valFromSlot[dst] = valFromSlot[src];
             }
           } else if ((op == MIR_OP_SELECT || op == MIR_OP_SELECT_CT) && ac >= 3 && dst >= 0 && dst < vc) {
@@ -356,12 +436,12 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
             if (cv >= 0 && cv < vc && tv >= 0 && tv < vc && fv >= 0 && fv < vc) {
               let cr = rpLoad(curRp, cv);
               if (!cr.isBot && cr.lo == (1 as i64) && cr.hi == (1 as i64)) {
-                curRp[dst] = curRp[tv]; curFe[dst] = curFe[tv];
+                curRp[dst] = curRp[tv]; if (hasFloat) curFe[dst] = curFe[tv];
               } else if (!cr.isBot && cr.lo == (0 as i64) && cr.hi == (0 as i64)) {
-                curRp[dst] = curRp[fv]; curFe[dst] = curFe[fv];
+                curRp[dst] = curRp[fv]; if (hasFloat) curFe[dst] = curFe[fv];
               } else {
                 rpStore(curRp, dst, rpJoin(rpLoad(curRp, tv), rpLoad(curRp, fv)));
-                feStore(curFe, dst, feJoin(feLoad(curFe, tv), feLoad(curFe, fv)));
+                if (hasFloat) feStore(curFe, dst, feJoin(feLoad(curFe, tv), feLoad(curFe, fv)));
               }
             }
           } else if (op == MIR_OP_CAST && ac >= 1 && dst >= 0 && dst < vc) {
@@ -555,7 +635,7 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
           if (edge == 1 && top != TERM_BR) continue;
 
           let sRp = blkInRp[succ] as usize*;
-          let sFe = blkInFe[succ] as usize*;
+          let sFe = blkInFe[succ] as usize* if hasFloat else (0 as usize*);
           let isBack = rpoPos[succ] >= 0 && rpoPos[succ] <= ri;
           let doWiden = phase == 0 && isBack && blkVisits[succ] >= 2;
           let firstReach = blkReach[succ] == (0 as u8);
@@ -589,30 +669,42 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
             else if (v == refR || (refR >= 0 && valFromSlot[refR] == v)) srcRp = refRVal;
 
             if (isIntOrBoolTy(mod, ty) || isSlot) {
-              let oldV = rpLoad(sRp, v);
-              let nextV = srcRp if firstReach else (
-                rpWiden(oldV, srcRp) if doWiden else (
-                  rpNarrow(oldV, srcRp) if phase == 1 else rpJoin(oldV, srcRp)
-                )
-              );
-              if (!rpEquals(oldV, nextV)) {
-                rpStore(sRp, v, nextV);
-                changed = true;
+              let oldRaw = sRp[v];
+              let srcRaw = srcRp as usize;
+              if (firstReach || oldRaw != srcRaw) {
+                if (firstReach) {
+                  sRp[v] = srcRaw;
+                } else {
+                  let oldV = oldRaw as ReducedProduct;
+                  let nextV = rpWiden(oldV, srcRp) if doWiden else (
+                    rpNarrow(oldV, srcRp) if phase == 1 else rpJoin(oldV, srcRp)
+                  );
+                  if (!rpEquals(oldV, nextV)) {
+                    rpStore(sRp, v, nextV);
+                    changed = true;
+                  }
+                }
               }
             }
-            if (isFloatTy(mod, ty) || isSlot) {
-              let srcFe = feLoad(curFe, v);
-              let oldF = feLoad(sFe, v);
-              let nextF = srcFe if firstReach else (
-                feWiden(oldF, srcFe) if doWiden else feJoin(oldF, srcFe)
-              );
-              if (
-                oldF.isBot != nextF.isBot || oldF.realLo != nextF.realLo ||
-                oldF.realHi != nextF.realHi || oldF.mayBeNaN != nextF.mayBeNaN ||
-                oldF.mayBeInf != nextF.mayBeInf
-              ) {
-                feStore(sFe, v, nextF);
-                changed = true;
+            if (hasFloat && (isFloatTy(mod, ty) || isSlot)) {
+              let oldFRaw = sFe[v];
+              let srcFRaw = curFe[v];
+              if (firstReach || oldFRaw != srcFRaw) {
+                if (firstReach) {
+                  sFe[v] = srcFRaw;
+                } else {
+                  let srcFe = srcFRaw as FloatError;
+                  let oldF = oldFRaw as FloatError;
+                  let nextF = feWiden(oldF, srcFe) if doWiden else feJoin(oldF, srcFe);
+                  if (
+                    oldF.isBot != nextF.isBot || oldF.realLo != nextF.realLo ||
+                    oldF.realHi != nextF.realHi || oldF.mayBeNaN != nextF.mayBeNaN ||
+                    oldF.mayBeInf != nextF.mayBeInf
+                  ) {
+                    feStore(sFe, v, nextF);
+                    changed = true;
+                  }
+                }
               }
             }
           }
@@ -625,30 +717,42 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
             if (av < 0 || av >= vc || pv < 0 || pv >= vc) continue;
             let pty = fn.valTy[pv];
             if (isIntOrBoolTy(mod, pty)) {
-              let oldV = rpLoad(sRp, pv);
+              let oldRaw = sRp[pv];
               let srcV = refLVal if av == refL else (refRVal if av == refR else rpLoad(curRp, av));
-              let nextV = srcV if firstReach else (
-                rpWiden(oldV, srcV) if doWiden else (
-                  rpNarrow(oldV, srcV) if phase == 1 else rpJoin(oldV, srcV)
-                )
-              );
-              if (!rpEquals(oldV, nextV)) {
-                rpStore(sRp, pv, nextV);
-                changed = true;
+              let srcRaw = srcV as usize;
+              if (firstReach || oldRaw != srcRaw) {
+                if (firstReach) {
+                  sRp[pv] = srcRaw;
+                } else {
+                  let oldV = oldRaw as ReducedProduct;
+                  let nextV = rpWiden(oldV, srcV) if doWiden else (
+                    rpNarrow(oldV, srcV) if phase == 1 else rpJoin(oldV, srcV)
+                  );
+                  if (!rpEquals(oldV, nextV)) {
+                    rpStore(sRp, pv, nextV);
+                    changed = true;
+                  }
+                }
               }
-            } else if (isFloatTy(mod, pty)) {
-              let oldF = feLoad(sFe, pv);
-              let srcF = feLoad(curFe, av);
-              let nextF = srcF if firstReach else (
-                feWiden(oldF, srcF) if doWiden else feJoin(oldF, srcF)
-              );
-              if (
-                oldF.isBot != nextF.isBot || oldF.realLo != nextF.realLo ||
-                oldF.realHi != nextF.realHi || oldF.mayBeNaN != nextF.mayBeNaN ||
-                oldF.mayBeInf != nextF.mayBeInf
-              ) {
-                feStore(sFe, pv, nextF);
-                changed = true;
+            } else if (hasFloat && isFloatTy(mod, pty)) {
+              let oldFRaw = sFe[pv];
+              let srcFRaw = curFe[av];
+              if (firstReach || oldFRaw != srcFRaw) {
+                if (firstReach) {
+                  sFe[pv] = srcFRaw;
+                } else {
+                  let oldF = oldFRaw as FloatError;
+                  let srcF = srcFRaw as FloatError;
+                  let nextF = feWiden(oldF, srcF) if doWiden else feJoin(oldF, srcF);
+                  if (
+                    oldF.isBot != nextF.isBot || oldF.realLo != nextF.realLo ||
+                    oldF.realHi != nextF.realHi || oldF.mayBeNaN != nextF.mayBeNaN ||
+                    oldF.mayBeInf != nextF.mayBeInf
+                  ) {
+                    feStore(sFe, pv, nextF);
+                    changed = true;
+                  }
+                }
               }
             }
           }
@@ -658,9 +762,280 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
     phase += 1;
   } }
 
+  scratchReset(scMark);
   return res;
 }
 
 export function mirApplyReducedProductTightening(r: ReducedProduct): ReducedProduct {
   return rpReduce(r);
+}
+
+// Interprocedural argument attribute propagation (`VF_NONZERO`, `VF_NOALIAS`).
+// Scans all functions in `mod` for `MIR_OP_FN_ADDR` (marking address-taken),
+// intersects callsite argument flags for every `LINK_INTERNAL`, non-address-taken
+// function with >= 1 direct `MIR_OP_CALL` callsite, and ORs surviving flags onto
+// the callee's entry parameter values. Returns the count of newly annotated params.
+@alloc(ManualScratch)
+export function mirRunInterprocAttrProp(mod: MirModule, skipMask: u8*, skipCount: i32): i32 {
+  mirClearInterprocIntervals();
+  let fnCount = mod.fnCount;
+  if (fnCount <= 0) return 0;
+
+  // Fast skip: if no unskipped internal function has parameters (e.g. incremental edit-body), return immediately.
+  let hasTarget = false;
+  unsafe {
+    for (let fi = 0; fi < fnCount; fi += 1) {
+      if ((skipMask as usize) != 0 && fi < skipCount && skipMask[fi] != 0u8) continue;
+      let f = mod.getFunc(fi);
+      if (f.linkage == LINK_INTERNAL && f.blkCount > 0 && f.paramCount > 0) {
+        hasTarget = true;
+        break;
+      }
+    }
+  }
+  if (!hasTarget) return 0;
+
+  let scMark = scratchMark();
+  let annotated = 0;
+  let attrMask = VF_NONZERO | VF_NOALIAS;
+
+  unsafe {
+    let maxFnId = -1;
+    for (let fi = 0; fi < fnCount; fi += 1) {
+      let f = mod.getFunc(fi);
+      if (f.id > maxFnId) maxFnId = f.id;
+    }
+    if (maxFnId < 0 || maxFnId > 65536) {
+      scratchReset(scMark);
+      return 0;
+    }
+    let idToIdx = scratchAlloc(((maxFnId + 1) as usize) * 4) as i32*;
+    for (let k = 0; k <= maxFnId; k += 1) idToIdx[k] = -1;
+    for (let fi = 0; fi < fnCount; fi += 1) {
+      let f = mod.getFunc(fi);
+      if (f.id >= 0 && f.id <= maxFnId) idToIdx[f.id] = fi;
+    }
+
+    let addrTaken = scratchAlloc(fnCount as usize) as u8*;
+    let seenCall = scratchAlloc(fnCount as usize) as u8*;
+    let fnParamFlags = scratchAlloc((fnCount as usize) * 8) as usize*;
+    let fnParamLo = scratchAlloc((fnCount as usize) * 8) as usize*;
+    let fnParamHi = scratchAlloc((fnCount as usize) * 8) as usize*;
+    let fnParamState = scratchAlloc((fnCount as usize) * 8) as usize*; // 0=unseen, 1=bounded, 2=top
+    let totalParams = 0;
+
+    for (let fi = 0; fi < fnCount; fi += 1) {
+      addrTaken[fi] = 0u8;
+      seenCall[fi] = 0u8;
+      let fn = mod.getFunc(fi);
+      let pc = fn.paramCount;
+      if (pc > 0) {
+        totalParams += pc;
+        let pf = scratchAlloc((pc as usize) * 4) as i32*;
+        let pLo = scratchAlloc((pc as usize) * 8) as i64*;
+        let pHi = scratchAlloc((pc as usize) * 8) as i64*;
+        let pSt = scratchAlloc(pc as usize) as u8*;
+        for (let p = 0; p < pc; p += 1) {
+          pf[p] = attrMask;
+          pLo[p] = 0 as i64;
+          pHi[p] = 0 as i64;
+          pSt[p] = 0u8;
+        }
+        fnParamFlags[fi] = pf as usize;
+        fnParamLo[fi] = pLo as usize;
+        fnParamHi[fi] = pHi as usize;
+        fnParamState[fi] = pSt as usize;
+      } else {
+        fnParamFlags[fi] = 0 as usize;
+        fnParamLo[fi] = 0 as usize;
+        fnParamHi[fi] = 0 as usize;
+        fnParamState[fi] = 0 as usize;
+      }
+    }
+
+    // Pass 1: mark address-taken functions and intersect direct callsite flags / join constant intervals.
+    for (let ci = 0; ci < fnCount; ci += 1) {
+      let caller = mod.getFunc(ci);
+      let vc = caller.valCount;
+      for (let bi = 0; bi < caller.blkCount; bi += 1) {
+        let ii = caller.blkFirstInst[bi];
+        while (ii >= 0) {
+          let op = caller.instOp[ii] as i32;
+          if (op == MIR_OP_FN_ADDR) {
+            let tgtId = caller.instImm64[ii] as i32;
+            let tgt = idToIdx[tgtId] if (tgtId >= 0 && tgtId <= maxFnId) else -1;
+            if (tgt >= 0 && tgt < fnCount) addrTaken[tgt] = 1u8;
+          } else if (op == MIR_OP_CALL) {
+            let calleeId = caller.instExtra[ii];
+            let calleeIdx = idToIdx[calleeId] if (calleeId >= 0 && calleeId <= maxFnId) else -1;
+            if (calleeIdx >= 0 && calleeIdx < fnCount) {
+              let callee = mod.getFunc(calleeIdx);
+              let pc = callee.paramCount;
+              let pfPtr = fnParamFlags[calleeIdx];
+              if (pc > 0 && pfPtr != (0 as usize)) {
+                let pf = pfPtr as i32*;
+                let pLo = fnParamLo[calleeIdx] as i64*;
+                let pHi = fnParamHi[calleeIdx] as i64*;
+                let pSt = fnParamState[calleeIdx] as u8*;
+                let ac = caller.instArgCount[ii] as i32;
+                let as0 = caller.instArgStart[ii];
+                if (ac != pc) {
+                  for (let p = 0; p < pc; p += 1) {
+                    pf[p] = 0;
+                    pSt[p] = 2u8;
+                  }
+                } else {
+                  for (let p = 0; p < pc; p += 1) {
+                    let af = 0;
+                    let av = caller.argPool[as0 + p];
+                    let hasConst = false;
+                    let cRaw: i64 = 0 as i64;
+                    if (av >= 0 && av < vc) {
+                      af = caller.getValFlags(av) & attrMask;
+                      let cur = av;
+                      let steps = 0;
+                      while (steps < 8 && cur >= 0 && cur < vc) {
+                        let di = caller.valDefInst[cur];
+                        if (di < 0) break;
+                        let dop = caller.instOp[di] as i32;
+                        if (dop == MIR_OP_COPY && (caller.instArgCount[di] as i32) >= 1) {
+                          let nxt = caller.argPool[caller.instArgStart[di]];
+                          if (nxt == cur) break;
+                          cur = nxt;
+                          steps += 1;
+                          continue;
+                        }
+                        if (dop == MIR_OP_CONST_INT) {
+                          hasConst = true;
+                          cRaw = caller.instImm64[di];
+                          if (cRaw != (0 as i64)) af = af | VF_NONZERO;
+                        }
+                        if (dop == MIR_OP_STACK_SLOT || dop == MIR_OP_STR_ADDR) {
+                          af = af | VF_NOALIAS;
+                        }
+                        break;
+                      }
+                    }
+                    pf[p] = pf[p] & af;
+                    if (pSt[p] != 2u8) {
+                      let pv = callee.paramValStart + p;
+                      if (hasConst && pv >= 0 && pv < callee.valCount && isIntOrBoolTy(mod, callee.valTy[pv])) {
+                        let pTy = callee.valTy[pv];
+                        let norm = normalizeConstForIntType(cRaw, intTypeWidth(mod, pTy), intTypeSigned(mod, pTy));
+                        if (pSt[p] == 0u8) {
+                          pLo[p] = norm;
+                          pHi[p] = norm;
+                          pSt[p] = 1u8;
+                        } else {
+                          if (norm < pLo[p]) pLo[p] = norm;
+                          if (norm > pHi[p]) pHi[p] = norm;
+                        }
+                      } else {
+                        pSt[p] = 2u8;
+                      }
+                    }
+                  }
+                }
+              }
+              seenCall[calleeIdx] = 1u8;
+            }
+          }
+          ii = caller.instNext[ii];
+        }
+      }
+    }
+
+    // Pass 2: propagate surviving flags & joined integer intervals onto internal non-address-taken callees.
+    let intvNeeded = 0;
+    for (let fi = 0; fi < fnCount; fi += 1) {
+      if (addrTaken[fi] != 0u8 || seenCall[fi] == 0u8) continue;
+      let fn = mod.getFunc(fi);
+      if (fn.linkage != LINK_INTERNAL || fn.blkCount <= 0 || fn.paramCount <= 0) continue;
+      let pSt = fnParamState[fi] as u8*;
+      let anyB = false;
+      for (let p = 0; p < fn.paramCount; p += 1) {
+        if (pSt[p] == 1u8) { anyB = true; break; }
+      }
+      if (anyB) intvNeeded += fn.paramCount;
+    }
+    if (intvNeeded > 0) {
+      let offLen = maxFnId + 1;
+      let offArr = alloc((offLen as usize) * 4) as i32*;
+      for (let k = 0; k < offLen; k += 1) offArr[k] = -1;
+      let loArr = alloc((intvNeeded as usize) * 8) as i64*;
+      let hiArr = alloc((intvNeeded as usize) * 8) as i64*;
+      let vArr = alloc(intvNeeded as usize) as u8*;
+      let curOff = 0;
+      for (let fi = 0; fi < fnCount; fi += 1) {
+        if (addrTaken[fi] != 0u8 || seenCall[fi] == 0u8) continue;
+        let fn = mod.getFunc(fi);
+        if (fn.linkage != LINK_INTERNAL || fn.blkCount <= 0 || fn.paramCount <= 0) continue;
+        let pSt = fnParamState[fi] as u8*;
+        let pLo = fnParamLo[fi] as i64*;
+        let pHi = fnParamHi[fi] as i64*;
+        let anyB = false;
+        for (let p = 0; p < fn.paramCount; p += 1) {
+          if (pSt[p] == 1u8) { anyB = true; break; }
+        }
+        if (!anyB) continue;
+        if (fn.id >= 0 && fn.id < offLen) offArr[fn.id] = curOff;
+        for (let p = 0; p < fn.paramCount; p += 1) {
+          if (pSt[p] == 1u8) {
+            loArr[curOff + p] = pLo[p];
+            hiArr[curOff + p] = pHi[p];
+            vArr[curOff + p] = 1u8;
+          } else {
+            loArr[curOff + p] = 0 as i64;
+            hiArr[curOff + p] = 0 as i64;
+            vArr[curOff + p] = 0u8;
+          }
+        }
+        curOff += fn.paramCount;
+      }
+      gIpaIntvOff = offArr;
+      gIpaIntvOffLen = offLen;
+      gIpaIntvLo = loArr;
+      gIpaIntvHi = hiArr;
+      gIpaIntvValid = vArr;
+    }
+
+    for (let fi = 0; fi < fnCount; fi += 1) {
+      if (addrTaken[fi] != 0u8 || seenCall[fi] == 0u8) continue;
+      let fn = mod.getFunc(fi);
+      if (fn.linkage != LINK_INTERNAL || fn.blkCount <= 0) continue;
+      let pc = fn.paramCount;
+      let pfPtr = fnParamFlags[fi];
+      if (pc <= 0 || pfPtr == (0 as usize)) continue;
+      let pf = pfPtr as i32*;
+      let pLo = fnParamLo[fi] as i64*;
+      let pHi = fnParamHi[fi] as i64*;
+      let pSt = fnParamState[fi] as u8*;
+      let entryParamMatch = fn.blkParamCount[0] == pc;
+      let eps = fn.blkParamStart[0];
+      for (let p = 0; p < pc; p += 1) {
+        let f = pf[p] & attrMask;
+        if (pSt[p] == 1u8 && (pLo[p] > (0 as i64) || pHi[p] < (0 as i64))) {
+          f = f | VF_NONZERO;
+        }
+        if (f == 0) continue;
+        let pv = fn.paramValStart + p;
+        if (pv >= 0 && pv < fn.valCount) {
+          let oldF = fn.getValFlags(pv);
+          if ((oldF | f) != oldF) {
+            fn.orValFlags(pv, f);
+            annotated += 1;
+          }
+        }
+        if (entryParamMatch) {
+          let epv = fn.argPool[eps + p];
+          if (epv >= 0 && epv < fn.valCount && epv != pv) {
+            fn.orValFlags(epv, f);
+          }
+        }
+      }
+    }
+  }
+
+  scratchReset(scMark);
+  return annotated;
 }

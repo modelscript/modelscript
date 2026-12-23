@@ -346,7 +346,7 @@ export function mirComputeLoops(fn: MirFunc): void {
     for (let i = 0; i < n; i += 1) {
       if (inLoop[i] != 0) {
         fn.blkLoopDepth[i] += 1;
-        if (fn.blkLoopHeader[i] < 0) fn.blkLoopHeader[i] = h;
+        if (fn.blkLoopHeader[i] < 0 || mirDominates(fn, fn.blkLoopHeader[i], h)) fn.blkLoopHeader[i] = h;
       }
     }
   } }

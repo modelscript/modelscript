@@ -1063,6 +1063,8 @@ class WgslMirWriter {
       this.w(";\n" as u8*);
       return;
     }
+    this.ind(); this.w("{\n" as u8*);
+    this.indent += 1;
     for (let i = 0; i < n; i += 1) {
       let src = fn.argPool[argStart + i];
       let dst = fn.argPool[pStart + i];
@@ -1075,7 +1077,9 @@ class WgslMirWriter {
       let dst = fn.argPool[pStart + i];
       this.ind();
       this.wVal(dst); this.w(" = _pc_" as u8*); this.wi(i); this.w(";\n" as u8*);
-    } }
+    }
+    this.indent -= 1;
+    this.ind(); this.w("}\n" as u8*); }
   }
 
   private emitInst(ii: i32): void {

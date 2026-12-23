@@ -13,6 +13,22 @@ import { MirFunc, MirModule } from "../../ir/mir";
 import { MirBuilder } from "../../ir/mir-builder";
 import { mirAnalyzeFunc, mirDominates } from "../../ir/mir-cfg";
 import {
+  BUILTIN_CLZ32,
+  BUILTIN_CLZ64,
+  BUILTIN_CTZ32,
+  BUILTIN_CTZ64,
+  BUILTIN_POPCNT32,
+  BUILTIN_POPCNT64,
+  BUILTIN_ROTL32,
+  BUILTIN_ROTL64,
+  BUILTIN_ROTR32,
+  BUILTIN_ROTR64,
+} from "../../ir/types";
+import {
+  CAST_BITCAST,
+  CAST_SEXT,
+  CAST_TRUNC,
+  CAST_ZEXT,
   CC_KERNEL,
   instIsVolatile,
   instOvfMode,
@@ -22,6 +38,8 @@ import {
   MIR_OP_ADD,
   MIR_OP_AND,
   MIR_OP_ASHR,
+  MIR_OP_BUILTIN,
+  MIR_OP_CAST,
   MIR_OP_CONST_INT,
   MIR_OP_ICMP,
   MIR_OP_INDEX_ADDR,
@@ -921,7 +939,7 @@ function valUseCountInBlk(fn: MirFunc, blk: i32, val: i32): i32 {
   return cnt;
 }
 
-function isUnrollAllowedOp(op: i32, flags: i32): bool {
+function isUnrollAllowedOp(op: i32, flags: i32, extra: i32): bool {
   if (op == MIR_OP_NOP) return true;
   if (op == MIR_OP_LOAD) return !instIsVolatile(flags);
   if (op == MIR_OP_INDEX_ADDR) return true;
@@ -930,6 +948,18 @@ function isUnrollAllowedOp(op: i32, flags: i32): bool {
       op == MIR_OP_AND || op == MIR_OP_OR || op == MIR_OP_XOR ||
       op == MIR_OP_SHL || op == MIR_OP_LSHR || op == MIR_OP_ASHR) {
     return instOvfMode(flags) != OVF_TRAP;
+  }
+  if (op == MIR_OP_CAST) {
+    return extra == CAST_TRUNC || extra == CAST_SEXT || extra == CAST_ZEXT || extra == CAST_BITCAST;
+  }
+  if (op == MIR_OP_BUILTIN) {
+    return (
+      extra == BUILTIN_POPCNT32 || extra == BUILTIN_POPCNT64 ||
+      extra == BUILTIN_CTZ32 || extra == BUILTIN_CTZ64 ||
+      extra == BUILTIN_CLZ32 || extra == BUILTIN_CLZ64 ||
+      extra == BUILTIN_ROTL32 || extra == BUILTIN_ROTL64 ||
+      extra == BUILTIN_ROTR32 || extra == BUILTIN_ROTR64
+    );
   }
   return false;
 }
@@ -1030,7 +1060,7 @@ export function mirRunUnroll(mod: MirModule, fn: MirFunc): i32 {
           if (bCnt >= maxBody) { okBody = false; break; }
           let op = fn.instOp[bi] as i32;
           let fl = fn.instFlags[bi] as i32;
-          if (!isUnrollAllowedOp(op, fl)) { okBody = false; break; }
+          if (!isUnrollAllowedOp(op, fl, fn.instExtra[bi])) { okBody = false; break; }
           if (op == MIR_OP_INDEX_ADDR && ((fn.instArgCount[bi] as i32) != 2 || fn.instExtra[bi] <= 0)) {
             okBody = false; break;
           }

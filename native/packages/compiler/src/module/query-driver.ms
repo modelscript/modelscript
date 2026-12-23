@@ -64,7 +64,7 @@ import { MirModuleIndex, decodeMirFuncByIndex, decodeMirModule, decodeMirModuleI
 import { MODELSCRIPT_TBLB_EMBEDDED_LEN, loadEmbeddedModelscriptTblb } from "../../gen/modelscript-tblb";
 import { MIR_TBLB_EMBEDDED_LEN, loadEmbeddedMirTblb } from "../../gen/mir-tblb";
 
-export const COMPILER_CACHE_VERSION: i32 = 2;
+export const COMPILER_CACHE_VERSION: i32 = 3;
 
 export const QUERY_KIND_EXPORTED_SIG: i32 = 1;
 export const QUERY_KIND_MIR_KEY: i32 = 2;

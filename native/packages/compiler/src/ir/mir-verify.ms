@@ -75,9 +75,11 @@ import {
   MIR_OP_SUBGROUP_OP,
   MIR_OP_UDIV,
   MIR_OP_UREM,
+  MIR_OP_VEC_OP,
   MIR_TY_GCREF,
   MIR_TY_LINEAR,
   MIR_TY_PTR,
+  MIR_TY_VEC,
   mirOpIsFloatBinary,
   mirOpIsIntBinary,
   mirOpIsIntDivRem,
@@ -93,6 +95,14 @@ import {
   TY_MIR_VOID,
   UNIF_SUBGROUP,
   UNIF_WORKGROUP,
+  VEC_EXTRACT,
+  VEC_LOAD_128,
+  VEC_LOAD_256,
+  VEC_MASKED_LOAD,
+  VEC_MASKED_STORE,
+  VEC_SPLAT,
+  VEC_STORE_128,
+  VEC_STORE_256,
   VF_LINEAR,
   VF_NOTRAP,
 } from "./mir-types";
@@ -602,6 +612,93 @@ class MirVerifyState {
         } else if (op == MIR_OP_PROVED_GUARD) {
           // 7. Proof integrity for proved_guard
           this.checkCertId(fn.instExtra[ii], bid, ii);
+        } else if (op == MIR_OP_VEC_OP) {
+          let sub = fn.instExtra[ii];
+          if (sub == VEC_LOAD_128 || sub == VEC_LOAD_256) {
+            if (ac < 1) {
+              this.emitErr("type" as u8*, "vec load requires pointer operand" as u8*, bid, ii);
+            }
+            if (ty >= 0 && ty < mod.tyCount && mod.tyKind[ty] != MIR_TY_VEC) {
+              this.emitErr("type" as u8*, "vec load result must be vec" as u8*, bid, ii);
+            }
+          } else if (sub == VEC_STORE_128 || sub == VEC_STORE_256) {
+            if (ac < 2) {
+              this.emitErr("type" as u8*, "vec store requires pointer and value operands" as u8*, bid, ii);
+            } else {
+              let vv = fn.argPool[as0 + 1];
+              if (vv >= 0 && vv < fn.valCount) {
+                let vt = fn.valTy[vv];
+                if (vt >= 0 && vt < mod.tyCount && mod.tyKind[vt] != MIR_TY_VEC) {
+                  this.emitErr("type" as u8*, "vec store value must be vec" as u8*, bid, ii);
+                }
+              }
+            }
+          } else if (sub == VEC_SPLAT) {
+            if (ac < 1) {
+              this.emitErr("type" as u8*, "vec splat requires scalar operand" as u8*, bid, ii);
+            } else {
+              let sv = fn.argPool[as0];
+              if (sv >= 0 && sv < fn.valCount) {
+                let st = fn.valTy[sv];
+                if (st >= 0 && st < mod.tyCount && mod.tyKind[st] == MIR_TY_VEC) {
+                  this.emitErr("type" as u8*, "vec splat operand must be scalar" as u8*, bid, ii);
+                }
+              }
+            }
+            if (ty >= 0 && ty < mod.tyCount && mod.tyKind[ty] != MIR_TY_VEC) {
+              this.emitErr("type" as u8*, "vec splat result must be vec" as u8*, bid, ii);
+            }
+          } else if (sub == VEC_MASKED_LOAD) {
+            if (ac < 2) {
+              this.emitErr("type" as u8*, "vec masked load requires at least 2 operands" as u8*, bid, ii);
+            } else {
+              for (let ai = 1; ai < ac; ai += 1) {
+                let av = fn.argPool[as0 + ai];
+                if (av >= 0 && av < fn.valCount) {
+                  let vt = fn.valTy[av];
+                  if (vt >= 0 && vt < mod.tyCount && mod.tyKind[vt] != MIR_TY_VEC) {
+                    this.emitErr("type" as u8*, "vec masked load operand must be vec" as u8*, bid, ii);
+                  }
+                }
+              }
+            }
+          } else if (sub == VEC_MASKED_STORE) {
+            if (ac < 3) {
+              this.emitErr("type" as u8*, "vec masked store requires 3 operands" as u8*, bid, ii);
+            } else {
+              for (let ai = 1; ai < 3; ai += 1) {
+                let av = fn.argPool[as0 + ai];
+                if (av >= 0 && av < fn.valCount) {
+                  let vt = fn.valTy[av];
+                  if (vt >= 0 && vt < mod.tyCount && mod.tyKind[vt] != MIR_TY_VEC) {
+                    this.emitErr("type" as u8*, "vec masked store operand must be vec" as u8*, bid, ii);
+                  }
+                }
+              }
+            }
+          } else if (sub == VEC_EXTRACT) {
+            if (ac < 1) {
+              this.emitErr("type" as u8*, "vec extract requires vector operand" as u8*, bid, ii);
+            } else {
+              let vv = fn.argPool[as0];
+              if (vv >= 0 && vv < fn.valCount) {
+                let vt = fn.valTy[vv];
+                if (vt >= 0 && vt < mod.tyCount && mod.tyKind[vt] != MIR_TY_VEC) {
+                  this.emitErr("type" as u8*, "vec extract operand must be vec" as u8*, bid, ii);
+                }
+              }
+            }
+          } else {
+            for (let ai = 0; ai < ac; ai += 1) {
+              let av = fn.argPool[as0 + ai];
+              if (av >= 0 && av < fn.valCount) {
+                let vt = fn.valTy[av];
+                if (vt >= 0 && vt < mod.tyCount && mod.tyKind[vt] != MIR_TY_VEC) {
+                  this.emitErr("type" as u8*, "vec op operand must be vec" as u8*, bid, ii);
+                }
+              }
+            }
+          }
         } else if (op == MIR_OP_GC_NEW) {
           let sIdx = fn.instExtra[ii];
           if (sIdx < 0 || sIdx >= mod.structCount) {

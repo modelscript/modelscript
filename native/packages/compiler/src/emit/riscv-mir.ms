@@ -9,6 +9,10 @@ import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { MirFunc, MirModule } from "../ir/mir";
 import {
+  BUILTIN_CLZ32,
+  BUILTIN_CLZ64,
+  BUILTIN_CTZ32,
+  BUILTIN_CTZ64,
   BUILTIN_F32_ABS,
   BUILTIN_F32_MAX,
   BUILTIN_F32_MIN,
@@ -17,6 +21,12 @@ import {
   BUILTIN_F64_MAX,
   BUILTIN_F64_MIN,
   BUILTIN_F64_SQRT,
+  BUILTIN_POPCNT32,
+  BUILTIN_POPCNT64,
+  BUILTIN_ROTL32,
+  BUILTIN_ROTL64,
+  BUILTIN_ROTR32,
+  BUILTIN_ROTR64,
   BUILTIN_TRAP,
 } from "../ir/types";
 import {
@@ -695,6 +705,97 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
             let is64 = (extra == BUILTIN_F64_MIN || extra == BUILTIN_F64_MAX) && enc.is64;
             let f3 = 0 if (extra == BUILTIN_F64_MIN || extra == BUILTIN_F32_MIN) else 1;
             if (ac >= 2 && dst >= 0) { rvLoadF(enc, a0, RV_FT0, is64); rvLoadF(enc, a1, RV_FT1, is64); enc.insn(encR(0x53, RV_FT0, f3, RV_FT0, RV_FT1, 0x15 if is64 else 0x14)); rvStoreF(enc, dst, RV_FT0, is64); }
+          } else if (extra == BUILTIN_POPCNT32 || extra == BUILTIN_POPCNT64) {
+            if (a0 >= 0 && dst >= 0) {
+              let lLoop = enc.newLabel();
+              let lDone = enc.newLabel();
+              rvLoadVal(enc, a0, RV_T0);
+              if (extra == BUILTIN_POPCNT32 && enc.is64) {
+                enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32)); // slli t0, t0, 32
+                enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32)); // srli t0, t0, 32
+              }
+              enc.mv(RV_T2, RV_ZERO);
+              enc.bindLabel(lLoop);
+              enc.bLbl(0, RV_T0, RV_ZERO, lDone); // beq
+              enc.insn(encI(0x13, RV_T1, 0, RV_T0, -1)); // addi t1, t0, -1
+              enc.insn(encR(0x33, RV_T0, 7, RV_T0, RV_T1, 0)); // and
+              enc.insn(encI(0x13, RV_T2, 0, RV_T2, 1)); // addi t2, t2, 1
+              enc.jalLbl(RV_ZERO, lLoop);
+              enc.bindLabel(lDone);
+              rvStoreVal(enc, dst, RV_T2);
+            }
+          } else if (extra == BUILTIN_CTZ32 || extra == BUILTIN_CTZ64) {
+            if (a0 >= 0 && dst >= 0) {
+              let width = 64 if (extra == BUILTIN_CTZ64 && enc.is64) else 32;
+              let lLoop = enc.newLabel();
+              let lDone = enc.newLabel();
+              rvLoadVal(enc, a0, RV_T0);
+              if (extra == BUILTIN_CTZ32 && enc.is64) {
+                enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32));
+                enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32));
+              }
+              enc.insn(encI(0x13, RV_T2, 0, RV_ZERO, width));
+              enc.bLbl(0, RV_T0, RV_ZERO, lDone);
+              enc.mv(RV_T2, RV_ZERO);
+              enc.bindLabel(lLoop);
+              enc.insn(encI(0x13, RV_T1, 7, RV_T0, 1)); // andi t1, t0, 1
+              enc.bLbl(1, RV_T1, RV_ZERO, lDone); // bne
+              enc.insn(encI(0x13, RV_T0, 5, RV_T0, 1)); // srli t0, t0, 1
+              enc.insn(encI(0x13, RV_T2, 0, RV_T2, 1));
+              enc.jalLbl(RV_ZERO, lLoop);
+              enc.bindLabel(lDone);
+              rvStoreVal(enc, dst, RV_T2);
+            }
+          } else if (extra == BUILTIN_CLZ32 || extra == BUILTIN_CLZ64) {
+            if (a0 >= 0 && dst >= 0) {
+              let width = 64 if (extra == BUILTIN_CLZ64 && enc.is64) else 32;
+              let lLoop = enc.newLabel();
+              let lDone = enc.newLabel();
+              rvLoadVal(enc, a0, RV_T0);
+              if (extra == BUILTIN_CLZ32 && enc.is64) {
+                enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32)); // align bit 31 to sign bit 63
+              }
+              enc.insn(encI(0x13, RV_T2, 0, RV_ZERO, width));
+              enc.bLbl(0, RV_T0, RV_ZERO, lDone);
+              enc.mv(RV_T2, RV_ZERO);
+              enc.bindLabel(lLoop);
+              enc.bLbl(4, RV_T0, RV_ZERO, lDone); // blt t0, zero, lDone
+              enc.insn(encI(0x13, RV_T2, 0, RV_T2, 1));
+              enc.insn(encI(0x13, RV_T0, 1, RV_T0, 1)); // slli t0, t0, 1
+              enc.jalLbl(RV_ZERO, lLoop);
+              enc.bindLabel(lDone);
+              rvStoreVal(enc, dst, RV_T2);
+            }
+          } else if (extra == BUILTIN_ROTL32 || extra == BUILTIN_ROTL64 || extra == BUILTIN_ROTR32 || extra == BUILTIN_ROTR64) {
+            if (ac >= 2 && dst >= 0) {
+              let is64 = (extra == BUILTIN_ROTL64 || extra == BUILTIN_ROTR64) && enc.is64;
+              let isRotl = extra == BUILTIN_ROTL32 || extra == BUILTIN_ROTL64;
+              let mask = 63 if is64 else 31;
+              let width = 64 if is64 else 32;
+              rvLoadVal(enc, a0, RV_T0);
+              rvLoadVal(enc, a1, RV_T1);
+              if (!is64 && enc.is64) {
+                enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32));
+                enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32));
+              }
+              enc.insn(encI(0x13, RV_T1, 7, RV_T1, mask)); // andi t1, t1, mask
+              enc.insn(encI(0x13, RV_T2, 0, RV_ZERO, width));
+              enc.insn(encR(0x33, RV_T3, 0, RV_T2, RV_T1, 0x20)); // sub t3, width, t1
+              enc.insn(encI(0x13, RV_T3, 7, RV_T3, mask)); // andi t3, t3, mask
+              if (isRotl) {
+                enc.insn(encR(0x33, RV_T2, 1, RV_T0, RV_T1, 0)); // sll
+                enc.insn(encR(0x33, RV_T0, 5, RV_T0, RV_T3, 0)); // srl
+              } else {
+                enc.insn(encR(0x33, RV_T2, 5, RV_T0, RV_T1, 0)); // srl
+                enc.insn(encR(0x33, RV_T0, 1, RV_T0, RV_T3, 0)); // sll
+              }
+              enc.insn(encR(0x33, RV_T0, 6, RV_T0, RV_T2, 0)); // or
+              if (!is64 && enc.is64) {
+                enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32));
+                enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32));
+              }
+              rvStoreVal(enc, dst, RV_T0);
+            }
           }
         }
 

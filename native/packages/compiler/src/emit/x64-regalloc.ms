@@ -8,6 +8,7 @@
 import {
   ColorGraph,
   colorGraphAddEdge,
+  colorGraphHasEdge,
   colorGraphNew,
   colorGraphSolveWeighted,
 } from "@modelscript/std/graph/coloring";
@@ -27,6 +28,10 @@ import {
   BUILTIN_F64_MIN,
   BUILTIN_F64X2_MAX,
   BUILTIN_F64X2_MIN,
+  BUILTIN_ROTL32,
+  BUILTIN_ROTL64,
+  BUILTIN_ROTR32,
+  BUILTIN_ROTR64,
   BUILTIN_SIMD_LOAD128,
   BUILTIN_SIMD_STORE128,
   BUILTIN_STACK_ALLOC,
@@ -48,7 +53,9 @@ import {
   MIR_OP_BUILTIN,
   MIR_OP_CALL,
   MIR_OP_CALL_INDIRECT,
+  MIR_OP_CONST_BOOL,
   MIR_OP_CONST_INT,
+  MIR_OP_CONST_NULL,
   MIR_OP_COPY,
   MIR_OP_FIELD_ADDR,
   MIR_OP_ICMP,
@@ -74,6 +81,7 @@ import {
   MIR_OP_STACK_SLOT,
   MIR_OP_STACK_STORE,
   MIR_OP_STORE,
+  MIR_OP_STR_ADDR,
   MIR_OP_SUB,
   MIR_OP_UDIV,
   MIR_OP_UREM,
@@ -137,20 +145,24 @@ export const LOC_NONE: i32 = 0;
 export const LOC_GPR: i32 = 1;
 export const LOC_XMM: i32 = 2;
 export const LOC_STACK: i32 = 3; // [rbp - locIdx]
+export const LOC_REMAT: i32 = 4; // rematerializable constant (no stack slot)
 
 // Reserved scratch regs (never assigned to SSA values):
-//   GPR: RAX(0), R10(10), R11(11), R15(15=__ms_mem), RSP(4), RBP(5)
-//   RCX(1) unlocked when function has no var-shift / rep-movs / rep-stos / atomic RMW loop.
-//   RDX(2) unlocked when function has no div/rem / mem_grow / atomic_wait / thread / call_ind_range.
+//   GPR: RAX(0), R10(10), R11(11), RSP(4), RBP(5)
+//   RCX(1) unlocked when function has no var-shift / var-rotate / rep-movs / rep-stos / atomic RMW loop.
+//   RDX(2) unlocked when function has no non-pow2 div/rem / mem_grow / atomic_wait / thread / call_ind_range.
+//   R15(15) unlocked when function has no non-promoted memory op and is not pinned from caller.
 //   XMM: XMM14(14), XMM15(15)
 //
-// Allocatable GPR pool (up to 10 total):
+// Allocatable GPR pool (up to 12 total):
 //   Caller-saved (0..3, +8..9): RDI(7), RSI(6), R8(8), R9(9), [RCX(1)], [RDX(2)]
-//   Callee-saved (4..7):        RBX(3), R12(12), R13(13), R14(14)
-const NUM_GPR_POOL_MAX: i32 = 10;
+//   Callee-saved (4..7, +10..11): RBX(3), R12(12), R13(13), R14(14), [R15(15)], [RBP(5)]
+const NUM_GPR_POOL_MAX: i32 = 12;
 const NUM_XMM_POOL: i32 = 14; // XMM0..XMM13
 const GPR_CALLER_BASE_MASK: i32 = 0x000f; // bits 0..3
 const GPR_CALLEE_MASK: i32 = 0x00f0;      // bits 4..7
+const GPR_ALL_CALLER_MASK: i32 = 0x030f;  // bits 0..3, 8..9
+const GPR_CALLEE_WITH_R15_MASK: i32 = 0x0cf0; // bits 4..7, 10, 11
 const COLOR_GRAPH_MAX_NODES: i32 = 384;   // use Chaitin-Briggs IRC up to 384 active nodes per class
 
 // Callee-saved bitmask bits in `calleeMask`
@@ -159,6 +171,60 @@ export const CS_BIT_R12: i32 = 2;
 export const CS_BIT_R13: i32 = 4;
 export const CS_BIT_R14: i32 = 8;
 export const CS_BIT_R15: i32 = 16;
+export const CS_BIT_RBP: i32 = 32;
+
+// Module-level IPA-RA state (set by x64-mir.ms during whole-program emission)
+let gIpaClobberGpr: i32* = 0 as i32*;
+let gIpaClobberXmm: i32* = 0 as i32*;
+let gIpaValid: u8* = 0 as u8*;
+let gIpaPinR15: u8* = 0 as u8*;
+let gIpaFnCount: i32 = 0;
+let gIpaIdToIdx: i32* = 0 as i32*;
+let gIpaIdToIdxLen: i32 = 0;
+let gIpaCurFnIdx: i32 = -1;
+
+export function setX64IpaState(
+  clobberGpr: i32*,
+  clobberXmm: i32*,
+  valid: u8*,
+  pinR15: u8*,
+  fnCount: i32
+): void {
+  gIpaClobberGpr = clobberGpr;
+  gIpaClobberXmm = clobberXmm;
+  gIpaValid = valid;
+  gIpaPinR15 = pinR15;
+  gIpaFnCount = fnCount;
+}
+
+export function setX64IpaFnMap(idToIdx: i32*, idToIdxLen: i32): void {
+  gIpaIdToIdx = idToIdx;
+  gIpaIdToIdxLen = idToIdxLen;
+}
+
+export function setX64CurFnIdx(fnIdx: i32): void {
+  gIpaCurFnIdx = fnIdx;
+}
+
+export function clearX64IpaState(): void {
+  gIpaClobberGpr = 0 as i32*;
+  gIpaClobberXmm = 0 as i32*;
+  gIpaValid = 0 as u8*;
+  gIpaPinR15 = 0 as u8*;
+  gIpaFnCount = 0;
+  gIpaIdToIdx = 0 as i32*;
+  gIpaIdToIdxLen = 0;
+  gIpaCurFnIdx = -1;
+}
+
+function ipaResolveCalleeIdx(fnId: i32): i32 {
+  if (gIpaFnCount <= 0) return -1;
+  if (gIpaIdToIdxLen > 0 && fnId >= 0 && fnId < gIpaIdToIdxLen) {
+    unsafe { return gIpaIdToIdx[fnId]; }
+  }
+  if (fnId >= 0 && fnId < gIpaFnCount) return fnId;
+  return -1;
+}
 
 function gprPoolReg(idx: i32): i32 {
   switch (idx) {
@@ -171,8 +237,69 @@ function gprPoolReg(idx: i32): i32 {
     case 6: return X64_R13;
     case 7: return X64_R14;
     case 8: return X64_RCX;
-    default: return X64_RDX;
+    case 9: return X64_RDX;
+    case 10: return X64_R15;
+    default: return X64_RBP;
   }
+}
+
+function gprRegToPoolBit(reg: i32): i32 {
+  if (reg == X64_RDI) return 1 << 0;
+  if (reg == X64_RSI) return 1 << 1;
+  if (reg == X64_R8) return 1 << 2;
+  if (reg == X64_R9) return 1 << 3;
+  if (reg == X64_RBX) return 1 << 4;
+  if (reg == X64_R12) return 1 << 5;
+  if (reg == X64_R13) return 1 << 6;
+  if (reg == X64_R14) return 1 << 7;
+  if (reg == X64_RCX) return 1 << 8;
+  if (reg == X64_RDX) return 1 << 9;
+  if (reg == X64_R15) return 1 << 10;
+  if (reg == X64_RBP) return 1 << 11;
+  return 0;
+}
+
+function abiIntArgPoolMask(count: i32): i32 {
+  let m = 0;
+  if (count >= 1) m = m | (1 << 0); // RDI
+  if (count >= 2) m = m | (1 << 1); // RSI
+  if (count >= 3) m = m | (1 << 9); // RDX
+  if (count >= 4) m = m | (1 << 8); // RCX
+  if (count >= 5) m = m | (1 << 2); // R8
+  if (count >= 6) m = m | (1 << 3); // R9
+  return m;
+}
+
+function abiXmmArgMask(count: i32): i32 {
+  let c = count if count < 8 else 8;
+  if (c <= 0) return 0;
+  return (1 << c) - 1;
+}
+
+function isValRematable(fn: MirFunc, v: i32): bool {
+  if (v < 0 || v >= fn.valCount) return false;
+  unsafe {
+    if (fn.valIsParam[v] != 0u8) return false;
+    let di = fn.valDefInst[v];
+    if (di < 0) return false;
+    let op = fn.instOp[di] as i32;
+    return op == MIR_OP_CONST_INT || op == MIR_OP_CONST_BOOL ||
+      op == MIR_OP_CONST_NULL || op == MIR_OP_STR_ADDR;
+  }
+}
+
+function isDivConstPow2(op: i32, d: i64, is64: bool): bool {
+  if (d == (0 as i64)) return false;
+  if (d == (1 as i64)) return true;
+  if (op == MIR_OP_UDIV || op == MIR_OP_UREM) {
+    let du = (d as u64) if is64 else (((d as u32) as u64));
+    return du > (0 as u64) && (du & (du - (1 as u64))) == (0 as u64);
+  }
+  if (d == (-1 as i64)) return true;
+  let intMin = ((-9223372036854775807 as i64) - (1 as i64)) if is64 else (-2147483648 as i64);
+  if (d == intMin) return true;
+  let ad = (-d) if d < (0 as i64) else d;
+  return ad > (0 as i64) && (ad & (ad - (1 as i64))) == (0 as i64);
 }
 
 function gprCalleeBit(reg: i32): i32 {
@@ -181,6 +308,7 @@ function gprCalleeBit(reg: i32): i32 {
   if (reg == X64_R13) return CS_BIT_R13;
   if (reg == X64_R14) return CS_BIT_R14;
   if (reg == X64_R15) return CS_BIT_R15;
+  if (reg == X64_RBP) return CS_BIT_RBP;
   return 0;
 }
 
@@ -315,6 +443,9 @@ export class X64FuncAlloc {
   hasAnyCall: bool;
   allowRcx: bool;
   allowRdx: bool;
+  r15PinnedFromCaller: bool;
+  actualClobberGpr: i32; // pool bitmask (0..10) of GPRs actually written
+  actualClobberXmm: i32; // bitmask (0..13) of XMMs actually written
 
   // Scratch parallel-copy / vector temp slots (16/32 bytes each at [rbp - tmpOff], [rbp - vecTmpOff])
   parCopyTmpOff: i32;
@@ -371,6 +502,9 @@ export class X64FuncAlloc {
     this.hasAnyCall = false;
     this.allowRcx = false;
     this.allowRdx = false;
+    this.r15PinnedFromCaller = false;
+    this.actualClobberGpr = 0;
+    this.actualClobberXmm = 0;
     this.parCopyTmpOff = 0;
     this.vecTmpOff = 0;
   }
@@ -382,6 +516,7 @@ export class X64FuncAlloc {
     if ((this.calleeMask & CS_BIT_R13) != 0) pushes += 1;
     if ((this.calleeMask & CS_BIT_R14) != 0) pushes += 1;
     if ((this.calleeMask & CS_BIT_R15) != 0) pushes += 1;
+    if ((this.calleeMask & CS_BIT_RBP) != 0) pushes += 1;
     this.calleePushCount = pushes;
     let sub = this.spillBytes;
     if (sub < 0) sub = 0;
@@ -419,9 +554,11 @@ export function x64EmitPrologueSaves(enc: X64Encoder, calleeMask: i32): void {
   if ((calleeMask & CS_BIT_R13) != 0) enc.pushR(X64_R13);
   if ((calleeMask & CS_BIT_R14) != 0) enc.pushR(X64_R14);
   if ((calleeMask & CS_BIT_R15) != 0) enc.pushR(X64_R15);
+  if ((calleeMask & CS_BIT_RBP) != 0) enc.pushR(X64_RBP);
 }
 
 export function x64EmitEpilogueRestores(enc: X64Encoder, calleeMask: i32): void {
+  if ((calleeMask & CS_BIT_RBP) != 0) enc.popR(X64_RBP);
   if ((calleeMask & CS_BIT_R15) != 0) enc.popR(X64_R15);
   if ((calleeMask & CS_BIT_R14) != 0) enc.popR(X64_R14);
   if ((calleeMask & CS_BIT_R13) != 0) enc.popR(X64_R13);
@@ -689,6 +826,11 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       }
     }
   }
+  let anyMemBulk = false;
+  let anyNonPromSlot = false;
+  let anyUnknownCall = false;
+  let transitiveClobGpr = 0;
+  let transitiveClobXmm = 0;
   for (let bi = 0; bi < bc; bi += 1) {
     unsafe { let ii = fn.blkFirstInst[bi];
     while (ii >= 0) {
@@ -699,13 +841,25 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       }
       if (op == MIR_OP_CALL_INDIRECT || op == MIR_OP_MEM_GROW) {
         ra.needsParCopyTmp = true;
+        anyUnknownCall = true;
       }
       if (op == MIR_OP_MEM_GROW) usesRdx = true;
       if (op == MIR_OP_MEM_COPY || op == MIR_OP_MEM_FILL || op == MIR_OP_MEM_ZEROIZE) {
         usesRcx = true;
+        anyMemBulk = true;
       }
       if (op == MIR_OP_SDIV || op == MIR_OP_SREM || op == MIR_OP_UDIV || op == MIR_OP_UREM) {
-        usesRdx = true;
+        let dv = fn.argPool[fn.instArgStart[ii] + 1];
+        let ddi = fn.valDefInst[dv] if (dv >= 0 && dv < vc) else -1;
+        let dTy = fn.instTy[ii];
+        let dIs64 = dTy >= 0 && dTy < mod.tyCount && mod.tyKind[dTy] == MIR_TY_INT && mod.tyBits[dTy] == 64;
+        let isConst32Div = !dIs64 && ddi >= 0 && (fn.instOp[ddi] as i32) == MIR_OP_CONST_INT &&
+          fn.instImm64[ddi] != (0 as i64);
+        let isPow2Div = ddi >= 0 && (fn.instOp[ddi] as i32) == MIR_OP_CONST_INT &&
+          isDivConstPow2(op, fn.instImm64[ddi], dIs64);
+        if (!isPow2Div && !isConst32Div) {
+          usesRdx = true;
+        }
       }
       if (op == MIR_OP_SHL || op == MIR_OP_LSHR || op == MIR_OP_ASHR) {
         let shv = fn.argPool[fn.instArgStart[ii] + 1];
@@ -715,8 +869,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         }
       }
       if (op == MIR_OP_ATOMIC_RMW) {
-        let ex = fn.instExtra[ii];
-        if (ex >= 0) usesRcx = true; // conservative for cas-loop RMWs
+        usesRcx = true; // CAS-loop RMWs (negative extra BUILTIN_ATOMIC_OR/AND/XOR/MIN/MAX) write RCX
       }
       if (op == MIR_OP_SELECT || op == MIR_OP_SELECT_CT) {
         let dst = fn.instDstVal[ii];
@@ -738,6 +891,17 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       }
       if (op == MIR_OP_BUILTIN) {
         let bid = fn.instExtra[ii];
+        if (bid == BUILTIN_ROTL32 || bid == BUILTIN_ROTL64 || bid == BUILTIN_ROTR32 || bid == BUILTIN_ROTR64) {
+          if ((fn.instArgCount[ii] as i32) >= 2) {
+            let shv = fn.argPool[fn.instArgStart[ii] + 1];
+            let sdi = fn.valDefInst[shv] if (shv >= 0 && shv < vc) else -1;
+            if (!(sdi >= 0 && (fn.instOp[sdi] as i32) == MIR_OP_CONST_INT)) {
+              usesRcx = true;
+            }
+          } else {
+            usesRcx = true;
+          }
+        }
         if (bid == BUILTIN_SYSCALL || bid == BUILTIN_CALL_INDIRECT_RANGE ||
             bid == BUILTIN_THREAD_SPAWN || bid == BUILTIN_THREAD_JOIN ||
             bid == BUILTIN_THREAD_ID || bid == BUILTIN_ATOMIC_WAIT ||
@@ -746,6 +910,13 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
           ra.hasAnyCall = true;
           usesRcx = true;
           usesRdx = true;
+          anyUnknownCall = true;
+        }
+        if (bid == BUILTIN_CALL_INDIRECT1) {
+          ra.hasAnyCall = true;
+          usesRcx = true;
+          usesRdx = true;
+          anyUnknownCall = true;
         }
         if (bid == BUILTIN_THREAD_SPAWN || bid == BUILTIN_THREAD_JOIN ||
             bid == BUILTIN_ATOMIC_WAIT || bid == BUILTIN_ATOMIC_WAIT64 ||
@@ -860,9 +1031,22 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     } }
   }
   ra.usesMem = needsMemBase;
-  if (needsMemBase) {
-    ra.calleeMask = ra.calleeMask | CS_BIT_R15;
+  let pinR15 = false;
+  if (needsMemBase && gIpaCurFnIdx >= 0 && gIpaCurFnIdx < gIpaFnCount) {
+    unsafe { pinR15 = gIpaPinR15[gIpaCurFnIdx] != 0u8; }
   }
+  if (pinR15) {
+    ra.r15PinnedFromCaller = true;
+    ra.calleeMask = ra.calleeMask & (CS_BIT_R15 ^ -1);
+  } else if (needsMemBase) {
+    ra.calleeMask = ra.calleeMask | CS_BIT_R15;
+  } else if (!ra.hasAnyCall) {
+    // Unlock R15 (pool idx 10, callee-saved) only in leaf functions with no non-promoted memory op.
+    // CS_BIT_R15 is only set later if IRC or linear scan actually assigns R15!
+    gprAvailMask = gprAvailMask | (1 << 10);
+    numGprAvail += 1;
+  }
+  let gprCalleeAvailMask = GPR_CALLEE_WITH_R15_MASK & gprAvailMask;
 
   // 3. Natural loop detection & loop nesting depth
   computeLoopDepths(fn, ra);
@@ -1024,6 +1208,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         if (reservedMask != 0) {
           gprAvailMask = gprAvailMask & (reservedMask ^ -1);
           gprCallerMask = gprCallerMask & (reservedMask ^ -1);
+          gprCalleeAvailMask = gprCalleeAvailMask & (reservedMask ^ -1);
         }
       }
     }
@@ -1491,6 +1676,18 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
   let xMvV = alloc((mvCap as usize) * 4) as i32*;
   let xMvCnt = 0;
 
+  let anyFusedMac = false;
+  for (let v = 0; v < vc; v += 1) {
+    if (ra.valFusedMac[v] != 0u8) { anyFusedMac = true; break; }
+  }
+  let fullXmmMask = (1 << NUM_XMM_POOL) - 1;
+  let valClobberGpr = alloc(((vc + 1) as usize) * 4) as i32*;
+  let valClobberXmm = alloc(((vc + 1) as usize) * 4) as i32*;
+  for (let v = 0; v <= vc; v += 1) {
+    valClobberGpr[v] = 0;
+    valClobberXmm[v] = 0;
+  }
+
   let live = alloc((words as usize) * 4) as i32*;
   let instList = alloc(((fn.instCount + 1) as usize) * 4) as i32*;
 
@@ -1596,9 +1793,49 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
 
       // Exact call-clobber check: anything STILL live across this call/clobber point
       // Non-promoted STACK_SLOT may invoke `rep stosb` (clobbers RDI/RCX/RAX) or lockXadd.
+      let ast = fn.instArgStart[ci];
+      let ac = fn.instArgCount[ci] as i32;
       let nonPromSlot = op == MIR_OP_STACK_SLOT &&
         (dst < 0 || dst >= ra.valCount || ra.slotPromoted[dst] == 0u8);
+      if (nonPromSlot) anyNonPromSlot = true;
       if (nonPromSlot || isInstCallClobber(op, fn.instExtra[ci])) {
+        let clobGpr = gprCallerMask;
+        let clobXmm = fullXmmMask;
+        let transGpr = GPR_ALL_CALLER_MASK;
+        let transXmm = fullXmmMask;
+        let fullCall = true;
+        if (op == MIR_OP_CALL) {
+          let intArgs = 0;
+          let xmmArgs = 0;
+          for (let ak = 0; ak < ac; ak += 1) {
+            let av = fn.argPool[ast + ak];
+            if (av >= 0 && av < vc && ra.valIsFloat[av] != 0u8) xmmArgs += 1;
+            else intArgs += 1;
+          }
+          let argGprM = abiIntArgPoolMask(intArgs);
+          let argXmmM = abiXmmArgMask(xmmArgs);
+          let cid = ipaResolveCalleeIdx(fn.instExtra[ci]);
+          if (cid >= 0 && cid < gIpaFnCount && gIpaValid[cid] != 0u8) {
+            let cG = (gIpaClobberGpr[cid] | argGprM) & GPR_ALL_CALLER_MASK;
+            let cX = (gIpaClobberXmm[cid] | argXmmM) & fullXmmMask;
+            clobGpr = cG & gprCallerMask;
+            clobXmm = cX;
+            transGpr = cG;
+            transXmm = cX;
+            fullCall = false;
+          } else {
+            anyUnknownCall = true;
+          }
+        } else if (op == MIR_OP_MEM_COPY || op == MIR_OP_MEM_FILL || op == MIR_OP_MEM_ZEROIZE) {
+          // Only clobbers RDI, RSI, RCX (and RAX, which is not in pool).
+          clobGpr = ((1 << 0) | (1 << 1) | (1 << 8)) & gprCallerMask;
+          clobXmm = 0;
+          transGpr = (1 << 0) | (1 << 1) | (1 << 8);
+          transXmm = 0;
+          fullCall = false;
+        }
+        transitiveClobGpr = transitiveClobGpr | transGpr;
+        transitiveClobXmm = transitiveClobXmm | transXmm;
         for (let w = 0; w < words; w += 1) {
           let lw = live[w];
           if (lw == 0) continue;
@@ -1607,14 +1844,16 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
             if ((lw & (1 << b)) == 0) continue;
             let lv = base + b;
             if (lv >= vc) break;
-            ra.crossesCall[lv] = 1u8;
+            valClobberGpr[lv] = valClobberGpr[lv] | clobGpr;
+            valClobberXmm[lv] = valClobberXmm[lv] | clobXmm;
+            if (fullCall || (clobGpr == gprCallerMask && gprCallerMask != 0)) {
+              ra.crossesCall[lv] = 1u8;
+            }
           }
         }
       }
 
       // Record copy move-related pairs
-      let ast = fn.instArgStart[ci];
-      let ac = fn.instArgCount[ci] as i32;
       if (hasDst && ac >= 1 && (op == MIR_OP_COPY || op == MIR_OP_LINEAR_MAKE || op == MIR_OP_LINEAR_CONSUME)) {
         let sv = fn.argPool[ast];
         if (sv >= 0 && sv < vc && ra.slotPromoted[sv] == 0u8) {
@@ -1661,6 +1900,65 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     }
   }
 
+  // Conservative shadow-stack check matching x64-mir.ms so RBP unlock is guaranteed safe.
+  let mayUseShadowFn = false;
+  for (let bi = 0; bi < bc && !mayUseShadowFn; bi += 1) {
+    unsafe { let ii = fn.blkFirstInst[bi];
+    while (ii >= 0) {
+      let op = fn.instOp[ii] as i32;
+      if (op == MIR_OP_STACK_SLOT) {
+        let dst = fn.instDstVal[ii];
+        let isProm = dst >= 0 && dst < vc && ra.slotPromoted[dst] != 0u8;
+        let im = fn.instImm64[ii];
+        if (!isProm && im != (2 as i64) && im != (3 as i64) && im != (4 as i64)) {
+          mayUseShadowFn = true;
+          break;
+        }
+      } else if (
+        op == MIR_OP_CALL_INDIRECT ||
+        (op == MIR_OP_BUILTIN &&
+          (fn.instExtra[ii] == BUILTIN_STACK_ALLOC ||
+            fn.instExtra[ii] == BUILTIN_CALL_INDIRECT1 ||
+            fn.instExtra[ii] == BUILTIN_CALL_INDIRECT_RANGE))
+      ) {
+        mayUseShadowFn = true;
+        break;
+      }
+      ii = fn.instNext[ii];
+    } }
+  }
+  let anyStackPromPre = false;
+  for (let v = 0; v < vc; v += 1) {
+    unsafe { if (ra.slotPromoted[v] != 0u8 && ra.slotIsReg[v] == 0u8) { anyStackPromPre = true; break; } }
+  }
+  // Wave 4A: Unlock X64_RBP (pool idx 11, callee-saved) in frameless leaf functions.
+  // If allocation spills (nextSpillSlot > 0), steps 7-9 automatically retry without RBP.
+  let triedRbp = false;
+  if (!ra.hasAnyCall && !hasStackArgs && !ra.needsParCopyTmp && !ra.needsVecTmp &&
+      !anyStackPromPre && !mayUseShadowFn) {
+    gprAvailMask = gprAvailMask | (1 << 11);
+    gprCalleeAvailMask = GPR_CALLEE_WITH_R15_MASK & gprAvailMask;
+    numGprAvail += 1;
+    triedRbp = true;
+  }
+
+  // 7-9. Solve GPR (Chaitin-Briggs IRC or linear scan), XMM, and retry without RBP if any spill occurred.
+  let preAllocCalleeMask = ra.calleeMask;
+  let allocAttempt = 0;
+  while (allocAttempt < 2) {
+    if (allocAttempt == 1) {
+      ra.calleeMask = preAllocCalleeMask;
+      nextSpillSlot = 0;
+      for (let v = 0; v < vc; v += 1) {
+        ra.valLocKind[v] = LOC_NONE;
+        ra.valLocIdx[v] = 0;
+        spillSlotIdx[v] = -1;
+      }
+      gprAvailMask = gprAvailMask & ((1 << 11) ^ -1);
+      gprCalleeAvailMask = GPR_CALLEE_WITH_R15_MASK & gprAvailMask;
+      triedRbp = false;
+    }
+
   // 7. Solve GPR allocation via Chaitin-Briggs IRC (or weighted linear-scan fallback)
   if (useGraphGpr) {
     let gCosts = alloc((gprNodes as usize) * 8) as f64*;
@@ -1680,12 +1978,28 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         }
       }
       gCosts[ni] = cost;
-      if (ra.crossesCall[v] != 0u8) {
-        gAllow[ni] = GPR_CALLEE_MASK & gprAvailMask;
-        gPref[ni] = GPR_CALLEE_MASK & gprAvailMask;
-      } else {
+      let clobG = valClobberGpr[v];
+      if (clobG == 0) {
         gAllow[ni] = gprAvailMask;
         gPref[ni] = gprCallerMask;
+      } else {
+        let allowM = gprAvailMask & (clobG ^ -1);
+        gAllow[ni] = allowM;
+        let prefCaller = allowM & gprCallerMask;
+        gPref[ni] = prefCaller if prefCaller != 0 else (allowM & gprCalleeAvailMask);
+      }
+    }
+    // Filter out move pairs with mismatched allowable register masks (protects call-split copies).
+    let gMvUFil = alloc(((gMvCnt + 1) as usize) * 4) as i32*;
+    let gMvVFil = alloc(((gMvCnt + 1) as usize) * 4) as i32*;
+    let gMvFilCnt = 0;
+    for (let mi = 0; mi < gMvCnt; mi += 1) {
+      let mu = gMvU[mi];
+      let mv = gMvV[mi];
+      if (mu >= 0 && mu < gprNodes && mv >= 0 && mv < gprNodes && gAllow[mu] == gAllow[mv]) {
+        gMvUFil[gMvFilCnt] = mu;
+        gMvVFil[gMvFilCnt] = mv;
+        gMvFilCnt += 1;
       }
     }
     let _gSpilled = colorGraphSolveWeighted(
@@ -1694,9 +2008,9 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       gCosts,
       gAllow,
       gPref,
-      gMvCnt,
-      gMvU,
-      gMvV,
+      gMvFilCnt,
+      gMvUFil,
+      gMvVFil,
       gColors,
       gSpills
     );
@@ -1709,6 +2023,9 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         ra.valLocKind[v] = LOC_GPR;
         ra.valLocIdx[v] = reg;
         ra.calleeMask = ra.calleeMask | gprCalleeBit(reg);
+      } else if (isValRematable(fn, v)) {
+        ra.valLocKind[v] = LOC_REMAT;
+        ra.valLocIdx[v] = 0;
       } else {
         ra.valLocKind[v] = LOC_STACK;
         spillSlotIdx[v] = nextSpillSlot;
@@ -1723,12 +2040,23 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     let xAllow = alloc((xmmNodes as usize) * 4) as i32*;
     let xColors = alloc((xmmNodes as usize) * 4) as i32*;
     let xSpills = alloc((xmmNodes as usize) * 4) as i32*;
-    let fullXmmMask = (1 << NUM_XMM_POOL) - 1;
     for (let v = 0; v < vc; v += 1) {
       let ni = xmmValToNode[v];
       if (ni < 0) continue;
       xCosts[ni] = ra.spillCost[v] if ra.spillCost[v] > 0.0 else 1.0;
-      xAllow[ni] = 0 if ra.crossesCall[v] != 0u8 else fullXmmMask;
+      xAllow[ni] = fullXmmMask & (valClobberXmm[v] ^ -1);
+    }
+    let xMvUFil = alloc(((xMvCnt + 1) as usize) * 4) as i32*;
+    let xMvVFil = alloc(((xMvCnt + 1) as usize) * 4) as i32*;
+    let xMvFilCnt = 0;
+    for (let mi = 0; mi < xMvCnt; mi += 1) {
+      let mu = xMvU[mi];
+      let mv = xMvV[mi];
+      if (mu >= 0 && mu < xmmNodes && mv >= 0 && mv < xmmNodes && xAllow[mu] == xAllow[mv]) {
+        xMvUFil[xMvFilCnt] = mu;
+        xMvVFil[xMvFilCnt] = mv;
+        xMvFilCnt += 1;
+      }
     }
     let _xSpilled = colorGraphSolveWeighted(
       cgXmm,
@@ -1736,9 +2064,9 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       xCosts,
       xAllow,
       0 as i32*,
-      xMvCnt,
-      xMvU,
-      xMvV,
+      xMvFilCnt,
+      xMvUFil,
+      xMvVFil,
       xColors,
       xSpills
     );
@@ -1795,7 +2123,6 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       let v = order[oi];
       let vs = ra.startPos[v];
       let isF = ra.valIsFloat[v] != 0u8;
-      let xCall = ra.crossesCall[v] != 0u8;
 
       let ng = 0;
       for (let ai = 0; ai < activeGprCnt; ai += 1) {
@@ -1825,7 +2152,9 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       activeXmmCnt = nx;
 
       if (isF) {
-        if (xCall) {
+        let xClob = valClobberXmm[v];
+        let xAvail = fullXmmMask & (xClob ^ -1);
+        if (xAvail == 0) {
           ra.valLocKind[v] = LOC_STACK;
           spillSlotIdx[v] = nextSpillSlot;
           nextSpillSlot += 1;
@@ -1833,7 +2162,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         }
         let chosen = -1;
         for (let pi = 0; pi < NUM_XMM_POOL; pi += 1) {
-          if (xmmFree[pi] != 0) { chosen = pi; break; }
+          if (xmmFree[pi] != 0 && (xAvail & (1 << pi)) != 0) { chosen = pi; break; }
         }
         if (chosen >= 0) {
           xmmFree[chosen] = 0;
@@ -1842,11 +2171,13 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
           activeXmm[activeXmmCnt] = v;
           activeXmmCnt += 1;
         } else {
-          // Spill lowest spill-cost active XMM or v itself
+          // Spill lowest spill-cost eligible active XMM or v itself
           let spillAi = -1;
           let minCost = ra.spillCost[v];
           for (let ai = 0; ai < activeXmmCnt; ai += 1) {
             let av = activeXmm[ai];
+            let aReg = ra.valLocIdx[av];
+            if ((xAvail & (1 << aReg)) == 0) continue;
             if (ra.spillCost[av] < minCost) { minCost = ra.spillCost[av]; spillAi = ai; }
           }
           if (spillAi >= 0) {
@@ -1865,11 +2196,23 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
           }
         }
       } else {
-        let startIdx = 4 if xCall else 0;
-        let endIdx = 8 if xCall else NUM_GPR_POOL_MAX;
+        let gClob = valClobberGpr[v];
+        let gAvail = gprAvailMask & (gClob ^ -1);
         let chosen = -1;
-        for (let pi = startIdx; pi < endIdx; pi += 1) {
-          if (gprFree[pi] != 0) { chosen = pi; break; }
+        // Prefer unclobbered caller-saved regs before callee-saved (4..7, 10..11).
+        for (let pi = 0; pi < NUM_GPR_POOL_MAX; pi += 1) {
+          if (gprFree[pi] != 0 && (gAvail & (1 << pi)) != 0 && (gprCallerMask & (1 << pi)) != 0) {
+            chosen = pi;
+            break;
+          }
+        }
+        if (chosen < 0) {
+          for (let pi = 0; pi < NUM_GPR_POOL_MAX; pi += 1) {
+            if (gprFree[pi] != 0 && (gAvail & (1 << pi)) != 0) {
+              chosen = pi;
+              break;
+            }
+          }
         }
         if (chosen >= 0) {
           let reg = gprPoolReg(chosen);
@@ -1886,19 +2229,28 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
           for (let ai = 0; ai < activeGprCnt; ai += 1) {
             let av = activeGpr[ai];
             let aReg = ra.valLocIdx[av];
-            if (xCall && gprCalleeBit(aReg) == 0) continue;
+            let aBit = gprRegToPoolBit(aReg);
+            if ((gAvail & aBit) == 0) continue;
             if (ra.spillCost[av] < minCost) { minCost = ra.spillCost[av]; spillAi = ai; }
           }
           if (spillAi >= 0) {
             let victim = activeGpr[spillAi];
             let vReg = ra.valLocIdx[victim];
-            ra.valLocKind[victim] = LOC_STACK;
-            spillSlotIdx[victim] = nextSpillSlot;
-            nextSpillSlot += 1;
+            if (isValRematable(fn, victim)) {
+              ra.valLocKind[victim] = LOC_REMAT;
+              ra.valLocIdx[victim] = 0;
+            } else {
+              ra.valLocKind[victim] = LOC_STACK;
+              spillSlotIdx[victim] = nextSpillSlot;
+              nextSpillSlot += 1;
+            }
             ra.valLocKind[v] = LOC_GPR;
             ra.valLocIdx[v] = vReg;
             ra.calleeMask = ra.calleeMask | gprCalleeBit(vReg);
             activeGpr[spillAi] = v;
+          } else if (isValRematable(fn, v)) {
+            ra.valLocKind[v] = LOC_REMAT;
+            ra.valLocIdx[v] = 0;
           } else {
             ra.valLocKind[v] = LOC_STACK;
             spillSlotIdx[v] = nextSpillSlot;
@@ -1909,23 +2261,247 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
     }
   }
 
-  // 10. Finalize frame offsets: [rbp - (calleeSaveBytes + off)]
+    if (triedRbp && nextSpillSlot > 0) {
+      allocAttempt += 1;
+      continue;
+    }
+    break;
+  }
+
+  // 10. Compute exact GPR/XMM clobber masks for whole-program IPA-RA
+  let clobGprOut = transitiveClobGpr;
+  let clobXmmOut = transitiveClobXmm;
+  if (anyUnknownCall) {
+    clobGprOut = clobGprOut | GPR_ALL_CALLER_MASK;
+    clobXmmOut = clobXmmOut | fullXmmMask;
+  }
+  if (usesRcx) clobGprOut = clobGprOut | (1 << 8);
+  if (usesRdx) clobGprOut = clobGprOut | (1 << 9);
+  if (anyMemBulk || anyNonPromSlot) {
+    clobGprOut = clobGprOut | (1 << 0) | (1 << 1) | (1 << 8);
+  }
+  if (anyFusedMac) clobXmmOut = clobXmmOut | 1;
+  if (mirTypeIsFloat(mod, fn.retTy) || mirTypeIsVec(mod, fn.retTy)) {
+    clobXmmOut = clobXmmOut | 1;
+  }
+  for (let v = 0; v < vc; v += 1) {
+    let lk = ra.valLocKind[v];
+    if (lk == LOC_GPR) {
+      clobGprOut = clobGprOut | gprRegToPoolBit(ra.valLocIdx[v]);
+    } else if (lk == LOC_XMM) {
+      let xr = ra.valLocIdx[v];
+      if (xr >= 0 && xr < NUM_XMM_POOL) clobXmmOut = clobXmmOut | (1 << xr);
+    }
+    if (ra.slotPromoted[v] != 0u8 && ra.slotIsReg[v] != 0u8) {
+      clobGprOut = clobGprOut | gprRegToPoolBit(ra.slotFrameOff[v]);
+    }
+  }
+  if (ra.calleeMask != 0) {
+    if ((ra.calleeMask & CS_BIT_RBX) != 0) clobGprOut = clobGprOut | (1 << 4);
+    if ((ra.calleeMask & CS_BIT_R12) != 0) clobGprOut = clobGprOut | (1 << 5);
+    if ((ra.calleeMask & CS_BIT_R13) != 0) clobGprOut = clobGprOut | (1 << 6);
+    if ((ra.calleeMask & CS_BIT_R14) != 0) clobGprOut = clobGprOut | (1 << 7);
+    if ((ra.calleeMask & CS_BIT_R15) != 0) clobGprOut = clobGprOut | (1 << 10);
+    if ((ra.calleeMask & CS_BIT_RBP) != 0) clobGprOut = clobGprOut | (1 << 11);
+  }
+  ra.actualClobberGpr = clobGprOut;
+  ra.actualClobberXmm = clobXmmOut;
+
+  // 11. Finalize frame offsets with spill-slot coalescing & coloring: [rbp - (calleeSaveBytes + off)]
   let calleeSaveBytes = countBits(ra.calleeMask) * 8;
   let spillOff = 0;
   let slotAssigned = alloc(((vc + 1) as usize) * 4) as i32*;
   for (let i = 0; i <= vc; i += 1) slotAssigned[i] = -1;
-  for (let v = 0; v < vc; v += 1) {
-    if (spillSlotIdx[v] >= 0) {
+
+  if (nextSpillSlot > 0) {
+    let spVals = alloc(((vc + 1) as usize) * 4) as i32*;
+    let spSz = alloc(((vc + 1) as usize) * 4) as i32*;
+    let spCls = alloc(((vc + 1) as usize) * 4) as i32*; // 0=GPR, 1=XMM
+    let spGraphNode = alloc(((vc + 1) as usize) * 4) as i32*;
+    let spPar = alloc(((vc + 1) as usize) * 4) as i32*;
+    let spColor = alloc(((vc + 1) as usize) * 4) as i32*;
+    let spCnt = 0;
+    for (let v = 0; v < vc; v += 1) {
+      if (spillSlotIdx[v] < 0) continue;
+      let isF = ra.valIsFloat[v] != 0u8;
+      let useG = useGraphXmm if isF else useGraphGpr;
       let sz = 32 if ra.valIsVec256[v] != 0u8 else (16 if ra.valIsVec[v] != 0u8 else 8);
-      if (sz == 32) {
-        let curOff = calleeSaveBytes + spillOff;
-        let rem32 = curOff & 31;
-        if (rem32 != 0) spillOff += (32 - rem32);
-      } else if (sz == 16 && (spillOff & 15) != 0) {
-        spillOff += 8;
+      spVals[spCnt] = v;
+      spSz[spCnt] = sz;
+      spCls[spCnt] = 1 if isF else 0;
+      spGraphNode[spCnt] = (xmmValToNode[v] if isF else gprValToNode[v]) if useG else -1;
+      spPar[spCnt] = spCnt;
+      spColor[spCnt] = -1;
+      spCnt += 1;
+    }
+
+    // Map node index -> spill list index for O(1) move lookup inside each graph class.
+    let valToSp = alloc(((vc + 1) as usize) * 4) as i32*;
+    for (let i = 0; i <= vc; i += 1) valToSp[i] = -1;
+    for (let i = 0; i < spCnt; i += 1) valToSp[spVals[i]] = i;
+
+    // 11a. Coalesce non-interfering move-related spilled values of the same (class, size).
+    let gNodeToVal = alloc(((gprNodes + 1) as usize) * 4) as i32*;
+    for (let v = 0; v < vc; v += 1) {
+      let ni = gprValToNode[v];
+      if (ni >= 0 && ni < gprNodes) gNodeToVal[ni] = v;
+    }
+    let xNodeToVal = alloc(((xmmNodes + 1) as usize) * 4) as i32*;
+    for (let v = 0; v < vc; v += 1) {
+      let ni = xmmValToNode[v];
+      if (ni >= 0 && ni < xmmNodes) xNodeToVal[ni] = v;
+    }
+    if (useGraphGpr && gMvCnt > 0) {
+      for (let mi = 0; mi < gMvCnt; mi += 1) {
+        let nu = gMvU[mi];
+        let nv = gMvV[mi];
+        if (nu < 0 || nu >= gprNodes || nv < 0 || nv >= gprNodes || nu == nv) continue;
+        let su = valToSp[gNodeToVal[nu]];
+        let sv = valToSp[gNodeToVal[nv]];
+        if (su < 0 || sv < 0 || spSz[su] != spSz[sv]) continue;
+        let ru = su;
+        while (spPar[ru] != ru) ru = spPar[ru];
+        let rv = sv;
+        while (spPar[rv] != rv) rv = spPar[rv];
+        if (ru == rv) continue;
+        let conflict = false;
+        for (let a = 0; a < spCnt && !conflict; a += 1) {
+          let ra0 = a;
+          while (spPar[ra0] != ra0) ra0 = spPar[ra0];
+          if (ra0 != ru) continue;
+          for (let b = 0; b < spCnt; b += 1) {
+            let rb0 = b;
+            while (spPar[rb0] != rb0) rb0 = spPar[rb0];
+            if (rb0 != rv) continue;
+            if (colorGraphHasEdge(cgGpr, spGraphNode[a], spGraphNode[b])) { conflict = true; break; }
+          }
+        }
+        if (!conflict) spPar[rv] = ru;
       }
-      spillOff += sz;
-      slotAssigned[v] = calleeSaveBytes + spillOff;
+    }
+    if (useGraphXmm && xMvCnt > 0) {
+      for (let mi = 0; mi < xMvCnt; mi += 1) {
+        let nu = xMvU[mi];
+        let nv = xMvV[mi];
+        if (nu < 0 || nu >= xmmNodes || nv < 0 || nv >= xmmNodes || nu == nv) continue;
+        let su = valToSp[xNodeToVal[nu]];
+        let sv = valToSp[xNodeToVal[nv]];
+        if (su < 0 || sv < 0 || spSz[su] != spSz[sv]) continue;
+        let ru = su;
+        while (spPar[ru] != ru) ru = spPar[ru];
+        let rv = sv;
+        while (spPar[rv] != rv) rv = spPar[rv];
+        if (ru == rv) continue;
+        let conflict = false;
+        for (let a = 0; a < spCnt && !conflict; a += 1) {
+          let ra0 = a;
+          while (spPar[ra0] != ra0) ra0 = spPar[ra0];
+          if (ra0 != ru) continue;
+          for (let b = 0; b < spCnt; b += 1) {
+            let rb0 = b;
+            while (spPar[rb0] != rb0) rb0 = spPar[rb0];
+            if (rb0 != rv) continue;
+            if (colorGraphHasEdge(cgXmm, spGraphNode[a], spGraphNode[b])) { conflict = true; break; }
+          }
+        }
+        if (!conflict) spPar[rv] = ru;
+      }
+    }
+
+    // 11b. Greedy coloring per (sizeClass, regClass): exact interference for graph classes,
+    // interval-end reuse (`slotEnd[c] < startPos[v]`) for linear-scan fallback classes.
+    let sizes = alloc(3 * 4) as i32*;
+    sizes[0] = 8; sizes[1] = 16; sizes[2] = 32;
+    let usedCol = alloc(((spCnt + 1) as usize) * 4) as i32*;
+    let slotEnd = alloc(((spCnt + 1) as usize) * 4) as i32*;
+    let rootOff = alloc(((spCnt + 1) as usize) * 4) as i32*;
+    let bucketIdx = alloc(((spCnt + 1) as usize) * 4) as i32*;
+    for (let si = 0; si < 3; si += 1) {
+      let sz = sizes[si];
+      for (let cls = 0; cls < 2; cls += 1) {
+        let bCnt = 0;
+        for (let i = 0; i < spCnt; i += 1) {
+          if (spSz[i] == sz && spCls[i] == cls) {
+            bucketIdx[bCnt] = i;
+            bCnt += 1;
+          }
+        }
+        if (bCnt == 0) continue;
+        let useG = useGraphXmm if cls == 1 else useGraphGpr;
+        if (!useG) {
+          for (let a = 1; a < bCnt; a += 1) {
+            let key = bucketIdx[a];
+            let ks = ra.startPos[spVals[key]];
+            let j = a - 1;
+            while (j >= 0 && ra.startPos[spVals[bucketIdx[j]]] > ks) {
+              bucketIdx[j + 1] = bucketIdx[j];
+              j -= 1;
+            }
+            bucketIdx[j + 1] = key;
+          }
+        }
+        let numCols = 0;
+        for (let c = 0; c <= bCnt; c += 1) { slotEnd[c] = -1; rootOff[c] = -1; }
+        let gObj = cgXmm if cls == 1 else cgGpr;
+        for (let bi0 = 0; bi0 < bCnt; bi0 += 1) {
+          let i = bucketIdx[bi0];
+          let ri = i;
+          while (spPar[ri] != ri) ri = spPar[ri];
+          if (spColor[ri] >= 0) { spColor[i] = spColor[ri]; continue; }
+          let col = -1;
+          if (useG) {
+            for (let c = 0; c <= numCols; c += 1) usedCol[c] = 0;
+            for (let bj0 = 0; bj0 < bCnt; bj0 += 1) {
+              let j = bucketIdx[bj0];
+              let rj = j;
+              while (spPar[rj] != rj) rj = spPar[rj];
+              let jc = spColor[rj];
+              if (jc < 0) continue;
+              let hit = false;
+              for (let ba0 = 0; ba0 < bCnt; ba0 += 1) {
+                let a = bucketIdx[ba0];
+                let ra0 = a;
+                while (spPar[ra0] != ra0) ra0 = spPar[ra0];
+                if (ra0 != ri) continue;
+                if (colorGraphHasEdge(gObj, spGraphNode[a], spGraphNode[j])) { hit = true; break; }
+              }
+              if (hit && jc <= numCols) usedCol[jc] = 1;
+            }
+            for (let c = 0; c < numCols; c += 1) {
+              if (usedCol[c] == 0) { col = c; break; }
+            }
+            if (col < 0) { col = numCols; numCols += 1; }
+          } else {
+            let vs = ra.startPos[spVals[i]];
+            let ve = ra.endPos[spVals[i]];
+            for (let c = 0; c < numCols; c += 1) {
+              if (slotEnd[c] < vs) { col = c; break; }
+            }
+            if (col < 0) { col = numCols; numCols += 1; }
+            if (ve > slotEnd[col]) slotEnd[col] = ve;
+          }
+          spColor[ri] = col;
+          spColor[i] = col;
+        }
+        // Allocate stack offsets for each distinct color in this (size, class) bucket.
+        for (let c = 0; c < numCols; c += 1) {
+          if (sz == 32) {
+            let curOff = calleeSaveBytes + spillOff;
+            let rem32 = curOff & 31;
+            if (rem32 != 0) spillOff += (32 - rem32);
+          } else if (sz == 16 && (spillOff & 15) != 0) {
+            spillOff += 8;
+          }
+          spillOff += sz;
+          rootOff[c] = calleeSaveBytes + spillOff;
+        }
+        for (let bi0 = 0; bi0 < bCnt; bi0 += 1) {
+          let i = bucketIdx[bi0];
+          if (spColor[i] >= 0) {
+            slotAssigned[spVals[i]] = rootOff[spColor[i]];
+          }
+        }
+      }
     }
   }
   for (let v = 0; v < vc; v += 1) {

@@ -1964,6 +1964,16 @@ function glrParseCore(
       let sEnds = gss.detEndsPtr;
       let sDepth = gss.detLen;
       let sCap = gss.detCap;
+      let needUndoCap = sCap if sCap >= sDepth else sDepth;
+      if (needUndoCap > uCur.cap || needUndoCap > uPrev.cap) {
+        growUndoBuf(uCur, needUndoCap);
+        growUndoBuf(uPrev, needUndoCap);
+        needLoopReset = false;
+        loopScMk = scratchMark();
+        markDetCap = sCap;
+        markUndoCap = uCur.cap;
+        markGssBytes = gss.estimatedBytes();
+      }
       let sReduceCount = gss.detReduceCount;
       let tokStart = tok.start;
       let tokEnd = tok.end;
@@ -2006,7 +2016,7 @@ function glrParseCore(
               sCap = gss.detCap;
               sDepth = gss.detLen;
               uCur.count = uCount;
-              if (sCap > uCur.cap) {
+              if (sCap > uCur.cap || sCap > uPrev.cap) {
                 growUndoBuf(uCur, sCap);
                 growUndoBuf(uPrev, sCap);
               }
@@ -2202,6 +2212,25 @@ function glrParseCore(
 
           let nextSt = glrLookupGoto(combTblPtr, gotoPtr, numNonTerms, stPrev, lhs);
           if (base < uWatermark) {
+            let needU = uCount + (uWatermark - base);
+            if (needU > uCur.cap || needU > uPrev.cap) {
+              let newUCap = uCur.cap if uCur.cap >= 64 else 64;
+              while (newUCap < needU) newUCap = newUCap * 2;
+              uCur.count = uCount;
+              growUndoBuf(uCur, newUCap);
+              growUndoBuf(uPrev, newUCap);
+              uIdxPtr = uCur.idxPtr;
+              uStPtr = uCur.stPtr;
+              uNdPtr = uCur.ndPtr;
+              uGnPtr = uCur.gnPtr;
+              uSoPtr = uCur.soPtr;
+              uEoPtr = uCur.eoPtr;
+              needLoopReset = false;
+              loopScMk = scratchMark();
+              markDetCap = sCap;
+              markUndoCap = uCur.cap;
+              markGssBytes = gss.estimatedBytes();
+            }
             for (let uk = base; uk < uWatermark; uk += 1) {
               glrStoreI32(uIdxPtr, uCount, uk);
               glrStoreI32(uStPtr, uCount, glrLoadI32(sStates, uk));
@@ -2235,7 +2264,7 @@ function glrParseCore(
             sDepth = gss.detLen;
             sReduceCount = gss.detReduceCount;
             uCur.count = uCount;
-            if (sCap > uCur.cap) {
+            if (sCap > uCur.cap || sCap > uPrev.cap) {
               growUndoBuf(uCur, sCap);
               growUndoBuf(uPrev, sCap);
             }
@@ -2304,7 +2333,7 @@ function glrParseCore(
             sCap = gss.detCap;
             sDepth = gss.detLen;
             uCur.count = uCount;
-            if (sCap > uCur.cap) {
+            if (sCap > uCur.cap || sCap > uPrev.cap) {
               growUndoBuf(uCur, sCap);
               growUndoBuf(uPrev, sCap);
             }

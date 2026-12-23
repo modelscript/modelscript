@@ -52,7 +52,8 @@ export const TY_MIR_I8X16: i32 = 23;
 export const TY_MIR_I16X8: i32 = 24;
 export const TY_MIR_I64X2: i32 = 25;
 export const TY_MIR_U32X4: i32 = 26;
-export const MIR_PRIM_TYPE_COUNT: i32 = 27;
+export const TY_MIR_I64X4: i32 = 27;
+export const MIR_PRIM_TYPE_COUNT: i32 = 28;
 
 // ─── 6+1 Structured Region Kinds ─────────────────────────────────────────────
 export const REG_SEQ: i32 = 0;
@@ -342,9 +343,11 @@ export const VEC_OR: i32 = 25;
 export const VEC_XOR: i32 = 26;
 export const VEC_LOAD_256: i32 = 27;
 export const VEC_STORE_256: i32 = 28;
+export const VEC_SEXT: i32 = 29;
+export const VEC_ZEXT: i32 = 30;
 
 export function mirVecTyIs256(ty: i32): bool {
-  return ty == TY_MIR_F32X8 || ty == TY_MIR_F64X4 || ty == TY_MIR_I32X8;
+  return ty == TY_MIR_F32X8 || ty == TY_MIR_F64X4 || ty == TY_MIR_I32X8 || ty == TY_MIR_I64X4;
 }
 
 // ─── MIR_OP_SUBGROUP_OP sub-opcodes (instExtra) ──────────────────────────────

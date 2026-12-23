@@ -8,7 +8,21 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { MirFunc, MirModule } from "../ir/mir";
-import { BUILTIN_F32_ABS, BUILTIN_F32_SQRT, BUILTIN_TRAP } from "../ir/types";
+import {
+  BUILTIN_CLZ32,
+  BUILTIN_CLZ64,
+  BUILTIN_CTZ32,
+  BUILTIN_CTZ64,
+  BUILTIN_F32_ABS,
+  BUILTIN_F32_SQRT,
+  BUILTIN_POPCNT32,
+  BUILTIN_POPCNT64,
+  BUILTIN_ROTL32,
+  BUILTIN_ROTL64,
+  BUILTIN_ROTR32,
+  BUILTIN_ROTR64,
+  BUILTIN_TRAP,
+} from "../ir/types";
 import {
   CAST_FPTOSI,
   CAST_FPTOUI,
@@ -591,6 +605,39 @@ function thEmitFunc(enc: ThumbEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, 
             thLoadVal(enc, a0, 0); enc.vmovGprToS(0, 0); enc.vsqrtS(0, 0); enc.vmovSToGpr(0, 0); thStoreVal(enc, dst, 0);
           } else if (extra == BUILTIN_F32_ABS && a0 >= 0 && dst >= 0) {
             thLoadVal(enc, a0, 0); enc.vmovGprToS(0, 0); enc.vabsS(0, 0); enc.vmovSToGpr(0, 0); thStoreVal(enc, dst, 0);
+          } else if ((extra == BUILTIN_CLZ32 || extra == BUILTIN_CLZ64) && a0 >= 0 && dst >= 0) {
+            thLoadVal(enc, a0, 0);
+            enc.h32(0xfab0, 0xf080); // clz r0, r0
+            thStoreVal(enc, dst, 0);
+          } else if ((extra == BUILTIN_CTZ32 || extra == BUILTIN_CTZ64) && a0 >= 0 && dst >= 0) {
+            thLoadVal(enc, a0, 0);
+            enc.h32(0xfa90, 0xf0a0); // rbit r0, r0
+            enc.h32(0xfab0, 0xf080); // clz r0, r0
+            thStoreVal(enc, dst, 0);
+          } else if ((extra == BUILTIN_POPCNT32 || extra == BUILTIN_POPCNT64) && a0 >= 0 && dst >= 0) {
+            let lLoop = enc.newLabel();
+            let lDone = enc.newLabel();
+            thLoadVal(enc, a0, 0);
+            enc.movImm32(2, 0);
+            enc.movImm32(3, 1);
+            enc.bindLabel(lLoop);
+            enc.h16(0x2800); // cmp r0, #0
+            enc.bCondLbl(0, lDone); // beq
+            enc.subRR(1, 0, 3);
+            enc.andRR(0, 0, 1);
+            enc.addRR(2, 2, 3);
+            enc.bLbl(lLoop);
+            enc.bindLabel(lDone);
+            thStoreVal(enc, dst, 2);
+          } else if ((extra == BUILTIN_ROTL32 || extra == BUILTIN_ROTL64 || extra == BUILTIN_ROTR32 || extra == BUILTIN_ROTR64) && ac >= 2 && dst >= 0) {
+            thLoadVal(enc, a0, 0);
+            thLoadVal(enc, a1, 1);
+            if (extra == BUILTIN_ROTL32 || extra == BUILTIN_ROTL64) {
+              enc.movImm32(2, 0);
+              enc.subRR(1, 2, 1);
+            }
+            enc.h32(0xfa60, 0xf001); // ror r0, r0, r1
+            thStoreVal(enc, dst, 0);
           }
         }
 

@@ -1,18 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Canonical SoA MIR Optimization Pipeline Driver.
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { MirModule } from "../../ir/mir";
+import { MirFunc, MirModule } from "../../ir/mir";
 import { computeFuncCanonicalHash } from "../../ir/mir-builder";
 import { mirAnalyzeFunc } from "../../ir/mir-cfg";
-import { CC_KERNEL } from "../../ir/mir-types";
+import {
+  CC_KERNEL,
+  MIR_OP_CAST,
+  MIR_OP_CONST_INT,
+  MIR_OP_COPY,
+  mirOpIsIntDivRem,
+  VF_NONZERO,
+  VF_NOTRAP,
+} from "../../ir/mir-types";
 import { verifyMir } from "../../ir/mir-verify";
+import { mirClearInterprocIntervals, mirRunAbstractInterp, mirRunInterprocAttrProp } from "./mir-abstract-interp";
 import { mirRunFuncDce } from "./mir-dce";
 import { mirRunEgraph } from "./mir-egraph";
 import { mirRunGvn } from "./mir-gvn";
+import { mirRunIdiom } from "./mir-idiom";
+import { mirRunIfConvert } from "./mir-ifconv";
 import { mirRunInline, mirRunTailRecToLoop } from "./mir-inline";
 import { mirRunLicm, mirRunUnroll } from "./mir-licm";
 import { mirRunMem2Reg } from "./mir-mem2reg";
 import { mirRunSccp } from "./mir-sccp";
+import { mirRunScev } from "./mir-scev";
 import { mirRunSroa } from "./mir-sroa";
 import { isVecFastMath, mirRunVectorize, setVecFastMath } from "./mir-vectorize";
 
@@ -73,6 +85,46 @@ function verifyPass(mod: MirModule, passName: u8*, errOut: ByteBuffer?): bool {
   return true;
 }
 
+function funcHasUnprovedDynamicDivRem(fn: MirFunc): bool {
+  let vc = fn.valCount;
+  for (let i = 0; i < fn.instCount; i += 1) {
+    unsafe {
+      if (!mirOpIsIntDivRem(fn.instOp[i] as i32)) continue;
+      if ((fn.instArgCount[i] as i32) < 2) continue;
+      let dst = fn.instDstVal[i];
+      if (dst >= 0 && dst < vc && (fn.getValFlags(dst) & VF_NOTRAP) != 0) continue;
+      let rhs = fn.argPool[fn.instArgStart[i] + 1];
+      if (rhs >= 0 && rhs < vc && (fn.getValFlags(rhs) & VF_NONZERO) != 0) continue;
+      let cur = rhs;
+      let isNonZeroConst = false;
+      let steps = 0;
+      while (steps < 8 && cur >= 0 && cur < vc) {
+        let di = fn.valDefInst[cur];
+        if (di < 0) break;
+        let dop = fn.instOp[di] as i32;
+        if (dop == MIR_OP_CONST_INT) {
+          if (fn.instImm64[di] != (0 as i64)) isNonZeroConst = true;
+          break;
+        }
+        if (dop == MIR_OP_COPY && (fn.instArgCount[di] as i32) >= 1) {
+          let nxt = fn.argPool[fn.instArgStart[di]];
+          if (nxt == cur) break;
+          cur = nxt;
+        } else if (dop == MIR_OP_CAST && fn.instExtra[di] == 0 && (fn.instArgCount[di] as i32) >= 1) {
+          let nxt = fn.argPool[fn.instArgStart[di]];
+          if (nxt == cur) break;
+          cur = nxt;
+        } else {
+          break;
+        }
+        steps += 1;
+      }
+      if (!isNonZeroConst) return true;
+    }
+  }
+  return false;
+}
+
 export function optimizeMir(
   mod: MirModule,
   level: i32,
@@ -82,6 +134,13 @@ export function optimizeMir(
   gMirOptSkippedCount = 0;
   gMirOptRanCount = 0;
   if (level <= 0) return 0;
+
+  mirClearInterprocIntervals();
+  if (level >= 2) {
+    let skipM: u8* = gMirOptSplicedMask if gMirOptSkipPreOpt else (0 as u8*);
+    let skipC: i32 = gMirOptSplicedCount if gMirOptSkipPreOpt else 0;
+    mirRunInterprocAttrProp(mod, skipM, skipC);
+  }
 
   for (let i = 0; i < mod.fnCount; i += 1) {
     let fn = mod.getFunc(i);
@@ -117,14 +176,39 @@ export function optimizeMir(
     if (verifyEachPass && !verifyPass(mod, "tailrec" as u8*, errOut)) return 1;
 
     if (level >= 2) {
+      mirRunIdiom(mod, fn);
+      if (verifyEachPass && !verifyPass(mod, "idiom0" as u8*, errOut)) return 1;
+      mirRunScev(mod, fn);
+      if (verifyEachPass && !verifyPass(mod, "scev0" as u8*, errOut)) return 1;
+    }
+
+    if (level >= 2) {
       mirRunInline(mod, fn);
       if (verifyEachPass && !verifyPass(mod, "inline" as u8*, errOut)) return 1;
+      mirRunMem2Reg(mod, fn);
+      if (verifyEachPass && !verifyPass(mod, "mem2reg2" as u8*, errOut)) return 1;
     }
 
     mirRunSccp(mod, fn);
     if (verifyEachPass && !verifyPass(mod, "sccp2" as u8*, errOut)) return 1;
     mirRunGvn(mod, fn);
     if (verifyEachPass && !verifyPass(mod, "gvn2" as u8*, errOut)) return 1;
+    if (level >= 2 && fn.blkCount <= 64 && fn.valCount <= 512 && funcHasUnprovedDynamicDivRem(fn)) {
+      mirRunAbstractInterp(mod, fn, true);
+      if (verifyEachPass && !verifyPass(mod, "ai-guards" as u8*, errOut)) return 1;
+    }
+    if (level >= 2) {
+      mirRunIdiom(mod, fn);
+      if (verifyEachPass && !verifyPass(mod, "idiom" as u8*, errOut)) return 1;
+    }
+    if (level >= 2) {
+      mirRunScev(mod, fn);
+      if (verifyEachPass && !verifyPass(mod, "scev" as u8*, errOut)) return 1;
+    }
+    if (level >= 2) {
+      mirRunIfConvert(mod, fn);
+      if (verifyEachPass && !verifyPass(mod, "ifconv" as u8*, errOut)) return 1;
+    }
     if (level >= 2 && fn.cc != CC_KERNEL) {
       mirRunVectorize(mod, fn);
       if (verifyEachPass && !verifyPass(mod, "vectorize" as u8*, errOut)) return 1;
@@ -143,5 +227,6 @@ export function optimizeMir(
     if (verifyEachPass && !verifyPass(mod, "dce" as u8*, errOut)) return 1;
   }
 
+  mirClearInterprocIntervals();
   return 0;
 }

@@ -56,6 +56,7 @@ export function printGroupedHelp(): void {
   b.writeString("    --opt-mir[=0|1|2]            Set MIR optimization level\n" as u8*);
   b.writeString("    --fast-math                  Allow reassociating floating-point optimizations\n" as u8*);
   b.writeString("    --simd-width=128|256         Select target SIMD vector width\n" as u8*);
+  b.writeString("    --cpu=baseline|v2|v3|native  Select x86-64 target CPU feature level\n" as u8*);
   b.writeString("    --egraph-opt / --no-egraph-opt\n" as u8*);
   b.writeString("                                 Toggle e-graph equality saturation pass\n" as u8*);
   b.writeString("    --emit-header[=<path.h>]     Emit accompanying C23 header file\n" as u8*);

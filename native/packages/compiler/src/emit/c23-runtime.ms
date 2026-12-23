@@ -861,6 +861,7 @@ export function emitC23RuntimePreamble(
   out.writeString("static inline ms_f32x8 ms_load_v256_as_f32x8(uint32_t p) { ms_f32x8 v = {0}; ms_mem_copy_raw(&v, __ms_mem + p, 32u); return v; }\n" as u8*);
   out.writeString("static inline ms_f64x4 ms_load_v256_as_f64x4(uint32_t p) { ms_f64x4 v = {0}; ms_mem_copy_raw(&v, __ms_mem + p, 32u); return v; }\n" as u8*);
   out.writeString("static inline ms_i32x8 ms_load_v256_as_i32x8(uint32_t p) { ms_i32x8 v = {0}; ms_mem_copy_raw(&v, __ms_mem + p, 32u); return v; }\n" as u8*);
+  out.writeString("static inline ms_i64x4 ms_load_v256_as_i64x4(uint32_t p) { ms_i64x4 v = {0}; ms_mem_copy_raw(&v, __ms_mem + p, 32u); return v; }\n" as u8*);
   out.writeString("static inline void ms_store_v256_raw(uint32_t p, const void *src) { ms_mem_copy_raw(__ms_mem + p, src, 32u); }\n\n" as u8*);
 
   // Constant-time selects
@@ -882,6 +883,16 @@ export function emitC23RuntimePreamble(
   out.writeString("static inline uint64_t ms_i64_div_u(uint64_t a, uint64_t b) { if (MS_UNLIKELY(b == 0u)) __ms_trap(); return a / b; }\n" as u8*);
   out.writeString("static inline uint64_t ms_i64_rem_u(uint64_t a, uint64_t b) { if (MS_UNLIKELY(b == 0u)) __ms_trap(); return a % b; }\n" as u8*);
   out.writeString("static inline int64_t  ms_i64_shr_s(int64_t a, int64_t b) { uint64_t ua = (uint64_t)a; uint32_t s = ((uint32_t)b) & 63u; uint64_t m = 0ULL - (ua >> 63); return (int64_t)((ua >> s) | (m ^ (m >> s))); }\n" as u8*);
+  out.writeString("static inline uint32_t ms_popcnt32(uint32_t x) {\n#if defined(__GNUC__) || defined(__clang__)\n  return (uint32_t)__builtin_popcount(x);\n#else\n  uint32_t c = 0u; while (x != 0u) { x &= x - 1u; c++; } return c;\n#endif\n}\n" as u8*);
+  out.writeString("static inline uint64_t ms_popcnt64(uint64_t x) {\n#if defined(__GNUC__) || defined(__clang__)\n  return (uint64_t)__builtin_popcountll(x);\n#else\n  uint64_t c = 0ULL; while (x != 0ULL) { x &= x - 1ULL; c++; } return c;\n#endif\n}\n" as u8*);
+  out.writeString("static inline uint32_t ms_ctz32(uint32_t x) {\n  if (x == 0u) return 32u;\n#if defined(__GNUC__) || defined(__clang__)\n  return (uint32_t)__builtin_ctz(x);\n#else\n  uint32_t c = 0u; while ((x & 1u) == 0u) { x >>= 1; c++; } return c;\n#endif\n}\n" as u8*);
+  out.writeString("static inline uint64_t ms_ctz64(uint64_t x) {\n  if (x == 0ULL) return 64ULL;\n#if defined(__GNUC__) || defined(__clang__)\n  return (uint64_t)__builtin_ctzll(x);\n#else\n  uint64_t c = 0ULL; while ((x & 1ULL) == 0ULL) { x >>= 1; c++; } return c;\n#endif\n}\n" as u8*);
+  out.writeString("static inline uint32_t ms_clz32(uint32_t x) {\n  if (x == 0u) return 32u;\n#if defined(__GNUC__) || defined(__clang__)\n  return (uint32_t)__builtin_clz(x);\n#else\n  uint32_t c = 0u; while ((x & 0x80000000u) == 0u) { x <<= 1; c++; } return c;\n#endif\n}\n" as u8*);
+  out.writeString("static inline uint64_t ms_clz64(uint64_t x) {\n  if (x == 0ULL) return 64ULL;\n#if defined(__GNUC__) || defined(__clang__)\n  return (uint64_t)__builtin_clzll(x);\n#else\n  uint64_t c = 0ULL; while ((x & 0x8000000000000000ULL) == 0ULL) { x <<= 1; c++; } return c;\n#endif\n}\n" as u8*);
+  out.writeString("static inline uint32_t ms_rotl32(uint32_t x, uint32_t n) { uint32_t s = n & 31u; return (x << s) | (x >> ((0u - s) & 31u)); }\n" as u8*);
+  out.writeString("static inline uint64_t ms_rotl64(uint64_t x, uint64_t n) { uint32_t s = (uint32_t)n & 63u; return (x << s) | (x >> ((0u - s) & 63u)); }\n" as u8*);
+  out.writeString("static inline uint32_t ms_rotr32(uint32_t x, uint32_t n) { uint32_t s = n & 31u; return (x >> s) | (x << ((0u - s) & 31u)); }\n" as u8*);
+  out.writeString("static inline uint64_t ms_rotr64(uint64_t x, uint64_t n) { uint32_t s = (uint32_t)n & 63u; return (x >> s) | (x << ((0u - s) & 63u)); }\n" as u8*);
   out.writeString("static inline int32_t  ms_f32_to_i32_u(float x) { return (int32_t)(uint32_t)x; }\n" as u8*);
   out.writeString("static inline int32_t  ms_f64_to_i32_u(double x) { return (int32_t)(uint32_t)x; }\n" as u8*);
 
@@ -960,7 +971,19 @@ export function emitC23RuntimePreamble(
   out.writeString("static inline ms_f32x8 ms_f32x8_min(ms_f32x8 a, ms_f32x8 b) { ms_f32x8 r; for (int i=0;i<8;i++) r[i]=ms_f32_min(a[i],b[i]); return r; }\n" as u8*);
   out.writeString("static inline ms_f32x8 ms_f32x8_max(ms_f32x8 a, ms_f32x8 b) { ms_f32x8 r; for (int i=0;i<8;i++) r[i]=ms_f32_max(a[i],b[i]); return r; }\n" as u8*);
   out.writeString("static inline ms_f64x4 ms_f64x4_min(ms_f64x4 a, ms_f64x4 b) { ms_f64x4 r; for (int i=0;i<4;i++) r[i]=ms_f64_min(a[i],b[i]); return r; }\n" as u8*);
-  out.writeString("static inline ms_f64x4 ms_f64x4_max(ms_f64x4 a, ms_f64x4 b) { ms_f64x4 r; for (int i=0;i<4;i++) r[i]=ms_f64_max(a[i],b[i]); return r; }\n\n" as u8*);
+  out.writeString("static inline ms_f64x4 ms_f64x4_max(ms_f64x4 a, ms_f64x4 b) { ms_f64x4 r; for (int i=0;i<4;i++) r[i]=ms_f64_max(a[i],b[i]); return r; }\n" as u8*);
+  out.writeString("static inline ms_i64x4 ms_i64x4_splat(int64_t x) { ms_i64x4 r = { x, x, x, x }; return r; }\n" as u8*);
+  out.writeString("static inline ms_i64x4 ms_i64x4_add(ms_i64x4 a, ms_i64x4 b) { ms_u64x4 ua, ub, ur; __builtin_memcpy(&ua,&a,32u); __builtin_memcpy(&ub,&b,32u); ur = ua + ub; ms_i64x4 r; __builtin_memcpy(&r,&ur,32u); return r; }\n" as u8*);
+  out.writeString("static inline ms_i64x4 ms_i64x4_sub(ms_i64x4 a, ms_i64x4 b) { ms_u64x4 ua, ub, ur; __builtin_memcpy(&ua,&a,32u); __builtin_memcpy(&ub,&b,32u); ur = ua - ub; ms_i64x4 r; __builtin_memcpy(&r,&ur,32u); return r; }\n" as u8*);
+  out.writeString("static inline ms_i64x4 ms_i64x4_mul(ms_i64x4 a, ms_i64x4 b) { ms_u64x4 ua, ub, ur; __builtin_memcpy(&ua,&a,32u); __builtin_memcpy(&ub,&b,32u); ur = ua * ub; ms_i64x4 r; __builtin_memcpy(&r,&ur,32u); return r; }\n" as u8*);
+  out.writeString("static inline ms_i64x4 ms_i64x4_and(ms_i64x4 a, ms_i64x4 b) { ms_u64x4 ua, ub, ur; __builtin_memcpy(&ua,&a,32u); __builtin_memcpy(&ub,&b,32u); ur = ua & ub; ms_i64x4 r; __builtin_memcpy(&r,&ur,32u); return r; }\n" as u8*);
+  out.writeString("static inline ms_i64x4 ms_i64x4_or(ms_i64x4 a, ms_i64x4 b) { ms_u64x4 ua, ub, ur; __builtin_memcpy(&ua,&a,32u); __builtin_memcpy(&ub,&b,32u); ur = ua | ub; ms_i64x4 r; __builtin_memcpy(&r,&ur,32u); return r; }\n" as u8*);
+  out.writeString("static inline ms_i64x4 ms_i64x4_xor(ms_i64x4 a, ms_i64x4 b) { ms_u64x4 ua, ub, ur; __builtin_memcpy(&ua,&a,32u); __builtin_memcpy(&ub,&b,32u); ur = ua ^ ub; ms_i64x4 r; __builtin_memcpy(&r,&ur,32u); return r; }\n" as u8*);
+  out.writeString("static inline ms_i64x4 ms_i64x4_min_s(ms_i64x4 a, ms_i64x4 b) { ms_i64x4 r; for (int i=0;i<4;i++) r[i]=a[i]<b[i]?a[i]:b[i]; return r; }\n" as u8*);
+  out.writeString("static inline ms_i64x4 ms_i64x4_max_s(ms_i64x4 a, ms_i64x4 b) { ms_i64x4 r; for (int i=0;i<4;i++) r[i]=a[i]>b[i]?a[i]:b[i]; return r; }\n" as u8*);
+  out.writeString("static inline ms_i64x4 ms_i32x4_sext_i64x4(ms_i32x4 a) { ms_i64x4 r = { (int64_t)a[0], (int64_t)a[1], (int64_t)a[2], (int64_t)a[3] }; return r; }\n" as u8*);
+  out.writeString("static inline ms_i64x4 ms_i32x4_zext_i64x4(ms_i32x4 a) { ms_i64x4 r = { (int64_t)(uint64_t)(uint32_t)a[0], (int64_t)(uint64_t)(uint32_t)a[1], (int64_t)(uint64_t)(uint32_t)a[2], (int64_t)(uint64_t)(uint32_t)a[3] }; return r; }\n" as u8*);
+  out.writeString("static inline int64_t ms_i64x4_hadd(ms_i64x4 a) { uint64_t s = (uint64_t)a[0] + (uint64_t)a[1] + (uint64_t)a[2] + (uint64_t)a[3]; return (int64_t)s; }\n\n" as u8*);
 
   // Atomics (i8/u8/i16/u16/i32/u32/i64/u64)
   out.writeString("#define MS_ATOMIC_LOAD(T, addr)       __atomic_load_n((T *)(__ms_mem + (addr)), __ATOMIC_SEQ_CST)\n" as u8*);

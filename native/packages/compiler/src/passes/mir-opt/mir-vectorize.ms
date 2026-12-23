@@ -18,6 +18,8 @@ import { MirBuilder } from "../../ir/mir-builder";
 import { mirAnalyzeFunc } from "../../ir/mir-cfg";
 import {
   CAST_PTRTOINT,
+  CAST_SEXT,
+  CAST_ZEXT,
   CC_KERNEL,
   FP_FAST,
   instFpMode,
@@ -90,6 +92,7 @@ import {
   TY_MIR_I32X8,
   TY_MIR_I64,
   TY_MIR_I64X2,
+  TY_MIR_I64X4,
   TY_MIR_I8,
   TY_MIR_I8X16,
   TY_MIR_U32,
@@ -115,11 +118,13 @@ import {
   VEC_MUL,
   VEC_OR,
   VEC_SELECT,
+  VEC_SEXT,
   VEC_SPLAT,
   VEC_STORE_128,
   VEC_STORE_256,
   VEC_SUB,
   VEC_XOR,
+  VEC_ZEXT,
 } from "../../ir/mir-types";
 import { analyzeMirLoopDependenceInto, areDistinctMirBases, MirLoopDepInfo } from "./mir-dependence";
 import { mirUnlinkInst } from "./mir-opt-util";
@@ -135,6 +140,34 @@ let gSimdWidth: i32 = 128;
 let gVecIvNextVal: i32 = -1;
 let gVecIvIncInst: i32 = -1;
 let gVecIvLatchLoadVal: i32 = -1;
+let gVecLoadElemTy: i32 = -1;
+let gVecLoadVecTy: i32 = -1;
+let gVecIsWidening: bool = false;
+let gVecCondAddCondV: i32 = -1;
+let gVecCondAddInvert: bool = false;
+let gVecCondAddSkipInst: i32 = -1;
+let gVecHasAnyShift: bool = false;
+let gVecAddrOnly: u8* = 0 as u8*;
+let gVecInstToAcc: i32* = 0 as i32*;
+let gVecOrigInstCount: i32 = 0;
+let gVecShiftedBases: i32* = 0 as i32*;
+
+function resetVecState(): void {
+  gVecIvNextVal = -1;
+  gVecIvIncInst = -1;
+  gVecIvLatchLoadVal = -1;
+  gVecLoadElemTy = -1;
+  gVecLoadVecTy = -1;
+  gVecIsWidening = false;
+  gVecCondAddCondV = -1;
+  gVecCondAddInvert = false;
+  gVecCondAddSkipInst = -1;
+  gVecHasAnyShift = false;
+  gVecAddrOnly = 0 as u8*;
+  gVecInstToAcc = 0 as i32*;
+  gVecOrigInstCount = 0;
+  gVecShiftedBases = 0 as i32*;
+}
 
 export function setVecFastMath(enabled: bool): void {
   gVecFastMath = enabled;
@@ -166,6 +199,7 @@ function vecTyForElem(elemTy: i32): i32 {
     if (elemTy == TY_MIR_F32) return TY_MIR_F32X8;
     if (elemTy == TY_MIR_F64) return TY_MIR_F64X4;
     if (elemTy == TY_MIR_I32) return TY_MIR_I32X8;
+    if (elemTy == TY_MIR_I64) return TY_MIR_I64X4;
   }
   if (elemTy == TY_MIR_F32) return TY_MIR_F32X4;
   if (elemTy == TY_MIR_F64) return TY_MIR_F64X2;
@@ -179,7 +213,7 @@ function vecTyForElem(elemTy: i32): i32 {
 
 function vecFactorForTy(vecTy: i32): i32 {
   if (vecTy == TY_MIR_F32X8 || vecTy == TY_MIR_I32X8 || vecTy == TY_MIR_I16X8) return 8;
-  if (vecTy == TY_MIR_F64X4 || vecTy == TY_MIR_F32X4 || vecTy == TY_MIR_I32X4 || vecTy == TY_MIR_U32X4) return 4;
+  if (vecTy == TY_MIR_F64X4 || vecTy == TY_MIR_I64X4 || vecTy == TY_MIR_F32X4 || vecTy == TY_MIR_I32X4 || vecTy == TY_MIR_U32X4) return 4;
   if (vecTy == TY_MIR_I8X16) return 16;
   if (vecTy == TY_MIR_F64X2 || vecTy == TY_MIR_I64X2) return 2;
   return 0;
@@ -206,6 +240,7 @@ function isIntElem(elemTy: i32): bool {
 function maskVecTyForElem(vecTy: i32, elemTy: i32): i32 {
   if (vecTy == TY_MIR_F32X8) return TY_MIR_I32X8;
   if (vecTy == TY_MIR_F64X4) return TY_MIR_I32X8;
+  if (vecTy == TY_MIR_I64X4) return TY_MIR_I64X4;
   if (vecTy == TY_MIR_F32X4) return TY_MIR_I32X4;
   if (vecTy == TY_MIR_F64X2) return TY_MIR_I64X2;
   if (elemTy == TY_MIR_U32) return TY_MIR_U32X4;
@@ -453,6 +488,314 @@ function matchMinMaxBranch(
   return RED_NONE;
 }
 
+function isConstZero(fn: MirFunc, val: i32, isFp: bool): bool {
+  if (val < 0 || val >= fn.valCount) return false;
+  unsafe {
+    let di = fn.valDefInst[val];
+    if (di < 0) return false;
+    let op = fn.instOp[di] as i32;
+    if (!isFp && op == MIR_OP_CONST_INT) return fn.instImm64[di] == (0 as i64);
+    if (isFp && op == MIR_OP_CONST_FLOAT) {
+      let bits = fn.instImm64[di];
+      return bits == (0 as i64) || bits == ((-9223372036854775807 as i64) - (1 as i64));
+    }
+  }
+  return false;
+}
+
+function isValidWideningCast(fn: MirFunc, di: i32, loadElemTy: i32, accElemTy: i32): bool {
+  if (di < 0) return false;
+  unsafe {
+    if ((fn.instOp[di] as i32) != MIR_OP_CAST) return false;
+    if ((fn.instArgCount[di] as i32) != 1) return false;
+    let ck = fn.instExtra[di];
+    if (ck != CAST_SEXT && ck != CAST_ZEXT) return false;
+    if (fn.instTy[di] != accElemTy) return false;
+    let srcV = fn.argPool[fn.instArgStart[di]];
+    if (srcV < 0 || srcV >= fn.valCount) return false;
+    return fn.valTy[srcV] == loadElemTy;
+  }
+}
+
+function isValidVecCmpSignedness(cc: i32, cmpElemTy: i32): bool {
+  if (cc == MIR_CC_EQ || cc == MIR_CC_NE) return true;
+  let ccIsUns = cc == MIR_CC_ULT || cc == MIR_CC_ULE || cc == MIR_CC_UGT || cc == MIR_CC_UGE;
+  if (cmpElemTy == TY_MIR_U32) return ccIsUns;
+  return !ccIsUns;
+}
+
+// Matches post-ifconv conditional additive reductions:
+//   Case 1: updInst = SELECT(cond, ADD(acc, rhs), acc)  (or symmetric args)
+//   Case 2: updInst = ADD(acc, SELECT(cond, rhs, 0))    (or symmetric args)
+// Returns true and populates outOther[0], outCond[0], outInvert[0] (1 or 0), outSkipInst[0],
+// and outSkipIsAdd[0] (1 for Case 1 where acc is used twice, 0 for Case 2).
+function matchCondAddSelect(
+  fn: MirFunc,
+  updInst: i32,
+  accVal: i32,
+  addOp: i32,
+  elemTy: i32,
+  dep: MirLoopDepInfo,
+  outOther: i32*,
+  outCond: i32*,
+  outInvert: i32*,
+  outSkipInst: i32*,
+  outSkipIsAdd: i32*
+): bool {
+  if (updInst < 0) return false;
+  let isFp = isFloatElem(elemTy);
+  unsafe {
+    let uop = fn.instOp[updInst] as i32;
+    let uas = fn.instArgStart[updInst];
+    let uac = fn.instArgCount[updInst] as i32;
+    // Case 1: SELECT(cond, ADD(acc, rhs), acc) or SELECT(cond, acc, ADD(acc, rhs))
+    if (uop == MIR_OP_SELECT && uac == 3) {
+      let condV = fn.argPool[uas];
+      let tv = fn.argPool[uas + 1];
+      let fv = fn.argPool[uas + 2];
+      let candSum = -1;
+      let inv = 0;
+      if (fv == accVal && tv != accVal) { candSum = tv; inv = 0; }
+      else if (tv == accVal && fv != accVal) { candSum = fv; inv = 1; }
+      else return false;
+      let sdi = fn.valDefInst[candSum];
+      if (sdi < 0 || (fn.instOp[sdi] as i32) != addOp || (fn.instArgCount[sdi] as i32) != 2) return false;
+      if (fn.instTy[sdi] != elemTy) return false;
+      if (countUsesInLoop(fn, dep, candSum) != 1 || hasExternalUse(fn, candSum, dep)) return false;
+      let s0 = fn.argPool[fn.instArgStart[sdi]];
+      let s1 = fn.argPool[fn.instArgStart[sdi] + 1];
+      let rhs = -1;
+      if (s0 == accVal && s1 != accVal) rhs = s1;
+      else if (s1 == accVal && s0 != accVal) rhs = s0;
+      else return false;
+      outOther[0] = rhs;
+      outCond[0] = condV;
+      outInvert[0] = inv;
+      outSkipInst[0] = sdi;
+      outSkipIsAdd[0] = 1;
+      return true;
+    }
+    // Case 2: ADD(acc, SELECT(cond, rhs, 0)) or ADD(SELECT(cond, 0, rhs), acc)
+    if (uop == addOp && uac == 2) {
+      let u0 = fn.argPool[uas];
+      let u1 = fn.argPool[uas + 1];
+      let candSel = -1;
+      if (u0 == accVal && u1 != accVal) candSel = u1;
+      else if (u1 == accVal && u0 != accVal) candSel = u0;
+      else return false;
+      let sdi = fn.valDefInst[candSel];
+      if (sdi < 0 || (fn.instOp[sdi] as i32) != MIR_OP_SELECT || (fn.instArgCount[sdi] as i32) != 3) return false;
+      if (fn.instTy[sdi] != elemTy) return false;
+      if (countUsesInLoop(fn, dep, candSel) != 1 || hasExternalUse(fn, candSel, dep)) return false;
+      let condV = fn.argPool[fn.instArgStart[sdi]];
+      let tv = fn.argPool[fn.instArgStart[sdi] + 1];
+      let fv = fn.argPool[fn.instArgStart[sdi] + 2];
+      if (isConstZero(fn, fv, isFp) && !isConstZero(fn, tv, isFp)) {
+        outOther[0] = tv;
+        outCond[0] = condV;
+        outInvert[0] = 0;
+        outSkipInst[0] = sdi;
+        outSkipIsAdd[0] = 0;
+        return true;
+      }
+      if (isConstZero(fn, tv, isFp) && !isConstZero(fn, fv, isFp)) {
+        outOther[0] = fv;
+        outCond[0] = condV;
+        outInvert[0] = 1;
+        outSkipInst[0] = sdi;
+        outSkipIsAdd[0] = 0;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function depAccessHasShift(dep: MirLoopDepInfo, idx: i32): bool {
+  unsafe {
+    return (
+      dep.accOffset[idx] != 0 ||
+      dep.accInvOffVal[idx] >= 0 ||
+      dep.accInvAdd2Val[idx] >= 0 ||
+      dep.accInvSubVal[idx] >= 0 ||
+      dep.accInvSub2Val[idx] >= 0
+    );
+  }
+}
+
+function depSameShift(dep: MirLoopDepInfo, i: i32, j: i32): bool {
+  unsafe {
+    return (
+      dep.accBaseVal[i] == dep.accBaseVal[j] &&
+      dep.accOffset[i] == dep.accOffset[j] &&
+      dep.accInvOffVal[i] == dep.accInvOffVal[j] &&
+      dep.accInvAdd2Val[i] == dep.accInvAdd2Val[j] &&
+      dep.accInvSubVal[i] == dep.accInvSubVal[j] &&
+      dep.accInvSub2Val[i] == dep.accInvSub2Val[j] &&
+      dep.accElemSize[i] == dep.accElemSize[j]
+    );
+  }
+}
+
+function markAddrExprBack(
+  fn: MirFunc,
+  val: i32,
+  dep: MirLoopDepInfo,
+  ivVal: i32,
+  ivIncInst: i32,
+  accUpdInst: i32,
+  isAddrOnly: u8*,
+  origInstCount: i32,
+  depth: i32
+): bool {
+  if (depth > 12 || val < 0 || val >= fn.valCount) return true;
+  if (val == ivVal || !valIsInLoop(fn, val, dep)) return true;
+  unsafe {
+    let di = fn.valDefInst[val];
+    if (di < 0 || di >= origInstCount) return false;
+    if (isAddrOnly[di] != 0u8) return true;
+    if (di == ivIncInst) {
+      // Allow GVN-merged `iv + 1` to feed shifted address expressions; emitShiftedBase
+      // precomputes `base + 1 * elemSz` so vecBody never references ivIncInst.
+      return true;
+    }
+    if (di == accUpdInst) return false;
+    let db = fn.instBlockId[di];
+    if (!isBlkInLoop(db, dep) || db == dep.hdrBlk || db == dep.latchBlk) {
+      if (db != dep.bodyBlk && db != dep.mergeBlk && db != dep.thenBlk && db != dep.elseBlk) return false;
+    }
+    let op = fn.instOp[di] as i32;
+    if (op == MIR_OP_CONST_INT) {
+      // Do NOT mark constants as addr-only; they may be shared with arithmetic or comparisons.
+      return true;
+    }
+    if (
+      op != MIR_OP_INDEX_ADDR && op != MIR_OP_ADD && op != MIR_OP_SUB &&
+      op != MIR_OP_MUL && op != MIR_OP_SHL
+    ) {
+      return false;
+    }
+    if (hasExternalUse(fn, val, dep)) return false;
+    isAddrOnly[di] = 1u8;
+    let ac = fn.instArgCount[di] as i32;
+    let as0 = fn.instArgStart[di];
+    for (let k = 0; k < ac; k += 1) {
+      if (!markAddrExprBack(fn, fn.argPool[as0 + k], dep, ivVal, ivIncInst, accUpdInst, isAddrOnly, origInstCount, depth + 1)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function markAddrOnlyInsts(
+  fn: MirFunc,
+  dep: MirLoopDepInfo,
+  ivVal: i32,
+  ivIncInst: i32,
+  accUpdInst: i32,
+  isAddrOnly: u8*,
+  instToAcc: i32*,
+  origInstCount: i32
+): bool {
+  unsafe {
+    for (let i = 0; i <= origInstCount; i += 1) {
+      isAddrOnly[i] = 0u8;
+      instToAcc[i] = -1;
+    }
+    for (let k = 0; k < dep.accessCount; k += 1) {
+      let ai = dep.accInstId[k];
+      if (ai < 0 || ai >= origInstCount) return false;
+      instToAcc[ai] = k;
+      let ptrV = fn.argPool[fn.instArgStart[ai]];
+      if (!markAddrExprBack(fn, ptrV, dep, ivVal, ivIncInst, accUpdInst, isAddrOnly, origInstCount, 0)) {
+        return false;
+      }
+    }
+    // Verify no non-addr-only instruction uses a value defined by an addr-only instruction
+    // (except as the pointer argument of a memory access in instToAcc).
+    for (let p = 0; p < 4; p += 1) {
+      let bid = -1;
+      if (p == 0) bid = dep.bodyBlk;
+      else if (p == 1) bid = dep.thenBlk;
+      else if (p == 2) bid = dep.elseBlk;
+      else bid = dep.mergeBlk;
+      if (bid < 0) continue;
+      let ii = fn.blkFirstInst[bid];
+      while (ii >= 0) {
+        if (ii < origInstCount && isAddrOnly[ii] == 0u8) {
+          let ac = fn.instArgCount[ii] as i32;
+          let as0 = fn.instArgStart[ii];
+          let startK = 1 if (instToAcc[ii] >= 0) else 0;
+          for (let k = startK; k < ac; k += 1) {
+            let av = fn.argPool[as0 + k];
+            if (av >= 0 && av < fn.valCount) {
+              let di = fn.valDefInst[av];
+              if (di >= 0 && di < origInstCount && isAddrOnly[di] != 0u8) return false;
+            }
+          }
+        }
+        ii = fn.instNext[ii];
+      }
+    }
+  }
+  return true;
+}
+
+// Emits `base + (invAdd1 + invAdd2 - invSub1 - invSub2 + constOff) * elemSz` in vecPre.
+function emitShiftedBase(
+  bld: MirBuilder,
+  fn: MirFunc,
+  baseVal: i32,
+  invAdd1: i32,
+  invAdd2: i32,
+  invSub1: i32,
+  invSub2: i32,
+  constOff: i32,
+  elemSz: i32,
+  idxTy: i32,
+  valVecMap: i32*,
+  origValCount: i32
+): i32 {
+  unsafe {
+    let mBase = valVecMap[baseVal] if (baseVal >= 0 && baseVal < origValCount && valVecMap[baseVal] >= 0) else baseVal;
+    if (invAdd1 < 0 && invAdd2 < 0 && invSub1 < 0 && invSub2 < 0 && constOff == 0) return mBase;
+    let delta = -1;
+    if (invAdd1 >= 0) {
+      let v = valVecMap[invAdd1] if (invAdd1 < origValCount && valVecMap[invAdd1] >= 0) else invAdd1;
+      delta = v;
+    }
+    if (invAdd2 >= 0) {
+      let v = valVecMap[invAdd2] if (invAdd2 < origValCount && valVecMap[invAdd2] >= 0) else invAdd2;
+      delta = v if delta < 0 else bld.appendInst2(MIR_OP_ADD, idxTy, 0, 0, 0 as i64, 0, delta, v);
+    }
+    if (invSub1 >= 0) {
+      let v = valVecMap[invSub1] if (invSub1 < origValCount && valVecMap[invSub1] >= 0) else invSub1;
+      if (delta < 0) {
+        let z = bld.appendInst0(MIR_OP_CONST_INT, idxTy, 0, 0, 0 as i64, 0);
+        delta = bld.appendInst2(MIR_OP_SUB, idxTy, 0, 0, 0 as i64, 0, z, v);
+      } else {
+        delta = bld.appendInst2(MIR_OP_SUB, idxTy, 0, 0, 0 as i64, 0, delta, v);
+      }
+    }
+    if (invSub2 >= 0) {
+      let v = valVecMap[invSub2] if (invSub2 < origValCount && valVecMap[invSub2] >= 0) else invSub2;
+      if (delta < 0) {
+        let z = bld.appendInst0(MIR_OP_CONST_INT, idxTy, 0, 0, 0 as i64, 0);
+        delta = bld.appendInst2(MIR_OP_SUB, idxTy, 0, 0, 0 as i64, 0, z, v);
+      } else {
+        delta = bld.appendInst2(MIR_OP_SUB, idxTy, 0, 0, 0 as i64, 0, delta, v);
+      }
+    }
+    if (constOff != 0) {
+      let c = bld.appendInst0(MIR_OP_CONST_INT, idxTy, 0, 0, constOff as i64, 0);
+      delta = c if delta < 0 else bld.appendInst2(MIR_OP_ADD, idxTy, 0, 0, 0 as i64, 0, delta, c);
+    }
+    if (delta < 0) return mBase;
+    return bld.appendInst2(MIR_OP_INDEX_ADDR, fn.valTy[mBase], 0, elemSz, 0 as i64, 0, mBase, delta);
+  }
+}
+
 function isValidVecOperand(
   fn: MirFunc,
   av: i32,
@@ -466,7 +809,12 @@ function isValidVecOperand(
   if (av == ivVal) return false;
   if (gVecIvNextVal >= 0 && av == gVecIvNextVal) return false;
   if (gVecIvLatchLoadVal >= 0 && av == gVecIvLatchLoadVal) return false;
-  unsafe { if (fn.valTy[av] != elemTy) return false; }
+  let avOkTy = false;
+  unsafe {
+    let vt = fn.valTy[av];
+    avOkTy = (vt == elemTy) || (gVecIsWidening && vt == gVecLoadElemTy);
+  }
+  if (!avOkTy) return false;
   if (av == accVal) return true;
   if (!valIsInLoop(fn, av, dep)) return true;
   unsafe { let db = fn.valDefBlock[av];
@@ -479,15 +827,17 @@ function isValidVecOperand(
     // Allow mergeBlk block params (resolved via VEC_SELECT during if-conversion).
     return dep.mergeBlk >= 0 && db == dep.mergeBlk;
   }
-  if (isAddrCalcInst(fn, d, ivVal, elemSz)) return false;
+  if (gVecHasAnyShift && d < gVecOrigInstCount && gVecAddrOnly[d] != 0u8) return false;
+  if (!gVecHasAnyShift && isAddrCalcInst(fn, d, ivVal, elemSz)) return false;
   let dop = fn.instOp[d] as i32;
+  if (dop == MIR_OP_CAST && gVecIsWidening && isValidWideningCast(fn, d, gVecLoadElemTy, elemTy)) return true;
   return (
     dop == MIR_OP_CONST_INT ||
     dop == MIR_OP_CONST_FLOAT ||
     dop == MIR_OP_LOAD ||
     dop == MIR_OP_ND_LOAD ||
     dop == MIR_OP_SELECT ||
-    vecArithSubOp(dop, elemTy) >= 0
+    vecArithSubOp(dop, fn.valTy[av]) >= 0
   ); }
 }
 
@@ -496,19 +846,49 @@ function isValidCmp(fn: MirFunc, condV: i32, elemTy: i32, elemSz: i32, ivVal: i3
   unsafe { let cdi = fn.valDefInst[condV];
   if (cdi < 0) return false;
   let cop = fn.instOp[cdi] as i32;
-  if (isFloatElem(elemTy)) {
-    if (cop != MIR_OP_FCMP) return false;
-  } else {
-    if (cop != MIR_OP_ICMP) return false;
-  }
   if ((fn.instArgCount[cdi] as i32) != 2) return false;
   if (vecCmpSubOp(fn.instExtra[cdi]) < 0) return false;
   let c0 = fn.argPool[fn.instArgStart[cdi]];
   let c1 = fn.argPool[fn.instArgStart[cdi] + 1];
+  if (c0 < 0 || c0 >= fn.valCount || c1 < 0 || c1 >= fn.valCount) return false;
+  let cmpTy = fn.valTy[c0];
+  if (fn.valTy[c1] != cmpTy) return false;
+  if (cmpTy != elemTy && !(gVecIsWidening && cmpTy == gVecLoadElemTy)) return false;
+  if (isFloatElem(cmpTy)) {
+    if (cop != MIR_OP_FCMP) return false;
+  } else {
+    if (cop != MIR_OP_ICMP) return false;
+    if (!isValidVecCmpSignedness(fn.instExtra[cdi], cmpTy)) return false;
+  }
   return (
     isValidVecOperand(fn, c0, elemTy, elemSz, ivVal, accVal, dep) &&
     isValidVecOperand(fn, c1, elemTy, elemSz, ivVal, accVal, dep)
   ); }
+}
+
+function resolveVecVal(
+  bld: MirBuilder,
+  fn: MirFunc,
+  v: i32,
+  wantVecTy: i32,
+  locId: i32,
+  valVecMap: i32*,
+  origValCount: i32
+): i32 {
+  if (v >= 0 && v < origValCount) {
+    unsafe {
+      let mv = valVecMap[v];
+      if (mv >= 0) return mv;
+    }
+  }
+  if (v >= 0 && v < fn.valCount) {
+    unsafe {
+      if (vecFactorForTy(fn.valTy[v]) == 0) {
+        return bld.appendInst1(MIR_OP_VEC_OP, wantVecTy, 0, VEC_SPLAT, 0 as i64, locId, v);
+      }
+    }
+  }
+  return v;
 }
 
 function emitVecCmp(
@@ -527,10 +907,41 @@ function emitVecCmp(
   let as0 = fn.instArgStart[condInst];
   let x0 = fn.argPool[as0];
   let x1 = fn.argPool[as0 + 1];
-  let mx0 = valVecMap[x0] if (x0 >= 0 && x0 < origValCount && valVecMap[x0] >= 0) else x0;
-  let mx1 = valVecMap[x1] if (x1 >= 0 && x1 < origValCount && valVecMap[x1] >= 0) else x1;
-  let maskTy = maskVecTyForElem(vecTy, elemTy);
-  return bld.appendInst2(MIR_OP_VEC_OP, maskTy, 0, cmpSub, 0 as i64, fn.getInstLocId(condInst), mx0, mx1); }
+  let cmpElemTy = fn.valTy[x0];
+  let cmpVecTy = gVecLoadVecTy if (gVecIsWidening && cmpElemTy == gVecLoadElemTy) else vecTy;
+  let locId = fn.getInstLocId(condInst);
+  let mx0 = resolveVecVal(bld, fn, x0, cmpVecTy, locId, valVecMap, origValCount);
+  let mx1 = resolveVecVal(bld, fn, x1, cmpVecTy, locId, valVecMap, origValCount);
+  let maskTy = maskVecTyForElem(cmpVecTy, cmpElemTy);
+  return bld.appendInst2(MIR_OP_VEC_OP, maskTy, 0, cmpSub, 0 as i64, locId, mx0, mx1); }
+}
+
+function ensurePreSplatVal(
+  bld: MirBuilder,
+  fn: MirFunc,
+  av: i32,
+  elemTy: i32,
+  vecTy: i32,
+  accVal: i32,
+  dep: MirLoopDepInfo,
+  valVecMap: i32*,
+  origValCount: i32
+): void {
+  unsafe {
+    if (
+      av >= 0 && av < origValCount &&
+      av != accVal &&
+      !valIsInLoop(fn, av, dep) &&
+      valVecMap[av] < 0
+    ) {
+      let avTy = fn.valTy[av];
+      if (gVecIsWidening && avTy == gVecLoadElemTy) {
+        valVecMap[av] = bld.appendInst1(MIR_OP_VEC_OP, gVecLoadVecTy, 0, VEC_SPLAT, 0 as i64, 0, av);
+      } else if (avTy == elemTy) {
+        valVecMap[av] = bld.appendInst1(MIR_OP_VEC_OP, vecTy, 0, VEC_SPLAT, 0 as i64, 0, av);
+      }
+    }
+  }
 }
 
 function preSplatInvariantsInBlk(
@@ -548,30 +959,71 @@ function preSplatInvariantsInBlk(
   if (bid < 0) return;
   unsafe { let ii = fn.blkFirstInst[bid];
   while (ii >= 0) {
+    if (gVecHasAnyShift && ii < gVecOrigInstCount && gVecAddrOnly[ii] != 0u8) {
+      ii = fn.instNext[ii];
+      continue;
+    }
     let op = fn.instOp[ii] as i32;
-    let isArith = vecArithSubOp(op, elemTy) >= 0;
+    let isArith = vecArithSubOp(op, elemTy) >= 0 || (gVecIsWidening && vecArithSubOp(op, gVecLoadElemTy) >= 0);
     let isSt = op == MIR_OP_STORE || op == MIR_OP_ND_STORE;
     let isCmp = (op == MIR_OP_ICMP || op == MIR_OP_FCMP);
     let isSel = op == MIR_OP_SELECT;
-    if ((isArith && ii != ivIncInst) || isSt || isCmp || isSel) {
+    let isCast = op == MIR_OP_CAST && gVecIsWidening;
+    if ((isArith && ii != ivIncInst) || isSt || isCmp || isSel || isCast) {
       let ac = fn.instArgCount[ii] as i32;
       let as0 = fn.instArgStart[ii];
       let startK = 1 if (isSt || isSel) else 0;
       for (let k = startK; k < ac; k += 1) {
         let av = fn.argPool[as0 + k];
-        if (
-          av >= 0 && av < origValCount &&
-          av != accVal &&
-          !valIsInLoop(fn, av, dep) &&
-          fn.valTy[av] == elemTy &&
-          valVecMap[av] < 0
-        ) {
-          valVecMap[av] = bld.appendInst1(MIR_OP_VEC_OP, vecTy, 0, VEC_SPLAT, 0 as i64, 0, av);
-        }
+        ensurePreSplatVal(bld, fn, av, elemTy, vecTy, accVal, dep, valVecMap, origValCount);
       }
     }
     ii = fn.instNext[ii];
   } }
+}
+
+function emitCondAddReduction(
+  bld: MirBuilder,
+  fn: MirFunc,
+  locId: i32,
+  elemTy: i32,
+  vecTy: i32,
+  outAccVec: i32,
+  accOtherArg: i32,
+  valVecMap: i32*,
+  origValCount: i32
+): i32 {
+  let isFp = isFloatElem(elemTy);
+  unsafe {
+    let vrhs = resolveVecVal(bld, fn, accOtherArg, vecTy, locId, valVecMap, origValCount);
+    let condInst = fn.valDefInst[gVecCondAddCondV];
+    let mMask = -1;
+    if (gVecCondAddInvert && !isFp && condInst >= 0) {
+      // Invert integer comparison cc directly (zero extra XOR instruction).
+      mMask = emitVecCmp(bld, fn, condInst, true, vecTy, elemTy, valVecMap, origValCount);
+    } else if (gVecCondAddCondV >= 0 && gVecCondAddCondV < origValCount && valVecMap[gVecCondAddCondV] >= 0) {
+      mMask = valVecMap[gVecCondAddCondV];
+    } else if (condInst >= 0) {
+      mMask = emitVecCmp(bld, fn, condInst, false, vecTy, elemTy, valVecMap, origValCount);
+    }
+    if (mMask < 0) {
+      return bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, VEC_ADD, 0 as i64, locId, outAccVec, vrhs);
+    }
+    // Widen i32x4/u32x4 comparison mask (0 / -1 lanes) to i64x4 via sign-extension.
+    if (gVecIsWidening && fn.valTy[mMask] != vecTy) {
+      mMask = bld.appendInst1(MIR_OP_VEC_OP, vecTy, 0, VEC_SEXT, 0 as i64, locId, mMask);
+    }
+    if (!isFp) {
+      let masked = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, VEC_AND, 0 as i64, locId, mMask, vrhs);
+      return bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, VEC_ADD, 0 as i64, locId, outAccVec, masked);
+    }
+    let nextSum = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, VEC_ADD, 0 as i64, locId, outAccVec, vrhs);
+    return bld.appendInst3(
+      MIR_OP_VEC_OP, vecTy, 0, VEC_SELECT, 0 as i64, locId, mMask,
+      outAccVec if gVecCondAddInvert else nextSum,
+      nextSum if gVecCondAddInvert else outAccVec
+    );
+  }
 }
 
 function emitVecBlockInsts(
@@ -595,7 +1047,8 @@ function emitVecBlockInsts(
   valVecMap: i32*,
   origValCount: i32
 ): i32 {
-  let ldSub = VEC_LOAD_256 if mirVecTyIs256(vecTy) else VEC_LOAD_128;
+  let ldVecTy = gVecLoadVecTy if (gVecIsWidening && gVecLoadVecTy >= 0) else vecTy;
+  let ldSub = VEC_LOAD_256 if mirVecTyIs256(ldVecTy) else VEC_LOAD_128;
   let stSub = VEC_STORE_256 if mirVecTyIs256(vecTy) else VEC_STORE_128;
   let outAccVec = accVecCur;
   unsafe { let ii = fn.blkFirstInst[bid];
@@ -605,7 +1058,11 @@ function emitVecBlockInsts(
     let locId = fn.getInstLocId(ii);
     let ac = fn.instArgCount[ii] as i32;
     let as0 = fn.instArgStart[ii];
-    if (ii == ivIncInst || ii == ivStoreInst || ii == accLoadInst || ii == accStoreInst) {
+    if (ii == ivIncInst || ii == ivStoreInst || ii == accLoadInst || ii == accStoreInst || ii == gVecCondAddSkipInst) {
+      ii = fn.instNext[ii];
+      continue;
+    }
+    if (gVecHasAnyShift && ii < gVecOrigInstCount && gVecAddrOnly[ii] != 0u8) {
       ii = fn.instNext[ii];
       continue;
     }
@@ -614,7 +1071,8 @@ function emitVecBlockInsts(
       (op == MIR_OP_LOAD || op == MIR_OP_ND_LOAD) &&
       dst >= 0 && dst < origValCount &&
       valVecMap[dst] >= 0 &&
-      fn.instTy[ii] != elemTy
+      fn.instTy[ii] != elemTy &&
+      !(gVecIsWidening && fn.instTy[ii] == gVecLoadElemTy)
     ) {
       ii = fn.instNext[ii];
       continue;
@@ -623,7 +1081,9 @@ function emitVecBlockInsts(
       let cTy = fn.instTy[ii];
       let cVal = bld.appendInst0(op, cTy, fn.instFlags[ii] as i32, fn.instExtra[ii], fn.instImm64[ii], locId);
       if (dst >= 0 && dst < origValCount) {
-        if (cTy == elemTy) {
+        if (gVecIsWidening && cTy == gVecLoadElemTy) {
+          valVecMap[dst] = bld.appendInst1(MIR_OP_VEC_OP, ldVecTy, 0, VEC_SPLAT, 0 as i64, locId, cVal);
+        } else if (cTy == elemTy) {
           valVecMap[dst] = bld.appendInst1(MIR_OP_VEC_OP, vecTy, 0, VEC_SPLAT, 0 as i64, locId, cVal);
         } else {
           valVecMap[dst] = cVal;
@@ -632,13 +1092,24 @@ function emitVecBlockInsts(
       ii = fn.instNext[ii];
       continue;
     }
-    if (isAddrCalcInst(fn, ii, ivVal, elemSz)) {
+    if (!gVecHasAnyShift && isAddrCalcInst(fn, ii, ivVal, elemSz)) {
       let a0 = fn.argPool[as0];
       let a1 = fn.argPool[as0 + 1];
       let ma0 = valVecMap[a0] if (a0 >= 0 && a0 < origValCount && valVecMap[a0] >= 0) else a0;
       let ma1 = valVecMap[a1] if (a1 >= 0 && a1 < origValCount && valVecMap[a1] >= 0) else a1;
       let nv = bld.appendInst2(op, fn.instTy[ii], fn.instFlags[ii] as i32, fn.instExtra[ii], fn.instImm64[ii], locId, ma0, ma1);
       if (dst >= 0 && dst < origValCount) valVecMap[dst] = nv;
+      ii = fn.instNext[ii];
+      continue;
+    }
+    if (op == MIR_OP_CAST && ac == 1) {
+      if (gVecIsWidening && isValidWideningCast(fn, ii, gVecLoadElemTy, elemTy)) {
+        let srcV = fn.argPool[as0];
+        let mSrc = resolveVecVal(bld, fn, srcV, ldVecTy, locId, valVecMap, origValCount);
+        let vExt = VEC_SEXT if fn.instExtra[ii] == CAST_SEXT else VEC_ZEXT;
+        let wv = bld.appendInst1(MIR_OP_VEC_OP, vecTy, 0, vExt, 0 as i64, locId, mSrc);
+        if (dst >= 0 && dst < origValCount) valVecMap[dst] = wv;
+      }
       ii = fn.instNext[ii];
       continue;
     }
@@ -651,17 +1122,22 @@ function emitVecBlockInsts(
       continue;
     }
     if (op == MIR_OP_SELECT && ac == 3) {
-      if (ii == accUpdInst && (redKind == RED_MIN || redKind == RED_MAX)) {
-        let vrhs = valVecMap[accOtherArg] if (accOtherArg >= 0 && accOtherArg < origValCount && valVecMap[accOtherArg] >= 0) else accOtherArg;
+      if (ii == accUpdInst && redKind == RED_ADD && gVecCondAddCondV >= 0) {
+        outAccVec = emitCondAddReduction(bld, fn, locId, elemTy, vecTy, outAccVec, accOtherArg, valVecMap, origValCount);
+      } else if (ii == accUpdInst && (redKind == RED_MIN || redKind == RED_MAX)) {
+        let vrhs = resolveVecVal(bld, fn, accOtherArg, vecTy, locId, valVecMap, origValCount);
         let rSub = VEC_MIN if redKind == RED_MIN else VEC_MAX;
         outAccVec = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, rSub, 0 as i64, locId, outAccVec, vrhs);
       } else {
         let cv = fn.argPool[as0];
         let tv = fn.argPool[as0 + 1];
         let fv = fn.argPool[as0 + 2];
-        let mcv = valVecMap[cv] if (cv >= 0 && cv < origValCount && valVecMap[cv] >= 0) else cv;
-        let mtv = valVecMap[tv] if (tv >= 0 && tv < origValCount && valVecMap[tv] >= 0) else tv;
-        let mfv = valVecMap[fv] if (fv >= 0 && fv < origValCount && valVecMap[fv] >= 0) else fv;
+        let mcv = resolveVecVal(bld, fn, cv, vecTy, locId, valVecMap, origValCount);
+        let mtv = resolveVecVal(bld, fn, tv, vecTy, locId, valVecMap, origValCount);
+        let mfv = resolveVecVal(bld, fn, fv, vecTy, locId, valVecMap, origValCount);
+        if (gVecIsWidening && fn.valTy[mcv] != vecTy) {
+          mcv = bld.appendInst1(MIR_OP_VEC_OP, vecTy, 0, VEC_SEXT, 0 as i64, locId, mcv);
+        }
         let sv = bld.appendInst3(MIR_OP_VEC_OP, vecTy, 0, VEC_SELECT, 0 as i64, locId, mcv, mtv, mfv);
         if (dst >= 0 && dst < origValCount) valVecMap[dst] = sv;
       }
@@ -671,7 +1147,17 @@ function emitVecBlockInsts(
     if (op == MIR_OP_LOAD || op == MIR_OP_ND_LOAD) {
       let ptrV = fn.argPool[as0];
       let mPtr = valVecMap[ptrV] if (ptrV >= 0 && ptrV < origValCount && valVecMap[ptrV] >= 0) else ptrV;
-      let vl = bld.appendInst1(MIR_OP_VEC_OP, vecTy, 0, ldSub, 0 as i64, locId, mPtr);
+      if (gVecHasAnyShift && ii < gVecOrigInstCount) {
+        let accIdx = gVecInstToAcc[ii];
+        if (accIdx >= 0) {
+          let sBase = gVecShiftedBases[accIdx];
+          if (sBase >= 0) {
+            let mIv = valVecMap[ivVal] if (ivVal >= 0 && ivVal < origValCount && valVecMap[ivVal] >= 0) else ivVal;
+            mPtr = bld.appendInst2(MIR_OP_INDEX_ADDR, fn.valTy[sBase], 0, elemSz, 0 as i64, locId, sBase, mIv);
+          }
+        }
+      }
+      let vl = bld.appendInst1(MIR_OP_VEC_OP, ldVecTy, 0, ldSub, 0 as i64, locId, mPtr);
       if (dst >= 0 && dst < origValCount) valVecMap[dst] = vl;
       ii = fn.instNext[ii];
       continue;
@@ -680,7 +1166,17 @@ function emitVecBlockInsts(
       let ptrV = fn.argPool[as0];
       let valV = fn.argPool[as0 + 1];
       let mPtr = valVecMap[ptrV] if (ptrV >= 0 && ptrV < origValCount && valVecMap[ptrV] >= 0) else ptrV;
-      let mVal = valVecMap[valV] if (valV >= 0 && valV < origValCount && valVecMap[valV] >= 0) else valV;
+      if (gVecHasAnyShift && ii < gVecOrigInstCount) {
+        let accIdx = gVecInstToAcc[ii];
+        if (accIdx >= 0) {
+          let sBase = gVecShiftedBases[accIdx];
+          if (sBase >= 0) {
+            let mIv = valVecMap[ivVal] if (ivVal >= 0 && ivVal < origValCount && valVecMap[ivVal] >= 0) else ivVal;
+            mPtr = bld.appendInst2(MIR_OP_INDEX_ADDR, fn.valTy[sBase], 0, elemSz, 0 as i64, locId, sBase, mIv);
+          }
+        }
+      }
+      let mVal = resolveVecVal(bld, fn, valV, vecTy, locId, valVecMap, origValCount);
       if (predMask >= 0) {
         let oldV = bld.appendInst1(MIR_OP_VEC_OP, vecTy, 0, ldSub, 0 as i64, locId, mPtr);
         let blended = bld.appendInst3(
@@ -695,35 +1191,41 @@ function emitVecBlockInsts(
       ii = fn.instNext[ii];
       continue;
     }
-    let vSub = vecArithSubOp(op, elemTy);
+    let opElemTy = fn.instTy[ii];
+    let opVecTy = ldVecTy if (gVecIsWidening && opElemTy == gVecLoadElemTy) else vecTy;
+    let vSub = vecArithSubOp(op, opElemTy);
     if (vSub >= 0) {
       if (ii == accUpdInst && redKind == RED_ADD) {
-        let vrhs = valVecMap[accOtherArg] if (accOtherArg >= 0 && accOtherArg < origValCount && valVecMap[accOtherArg] >= 0) else accOtherArg;
-        let nextSum = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, VEC_ADD, 0 as i64, locId, outAccVec, vrhs);
-        if (predMask >= 0) {
-          outAccVec = bld.appendInst3(
-            MIR_OP_VEC_OP, vecTy, 0, VEC_SELECT, 0 as i64, locId, predMask,
-            outAccVec if invertStoreMask else nextSum,
-            nextSum if invertStoreMask else outAccVec
-          );
+        if (gVecCondAddCondV >= 0) {
+          outAccVec = emitCondAddReduction(bld, fn, locId, elemTy, vecTy, outAccVec, accOtherArg, valVecMap, origValCount);
         } else {
-          outAccVec = nextSum;
+          let vrhs = resolveVecVal(bld, fn, accOtherArg, vecTy, locId, valVecMap, origValCount);
+          let nextSum = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, VEC_ADD, 0 as i64, locId, outAccVec, vrhs);
+          if (predMask >= 0) {
+            outAccVec = bld.appendInst3(
+              MIR_OP_VEC_OP, vecTy, 0, VEC_SELECT, 0 as i64, locId, predMask,
+              outAccVec if invertStoreMask else nextSum,
+              nextSum if invertStoreMask else outAccVec
+            );
+          } else {
+            outAccVec = nextSum;
+          }
         }
       } else if (ac == 2) {
         let x0 = fn.argPool[as0];
         let x1 = fn.argPool[as0 + 1];
-        let mx0 = valVecMap[x0] if (x0 >= 0 && x0 < origValCount && valVecMap[x0] >= 0) else x0;
-        let mx1 = valVecMap[x1] if (x1 >= 0 && x1 < origValCount && valVecMap[x1] >= 0) else x1;
-        let vr = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, vSub, 0 as i64, locId, mx0, mx1);
+        let mx0 = resolveVecVal(bld, fn, x0, opVecTy, locId, valVecMap, origValCount);
+        let mx1 = resolveVecVal(bld, fn, x1, opVecTy, locId, valVecMap, origValCount);
+        let vr = bld.appendInst2(MIR_OP_VEC_OP, opVecTy, 0, vSub, 0 as i64, locId, mx0, mx1);
         if (dst >= 0 && dst < origValCount) valVecMap[dst] = vr;
       } else if (ac == 3) {
         let x0 = fn.argPool[as0];
         let x1 = fn.argPool[as0 + 1];
         let x2 = fn.argPool[as0 + 2];
-        let mx0 = valVecMap[x0] if (x0 >= 0 && x0 < origValCount && valVecMap[x0] >= 0) else x0;
-        let mx1 = valVecMap[x1] if (x1 >= 0 && x1 < origValCount && valVecMap[x1] >= 0) else x1;
-        let mx2 = valVecMap[x2] if (x2 >= 0 && x2 < origValCount && valVecMap[x2] >= 0) else x2;
-        let vr = bld.appendInst3(MIR_OP_VEC_OP, vecTy, 0, vSub, 0 as i64, locId, mx0, mx1, mx2);
+        let mx0 = resolveVecVal(bld, fn, x0, opVecTy, locId, valVecMap, origValCount);
+        let mx1 = resolveVecVal(bld, fn, x1, opVecTy, locId, valVecMap, origValCount);
+        let mx2 = resolveVecVal(bld, fn, x2, opVecTy, locId, valVecMap, origValCount);
+        let vr = bld.appendInst3(MIR_OP_VEC_OP, opVecTy, 0, vSub, 0 as i64, locId, mx0, mx1, mx2);
         if (dst >= 0 && dst < origValCount) valVecMap[dst] = vr;
       }
     }
@@ -734,6 +1236,7 @@ function emitVecBlockInsts(
 
 @alloc(ManualScratch)
 function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
+  resetVecState();
   let dep = acquireVecDepInfo(hdrBlk);
   analyzeMirLoopDependenceInto(mod, fn, hdrBlk, dep);
   if (!dep.canVectorize) return false;
@@ -762,34 +1265,77 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
     if (elseBlk >= 0 && fn.blkParamCount[elseBlk] != 0) return false;
   }
 
-  let elemTy = dep.elemTy;
+  let isParamIv = dep.ivIsParam;
+  let ivParamIdx = dep.ivSlotOrParam if isParamIv else -1;
+  let accParamIdx = (1 - ivParamIdx) if (isParamIv && fn.blkParamCount[hdrBlk] == 2 && (ivParamIdx == 0 || ivParamIdx == 1)) else -1;
+  let ivSlot = -1;
+  if (!isParamIv) ivSlot = dep.ivSlotOrParam;
+
+  // Detect optional i32/u32 -> i64 widening reduction in 256-bit mode.
+  let loadElemTy = dep.elemTy;
+  let accElemTy = loadElemTy;
+  let isWidening = false;
+  let hasAnyStoreInDep = false;
+  for (let ai = 0; ai < dep.accessCount; ai += 1) {
+    if (dep.accIsStore[ai] != 0) { hasAnyStoreInDep = true; break; }
+  }
+  if (!hasAnyStoreInDep && gSimdWidth == 256 && (loadElemTy == TY_MIR_I32 || loadElemTy == TY_MIR_U32)) {
+    let candAccTy = -1;
+    if (isParamIv && accParamIdx >= 0) {
+      let apv = fn.argPool[fn.blkParamStart[hdrBlk] + accParamIdx];
+      if (apv >= 0 && apv < fn.valCount) candAccTy = fn.valTy[apv];
+    } else if (!isParamIv) {
+      for (let p = 0; p < 4; p += 1) {
+        let bid = bodyBlk if p == 0 else (thenBlk if p == 1 else (elseBlk if p == 2 else mergeBlk));
+        if (bid < 0) continue;
+        let si = fn.blkFirstInst[bid];
+        while (si >= 0) {
+          if ((fn.instOp[si] as i32) == MIR_OP_STACK_LOAD) {
+            let sl = fn.argPool[fn.instArgStart[si]];
+            if (sl != ivSlot) { candAccTy = fn.instTy[si]; break; }
+          }
+          si = fn.instNext[si];
+        }
+        if (candAccTy >= 0) break;
+      }
+    }
+    if (candAccTy == TY_MIR_I64) {
+      accElemTy = TY_MIR_I64;
+      isWidening = true;
+    }
+  }
+
+  let elemTy = accElemTy;
   let vecTy = vecTyForElem(elemTy);
+  let loadVecTy = (TY_MIR_U32X4 if loadElemTy == TY_MIR_U32 else TY_MIR_I32X4) if isWidening else vecTy;
   let vf = vecFactorForTy(vecTy);
-  if (vecTy < 0 || vf <= 1) return false;
-  let elemSz = elemByteSize(elemTy);
+  if (vecTy < 0 || loadVecTy < 0 || vf <= 1) return false;
+  let elemSz = elemByteSize(loadElemTy);
   let isFp = isFloatElem(elemTy);
   let addOp = MIR_OP_FADD if isFp else MIR_OP_ADD;
 
+  gVecLoadElemTy = loadElemTy;
+  gVecLoadVecTy = loadVecTy;
+  gVecIsWidening = isWidening;
+
   let hdrCondInst = fn.valDefInst[fn.blkCondVal[hdrBlk]];
-  if (hdrCondInst < 0 || (fn.instOp[hdrCondInst] as i32) != MIR_OP_ICMP) return false;
+  if (hdrCondInst < 0 || (fn.instOp[hdrCondInst] as i32) != MIR_OP_ICMP) { resetVecState(); return false; }
   let cmpCc = fn.instExtra[hdrCondInst];
 
   let boundVal = dep.boundVal;
   let ivVal = dep.ivVal;
-  if (boundVal < 0 || ivVal < 0) return false;
+  if (boundVal < 0 || ivVal < 0) { resetVecState(); return false; }
 
   let preIsSucc0 = fn.blkSucc0[preBlk] == hdrBlk;
   let preIsSucc1 = fn.blkTermOp[preBlk] == TERM_BR && fn.blkSucc1[preBlk] == hdrBlk;
-  if (preIsSucc0 == preIsSucc1) return false;
+  if (preIsSucc0 == preIsSucc1) { resetVecState(); return false; }
 
-  let isParamIv = dep.ivIsParam;
-  let ivSlot = -1;
   let ivLoadInst = -1;
   let ivLatchLoadInst = -1;
   let boundLoadInst = -1;
   let boundDefInst = fn.valDefInst[boundVal];
   if (boundDefInst >= 0 && fn.valDefBlock[boundVal] == hdrBlk) {
-    if (!isInvFieldLoadInst(mod, fn, boundDefInst, dep, false)) return false;
+    if (!isInvFieldLoadInst(mod, fn, boundDefInst, dep, false)) { resetVecState(); return false; }
     boundLoadInst = boundDefInst;
   }
   let invPtrLoads = scratchAlloc(8 * 4) as i32*;
@@ -809,6 +1355,11 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
   let accUpdInst = -1;
   let accOtherArg = -1;
   let otherBuf = scratchAlloc(4) as i32*;
+  let condBuf = scratchAlloc(4) as i32*;
+  let invBuf = scratchAlloc(4) as i32*;
+  let skipBuf = scratchAlloc(4) as i32*;
+  let skipAddBuf = scratchAlloc(4) as i32*;
+  let condAddSkipIsAdd = 0;
 
   // Validate diamond condition & merge params up front.
   let brCondV = -1;
@@ -818,58 +1369,73 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
     brCondV = fn.blkCondVal[bodyBlk];
     if (!isValidCmp(fn, brCondV, elemTy, elemSz, ivVal, -1, dep)) {
       // Retry validation after discovering accVal (param-IV or stack-slot reduction).
-      if (isParamIv && fn.blkParamCount[hdrBlk] != 2) return false;
+      if (isParamIv && fn.blkParamCount[hdrBlk] != 2) { resetVecState(); return false; }
       deferBrCondCheck = true;
     }
     brCondInst = fn.valDefInst[brCondV];
-    if (brCondInst < 0) return false;
+    if (brCondInst < 0) { resetVecState(); return false; }
   }
 
   if (isParamIv) {
-    if (hasSepLatch) return false;
+    if (hasSepLatch) { resetVecState(); return false; }
     let hdrParamCount = fn.blkParamCount[hdrBlk];
-    if (hdrParamCount != 1 && hdrParamCount != 2) return false;
+    if (hdrParamCount != 1 && hdrParamCount != 2) { resetVecState(); return false; }
+    if (ivParamIdx < 0 || ivParamIdx >= hdrParamCount) { resetVecState(); return false; }
     ivInit = dep.ivInitVal;
-    if (ivInit < 0) return false;
+    if (ivInit < 0) { resetVecState(); return false; }
 
     let hi = fn.blkFirstInst[hdrBlk];
     while (hi >= 0) {
       let hop = fn.instOp[hi] as i32;
-      if (hi != hdrCondInst && hi != boundLoadInst && hop != MIR_OP_CONST_INT && hop != MIR_OP_CONST_FLOAT) return false;
+      if (hi != hdrCondInst && hi != boundLoadInst && hop != MIR_OP_CONST_INT && hop != MIR_OP_CONST_FLOAT) { resetVecState(); return false; }
       hi = fn.instNext[hi];
     }
 
-    ivNext = fn.argPool[fn.blkArg0Start[tailBlk]];
+    ivNext = fn.argPool[fn.blkArg0Start[tailBlk] + ivParamIdx];
     ivIncInst = fn.valDefInst[ivNext];
-    if (ivIncInst < 0) return false;
+    if (ivIncInst < 0) { resetVecState(); return false; }
 
     if (hdrParamCount == 2) {
-      accVal = fn.argPool[fn.blkParamStart[hdrBlk] + 1];
-      if (fn.valTy[accVal] != elemTy) return false;
+      if (accParamIdx < 0) { resetVecState(); return false; }
+      accVal = fn.argPool[fn.blkParamStart[hdrBlk] + accParamIdx];
+      if (fn.valTy[accVal] != elemTy) { resetVecState(); return false; }
       if (preIsSucc0) {
-        if (fn.blkArg0Count[preBlk] != 2) return false;
-        accInit = fn.argPool[fn.blkArg0Start[preBlk] + 1];
+        if (fn.blkArg0Count[preBlk] != 2) { resetVecState(); return false; }
+        accInit = fn.argPool[fn.blkArg0Start[preBlk] + accParamIdx];
       } else {
-        if (fn.blkArg1Count[preBlk] != 2) return false;
-        accInit = fn.argPool[fn.blkArg1Start[preBlk] + 1];
+        if (fn.blkArg1Count[preBlk] != 2) { resetVecState(); return false; }
+        accInit = fn.argPool[fn.blkArg1Start[preBlk] + accParamIdx];
       }
-      if (accInit < 0) return false;
-      accNext = fn.argPool[fn.blkArg0Start[tailBlk] + 1];
+      if (accInit < 0) { resetVecState(); return false; }
+      accNext = fn.argPool[fn.blkArg0Start[tailBlk] + accParamIdx];
       accUpdInst = fn.valDefInst[accNext];
+      let expAccUses = 0;
       if (accUpdInst >= 0) {
-        let aop = fn.instOp[accUpdInst] as i32;
-        if (aop == addOp) {
-          let u0 = fn.argPool[fn.instArgStart[accUpdInst]];
-          let u1 = fn.argPool[fn.instArgStart[accUpdInst] + 1];
-          if (u0 == accVal && u1 != accVal) { accOtherArg = u1; redKind = RED_ADD; }
-          else if (u1 == accVal && u0 != accVal) { accOtherArg = u0; redKind = RED_ADD; }
-          else return false;
-        } else if (aop == MIR_OP_SELECT) {
-          redKind = matchMinMaxSelect(fn, accUpdInst, accVal, elemTy, otherBuf);
-          if (redKind == RED_NONE) return false;
+        if (matchCondAddSelect(fn, accUpdInst, accVal, addOp, elemTy, dep, otherBuf, condBuf, invBuf, skipBuf, skipAddBuf)) {
+          redKind = RED_ADD;
           accOtherArg = otherBuf[0];
+          gVecCondAddCondV = condBuf[0];
+          gVecCondAddInvert = invBuf[0] != 0;
+          gVecCondAddSkipInst = skipBuf[0];
+          condAddSkipIsAdd = skipAddBuf[0];
+          expAccUses = 2 if condAddSkipIsAdd != 0 else 1;
         } else {
-          return false;
+          let aop = fn.instOp[accUpdInst] as i32;
+          if (aop == addOp) {
+            let u0 = fn.argPool[fn.instArgStart[accUpdInst]];
+            let u1 = fn.argPool[fn.instArgStart[accUpdInst] + 1];
+            if (u0 == accVal && u1 != accVal) { accOtherArg = u1; redKind = RED_ADD; }
+            else if (u1 == accVal && u0 != accVal) { accOtherArg = u0; redKind = RED_ADD; }
+            else { resetVecState(); return false; }
+            expAccUses = 1;
+          } else if (aop == MIR_OP_SELECT) {
+            redKind = matchMinMaxSelect(fn, accUpdInst, accVal, elemTy, otherBuf);
+            if (redKind == RED_NONE) { resetVecState(); return false; }
+            accOtherArg = otherBuf[0];
+            expAccUses = 2;
+          } else {
+            resetVecState(); return false;
+          }
         }
       } else if (isDiamond && fn.valDefBlock[accNext] == mergeBlk && fn.blkParamCount[mergeBlk] >= 1) {
         // Check if mergeBlk param represents `if (x < acc) acc = x;`.
@@ -878,31 +1444,34 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
         for (let k = 0; k < fn.blkParamCount[mergeBlk]; k += 1) {
           if (fn.argPool[mps + k] == accNext) { mpIdx = k; break; }
         }
-        if (mpIdx < 0) return false;
+        if (mpIdx < 0) { resetVecState(); return false; }
         let thArg = fn.argPool[fn.blkArg0Start[thenBlk] + mpIdx] if thenBlk >= 0 else fn.argPool[fn.blkArg0Start[bodyBlk] + mpIdx];
         let elArg = fn.argPool[fn.blkArg0Start[elseBlk] + mpIdx] if elseBlk >= 0 else fn.argPool[fn.blkArg1Start[bodyBlk] + mpIdx];
         redKind = matchMinMaxBranch(fn, brCondV, thArg, elArg, accVal, elemTy, otherBuf);
-        if (redKind == RED_NONE) return false;
+        if (redKind == RED_NONE) { resetVecState(); return false; }
         accOtherArg = otherBuf[0];
         accUpdInst = -1; // Handled via diamond merge block param!
+        expAccUses = 1;
       } else {
-        return false;
+        resetVecState(); return false;
       }
+      if (countUsesInLoop(fn, dep, accVal) != expAccUses) { resetVecState(); return false; }
+      if (countUsesInLoop(fn, dep, accNext) != 0 || hasExternalUse(fn, accNext, dep)) { resetVecState(); return false; }
     }
   } else {
     // Stack-slot IV (HIR NodeKind.For lowering).
-    if (fn.blkParamCount[hdrBlk] != 0) return false;
-    if (hasSepLatch && fn.blkParamCount[latchBlk] != 0) return false;
+    if (fn.blkParamCount[hdrBlk] != 0) { resetVecState(); return false; }
+    if (hasSepLatch && fn.blkParamCount[latchBlk] != 0) { resetVecState(); return false; }
     ivSlot = dep.ivSlotOrParam;
-    if (ivSlot < 0) return false;
+    if (ivSlot < 0) { resetVecState(); return false; }
     ivLoadInst = fn.valDefInst[ivVal];
-    if (ivLoadInst < 0 || (fn.instOp[ivLoadInst] as i32) != MIR_OP_STACK_LOAD) return false;
+    if (ivLoadInst < 0 || (fn.instOp[ivLoadInst] as i32) != MIR_OP_STACK_LOAD) { resetVecState(); return false; }
 
     let hi = fn.blkFirstInst[hdrBlk];
     while (hi >= 0) {
       let hop = fn.instOp[hi] as i32;
       if (hi != hdrCondInst && hi != ivLoadInst && hi != boundLoadInst && hop != MIR_OP_CONST_INT && hop != MIR_OP_CONST_FLOAT) {
-        return false;
+        resetVecState(); return false;
       }
       hi = fn.instNext[hi];
     }
@@ -911,26 +1480,26 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
     while (li >= 0) {
       let lop = fn.instOp[li] as i32;
       if (lop == MIR_OP_STACK_STORE && fn.argPool[fn.instArgStart[li]] == ivSlot) {
-        if (ivStoreInst >= 0) return false;
+        if (ivStoreInst >= 0) { resetVecState(); return false; }
         ivStoreInst = li;
         ivNext = fn.argPool[fn.instArgStart[li] + 1];
         ivIncInst = fn.valDefInst[ivNext];
       } else if (hasSepLatch && lop == MIR_OP_STACK_LOAD && fn.argPool[fn.instArgStart[li]] == ivSlot) {
-        if (ivLatchLoadInst >= 0) return false;
+        if (ivLatchLoadInst >= 0) { resetVecState(); return false; }
         ivLatchLoadInst = li;
       } else if (hasSepLatch && lop != MIR_OP_CONST_INT && lop != MIR_OP_CONST_FLOAT) {
         let lDst = fn.instDstVal[li];
-        if (!(lop == MIR_OP_ADD && lDst >= 0)) return false;
+        if (!(lop == MIR_OP_ADD && lDst >= 0)) { resetVecState(); return false; }
       }
       li = fn.instNext[li];
     }
-    if (ivStoreInst < 0 || ivIncInst < 0) return false;
+    if (ivStoreInst < 0 || ivIncInst < 0) { resetVecState(); return false; }
     if (hasSepLatch) {
       let lc = fn.blkFirstInst[latchBlk];
       while (lc >= 0) {
         let lcop = fn.instOp[lc] as i32;
         if (lc != ivStoreInst && lc != ivIncInst && lc != ivLatchLoadInst && lcop != MIR_OP_CONST_INT && lcop != MIR_OP_CONST_FLOAT) {
-          return false;
+          resetVecState(); return false;
         }
         lc = fn.instNext[lc];
       }
@@ -941,12 +1510,43 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
   gVecIvIncInst = ivIncInst;
   gVecIvLatchLoadVal = fn.instDstVal[ivLatchLoadInst] if ivLatchLoadInst >= 0 else -1;
 
-  if (isDiamond && !deferBrCondCheck && !isValidCmp(fn, brCondV, elemTy, elemSz, ivVal, accVal, dep)) return false;
-  if (hasExternalUse(fn, ivVal, dep)) return false;
+  if (isDiamond && !deferBrCondCheck && !isValidCmp(fn, brCondV, elemTy, elemSz, ivVal, accVal, dep)) { resetVecState(); return false; }
+  if (hasExternalUse(fn, ivVal, dep)) { resetVecState(); return false; }
+
+  // Detect multi-offset / 2D stencil accesses and mark address-only instructions.
+  let hasAnyShift = false;
+  for (let ai = 0; ai < dep.accessCount; ai += 1) {
+    if (depAccessHasShift(dep, ai)) { hasAnyShift = true; break; }
+  }
+  let origInstCount = fn.instCount;
+  gVecOrigInstCount = origInstCount;
+  gVecHasAnyShift = hasAnyShift;
+  if (hasAnyShift) {
+    let idxTy = fn.valTy[ivVal];
+    // Validate invariant offset value types & loop-invariance up front.
+    for (let ai = 0; ai < dep.accessCount; ai += 1) {
+      let i1 = dep.accInvOffVal[ai];
+      let i2 = dep.accInvAdd2Val[ai];
+      let s1 = dep.accInvSubVal[ai];
+      let s2 = dep.accInvSub2Val[ai];
+      if (i1 >= 0 && (valIsInLoop(fn, i1, dep) || fn.valTy[i1] != idxTy)) { resetVecState(); return false; }
+      if (i2 >= 0 && (valIsInLoop(fn, i2, dep) || fn.valTy[i2] != idxTy)) { resetVecState(); return false; }
+      if (s1 >= 0 && (valIsInLoop(fn, s1, dep) || fn.valTy[s1] != idxTy)) { resetVecState(); return false; }
+      if (s2 >= 0 && (valIsInLoop(fn, s2, dep) || fn.valTy[s2] != idxTy)) { resetVecState(); return false; }
+    }
+    let addrOnly = scratchAlloc(((origInstCount + 1) as usize)) as u8*;
+    let instToAcc = scratchAlloc(((origInstCount + 1) as usize) * 4) as i32*;
+    if (!markAddrOnlyInsts(fn, dep, ivVal, ivIncInst, accUpdInst, addrOnly, instToAcc, origInstCount)) {
+      resetVecState(); return false;
+    }
+    gVecAddrOnly = addrOnly;
+    gVecInstToAcc = instToAcc;
+  }
 
   // Validate instructions in all loop body blocks (bodyBlk, [thenBlk], [elseBlk], [mergeBlk]).
   let hasVecStore = false;
   let hasReduce = redKind != RED_NONE;
+  let nonAddrInstCount = 0;
   for (let p = 0; p < 4; p += 1) {
     let bid = -1;
     if (p == 0) bid = bodyBlk;
@@ -963,16 +1563,20 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
         bi = fn.instNext[bi];
         continue;
       }
+      if (hasAnyShift && bi < origInstCount && gVecAddrOnly[bi] != 0u8) {
+        bi = fn.instNext[bi];
+        continue;
+      }
       if (op == MIR_OP_CONST_INT || op == MIR_OP_CONST_FLOAT) {
         bi = fn.instNext[bi];
         continue;
       }
       if (op == MIR_OP_STACK_LOAD) {
-        if (isParamIv) return false;
+        if (isParamIv) { resetVecState(); return false; }
         let sl = fn.argPool[fn.instArgStart[bi]];
-        if (sl == ivSlot || fn.instTy[bi] != elemTy) return false;
-        if (accSlot >= 0 && accSlot != sl) return false;
-        if (accLoadInst >= 0) return false;
+        if (sl == ivSlot || fn.instTy[bi] != elemTy) { resetVecState(); return false; }
+        if (accSlot >= 0 && accSlot != sl) { resetVecState(); return false; }
+        if (accLoadInst >= 0) { resetVecState(); return false; }
         accSlot = sl;
         accLoadInst = bi;
         accVal = dst;
@@ -981,11 +1585,11 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
         continue;
       }
       if (op == MIR_OP_STACK_STORE) {
-        if (isParamIv) return false;
+        if (isParamIv) { resetVecState(); return false; }
         let sl = fn.argPool[fn.instArgStart[bi]];
-        if (sl == ivSlot) return false;
-        if (accSlot >= 0 && accSlot != sl) return false;
-        if (accStoreInst >= 0) return false;
+        if (sl == ivSlot) { resetVecState(); return false; }
+        if (accSlot >= 0 && accSlot != sl) { resetVecState(); return false; }
+        if (accStoreInst >= 0) { resetVecState(); return false; }
         accSlot = sl;
         accStoreInst = bi;
         accNext = fn.argPool[fn.instArgStart[bi] + 1];
@@ -994,46 +1598,74 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
         continue;
       }
       if (dst >= 0 && dst != ivNext && dst != accNext && hasExternalUse(fn, dst, dep)) {
-        return false;
+        resetVecState(); return false;
       }
-      if (isAddrCalcInst(fn, bi, ivVal, elemSz)) {
+      if (!hasAnyShift && isAddrCalcInst(fn, bi, ivVal, elemSz)) {
         bi = fn.instNext[bi];
         continue;
       }
-      if (op == MIR_OP_ICMP || op == MIR_OP_FCMP) {
-        if (dst < 0 || !isValidCmp(fn, dst, elemTy, elemSz, ivVal, accVal, dep)) return false;
+      nonAddrInstCount += 1;
+      if (op == MIR_OP_CAST) {
+        if (!isWidening || !isValidWideningCast(fn, bi, loadElemTy, elemTy)) { resetVecState(); return false; }
+      } else if (op == MIR_OP_ICMP || op == MIR_OP_FCMP) {
+        if (dst < 0 || !isValidCmp(fn, dst, elemTy, elemSz, ivVal, accVal, dep)) { resetVecState(); return false; }
       } else if (op == MIR_OP_SELECT) {
-        if (fn.instTy[bi] != elemTy || (fn.instArgCount[bi] as i32) != 3) return false;
+        if (fn.instTy[bi] != elemTy || (fn.instArgCount[bi] as i32) != 3) { resetVecState(); return false; }
         let sas = fn.instArgStart[bi];
-        if (!isValidCmp(fn, fn.argPool[sas], elemTy, elemSz, ivVal, accVal, dep)) return false;
+        if (!isValidCmp(fn, fn.argPool[sas], elemTy, elemSz, ivVal, accVal, dep)) { resetVecState(); return false; }
         if (
           !isValidVecOperand(fn, fn.argPool[sas + 1], elemTy, elemSz, ivVal, accVal, dep) ||
           !isValidVecOperand(fn, fn.argPool[sas + 2], elemTy, elemSz, ivVal, accVal, dep)
-        ) return false;
+        ) { resetVecState(); return false; }
       } else if (op == MIR_OP_LOAD || op == MIR_OP_ND_LOAD) {
+        if (bid == thenBlk || bid == elseBlk) { resetVecState(); return false; }
         if (isInvFieldLoadInst(mod, fn, bi, dep, true)) {
-          if (invPtrLoadCount >= 8) return false;
+          if (invPtrLoadCount >= 8) { resetVecState(); return false; }
           invPtrLoads[invPtrLoadCount] = bi;
           invPtrLoadCount += 1;
-        } else if (fn.instTy[bi] != elemTy) {
-          return false;
+        } else if (fn.instTy[bi] != loadElemTy) {
+          resetVecState(); return false;
         }
       } else if (op == MIR_OP_STORE || op == MIR_OP_ND_STORE) {
+        if (isWidening) { resetVecState(); return false; }
+        if (bid == thenBlk || bid == elseBlk) {
+          let brCondInv = !valIsInLoop(fn, brCondV, dep);
+          if (!brCondInv && brCondInst >= 0 && (fn.instArgCount[brCondInst] as i32) == 2) {
+            let bcAs = fn.instArgStart[brCondInst];
+            if (!valIsInLoop(fn, fn.argPool[bcAs], dep) && !valIsInLoop(fn, fn.argPool[bcAs + 1], dep)) {
+              brCondInv = true;
+            }
+          }
+          if (brCondInv) { resetVecState(); return false; }
+        }
         let stVal = fn.argPool[fn.instArgStart[bi] + 1];
-        if (!isValidVecOperand(fn, stVal, elemTy, elemSz, ivVal, accVal, dep)) return false;
+        if (!isValidVecOperand(fn, stVal, elemTy, elemSz, ivVal, accVal, dep)) { resetVecState(); return false; }
         hasVecStore = true;
-      } else if (vecArithSubOp(op, elemTy) >= 0) {
-        if (fn.instTy[bi] != elemTy) return false;
+      } else if (vecArithSubOp(op, fn.instTy[bi]) >= 0 && (fn.instTy[bi] == elemTy || (isWidening && fn.instTy[bi] == loadElemTy))) {
         let ac = fn.instArgCount[bi] as i32;
         let as0 = fn.instArgStart[bi];
         for (let k = 0; k < ac; k += 1) {
           let av = fn.argPool[as0 + k];
-          if (!isValidVecOperand(fn, av, elemTy, elemSz, ivVal, accVal, dep)) return false;
+          if (!isValidVecOperand(fn, av, elemTy, elemSz, ivVal, accVal, dep)) { resetVecState(); return false; }
         }
       } else {
-        return false;
+        resetVecState(); return false;
       }
       bi = fn.instNext[bi];
+    }
+  }
+
+  // Ensure every access base is either loop-invariant or one of the hoisted invPtrLoads.
+  if (hasAnyShift) {
+    for (let ai = 0; ai < dep.accessCount; ai += 1) {
+      let bv = dep.accBaseVal[ai];
+      if (valIsInLoop(fn, bv, dep)) {
+        let isHoisted = false;
+        for (let p = 0; p < invPtrLoadCount; p += 1) {
+          if (fn.instDstVal[invPtrLoads[p]] == bv) { isHoisted = true; break; }
+        }
+        if (!isHoisted) { resetVecState(); return false; }
+      }
     }
   }
 
@@ -1041,19 +1673,28 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
   if (isDiamond && fn.blkParamCount[mergeBlk] > 0) {
     let mps = fn.blkParamStart[mergeBlk];
     let mpc = fn.blkParamCount[mergeBlk];
+    let thArgCnt = fn.blkArg0Count[thenBlk] if thenBlk >= 0 else fn.blkArg0Count[bodyBlk];
+    let elArgCnt = fn.blkArg0Count[elseBlk] if elseBlk >= 0 else fn.blkArg1Count[bodyBlk];
+    if (thArgCnt != mpc || elArgCnt != mpc) { resetVecState(); return false; }
+    let thArgStart = fn.blkArg0Start[thenBlk] if thenBlk >= 0 else fn.blkArg0Start[bodyBlk];
+    let elArgStart = fn.blkArg0Start[elseBlk] if elseBlk >= 0 else fn.blkArg1Start[bodyBlk];
     for (let k = 0; k < mpc; k += 1) {
       let mpv = fn.argPool[mps + k];
-      if (fn.valTy[mpv] != elemTy) return false;
-      if (hasExternalUse(fn, mpv, dep)) return false;
+      if (fn.valTy[mpv] != elemTy) { resetVecState(); return false; }
+      if (hasExternalUse(fn, mpv, dep)) { resetVecState(); return false; }
+      let thArg = fn.argPool[thArgStart + k];
+      let elArg = fn.argPool[elArgStart + k];
+      if (!isValidVecOperand(fn, thArg, elemTy, elemSz, ivVal, accVal, dep)) { resetVecState(); return false; }
+      if (!isValidVecOperand(fn, elArg, elemTy, elemSz, ivVal, accVal, dep)) { resetVecState(); return false; }
     }
   }
 
-  if (deferBrCondCheck && !isValidCmp(fn, brCondV, elemTy, elemSz, ivVal, accVal, dep)) return false;
+  if (deferBrCondCheck && !isValidCmp(fn, brCondV, elemTy, elemSz, ivVal, accVal, dep)) { resetVecState(); return false; }
 
   // Validate stack-slot reduction shape if present.
   let stackDiamondMinMax = false;
   if (!isParamIv && hasReduce) {
-    if (accSlot < 0 || accLoadInst < 0 || accStoreInst < 0) return false;
+    if (accSlot < 0 || accLoadInst < 0 || accStoreInst < 0) { resetVecState(); return false; }
     if (accUpdInst >= 0) {
       let updBlk = fn.instBlockId[accUpdInst];
       let stBlk = fn.instBlockId[accStoreInst];
@@ -1063,31 +1704,42 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
         let thArg = accNext if stBlk == thenBlk else accVal;
         let elArg = accNext if stBlk == elseBlk else accVal;
         redKind = matchMinMaxBranch(fn, brCondV, thArg, elArg, accVal, elemTy, otherBuf);
-        if (redKind == RED_NONE) return false;
+        if (redKind == RED_NONE) { resetVecState(); return false; }
+        if (countUsesInLoop(fn, dep, accVal) != 1) { resetVecState(); return false; }
         accOtherArg = otherBuf[0];
         accUpdInst = -1;
         stackDiamondMinMax = true;
       } else {
-        if (!isBlkInLoop(updBlk, dep) || updBlk == hdrBlk || updBlk == latchBlk) return false;
-        if (uop == addOp) {
+        if (!isBlkInLoop(updBlk, dep) || updBlk == hdrBlk || updBlk == latchBlk) { resetVecState(); return false; }
+        if (matchCondAddSelect(fn, accUpdInst, accVal, addOp, elemTy, dep, otherBuf, condBuf, invBuf, skipBuf, skipAddBuf)) {
+          redKind = RED_ADD;
+          accOtherArg = otherBuf[0];
+          gVecCondAddCondV = condBuf[0];
+          gVecCondAddInvert = invBuf[0] != 0;
+          gVecCondAddSkipInst = skipBuf[0];
+          condAddSkipIsAdd = skipAddBuf[0];
+          let expUses = 2 if condAddSkipIsAdd != 0 else 1;
+          if (countUsesInLoop(fn, dep, accVal) != expUses) { resetVecState(); return false; }
+        } else if (uop == addOp) {
           let u0 = fn.argPool[fn.instArgStart[accUpdInst]];
           let u1 = fn.argPool[fn.instArgStart[accUpdInst] + 1];
           if (u0 == accVal && u1 != accVal) { accOtherArg = u1; redKind = RED_ADD; }
           else if (u1 == accVal && u0 != accVal) { accOtherArg = u0; redKind = RED_ADD; }
-          else return false;
-          if (countUsesInLoop(fn, dep, accVal) != 1) return false;
+          else { resetVecState(); return false; }
+          if (countUsesInLoop(fn, dep, accVal) != 1) { resetVecState(); return false; }
         } else if (uop == MIR_OP_SELECT) {
           redKind = matchMinMaxSelect(fn, accUpdInst, accVal, elemTy, otherBuf);
-          if (redKind == RED_NONE) return false;
+          if (redKind == RED_NONE) { resetVecState(); return false; }
+          if (countUsesInLoop(fn, dep, accVal) != 2) { resetVecState(); return false; }
           accOtherArg = otherBuf[0];
         } else {
-          return false;
+          resetVecState(); return false;
         }
-        if (hasExternalUse(fn, accVal, dep)) return false;
+        if (hasExternalUse(fn, accVal, dep)) { resetVecState(); return false; }
         // Allow conditional stack-slot sum update only inside thenBlk/elseBlk with single branch.
         if (updBlk != bodyBlk && updBlk != mergeBlk) {
-          if (stBlk != updBlk) return false;
-          if (redKind != RED_ADD) return false;
+          if (stBlk != updBlk) { resetVecState(); return false; }
+          if (redKind != RED_ADD) { resetVecState(); return false; }
         }
       }
     } else if (isDiamond && fn.valDefBlock[accNext] == mergeBlk && fn.blkParamCount[mergeBlk] >= 1) {
@@ -1097,63 +1749,99 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
       for (let k = 0; k < fn.blkParamCount[mergeBlk]; k += 1) {
         if (fn.argPool[mps + k] == accNext) { mpIdx = k; break; }
       }
-      if (mpIdx < 0) return false;
+      if (mpIdx < 0) { resetVecState(); return false; }
       let thArg = fn.argPool[fn.blkArg0Start[thenBlk] + mpIdx] if thenBlk >= 0 else fn.argPool[fn.blkArg0Start[bodyBlk] + mpIdx];
       let elArg = fn.argPool[fn.blkArg0Start[elseBlk] + mpIdx] if elseBlk >= 0 else fn.argPool[fn.blkArg1Start[bodyBlk] + mpIdx];
       redKind = matchMinMaxBranch(fn, brCondV, thArg, elArg, accVal, elemTy, otherBuf);
-      if (redKind == RED_NONE) return false;
+      if (redKind == RED_NONE) { resetVecState(); return false; }
+      if (countUsesInLoop(fn, dep, accVal) != 1) { resetVecState(); return false; }
       accOtherArg = otherBuf[0];
       stackDiamondMinMax = true;
     } else {
-      return false;
+      resetVecState(); return false;
     }
-    if (hasExternalUse(fn, accVal, dep)) return false;
+    if (hasExternalUse(fn, accVal, dep)) { resetVecState(); return false; }
+    if (!stackDiamondMinMax) {
+      if (countUsesInLoop(fn, dep, accNext) != 1 || hasExternalUse(fn, accNext, dep)) { resetVecState(); return false; }
+    }
   }
 
-  if (!hasVecStore && !hasReduce) return false;
+  if (!hasVecStore && !hasReduce) { resetVecState(); return false; }
+  if (gVecCondAddCondV >= 0) {
+    if (!isValidCmp(fn, gVecCondAddCondV, elemTy, elemSz, ivVal, accVal, dep)) { resetVecState(); return false; }
+    if (!isValidVecOperand(fn, accOtherArg, elemTy, elemSz, ivVal, accVal, dep)) { resetVecState(); return false; }
+  }
   // Gate floating-point sum-reduction reassociation behind explicit fast-math.
   if (redKind == RED_ADD && isFp) {
     let allowFastFp = gVecFastMath || (accUpdInst >= 0 && instFpMode(fn.instFlags[accUpdInst] as i32) == FP_FAST);
-    if (!allowFastFp) return false;
+    if (!allowFastFp) { resetVecState(); return false; }
   }
 
   // Collect runtime non-overlap alias pairs for store-vs-other accesses where !areDistinctMirBases.
   let aliasA = scratchAlloc(8 * 4) as i32*;
   let aliasB = scratchAlloc(8 * 4) as i32*;
   let aliasCount = 0;
+  // Also track unique bases for exact multi-offset span guards when hasAnyShift is true.
+  let uniqBase = scratchAlloc(8 * 4) as i32*;
+  let uniqBaseIsStore = scratchAlloc(8 * 4) as i32*;
+  let uniqBaseCount = 0;
   // Also collect field-vs-store alias checks for hoisted loop-invariant FIELD_ADDR loads (`this.x`/`this.y`/`this.n`).
   let fAliasFieldPtr = scratchAlloc(8 * 4) as i32*;
   let fAliasStoreBase = scratchAlloc(8 * 4) as i32*;
   let fAliasFieldSz = scratchAlloc(8 * 4) as i32*;
   let fAliasCount = 0;
   if (hasVecStore) {
-    for (let i = 0; i < dep.accessCount; i += 1) {
-      if (dep.accIsStore[i] == 0) continue;
-      for (let j = 0; j < dep.accessCount; j += 1) {
-        if (i == j) continue;
-        let b1 = dep.accBaseVal[i];
-        let b2 = dep.accBaseVal[j];
-        if (b1 == b2 || areDistinctMirBases(mod, fn, b1, b2, 0, 0)) continue;
-        let loB = b1 if b1 < b2 else b2;
-        let hiB = b2 if b1 < b2 else b1;
-        let dup = false;
-        for (let k = 0; k < aliasCount; k += 1) {
-          if (aliasA[k] == loB && aliasB[k] == hiB) { dup = true; break; }
+    if (hasAnyShift) {
+      for (let i = 0; i < dep.accessCount; i += 1) {
+        let bv = dep.accBaseVal[i];
+        let found = -1;
+        for (let u = 0; u < uniqBaseCount; u += 1) {
+          if (uniqBase[u] == bv) { found = u; break; }
         }
-        if (!dup) {
-          if (aliasCount >= 8) return false;
-          aliasA[aliasCount] = loB;
-          aliasB[aliasCount] = hiB;
-          aliasCount += 1;
+        if (found < 0) {
+          if (uniqBaseCount >= 8) { resetVecState(); return false; }
+          uniqBase[uniqBaseCount] = bv;
+          uniqBaseIsStore[uniqBaseCount] = 1 if dep.accIsStore[i] != 0 else 0;
+          uniqBaseCount += 1;
+        } else if (dep.accIsStore[i] != 0) {
+          uniqBaseIsStore[found] = 1;
         }
       }
+      if (uniqBaseCount > 1) {
+        aliasCount = 1; // Triggers exact multi-offset span guard below.
+      }
+    } else {
+      for (let i = 0; i < dep.accessCount; i += 1) {
+        if (dep.accIsStore[i] == 0) continue;
+        for (let j = 0; j < dep.accessCount; j += 1) {
+          if (i == j) continue;
+          let b1 = dep.accBaseVal[i];
+          let b2 = dep.accBaseVal[j];
+          if (b1 == b2 || areDistinctMirBases(mod, fn, b1, b2, 0, 0)) continue;
+          let loB = b1 if b1 < b2 else b2;
+          let hiB = b2 if b1 < b2 else b1;
+          let dup = false;
+          for (let k = 0; k < aliasCount; k += 1) {
+            if (aliasA[k] == loB && aliasB[k] == hiB) { dup = true; break; }
+          }
+          if (!dup) {
+            if (aliasCount >= 8) { resetVecState(); return false; }
+            aliasA[aliasCount] = loB;
+            aliasB[aliasCount] = hiB;
+            aliasCount += 1;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < dep.accessCount; i += 1) {
+      if (dep.accIsStore[i] == 0) continue;
       let sb = dep.accBaseVal[i];
       if (boundLoadInst >= 0) {
         let bp = fn.argPool[fn.instArgStart[boundLoadInst]];
         let bsz = elemByteSize(fn.instTy[boundLoadInst]);
         if (bsz < 4) bsz = 4;
-        if (!areDistinctMirBases(mod, fn, sb, bp, 0, bsz)) {
-          if (fAliasCount >= 8) return false;
+        if (hasAnyShift || !areDistinctMirBases(mod, fn, sb, bp, 0, bsz)) {
+          if (fAliasCount >= 8) { resetVecState(); return false; }
           fAliasFieldPtr[fAliasCount] = bp;
           fAliasStoreBase[fAliasCount] = sb;
           fAliasFieldSz[fAliasCount] = bsz;
@@ -1163,8 +1851,8 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
       for (let p = 0; p < invPtrLoadCount; p += 1) {
         let pli = invPtrLoads[p];
         let fp = fn.argPool[fn.instArgStart[pli]];
-        if (!areDistinctMirBases(mod, fn, sb, fp, 0, 8)) {
-          if (fAliasCount >= 8) return false;
+        if (hasAnyShift || !areDistinctMirBases(mod, fn, sb, fp, 0, 8)) {
+          if (fAliasCount >= 8) { resetVecState(); return false; }
           fAliasFieldPtr[fAliasCount] = fp;
           fAliasStoreBase[fAliasCount] = sb;
           fAliasFieldSz[fAliasCount] = 8;
@@ -1174,10 +1862,26 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
     }
   }
   let needGuard = (aliasCount > 0 || fAliasCount > 0);
+  // Enable 2x vector unrolling (dual accumulators for reductions, ILP unroll for multi-offset stencils).
+  let useUnroll2 = (
+    !isDiamond && !hasSepLatch &&
+    (
+      (!hasVecStore && hasReduce && nonAddrInstCount <= 16) ||
+      (hasVecStore && hasAnyShift && !hasReduce && nonAddrInstCount <= 16 && dep.accessCount <= 8)
+    )
+  );
 
-  // Build vectorized preheader, (optional alias-check fallback), header, body, and exit blocks.
+  // Build vectorized preheader, (optional alias-check fallback / unroll2 loop), header, body, and exit blocks.
   let bld = new MirBuilder(mod, fn);
   let vecPre = bld.addBlock(regId);
+  let vecHdr2 = -1;
+  let vecBody2 = -1;
+  let vecJoin = -1;
+  if (useUnroll2) {
+    vecHdr2 = bld.addBlock(regId);
+    vecBody2 = bld.addBlock(regId);
+    if (hasReduce) vecJoin = bld.addBlock(regId);
+  }
   let vecHdr = bld.addBlock(regId);
   let vecBody = bld.addBlock(regId);
   let vecExit = bld.addBlock(regId);
@@ -1197,7 +1901,7 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
   let valVecMap = scratchAlloc(((origValCount + 1) as usize) * 4) as i32*;
   for (let i = 0; i <= origValCount; i += 1) valVecMap[i] = -1;
 
-  // vecPre: hoist invariant field loads, compute ivStart, optional runtime alias guard, splat invariants, jump to vecHdr.
+  // vecPre: hoist invariant field loads, compute ivStart, shifted bases, optional runtime alias guard, splat invariants.
   bld.positionAtBlock(vecPre);
   let vecBoundVal = boundVal;
   if (boundLoadInst >= 0) {
@@ -1230,6 +1934,29 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
   }
   let ivStart = ivInit if isParamIv else bld.appendInst1(MIR_OP_STACK_LOAD, fn.valTy[ivVal], 0, 0, 0 as i64, 0, ivSlot);
   let vfConst = bld.appendInst0(MIR_OP_CONST_INT, fn.valTy[ivVal], 0, 0, vf as i64, 0);
+  let vf2Const = bld.appendInst0(MIR_OP_CONST_INT, fn.valTy[ivVal], 0, 0, (vf * 2) as i64, 0) if useUnroll2 else -1;
+  let shiftedBases = scratchAlloc(((dep.accessCount + 1) as usize) * 4) as i32*;
+  for (let ai = 0; ai < dep.accessCount; ai += 1) shiftedBases[ai] = -1;
+  if (hasAnyShift) {
+    let idxTy = fn.valTy[ivVal];
+    for (let ai = 0; ai < dep.accessCount; ai += 1) {
+      let dupIdx = -1;
+      for (let aj = 0; aj < ai; aj += 1) {
+        if (depSameShift(dep, ai, aj)) { dupIdx = aj; break; }
+      }
+      if (dupIdx >= 0) {
+        shiftedBases[ai] = shiftedBases[dupIdx];
+      } else {
+        shiftedBases[ai] = emitShiftedBase(
+          bld, fn, dep.accBaseVal[ai],
+          dep.accInvOffVal[ai], dep.accInvAdd2Val[ai],
+          dep.accInvSubVal[ai], dep.accInvSub2Val[ai],
+          dep.accOffset[ai], elemSz, idxTy, valVecMap, origValCount
+        );
+      }
+    }
+    gVecShiftedBases = shiftedBases;
+  }
   let initAccVec = -1;
   if (hasReduce) {
     if (redKind == RED_ADD) {
@@ -1256,6 +1983,34 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
   preSplatInvariantsInBlk(bld, fn, thenBlk, elemTy, vecTy, ivIncInst, accVal, dep, valVecMap, origValCount);
   preSplatInvariantsInBlk(bld, fn, elseBlk, elemTy, vecTy, ivIncInst, accVal, dep, valVecMap, origValCount);
   preSplatInvariantsInBlk(bld, fn, mergeBlk, elemTy, vecTy, ivIncInst, accVal, dep, valVecMap, origValCount);
+  if (isDiamond && brCondInst >= 0 && (fn.instArgCount[brCondInst] as i32) == 2) {
+    let bcAs = fn.instArgStart[brCondInst];
+    ensurePreSplatVal(bld, fn, fn.argPool[bcAs], elemTy, vecTy, accVal, dep, valVecMap, origValCount);
+    ensurePreSplatVal(bld, fn, fn.argPool[bcAs + 1], elemTy, vecTy, accVal, dep, valVecMap, origValCount);
+  }
+  if (gVecCondAddCondV >= 0 && gVecCondAddCondV < fn.valCount) {
+    let caInst = fn.valDefInst[gVecCondAddCondV];
+    if (caInst >= 0 && (fn.instArgCount[caInst] as i32) == 2) {
+      let caAs = fn.instArgStart[caInst];
+      ensurePreSplatVal(bld, fn, fn.argPool[caAs], elemTy, vecTy, accVal, dep, valVecMap, origValCount);
+      ensurePreSplatVal(bld, fn, fn.argPool[caAs + 1], elemTy, vecTy, accVal, dep, valVecMap, origValCount);
+    }
+  }
+  if (hasReduce && accOtherArg >= 0) {
+    ensurePreSplatVal(bld, fn, accOtherArg, elemTy, vecTy, accVal, dep, valVecMap, origValCount);
+  }
+  if (isDiamond && fn.blkParamCount[mergeBlk] > 0) {
+    let mpc = fn.blkParamCount[mergeBlk];
+    let thArgStart = fn.blkArg0Start[thenBlk] if thenBlk >= 0 else fn.blkArg0Start[bodyBlk];
+    let elArgStart = fn.blkArg0Start[elseBlk] if elseBlk >= 0 else fn.blkArg1Start[bodyBlk];
+    for (let k = 0; k < mpc; k += 1) {
+      ensurePreSplatVal(bld, fn, fn.argPool[thArgStart + k], elemTy, vecTy, accVal, dep, valVecMap, origValCount);
+      ensurePreSplatVal(bld, fn, fn.argPool[elArgStart + k], elemTy, vecTy, accVal, dep, valVecMap, origValCount);
+    }
+  }
+
+  let entryTarget = vecHdr2 if useUnroll2 else vecHdr;
+  let entryArgCount = (3 if hasReduce else 1) if useUnroll2 else (2 if hasReduce else 1);
 
   if (needGuard) {
     let hasInitRoom = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, cmpCc, 0 as i64, 0, ivStart, vecBoundVal);
@@ -1267,63 +2022,205 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
     let safeTrips = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, hasInitRoom, tripsLe);
     let remBytes = bld.appendInst2(MIR_OP_MUL, fn.valTy[ivVal], 0, 0, 0 as i64, 0, remTrip, szConst);
     let allOk = safeTrips;
-    for (let k = 0; k < aliasCount; k += 1) {
-      let rawA = aliasA[k];
-      let rawB = aliasB[k];
-      let mA = valVecMap[rawA] if (rawA >= 0 && rawA < origValCount && valVecMap[rawA] >= 0) else rawA;
-      let mB = valVecMap[rawB] if (rawB >= 0 && rawB < origValCount && valVecMap[rawB] >= 0) else rawB;
-      // Exact unsigned non-overlap check: (a_end <= b && a <= a_end) || (b_end <= a && b <= b_end)
-      let aInt = bld.appendInst1(MIR_OP_CAST, TY_MIR_I32, 0, CAST_PTRTOINT, 0 as i64, 0, mA);
-      let bInt = bld.appendInst1(MIR_OP_CAST, TY_MIR_I32, 0, CAST_PTRTOINT, 0 as i64, 0, mB);
-      let aEnd = bld.appendInst2(MIR_OP_ADD, TY_MIR_I32, 0, 0, 0 as i64, 0, aInt, remBytes);
-      let bEnd = bld.appendInst2(MIR_OP_ADD, TY_MIR_I32, 0, 0, 0 as i64, 0, bInt, remBytes);
-      let aNoWrap = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, aInt, aEnd);
-      let bNoWrap = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, bInt, bEnd);
-      let aLeB = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, aEnd, bInt);
-      let bLeA = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, bEnd, aInt);
-      let okAB = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, aNoWrap, aLeB);
-      let okBA = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, bNoWrap, bLeA);
-      // MIR_OP_OR is integer bitwise OR on bool (0/1).
-      let pairOk = bld.appendInst2(MIR_OP_OR, TY_MIR_BOOL, 0, 0, 0 as i64, 0, okAB, okBA);
-      allOk = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, allOk, pairOk);
-    }
-    for (let k = 0; k < fAliasCount; k += 1) {
-      let fp = fAliasFieldPtr[k];
-      let rawS = fAliasStoreBase[k];
-      let mS = valVecMap[rawS] if (rawS >= 0 && rawS < origValCount && valVecMap[rawS] >= 0) else rawS;
-      let fSzC = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_I32, 0, 0, fAliasFieldSz[k] as i64, 0);
-      let fInt = bld.appendInst1(MIR_OP_CAST, TY_MIR_I32, 0, CAST_PTRTOINT, 0 as i64, 0, fp);
-      let sInt = bld.appendInst1(MIR_OP_CAST, TY_MIR_I32, 0, CAST_PTRTOINT, 0 as i64, 0, mS);
-      let fEnd = bld.appendInst2(MIR_OP_ADD, TY_MIR_I32, 0, 0, 0 as i64, 0, fInt, fSzC);
-      let sEnd = bld.appendInst2(MIR_OP_ADD, TY_MIR_I32, 0, 0, 0 as i64, 0, sInt, remBytes);
-      let fNoWrap = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, fInt, fEnd);
-      let sNoWrap = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, sInt, sEnd);
-      let fLeS = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, fEnd, sInt);
-      let sLeF = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, sEnd, fInt);
-      let okFS = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, fNoWrap, fLeS);
-      let okSF = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, sNoWrap, sLeF);
-      let pairOk = bld.appendInst2(MIR_OP_OR, TY_MIR_BOOL, 0, 0, 0 as i64, 0, okFS, okSF);
-      allOk = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, allOk, pairOk);
+    if (hasAnyShift) {
+      let uLo = scratchAlloc(8 * 4) as i32*;
+      let uHi = scratchAlloc(8 * 4) as i32*;
+      let ivStartIsZero = false;
+      let isDi = fn.valDefInst[ivStart];
+      if (isDi >= 0 && (fn.instOp[isDi] as i32) == MIR_OP_CONST_INT && fn.instImm64[isDi] == (0 as i64)) {
+        ivStartIsZero = true;
+      }
+      for (let u = 0; u < uniqBaseCount; u += 1) {
+        let bv = uniqBase[u];
+        let loInt = -1;
+        let maxStartInt = -1;
+        for (let ai = 0; ai < dep.accessCount; ai += 1) {
+          if (dep.accBaseVal[ai] != bv) continue;
+          let sb = shiftedBases[ai];
+          let sp = sb if ivStartIsZero else bld.appendInst2(MIR_OP_INDEX_ADDR, fn.valTy[sb], 0, elemSz, 0 as i64, 0, sb, ivStart);
+          let sInt = bld.appendInst1(MIR_OP_CAST, TY_MIR_I32, 0, CAST_PTRTOINT, 0 as i64, 0, sp);
+          if (loInt < 0) {
+            loInt = sInt;
+            maxStartInt = sInt;
+          } else {
+            let isLt = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULT, 0 as i64, 0, sInt, loInt);
+            loInt = bld.appendInst3(MIR_OP_SELECT, TY_MIR_I32, 0, 0, 0 as i64, 0, isLt, sInt, loInt);
+            let isGt = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_UGT, 0 as i64, 0, sInt, maxStartInt);
+            maxStartInt = bld.appendInst3(MIR_OP_SELECT, TY_MIR_I32, 0, 0, 0 as i64, 0, isGt, sInt, maxStartInt);
+          }
+        }
+        let hiInt = bld.appendInst2(MIR_OP_ADD, TY_MIR_I32, 0, 0, 0 as i64, 0, maxStartInt, remBytes);
+        let noWrapEnd = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, maxStartInt, hiInt);
+        let noWrapSpan = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, loInt, hiInt);
+        let baseOk = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, noWrapEnd, noWrapSpan);
+        allOk = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, allOk, baseOk);
+        uLo[u] = loInt;
+        uHi[u] = hiInt;
+      }
+      for (let wi = 0; wi < uniqBaseCount; wi += 1) {
+        if (uniqBaseIsStore[wi] == 0) continue;
+        for (let ri = 0; ri < uniqBaseCount; ri += 1) {
+          if (wi == ri) continue;
+          let wLeR = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, uHi[wi], uLo[ri]);
+          let rLeW = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, uHi[ri], uLo[wi]);
+          let pairOk = bld.appendInst2(MIR_OP_OR, TY_MIR_BOOL, 0, 0, 0 as i64, 0, wLeR, rLeW);
+          allOk = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, allOk, pairOk);
+        }
+      }
+      for (let k = 0; k < fAliasCount; k += 1) {
+        let fp = fAliasFieldPtr[k];
+        let rawS = fAliasStoreBase[k];
+        let sIdx = -1;
+        for (let u = 0; u < uniqBaseCount; u += 1) {
+          if (uniqBase[u] == rawS) { sIdx = u; break; }
+        }
+        let fSzC = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_I32, 0, 0, fAliasFieldSz[k] as i64, 0);
+        let fInt = bld.appendInst1(MIR_OP_CAST, TY_MIR_I32, 0, CAST_PTRTOINT, 0 as i64, 0, fp);
+        let fEnd = bld.appendInst2(MIR_OP_ADD, TY_MIR_I32, 0, 0, 0 as i64, 0, fInt, fSzC);
+        let fNoWrap = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, fInt, fEnd);
+        let sInt = uLo[sIdx] if sIdx >= 0 else bld.appendInst1(MIR_OP_CAST, TY_MIR_I32, 0, CAST_PTRTOINT, 0 as i64, 0, rawS);
+        let sEnd = uHi[sIdx] if sIdx >= 0 else bld.appendInst2(MIR_OP_ADD, TY_MIR_I32, 0, 0, 0 as i64, 0, sInt, remBytes);
+        let fLeS = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, fEnd, sInt);
+        let sLeF = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, sEnd, fInt);
+        let okFS = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, fNoWrap, fLeS);
+        let okSF = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, fNoWrap, sLeF);
+        let pairOk = bld.appendInst2(MIR_OP_OR, TY_MIR_BOOL, 0, 0, 0 as i64, 0, okFS, okSF);
+        allOk = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, allOk, pairOk);
+      }
+    } else {
+      for (let k = 0; k < aliasCount; k += 1) {
+        let rawA = aliasA[k];
+        let rawB = aliasB[k];
+        let mA = valVecMap[rawA] if (rawA >= 0 && rawA < origValCount && valVecMap[rawA] >= 0) else rawA;
+        let mB = valVecMap[rawB] if (rawB >= 0 && rawB < origValCount && valVecMap[rawB] >= 0) else rawB;
+        // Exact unsigned non-overlap check: (a_end <= b && a <= a_end) || (b_end <= a && b <= b_end)
+        let aInt = bld.appendInst1(MIR_OP_CAST, TY_MIR_I32, 0, CAST_PTRTOINT, 0 as i64, 0, mA);
+        let bInt = bld.appendInst1(MIR_OP_CAST, TY_MIR_I32, 0, CAST_PTRTOINT, 0 as i64, 0, mB);
+        let aEnd = bld.appendInst2(MIR_OP_ADD, TY_MIR_I32, 0, 0, 0 as i64, 0, aInt, remBytes);
+        let bEnd = bld.appendInst2(MIR_OP_ADD, TY_MIR_I32, 0, 0, 0 as i64, 0, bInt, remBytes);
+        let aNoWrap = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, aInt, aEnd);
+        let bNoWrap = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, bInt, bEnd);
+        let aLeB = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, aEnd, bInt);
+        let bLeA = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, bEnd, aInt);
+        let okAB = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, aNoWrap, aLeB);
+        let okBA = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, bNoWrap, bLeA);
+        // MIR_OP_OR is integer bitwise OR on bool (0/1).
+        let pairOk = bld.appendInst2(MIR_OP_OR, TY_MIR_BOOL, 0, 0, 0 as i64, 0, okAB, okBA);
+        allOk = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, allOk, pairOk);
+      }
+      for (let k = 0; k < fAliasCount; k += 1) {
+        let fp = fAliasFieldPtr[k];
+        let rawS = fAliasStoreBase[k];
+        let mS = valVecMap[rawS] if (rawS >= 0 && rawS < origValCount && valVecMap[rawS] >= 0) else rawS;
+        let fSzC = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_I32, 0, 0, fAliasFieldSz[k] as i64, 0);
+        let fInt = bld.appendInst1(MIR_OP_CAST, TY_MIR_I32, 0, CAST_PTRTOINT, 0 as i64, 0, fp);
+        let sInt = bld.appendInst1(MIR_OP_CAST, TY_MIR_I32, 0, CAST_PTRTOINT, 0 as i64, 0, mS);
+        let fEnd = bld.appendInst2(MIR_OP_ADD, TY_MIR_I32, 0, 0, 0 as i64, 0, fInt, fSzC);
+        let sEnd = bld.appendInst2(MIR_OP_ADD, TY_MIR_I32, 0, 0, 0 as i64, 0, sInt, remBytes);
+        let fNoWrap = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, fInt, fEnd);
+        let sNoWrap = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, sInt, sEnd);
+        let fLeS = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, fEnd, sInt);
+        let sLeF = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, sEnd, fInt);
+        let okFS = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, fNoWrap, fLeS);
+        let okSF = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, sNoWrap, sLeF);
+        let pairOk = bld.appendInst2(MIR_OP_OR, TY_MIR_BOOL, 0, 0, 0 as i64, 0, okFS, okSF);
+        allOk = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, allOk, pairOk);
+      }
     }
     let vpArgs = fn.argCount;
     fn.pushArg(ivStart);
-    if (hasReduce) fn.pushArg(initAccVec);
-    bld.setTermBr(vecPre, allOk, vecHdr, vpArgs, 2 if hasReduce else 1, aliasFallback, 0, 0);
+    if (hasReduce) {
+      fn.pushArg(initAccVec);
+      if (useUnroll2) fn.pushArg(initAccVec);
+    }
+    bld.setTermBr(vecPre, allOk, entryTarget, vpArgs, entryArgCount, aliasFallback, 0, 0);
 
     bld.positionAtBlock(aliasFallback);
     if (isParamIv) {
       let fbArgs = fn.argCount;
-      fn.pushArg(ivInit);
-      if (hasReduce) fn.pushArg(accInit);
-      bld.setTermJmp(aliasFallback, hdrBlk, fbArgs, 2 if hasReduce else 1);
+      if (hasReduce) {
+        if (ivParamIdx == 0) { fn.pushArg(ivInit); fn.pushArg(accInit); }
+        else { fn.pushArg(accInit); fn.pushArg(ivInit); }
+        bld.setTermJmp(aliasFallback, hdrBlk, fbArgs, 2);
+      } else {
+        fn.pushArg(ivInit);
+        bld.setTermJmp(aliasFallback, hdrBlk, fbArgs, 1);
+      }
     } else {
       bld.setTermJmp(aliasFallback, hdrBlk, 0, 0);
     }
   } else {
     let vpArgs = fn.argCount;
     fn.pushArg(ivStart);
-    if (hasReduce) fn.pushArg(initAccVec);
-    bld.setTermJmp(vecPre, vecHdr, vpArgs, 2 if hasReduce else 1);
+    if (hasReduce) {
+      fn.pushArg(initAccVec);
+      if (useUnroll2) fn.pushArg(initAccVec);
+    }
+    bld.setTermJmp(vecPre, entryTarget, vpArgs, entryArgCount);
+  }
+
+  // Optional 2x unrolled vector loop (dual accumulators for reductions, ILP unroll for multi-offset stencils).
+  if (useUnroll2) {
+    let ivVec2 = bld.addBlockParam(vecHdr2, fn.valTy[ivVal]);
+    let accVec0 = bld.addBlockParam(vecHdr2, vecTy) if hasReduce else -1;
+    let accVec1 = bld.addBlockParam(vecHdr2, vecTy) if hasReduce else -1;
+
+    bld.positionAtBlock(vecHdr2);
+    let hasRoom2 = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, cmpCc, 0 as i64, 0, ivVec2, vecBoundVal);
+    let rem2 = bld.appendInst2(MIR_OP_SUB, fn.valTy[ivVal], 0, 0, 0 as i64, 0, vecBoundVal, ivVec2);
+    let enough2 = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_UGE, 0 as i64, 0, rem2, vf2Const);
+    let vCond2 = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, hasRoom2, enough2);
+    if (hasReduce) {
+      bld.setTermBr(vecHdr2, vCond2, vecBody2, 0, 0, vecJoin, 0, 0);
+    } else {
+      let jArgs = fn.argCount;
+      fn.pushArg(ivVec2);
+      bld.setTermBr(vecHdr2, vCond2, vecBody2, 0, 0, vecHdr, jArgs, 1);
+    }
+
+    let map1 = scratchAlloc(((origValCount + 1) as usize) * 4) as i32*;
+    let map2 = scratchAlloc(((origValCount + 1) as usize) * 4) as i32*;
+    for (let i = 0; i <= origValCount; i += 1) {
+      map1[i] = valVecMap[i];
+      map2[i] = valVecMap[i];
+    }
+
+    bld.positionAtBlock(vecBody2);
+    map1[ivVal] = ivVec2;
+    if (hasReduce) map1[accVal] = accVec0;
+    let acc0Next = emitVecBlockInsts(
+      bld, fn, bodyBlk, -1, false,
+      elemTy, elemSz, vecTy, ivVal, ivIncInst, ivStoreInst,
+      accLoadInst, accStoreInst, accUpdInst, accVec0, accOtherArg, redKind,
+      map1, origValCount
+    );
+    let ivVec2Mid = bld.appendInst2(MIR_OP_ADD, fn.valTy[ivVal], 0, 0, 0 as i64, 0, ivVec2, vfConst);
+    map2[ivVal] = ivVec2Mid;
+    if (hasReduce) map2[accVal] = accVec1;
+    let acc1Next = emitVecBlockInsts(
+      bld, fn, bodyBlk, -1, false,
+      elemTy, elemSz, vecTy, ivVal, ivIncInst, ivStoreInst,
+      accLoadInst, accStoreInst, accUpdInst, accVec1, accOtherArg, redKind,
+      map2, origValCount
+    );
+    let ivVec2Next = bld.appendInst2(MIR_OP_ADD, fn.valTy[ivVal], 0, 0, 0 as i64, 0, ivVec2, vf2Const);
+    let vb2Args = fn.argCount;
+    fn.pushArg(ivVec2Next);
+    if (hasReduce) {
+      fn.pushArg(acc0Next);
+      fn.pushArg(acc1Next);
+    }
+    bld.setTermJmp(vecBody2, vecHdr2, vb2Args, 3 if hasReduce else 1);
+
+    if (hasReduce) {
+      bld.positionAtBlock(vecJoin);
+      let mSub = VEC_ADD if redKind == RED_ADD else (VEC_MIN if redKind == RED_MIN else VEC_MAX);
+      let accMerged = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, mSub, 0 as i64, 0, accVec0, accVec1);
+      let vjArgs = fn.argCount;
+      fn.pushArg(ivVec2);
+      fn.pushArg(accMerged);
+      bld.setTermJmp(vecJoin, vecHdr, vjArgs, 2);
+    }
   }
 
   // vecHdr params: ivVec[, accVec]
@@ -1355,6 +2252,9 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
       brMask = emitVecCmp(bld, fn, brCondInst, false, vecTy, elemTy, valVecMap, origValCount);
       if (brCondV >= 0 && brCondV < origValCount) valVecMap[brCondV] = brMask;
     }
+    if (isWidening && fn.valTy[brMask] != vecTy) {
+      brMask = bld.appendInst1(MIR_OP_VEC_OP, vecTy, 0, VEC_SEXT, 0 as i64, 0, brMask);
+    }
     if (thenBlk >= 0) {
       accVecNext = emitVecBlockInsts(
         bld, fn, thenBlk, brMask, false,
@@ -1379,11 +2279,11 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
         let mpv = fn.argPool[mps + k];
         let thArg = fn.argPool[fn.blkArg0Start[thenBlk] + k] if thenBlk >= 0 else fn.argPool[fn.blkArg0Start[bodyBlk] + k];
         let elArg = fn.argPool[fn.blkArg0Start[elseBlk] + k] if elseBlk >= 0 else fn.argPool[fn.blkArg1Start[bodyBlk] + k];
-        let mTh = valVecMap[thArg] if (thArg >= 0 && thArg < origValCount && valVecMap[thArg] >= 0) else thArg;
-        let mEl = valVecMap[elArg] if (elArg >= 0 && elArg < origValCount && valVecMap[elArg] >= 0) else elArg;
+        let mTh = resolveVecVal(bld, fn, thArg, vecTy, 0, valVecMap, origValCount);
+        let mEl = resolveVecVal(bld, fn, elArg, vecTy, 0, valVecMap, origValCount);
         if (hasReduce && (redKind == RED_MIN || redKind == RED_MAX) && ((isParamIv && mpv == accNext) || stackDiamondMinMax && mpv == accNext)) {
           let rSub = VEC_MIN if redKind == RED_MIN else VEC_MAX;
-          let vrhs = valVecMap[accOtherArg] if (accOtherArg >= 0 && accOtherArg < origValCount && valVecMap[accOtherArg] >= 0) else accOtherArg;
+          let vrhs = resolveVecVal(bld, fn, accOtherArg, vecTy, 0, valVecMap, origValCount);
           accVecNext = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, rSub, 0 as i64, 0, accVecNext, vrhs);
           if (mpv < origValCount) valVecMap[mpv] = accVecNext;
         } else {
@@ -1394,7 +2294,7 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
       }
     } else if (stackDiamondMinMax && hasReduce && (redKind == RED_MIN || redKind == RED_MAX)) {
       let rSub = VEC_MIN if redKind == RED_MIN else VEC_MAX;
-      let vrhs = valVecMap[accOtherArg] if (accOtherArg >= 0 && accOtherArg < origValCount && valVecMap[accOtherArg] >= 0) else accOtherArg;
+      let vrhs = resolveVecVal(bld, fn, accOtherArg, vecTy, 0, valVecMap, origValCount);
       accVecNext = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, rSub, 0 as i64, 0, accVecNext, vrhs);
     }
     accVecNext = emitVecBlockInsts(
@@ -1426,9 +2326,14 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
       }
     }
     let veArgs = fn.argCount;
-    fn.pushArg(ivVec);
-    if (hasReduce) fn.pushArg(accMid);
-    bld.setTermJmp(vecExit, hdrBlk, veArgs, 2 if hasReduce else 1);
+    if (hasReduce) {
+      if (ivParamIdx == 0) { fn.pushArg(ivVec); fn.pushArg(accMid); }
+      else { fn.pushArg(accMid); fn.pushArg(ivVec); }
+      bld.setTermJmp(vecExit, hdrBlk, veArgs, 2);
+    } else {
+      fn.pushArg(ivVec);
+      bld.setTermJmp(vecExit, hdrBlk, veArgs, 1);
+    }
   } else {
     bld.appendInst2(MIR_OP_STACK_STORE, TY_MIR_VOID, 0, 0, 0 as i64, 0, ivSlot, ivVec);
     if (hasReduce) {
@@ -1443,6 +2348,7 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
     bld.setTermJmp(vecExit, hdrBlk, 0, 0);
   } }
 
+  resetVecState();
   fn.cfgDirty = 1;
   mirAnalyzeFunc(fn);
   return true;

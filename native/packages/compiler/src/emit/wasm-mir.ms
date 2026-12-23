@@ -36,6 +36,10 @@ import {
   BUILTIN_CALL_INDIRECT1,
   BUILTIN_CALL_INDIRECT_RANGE,
   BUILTIN_CLI,
+  BUILTIN_CLZ32,
+  BUILTIN_CLZ64,
+  BUILTIN_CTZ32,
+  BUILTIN_CTZ64,
   BUILTIN_F32_ABS,
   BUILTIN_F32_CEIL,
   BUILTIN_F32_COPYSIGN,
@@ -109,10 +113,16 @@ import {
   BUILTIN_NUM_WORKGROUPS_X,
   BUILTIN_NUM_WORKGROUPS_Y,
   BUILTIN_NUM_WORKGROUPS_Z,
+  BUILTIN_POPCNT32,
+  BUILTIN_POPCNT64,
   BUILTIN_RDMSR,
   BUILTIN_RDTSC,
   BUILTIN_READ_CR2,
   BUILTIN_READ_CR3,
+  BUILTIN_ROTL32,
+  BUILTIN_ROTL64,
+  BUILTIN_ROTR32,
+  BUILTIN_ROTR64,
   BUILTIN_SIMD_LOAD128,
   BUILTIN_SIMD_STORE128,
   BUILTIN_STACK_ALLOC,
@@ -258,6 +268,7 @@ import {
   TY_MIR_I32X4,
   TY_MIR_I32X8,
   TY_MIR_I64X2,
+  TY_MIR_I64X4,
   TY_MIR_I8X16,
   TY_MIR_U32X4,
   TY_MIR_VOID,
@@ -284,11 +295,13 @@ import {
   VEC_MUL,
   VEC_OR,
   VEC_SELECT,
+  VEC_SEXT,
   VEC_SPLAT,
   VEC_STORE_128,
   VEC_STORE_256,
   VEC_SUB,
   VEC_XOR,
+  VEC_ZEXT,
   mirVecTyIs256,
   instIsVolatile,
   instOvfMode,
@@ -1246,41 +1259,355 @@ class WasmMirFnCtx {
     let isSingleStraight = fn.blkCount == 1 && (fn.blkTermOp[0] == TERM_RET || fn.blkTermOp[0] == TERM_UNREACHABLE);
     let useStructured = (!isSingleStraight && fn.blkCount > 1) && this.prepareStructuredCfg();
 
-    // Map entry params directly.
+    // Map entry params directly (never pooled).
     for (let pi = 0; pi < fn.paramCount; pi += 1) {
       let pv = fn.paramValStart + pi;
       this.valLocal[pv] = pi;
     }
 
-    // Map block params and instruction outputs (and promoted scalar STACK_SLOTs).
-    for (let bi = 0; bi < fn.blkCount; bi += 1) {
-      let bps = fn.blkParamStart[bi];
-      let bpc = fn.blkParamCount[bi];
-      for (let pi = 0; pi < bpc; pi += 1) {
-        let pv = fn.argPool[bps + pi];
-        if (pv >= 0 && pv < vc && this.valLocal[pv] < 0) {
-          this.valLocal[pv] = this.allocLoc(this.valTypeCode(fn.valTy[pv]));
-          if (mirIsVec256(mod, fn.valTy[pv])) {
-            this.valLocalHi[pv] = this.allocLoc(WT_V128);
-          }
-        }
+    // Liveness-based per-type WASM local-slot coalescing (falls back to 1-per-value on huge CFGs).
+    let bc = fn.blkCount;
+    let words = (vc + 31) >> 5;
+    let coalesced = false;
+    if (bc > 0 && vc > 0 && words > 0 && bc <= 8192 && vc <= 32768 && bc * words <= 1048576) {
+      let scCoal = scratchMark();
+      let totalWords = (bc * words) as usize;
+      let blkDef = scratchAlloc(totalWords * 4) as i32*;
+      let blkUse = scratchAlloc(totalWords * 4) as i32*;
+      let blkIn = scratchAlloc(totalWords * 4) as i32*;
+      let blkOut = scratchAlloc(totalWords * 4) as i32*;
+      for (let i: usize = 0; i < totalWords; i += 1) {
+        blkDef[i] = 0; blkUse[i] = 0; blkIn[i] = 0; blkOut[i] = 0;
       }
-      let ii = fn.blkFirstInst[bi];
-      while (ii >= 0) {
-        let dst = fn.instDstVal[ii];
-        if (dst >= 0 && dst < vc) {
-          if (slotState[dst] == 1) {
-            let pTy = fn.valTy[dst];
-            let eTy = mod.tyElem[pTy] if (pTy >= 0 && pTy < mod.tyCount && mod.tyKind[pTy] == MIR_TY_PTR) else TY_MIR_I32;
-            this.slotPromoted[dst] = this.allocLoc(this.valTypeCode(eTy));
-          } else if (fn.valTy[dst] != TY_MIR_VOID && this.valLocal[dst] < 0) {
-            this.valLocal[dst] = this.allocLoc(this.valTypeCode(fn.valTy[dst]));
-            if (mirIsVec256(mod, fn.valTy[dst])) {
-              this.valLocalHi[dst] = this.allocLoc(WT_V128);
+      let blkStart = scratchAlloc(((bc + 1) as usize) * 4) as i32*;
+      let blkEnd = scratchAlloc(((bc + 1) as usize) * 4) as i32*;
+      let startPos = scratchAlloc(((vc + 1) as usize) * 4) as i32*;
+      let endPos = scratchAlloc(((vc + 1) as usize) * 4) as i32*;
+      let valWt = scratchAlloc(((vc + 1) as usize) * 4) as i32*;
+      let isPoolCand = scratchAlloc((vc + 1) as usize) as u8*;
+      for (let v = 0; v <= vc; v += 1) {
+        startPos[v] = 2147483647;
+        endPos[v] = -1;
+        valWt[v] = 0;
+        isPoolCand[v] = 0u8;
+      }
+
+      // First allocate dedicated locals for promoted STACK_SLOTs and 256-bit high halves,
+      // and mark ordinary SSA values as poolable candidates.
+      for (let bi = 0; bi < bc; bi += 1) {
+        let bps = fn.blkParamStart[bi];
+        let bpc = fn.blkParamCount[bi];
+        for (let pi = 0; pi < bpc; pi += 1) {
+          let pv = fn.argPool[bps + pi];
+          if (pv >= 0 && pv < vc && this.valLocal[pv] < 0) {
+            let wt = this.valTypeCode(fn.valTy[pv]);
+            if (wt < 0) {
+              this.valLocal[pv] = this.allocLoc(wt);
+            } else {
+              valWt[pv] = wt;
+              isPoolCand[pv] = 1u8;
+              if (mirIsVec256(mod, fn.valTy[pv])) {
+                this.valLocalHi[pv] = this.allocLoc(WT_V128);
+              }
             }
           }
         }
-        ii = fn.instNext[ii];
+        let ii = fn.blkFirstInst[bi];
+        while (ii >= 0) {
+          let dst = fn.instDstVal[ii];
+          if (dst >= 0 && dst < vc) {
+            if (slotState[dst] == 1) {
+              let pTy = fn.valTy[dst];
+              let eTy = mod.tyElem[pTy] if (pTy >= 0 && pTy < mod.tyCount && mod.tyKind[pTy] == MIR_TY_PTR) else TY_MIR_I32;
+              this.slotPromoted[dst] = this.allocLoc(this.valTypeCode(eTy));
+            } else if (fn.valTy[dst] != TY_MIR_VOID && this.valLocal[dst] < 0) {
+              let wt = this.valTypeCode(fn.valTy[dst]);
+              if (wt < 0) {
+                this.valLocal[dst] = this.allocLoc(wt);
+              } else {
+                valWt[dst] = wt;
+                isPoolCand[dst] = 1u8;
+                if (mirIsVec256(mod, fn.valTy[dst])) {
+                  this.valLocalHi[dst] = this.allocLoc(WT_V128);
+                }
+              }
+            }
+          }
+          ii = fn.instNext[ii];
+        }
+      }
+
+      // Linear numbering & local def/use sets.
+      let curPos = 0;
+      for (let bi = 0; bi < bc; bi += 1) {
+        let row = bi * words;
+        blkStart[bi] = curPos;
+        let bps = fn.blkParamStart[bi];
+        let bpc = fn.blkParamCount[bi];
+        for (let pi = 0; pi < bpc; pi += 1) {
+          let pv = fn.argPool[bps + pi];
+          if (pv >= 0 && pv < vc && isPoolCand[pv] != 0u8) {
+            let pw = row + (pv >> 5);
+            blkDef[pw] = blkDef[pw] | (1 << (pv & 31));
+            if (curPos < startPos[pv]) startPos[pv] = curPos;
+            if (curPos + 1 > endPos[pv]) endPos[pv] = curPos + 1;
+          }
+        }
+        let ii = fn.blkFirstInst[bi];
+        while (ii >= 0) {
+          curPos += 2;
+          let ac = fn.instArgCount[ii] as i32;
+          let ast = fn.instArgStart[ii];
+          for (let k = 0; k < ac; k += 1) {
+            let av = fn.argPool[ast + k];
+            if (av >= 0 && av < vc && isPoolCand[av] != 0u8) {
+              let aw = av >> 5;
+              let am = 1 << (av & 31);
+              if ((blkDef[row + aw] & am) == 0) blkUse[row + aw] = blkUse[row + aw] | am;
+              if (curPos < startPos[av]) startPos[av] = curPos;
+              if (curPos > endPos[av]) endPos[av] = curPos;
+            }
+          }
+          let dst = fn.instDstVal[ii];
+          if (dst >= 0 && dst < vc && isPoolCand[dst] != 0u8) {
+            let dw = dst >> 5;
+            let dm = 1 << (dst & 31);
+            blkDef[row + dw] = blkDef[row + dw] | dm;
+            if (curPos < startPos[dst]) startPos[dst] = curPos;
+            if (curPos + 1 > endPos[dst]) endPos[dst] = curPos + 1;
+          }
+          ii = fn.instNext[ii];
+        }
+        curPos += 2;
+        blkEnd[bi] = curPos;
+        let top = fn.blkTermOp[bi];
+        if (top == TERM_BR || top == TERM_SWITCH) {
+          let cv = fn.blkCondVal[bi];
+          if (cv >= 0 && cv < vc && isPoolCand[cv] != 0u8) {
+            let cw = cv >> 5;
+            let cm = 1 << (cv & 31);
+            if ((blkDef[row + cw] & cm) == 0) blkUse[row + cw] = blkUse[row + cw] | cm;
+            if (curPos < startPos[cv]) startPos[cv] = curPos;
+            if (curPos > endPos[cv]) endPos[cv] = curPos;
+          }
+        } else if (top == TERM_RET) {
+          let rv = fn.blkRetVal[bi];
+          if (rv >= 0 && rv < vc && isPoolCand[rv] != 0u8) {
+            let rw = rv >> 5;
+            let rm = 1 << (rv & 31);
+            if ((blkDef[row + rw] & rm) == 0) blkUse[row + rw] = blkUse[row + rw] | rm;
+            if (curPos < startPos[rv]) startPos[rv] = curPos;
+            if (curPos > endPos[rv]) endPos[rv] = curPos;
+          }
+        }
+        let a0s = fn.blkArg0Start[bi];
+        for (let k = 0; k < fn.blkArg0Count[bi]; k += 1) {
+          let av = fn.argPool[a0s + k];
+          if (av >= 0 && av < vc && isPoolCand[av] != 0u8) {
+            let aw = av >> 5;
+            let am = 1 << (av & 31);
+            if ((blkDef[row + aw] & am) == 0) blkUse[row + aw] = blkUse[row + aw] | am;
+            if (curPos < startPos[av]) startPos[av] = curPos;
+            if (curPos > endPos[av]) endPos[av] = curPos;
+          }
+        }
+        let a1s = fn.blkArg1Start[bi];
+        for (let k = 0; k < fn.blkArg1Count[bi]; k += 1) {
+          let av = fn.argPool[a1s + k];
+          if (av >= 0 && av < vc && isPoolCand[av] != 0u8) {
+            let aw = av >> 5;
+            let am = 1 << (av & 31);
+            if ((blkDef[row + aw] & am) == 0) blkUse[row + aw] = blkUse[row + aw] | am;
+            if (curPos < startPos[av]) startPos[av] = curPos;
+            if (curPos > endPos[av]) endPos[av] = curPos;
+          }
+        }
+      }
+
+      // Backward dataflow liveness fixpoint.
+      let lvChanged = true;
+      let lvGuard = 0;
+      while (lvChanged && lvGuard < 256) {
+        lvChanged = false;
+        lvGuard += 1;
+        let bi = bc - 1;
+        while (bi >= 0) {
+          let row = bi * words;
+          let top = fn.blkTermOp[bi];
+          if (top == TERM_JMP || top == TERM_BR) {
+            let s0 = fn.blkSucc0[bi];
+            if (s0 >= 0 && s0 < bc) {
+              let sr = s0 * words;
+              for (let w = 0; w < words; w += 1) {
+                let nw = blkOut[row + w] | blkIn[sr + w];
+                if (nw != blkOut[row + w]) { blkOut[row + w] = nw; lvChanged = true; }
+              }
+            }
+            if (top == TERM_BR) {
+              let s1 = fn.blkSucc1[bi];
+              if (s1 >= 0 && s1 < bc) {
+                let sr = s1 * words;
+                for (let w = 0; w < words; w += 1) {
+                  let nw = blkOut[row + w] | blkIn[sr + w];
+                  if (nw != blkOut[row + w]) { blkOut[row + w] = nw; lvChanged = true; }
+                }
+              }
+            }
+          } else if (top == TERM_SWITCH) {
+            let s0 = fn.blkSucc0[bi];
+            if (s0 >= 0 && s0 < bc) {
+              let sr = s0 * words;
+              for (let w = 0; w < words; w += 1) {
+                let nw = blkOut[row + w] | blkIn[sr + w];
+                if (nw != blkOut[row + w]) { blkOut[row + w] = nw; lvChanged = true; }
+              }
+            }
+            let ss = fn.blkSwitchStart[bi];
+            let sc = fn.blkSwitchCount[bi];
+            for (let ci = 0; ci < sc; ci += 1) {
+              let st = fn.switchTargets[ss + ci];
+              if (st >= 0 && st < bc) {
+                let sr = st * words;
+                for (let w = 0; w < words; w += 1) {
+                  let nw = blkOut[row + w] | blkIn[sr + w];
+                  if (nw != blkOut[row + w]) { blkOut[row + w] = nw; lvChanged = true; }
+                }
+              }
+            }
+          }
+          for (let w = 0; w < words; w += 1) {
+            let nw = blkUse[row + w] | (blkOut[row + w] & (blkDef[row + w] ^ -1));
+            if (nw != blkIn[row + w]) { blkIn[row + w] = nw; lvChanged = true; }
+          }
+          bi -= 1;
+        }
+      }
+
+      // Extend intervals across every block where v is live-in or live-out.
+      for (let bi = 0; bi < bc; bi += 1) {
+        let row = bi * words;
+        let bs = blkStart[bi];
+        let be = blkEnd[bi];
+        for (let w = 0; w < words; w += 1) {
+          let inW = blkIn[row + w];
+          let outW = blkOut[row + w];
+          if (inW == 0 && outW == 0) continue;
+          for (let b = 0; b < 32; b += 1) {
+            let v = (w << 5) + b;
+            if (v >= vc) break;
+            let bit = 1 << b;
+            if ((inW & bit) != 0) {
+              if (bs < startPos[v]) startPos[v] = bs;
+              if (bs + 1 > endPos[v]) endPos[v] = bs + 1;
+            }
+            if ((outW & bit) != 0) {
+              if (be - 1 < startPos[v]) startPos[v] = be - 1;
+              if (be > endPos[v]) endPos[v] = be;
+            }
+          }
+        }
+      }
+
+      // Linear-scan local reuse per WASM value-type bucket (0..4).
+      let order = scratchAlloc(((vc + 1) as usize) * 4) as i32*;
+      let orderCnt = 0;
+      for (let v = 0; v < vc; v += 1) {
+        if (isPoolCand[v] != 0u8) {
+          if (endPos[v] < 0) {
+            startPos[v] = 0;
+            endPos[v] = 1;
+          }
+          order[orderCnt] = v;
+          orderCnt += 1;
+        }
+      }
+      // Sort by startPos (simple O(n log n) shell sort — fast and Stage-0 safe).
+      let gap = orderCnt >> 1;
+      while (gap > 0) {
+        for (let i = gap; i < orderCnt; i += 1) {
+          let key = order[i];
+          let ks = startPos[key];
+          let j = i;
+          while (j >= gap && startPos[order[j - gap]] > ks) {
+            order[j] = order[j - gap];
+            j -= gap;
+          }
+          order[j] = key;
+        }
+        gap = gap >> 1;
+      }
+
+      let active = scratchAlloc(((orderCnt + 1) as usize) * 4) as i32*;
+      let activeCnt = 0;
+      let freeCap = orderCnt + 1;
+      let freeStk = scratchAlloc(((5 * freeCap) as usize) * 4) as i32*;
+      let freeTop = scratchAlloc(5 * 4) as i32*;
+      for (let bk = 0; bk < 5; bk += 1) freeTop[bk] = 0;
+
+      for (let oi = 0; oi < orderCnt; oi += 1) {
+        let v = order[oi];
+        let vs = startPos[v];
+        let na = 0;
+        for (let ai = 0; ai < activeCnt; ai += 1) {
+          let av = active[ai];
+          if (endPos[av] <= vs) {
+            let abk = this.wtBucket(valWt[av]);
+            let t = freeTop[abk];
+            freeStk[abk * freeCap + t] = this.valLocal[av];
+            freeTop[abk] = t + 1;
+          } else {
+            active[na] = av;
+            na += 1;
+          }
+        }
+        activeCnt = na;
+        let bk = this.wtBucket(valWt[v]);
+        let t = freeTop[bk];
+        if (t > 0) {
+          t -= 1;
+          freeTop[bk] = t;
+          this.valLocal[v] = freeStk[bk * freeCap + t];
+        } else {
+          this.valLocal[v] = this.allocLoc(valWt[v]);
+        }
+        active[activeCnt] = v;
+        activeCnt += 1;
+      }
+      scratchReset(scCoal);
+      coalesced = true;
+    }
+
+    if (!coalesced) {
+      // Fallback: 1 WASM local per SSA value.
+      for (let bi = 0; bi < fn.blkCount; bi += 1) {
+        let bps = fn.blkParamStart[bi];
+        let bpc = fn.blkParamCount[bi];
+        for (let pi = 0; pi < bpc; pi += 1) {
+          let pv = fn.argPool[bps + pi];
+          if (pv >= 0 && pv < vc && this.valLocal[pv] < 0) {
+            this.valLocal[pv] = this.allocLoc(this.valTypeCode(fn.valTy[pv]));
+            if (mirIsVec256(mod, fn.valTy[pv])) {
+              this.valLocalHi[pv] = this.allocLoc(WT_V128);
+            }
+          }
+        }
+        let ii = fn.blkFirstInst[bi];
+        while (ii >= 0) {
+          let dst = fn.instDstVal[ii];
+          if (dst >= 0 && dst < vc) {
+            if (slotState[dst] == 1) {
+              let pTy = fn.valTy[dst];
+              let eTy = mod.tyElem[pTy] if (pTy >= 0 && pTy < mod.tyCount && mod.tyKind[pTy] == MIR_TY_PTR) else TY_MIR_I32;
+              this.slotPromoted[dst] = this.allocLoc(this.valTypeCode(eTy));
+            } else if (fn.valTy[dst] != TY_MIR_VOID && this.valLocal[dst] < 0) {
+              this.valLocal[dst] = this.allocLoc(this.valTypeCode(fn.valTy[dst]));
+              if (mirIsVec256(mod, fn.valTy[dst])) {
+                this.valLocalHi[dst] = this.allocLoc(WT_V128);
+              }
+            }
+          }
+          ii = fn.instNext[ii];
+        }
       }
     }
 
@@ -1863,9 +2190,13 @@ class WasmMirFnCtx {
     if (n == 1) {
       let src = fn.argPool[argStart];
       let dst = fn.argPool[pStart];
+      let isV256 = mirIsVec256(mod, fn.valTy[dst]) && this.valLocalHi[dst] >= 0;
+      if (!isV256 && src >= 0 && dst >= 0 && this.valLocal[src] >= 0 && this.valLocal[src] == this.valLocal[dst]) {
+        return;
+      }
       this.emitLoadVal(src);
       this.emitStoreVal(dst);
-      if (mirIsVec256(mod, fn.valTy[dst]) && this.valLocalHi[dst] >= 0) {
+      if (isV256) {
         if (this.valLocalHi[src] >= 0) this.localGet(this.valLocalHi[src]);
         else this.emitZeroV128();
         this.localSet(this.valLocalHi[dst]);
@@ -2780,6 +3111,7 @@ class WasmMirFnCtx {
     if (ty == TY_MIR_F32X8) return TY_MIR_F32X4;
     if (ty == TY_MIR_F64X4) return TY_MIR_F64X2;
     if (ty == TY_MIR_I32X8) return TY_MIR_I32X4;
+    if (ty == TY_MIR_I64X4) return TY_MIR_I64X2;
     return ty;
   }
 
@@ -3251,6 +3583,27 @@ class WasmMirFnCtx {
       } }
       return;
     }
+    if ((sub == VEC_SEXT || sub == VEC_ZEXT) && ac >= 1) {
+      unsafe { let srcV = fn.argPool[ast];
+      let srcTy = fn.valTy[srcV];
+      let isS = sub == VEC_SEXT;
+      if (is256 && hTy == TY_MIR_I64X2 && (srcTy == TY_MIR_I32X4 || srcTy == TY_MIR_U32X4)) {
+        // i32x4 -> i64x4: i64x2.extend_low_i32x4_{s,u} (167/168), extend_high_i32x4_{s,u} (169/170)
+        this.emitLoadVal(srcV);
+        b.writeByte(0xfd); emitU32(b, 167 if isS else 168);
+        this.emitStoreVal(dst);
+        this.emitLoadVal(srcV);
+        b.writeByte(0xfd); emitU32(b, 169 if isS else 170);
+        this.emitStoreVecHi(dst);
+        return;
+      }
+      if (!is256 && hTy == TY_MIR_I64X2 && (srcTy == TY_MIR_I32X4 || srcTy == TY_MIR_U32X4)) {
+        this.emitLoadVal(srcV);
+        b.writeByte(0xfd); emitU32(b, 167 if isS else 168);
+        this.emitStoreVal(dst);
+        return;
+      } }
+    }
     if (dst >= 0 && ty != TY_MIR_VOID) {
       this.emitZero(ty);
       this.emitStoreVal(dst);
@@ -3327,6 +3680,41 @@ class WasmMirFnCtx {
     if (mathOp != 0) {
       unsafe { for (let k = 0; k < ac; k += 1) this.emitLoadVal(fn.argPool[ast + k]); }
       b.writeByte(mathOp);
+      this.emitStoreVal(dst);
+      return;
+    }
+    // Bit-manipulation & rotate builtins (native WASM opcodes)
+    let bitOp = 0;
+    let bitIs64 = false;
+    let bitIsBin = false;
+    switch (id) {
+      case BUILTIN_CLZ32: bitOp = 0x67; break;
+      case BUILTIN_CTZ32: bitOp = 0x68; break;
+      case BUILTIN_POPCNT32: bitOp = 0x69; break;
+      case BUILTIN_ROTL32: bitOp = 0x77; bitIsBin = true; break;
+      case BUILTIN_ROTR32: bitOp = 0x78; bitIsBin = true; break;
+      case BUILTIN_CLZ64: bitOp = 0x79; bitIs64 = true; break;
+      case BUILTIN_CTZ64: bitOp = 0x7a; bitIs64 = true; break;
+      case BUILTIN_POPCNT64: bitOp = 0x7b; bitIs64 = true; break;
+      case BUILTIN_ROTL64: bitOp = 0x89; bitIs64 = true; bitIsBin = true; break;
+      case BUILTIN_ROTR64: bitOp = 0x8a; bitIs64 = true; bitIsBin = true; break;
+      default: break;
+    }
+    if (bitOp != 0) {
+      unsafe {
+        if (ac >= 1) {
+          let a0 = fn.argPool[ast];
+          this.emitLoadVal(a0);
+          if (bitIs64 && !mirIsI64(this.mod, fn.valTy[a0])) b.writeByte(0xad); // i64.extend_i32_u
+        }
+        if (bitIsBin && ac >= 2) {
+          let a1 = fn.argPool[ast + 1];
+          this.emitLoadVal(a1);
+          if (bitIs64 && !mirIsI64(this.mod, fn.valTy[a1])) b.writeByte(0xad); // i64.extend_i32_u
+        }
+        b.writeByte(bitOp);
+        if (bitIs64 && dst >= 0 && !mirIsI64(this.mod, fn.valTy[dst])) b.writeByte(0xa7); // i32.wrap_i64
+      }
       this.emitStoreVal(dst);
       return;
     }

@@ -234,6 +234,18 @@ export const BUILTIN_NUM_WORKGROUPS_Z: i32 = -216;
 export const BUILTIN_SUBGROUP_SIZE: i32 = -217;
 export const BUILTIN_SUBGROUP_INVOCATION_ID: i32 = -218;
 
+// Bit-manipulation & rotate builtins (Wave 1B idiom recognition).
+export const BUILTIN_POPCNT32: i32 = -220;
+export const BUILTIN_POPCNT64: i32 = -221;
+export const BUILTIN_CTZ32: i32 = -222;
+export const BUILTIN_CTZ64: i32 = -223;
+export const BUILTIN_CLZ32: i32 = -224;
+export const BUILTIN_CLZ64: i32 = -225;
+export const BUILTIN_ROTL32: i32 = -226;
+export const BUILTIN_ROTL64: i32 = -227;
+export const BUILTIN_ROTR32: i32 = -228;
+export const BUILTIN_ROTR64: i32 = -229;
+
 export function isSimdVecType(ty: i32): bool {
   return ty == TY_V128 || ty == TY_F32X4 || ty == TY_F64X2 || ty == TY_I32X4;
 }

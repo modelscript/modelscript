@@ -33,6 +33,10 @@ import {
   BUILTIN_CALL_INDIRECT1,
   BUILTIN_CALL_INDIRECT_RANGE,
   BUILTIN_CLI,
+  BUILTIN_CLZ32,
+  BUILTIN_CLZ64,
+  BUILTIN_CTZ32,
+  BUILTIN_CTZ64,
   BUILTIN_F32_ABS,
   BUILTIN_F32_CEIL,
   BUILTIN_F32_COPYSIGN,
@@ -110,10 +114,16 @@ import {
   BUILTIN_NUM_WORKGROUPS_Z,
   BUILTIN_OUTL,
   BUILTIN_OUTW,
+  BUILTIN_POPCNT32,
+  BUILTIN_POPCNT64,
   BUILTIN_RDMSR,
   BUILTIN_RDTSC,
   BUILTIN_READ_CR2,
   BUILTIN_READ_CR3,
+  BUILTIN_ROTL32,
+  BUILTIN_ROTL64,
+  BUILTIN_ROTR32,
+  BUILTIN_ROTR64,
   BUILTIN_SIMD_LOAD128,
   BUILTIN_SIMD_STORE128,
   BUILTIN_STACK_ALLOC,
@@ -254,6 +264,7 @@ import {
   TY_MIR_I32X4,
   TY_MIR_I32X8,
   TY_MIR_I64X2,
+  TY_MIR_I64X4,
   TY_MIR_I8X16,
   TY_MIR_U32X4,
   TY_MIR_VOID,
@@ -280,11 +291,15 @@ import {
   VEC_MUL,
   VEC_OR,
   VEC_SELECT,
+  VEC_SEXT,
   VEC_SPLAT,
   VEC_STORE_128,
   VEC_STORE_256,
   VEC_SUB,
   VEC_XOR,
+  VEC_ZEXT,
+  VF_NONZERO,
+  VF_NOTRAP,
   mirVecTyIs256,
   OVF_TRAP,
   instIsVolatile,
@@ -337,6 +352,7 @@ function mirCTypeStr(mod: MirModule, ty: i32): u8* {
     if (ty == TY_MIR_F32X8) return "ms_f32x8" as u8*;
     if (ty == TY_MIR_F64X4) return "ms_f64x4" as u8*;
     if (ty == TY_MIR_I32X8) return "ms_i32x8" as u8*;
+    if (ty == TY_MIR_I64X4) return "ms_i64x4" as u8*;
     return "ms_v128" as u8*;
   }
   if (k == MIR_TY_INT) {
@@ -1365,12 +1381,28 @@ class C23MirWriter {
           return;
         }
         if (op == MIR_OP_UDIV || op == MIR_OP_UREM) {
+          let rDef = fn.valDefInst[rv];
+          let rIsConst = rDef >= 0 && (fn.instOp[rDef] as i32) == MIR_OP_CONST_INT;
+          let rNonZero = (rIsConst && fn.instImm64[rDef] != (0 as i64)) || (fn.getValFlags(rv) & VF_NONZERO) != 0;
+          let dstNoTrap = (fn.getValFlags(dst) & VF_NOTRAP) != 0;
+          let uCastD = "(uint64_t)" as u8* if is64 else "(uint32_t)" as u8*;
+          if (rNonZero || dstNoTrap) {
+            if (!rIsConst) {
+              this.w("  MS_ASSUME(" as u8*); this.w(uCastD); this.wVal(rv);
+              this.w(" != 0ULL);\n" as u8* if is64 else " != 0u);\n" as u8*);
+            }
+            this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty));
+            this.w(")(" as u8*); this.w(uCastD); this.wVal(lv);
+            this.w(" / " as u8* if op == MIR_OP_UDIV else " % " as u8*);
+            this.w(uCastD); this.wVal(rv); this.w(");\n" as u8*);
+            return;
+          }
           this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*);
           if (op == MIR_OP_UDIV) this.w("ms_i64_div_u(" as u8* if is64 else "ms_i32_div_u(" as u8*);
           else this.w("ms_i64_rem_u(" as u8* if is64 else "ms_i32_rem_u(" as u8*);
-          this.w("(uint64_t)" as u8* if is64 else "(uint32_t)" as u8*);
+          this.w(uCastD);
           this.wVal(lv); this.w(", " as u8*);
-          this.w("(uint64_t)" as u8* if is64 else "(uint32_t)" as u8*);
+          this.w(uCastD);
           this.wVal(rv); this.w(");\n" as u8*);
           return;
         }
@@ -1397,10 +1429,50 @@ class C23MirWriter {
       case MIR_OP_SDIV:
       case MIR_OP_SREM: {
         let is64 = mirIsI64C(mod, ty);
+        let lv = fn.argPool[ast];
+        let rv = fn.argPool[ast + 1];
+        let rDef = fn.valDefInst[rv];
+        let rIsConst = rDef >= 0 && (fn.instOp[rDef] as i32) == MIR_OP_CONST_INT;
+        let rConstVal = fn.instImm64[rDef] if rIsConst else (0 as i64);
+        let rNonZero = (rIsConst && rConstVal != (0 as i64)) || (fn.getValFlags(rv) & VF_NONZERO) != 0;
+        let rNotNegOne = rIsConst && rConstVal != (-1 as i64);
+        let dstNoTrap = (fn.getValFlags(dst) & VF_NOTRAP) != 0;
+        let sCastD = "(int64_t)" as u8* if is64 else "(int32_t)" as u8*;
+        let minLit = "INT64_MIN" as u8* if is64 else "INT32_MIN" as u8*;
+        if ((rNonZero || dstNoTrap) && (rNotNegOne || dstNoTrap)) {
+          if (!rIsConst) {
+            this.w("  MS_ASSUME(" as u8*); this.w(sCastD); this.wVal(rv); this.w(" != 0);\n" as u8*);
+          }
+          this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty));
+          this.w(")(" as u8*); this.w(sCastD); this.wVal(lv);
+          this.w(" / " as u8* if op == MIR_OP_SDIV else " % " as u8*);
+          this.w(sCastD); this.wVal(rv); this.w(");\n" as u8*);
+          return;
+        }
+        if (rNonZero || dstNoTrap) {
+          if (!rIsConst) {
+            this.w("  MS_ASSUME(" as u8*); this.w(sCastD); this.wVal(rv); this.w(" != 0);\n" as u8*);
+          }
+          if (op == MIR_OP_SDIV) {
+            this.w("  if (MS_UNLIKELY(" as u8*); this.w(sCastD); this.wVal(lv); this.w(" == " as u8*);
+            this.w(minLit); this.w(" && " as u8*); this.w(sCastD); this.wVal(rv);
+            this.w(" == -1)) __ms_trap();\n" as u8*);
+            this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty));
+            this.w(")(" as u8*); this.w(sCastD); this.wVal(lv); this.w(" / " as u8*);
+            this.w(sCastD); this.wVal(rv); this.w(");\n" as u8*);
+          } else {
+            this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty));
+            this.w(")(MS_UNLIKELY(" as u8*); this.w(sCastD); this.wVal(lv); this.w(" == " as u8*);
+            this.w(minLit); this.w(" && " as u8*); this.w(sCastD); this.wVal(rv);
+            this.w(" == -1) ? 0 : (" as u8*); this.w(sCastD); this.wVal(lv); this.w(" % " as u8*);
+            this.w(sCastD); this.wVal(rv); this.w("));\n" as u8*);
+          }
+          return;
+        }
         this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*);
         if (op == MIR_OP_SDIV) this.w("ms_i64_div_s(" as u8* if is64 else "ms_i32_div_s(" as u8*);
         else this.w("ms_i64_rem_s(" as u8* if is64 else "ms_i32_rem_s(" as u8*);
-        this.wVal(fn.argPool[ast]); this.w(", " as u8*); this.wVal(fn.argPool[ast + 1]); this.w(");\n" as u8*);
+        this.wVal(lv); this.w(", " as u8*); this.wVal(rv); this.w(");\n" as u8*);
         return;
       }
       case MIR_OP_ASHR: {
@@ -1750,6 +1822,7 @@ class C23MirWriter {
     if (ty == TY_MIR_I8X16) return 16;
     if (ty == TY_MIR_I16X8 || ty == TY_MIR_F32X8 || ty == TY_MIR_I32X8) return 8;
     if (ty == TY_MIR_F64X2 || ty == TY_MIR_I64X2) return 2;
+    if (ty == TY_MIR_F64X4 || ty == TY_MIR_I64X4) return 4;
     return 4;
   }
 
@@ -1758,7 +1831,7 @@ class C23MirWriter {
     if (ty == TY_MIR_F32X4 || ty == TY_MIR_F32X8) return "float" as u8*;
     if (ty == TY_MIR_I8X16) return "int8_t" as u8*;
     if (ty == TY_MIR_I16X8) return "int16_t" as u8*;
-    if (ty == TY_MIR_I64X2) return "int64_t" as u8*;
+    if (ty == TY_MIR_I64X2 || ty == TY_MIR_I64X4) return "int64_t" as u8*;
     if (ty == TY_MIR_U32X4) return "uint32_t" as u8*;
     return "int32_t" as u8*;
   }
@@ -1778,6 +1851,7 @@ class C23MirWriter {
       else if (ty == TY_MIR_F32X8) fnName = "ms_load_v256_as_f32x8" as u8*;
       else if (ty == TY_MIR_F64X4) fnName = "ms_load_v256_as_f64x4" as u8*;
       else if (ty == TY_MIR_I32X8) fnName = "ms_load_v256_as_i32x8" as u8*;
+      else if (ty == TY_MIR_I64X4) fnName = "ms_load_v256_as_i64x4" as u8*;
       this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(fnName);
       this.w("((uint32_t)" as u8*); this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
       return;
@@ -1800,11 +1874,18 @@ class C23MirWriter {
       else if (ty == TY_MIR_F32X8) spName = "ms_f32x8_splat" as u8*;
       else if (ty == TY_MIR_F64X4) spName = "ms_f64x4_splat" as u8*;
       else if (ty == TY_MIR_I32X8) spName = "ms_i32x8_splat" as u8*;
+      else if (ty == TY_MIR_I64X4) spName = "ms_i64x4_splat" as u8*;
       this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(spName);
       this.w("(" as u8*); this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
       return;
     }
     if ((sub == VEC_AND || sub == VEC_OR || sub == VEC_XOR) && ac >= 2 && hasDst) {
+      if (ty == TY_MIR_I64X4) {
+        let bwFn = "ms_i64x4_and(" as u8* if sub == VEC_AND else ("ms_i64x4_or(" as u8* if sub == VEC_OR else "ms_i64x4_xor(" as u8*);
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(bwFn);
+        this.wVal(fn.argPool[ast]); this.w(", " as u8*); this.wVal(fn.argPool[ast + 1]); this.w(");\n" as u8*);
+        return;
+      }
       let uvTy = "ms_u32x8" as u8* if mirVecTyIs256(ty) else "ms_u32x4" as u8*;
       let opCh = " & " as u8* if sub == VEC_AND else (" | " as u8* if sub == VEC_OR else " ^ " as u8*);
       this.w("  { " as u8*); this.w(uvTy); this.w(" __a, __b, __r; __builtin_memcpy(&__a, &" as u8*);
@@ -1827,12 +1908,14 @@ class C23MirWriter {
         else if (ty == TY_MIR_I8X16) wFn = "ms_i8x16_max_s(" as u8* if isMax else "ms_i8x16_min_s(" as u8*;
         else if (ty == TY_MIR_I16X8) wFn = "ms_i16x8_max_s(" as u8* if isMax else "ms_i16x8_min_s(" as u8*;
         else if (ty == TY_MIR_I64X2) wFn = "ms_i64x2_max_s(" as u8* if isMax else "ms_i64x2_min_s(" as u8*;
+        else if (ty == TY_MIR_I64X4) wFn = "ms_i64x4_max_s(" as u8* if isMax else "ms_i64x4_min_s(" as u8*;
       } else if (sub == VEC_ADD || sub == VEC_SUB || sub == VEC_MUL) {
         if (ty == TY_MIR_I32X4) wFn = "ms_i32x4_add(" as u8* if sub == VEC_ADD else ("ms_i32x4_sub(" as u8* if sub == VEC_SUB else "ms_i32x4_mul(" as u8*);
         else if (ty == TY_MIR_I32X8) wFn = "ms_i32x8_add(" as u8* if sub == VEC_ADD else ("ms_i32x8_sub(" as u8* if sub == VEC_SUB else "ms_i32x8_mul(" as u8*);
         else if (ty == TY_MIR_I8X16) wFn = "ms_i8x16_add(" as u8* if sub == VEC_ADD else ("ms_i8x16_sub(" as u8* if sub == VEC_SUB else "ms_i8x16_mul(" as u8*);
         else if (ty == TY_MIR_I16X8) wFn = "ms_i16x8_add(" as u8* if sub == VEC_ADD else ("ms_i16x8_sub(" as u8* if sub == VEC_SUB else "ms_i16x8_mul(" as u8*);
         else if (ty == TY_MIR_I64X2) wFn = "ms_i64x2_add(" as u8* if sub == VEC_ADD else ("ms_i64x2_sub(" as u8* if sub == VEC_SUB else "ms_i64x2_mul(" as u8*);
+        else if (ty == TY_MIR_I64X4) wFn = "ms_i64x4_add(" as u8* if sub == VEC_ADD else ("ms_i64x4_sub(" as u8* if sub == VEC_SUB else "ms_i64x4_mul(" as u8*);
       }
       if (wFn[0] != 0u8) {
         this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(wFn);
@@ -1862,7 +1945,7 @@ class C23MirWriter {
       let bV = fn.argPool[ast + 1];
       let vTy = fn.valTy[aV];
       let lanes = this.vecLaneCount(vTy);
-      let is64 = vTy == TY_MIR_F64X2 || vTy == TY_MIR_F64X4 || vTy == TY_MIR_I64X2;
+      let is64 = vTy == TY_MIR_F64X2 || vTy == TY_MIR_F64X4 || vTy == TY_MIR_I64X2 || vTy == TY_MIR_I64X4;
       let is16 = vTy == TY_MIR_I16X8;
       let is8 = vTy == TY_MIR_I8X16;
       let uType = "uint64_t" as u8* if is64 else ("uint16_t" as u8* if is16 else ("uint8_t" as u8* if is8 else "uint32_t" as u8*));
@@ -1896,7 +1979,10 @@ class C23MirWriter {
       let lanes = this.vecLaneCount(vTy);
       let sType = this.vecScalarCStr(vTy);
       if (sub == VEC_HADD) {
-        if (vTy == TY_MIR_I32X4 || vTy == TY_MIR_I32X8 || vTy == TY_MIR_I8X16 || vTy == TY_MIR_I16X8 || vTy == TY_MIR_I64X2) {
+        if (vTy == TY_MIR_I64X4) {
+          this.w("  " as u8*); this.wVal(dst); this.w(" = ms_i64x4_hadd(" as u8*);
+          this.wVal(srcV); this.w(");\n" as u8*);
+        } else if (vTy == TY_MIR_I32X4 || vTy == TY_MIR_I32X8 || vTy == TY_MIR_I8X16 || vTy == TY_MIR_I16X8 || vTy == TY_MIR_I64X2) {
           let uT = "uint64_t" as u8* if vTy == TY_MIR_I64X2 else ("uint16_t" as u8* if vTy == TY_MIR_I16X8 else ("uint8_t" as u8* if vTy == TY_MIR_I8X16 else "uint32_t" as u8*));
           this.w("  { " as u8*); this.w(uT); this.w(" __acc = 0; for (int __i=0;__i<" as u8*);
           this.wi(lanes); this.w(";__i++) __acc = (" as u8*); this.w(uT); this.w(")(__acc + (" as u8*);
@@ -1963,6 +2049,20 @@ class C23MirWriter {
       this.w("), &__e, sizeof(" as u8*); this.w(sType); this.w(")); } }\n" as u8*);
       return;
     }
+    if ((sub == VEC_SEXT || sub == VEC_ZEXT) && ac >= 1 && hasDst) {
+      let srcV = fn.argPool[ast];
+      let srcTy = fn.valTy[srcV];
+      if (ty == TY_MIR_I64X4 && (srcTy == TY_MIR_I32X4 || srcTy == TY_MIR_U32X4)) {
+        this.w("  " as u8*); this.wVal(dst);
+        this.w(" = ms_i32x4_sext_i64x4(" as u8* if sub == VEC_SEXT else " = ms_i32x4_zext_i64x4(" as u8*);
+        if (srcTy == TY_MIR_U32X4) {
+          this.w("MS_VBITCAST(ms_i32x4, " as u8*); this.wVal(srcV); this.w("));\n" as u8*);
+        } else {
+          this.wVal(srcV); this.w(");\n" as u8*);
+        }
+        return;
+      }
+    }
     if (hasDst) {
       this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(mirCZeroExpr(mod, ty)); this.w(";\n" as u8*);
     } }
@@ -2001,6 +2101,35 @@ class C23MirWriter {
         this.wVal(fn.argPool[ast + k]);
       }
       this.w(");\n" as u8*);
+      return;
+    }
+    // Bit-manipulation & rotate builtins
+    let bfn = "" as u8*;
+    let bIs64 = false;
+    switch (id) {
+      case BUILTIN_POPCNT32: bfn = "ms_popcnt32" as u8*; break;
+      case BUILTIN_POPCNT64: bfn = "ms_popcnt64" as u8*; bIs64 = true; break;
+      case BUILTIN_CTZ32: bfn = "ms_ctz32" as u8*; break;
+      case BUILTIN_CTZ64: bfn = "ms_ctz64" as u8*; bIs64 = true; break;
+      case BUILTIN_CLZ32: bfn = "ms_clz32" as u8*; break;
+      case BUILTIN_CLZ64: bfn = "ms_clz64" as u8*; bIs64 = true; break;
+      case BUILTIN_ROTL32: bfn = "ms_rotl32" as u8*; break;
+      case BUILTIN_ROTL64: bfn = "ms_rotl64" as u8*; bIs64 = true; break;
+      case BUILTIN_ROTR32: bfn = "ms_rotr32" as u8*; break;
+      case BUILTIN_ROTR64: bfn = "ms_rotr64" as u8*; bIs64 = true; break;
+      default: break;
+    }
+    if (bfn[0] != (0 as u8)) {
+      if (hasDst) {
+        let argCast = "(uint64_t)" as u8* if bIs64 else "(uint32_t)" as u8*;
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty));
+        this.w(")" as u8*); this.w(bfn); this.wb(40);
+        for (let k = 0; k < ac; k += 1) {
+          if (k > 0) this.w(", " as u8*);
+          this.w(argCast); this.wVal(fn.argPool[ast + k]);
+        }
+        this.w(");\n" as u8*);
+      }
       return;
     }
     // 128-bit SIMD builtins

@@ -1206,6 +1206,7 @@ export class MirModule {
     this.pushRawType(MIR_TY_VEC, 128, TY_MIR_I16, 8, 0, 0, 0);// 24 I16X8
     this.pushRawType(MIR_TY_VEC, 128, TY_MIR_I64, 2, 0, 0, 0);// 25 I64X2
     this.pushRawType(MIR_TY_VEC, 128, TY_MIR_U32, 4, 0, 0, 0);// 26 U32X4
+    this.pushRawType(MIR_TY_VEC, 256, TY_MIR_I64, 4, 0, 0, 0);// 27 I64X4
   }
 
   pushTypeExtra(val: i32): i32 {

@@ -9,6 +9,10 @@ import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { MirFunc, MirModule } from "../ir/mir";
 import {
+  BUILTIN_CLZ32,
+  BUILTIN_CLZ64,
+  BUILTIN_CTZ32,
+  BUILTIN_CTZ64,
   BUILTIN_F32_ABS,
   BUILTIN_F32_CEIL,
   BUILTIN_F32_FLOOR,
@@ -25,6 +29,12 @@ import {
   BUILTIN_F64_NEAREST,
   BUILTIN_F64_SQRT,
   BUILTIN_F64_TRUNC,
+  BUILTIN_POPCNT32,
+  BUILTIN_POPCNT64,
+  BUILTIN_ROTL32,
+  BUILTIN_ROTL64,
+  BUILTIN_ROTR32,
+  BUILTIN_ROTR64,
   BUILTIN_TRAP,
 } from "../ir/types";
 import {
@@ -109,6 +119,7 @@ import {
   TERM_SWITCH,
   TERM_UNREACHABLE,
 } from "../ir/mir-types";
+import { x64HasPopcnt } from "./config";
 import {
   X64_CC_A,
   X64_CC_AE,
@@ -538,6 +549,101 @@ function peEmitFunc(enc: X64Encoder, mod: MirModule, fn: MirFunc, fnLabels: i32*
               if (is64) enc.roundsdXXI(X64_XMM0, X64_XMM0, mode);
               else enc.roundssXXI(X64_XMM0, X64_XMM0, mode);
               enc.movsdMX(X64_RBP, peSlot(dst), X64_XMM0);
+            }
+          } else if (extra == BUILTIN_POPCNT32 || extra == BUILTIN_POPCNT64) {
+            if (a0 >= 0 && dst >= 0) {
+              let is64 = extra == BUILTIN_POPCNT64;
+              enc.movRM64(X64_RCX, X64_RBP, peSlot(a0));
+              if (x64HasPopcnt()) {
+                enc.xorRR32(X64_RAX, X64_RAX);
+                if (is64) enc.popcntRR64(X64_RAX, X64_RCX);
+                else enc.popcntRR32(X64_RAX, X64_RCX);
+                enc.movMR64(X64_RBP, peSlot(dst), X64_RAX);
+              } else if (is64) {
+                enc.movRR64(X64_R10, X64_RCX);
+                enc.movRR64(X64_R11, X64_R10);
+                enc.shrRI64(X64_R11, 1);
+                enc.movRI64(X64_RAX, 0x5555555555555555 as i64);
+                enc.andRR64(X64_R11, X64_RAX);
+                enc.subRR64(X64_R10, X64_R11);
+                enc.movRI64(X64_RAX, 0x3333333333333333 as i64);
+                enc.movRR64(X64_R11, X64_R10);
+                enc.andRR64(X64_R10, X64_RAX);
+                enc.shrRI64(X64_R11, 2);
+                enc.andRR64(X64_R11, X64_RAX);
+                enc.addRR64(X64_R10, X64_R11);
+                enc.movRR64(X64_R11, X64_R10);
+                enc.shrRI64(X64_R11, 4);
+                enc.addRR64(X64_R10, X64_R11);
+                enc.movRI64(X64_RAX, 0x0f0f0f0f0f0f0f0f as i64);
+                enc.andRR64(X64_R10, X64_RAX);
+                enc.movRI64(X64_RAX, 0x0101010101010101 as i64);
+                enc.imulRR64(X64_R10, X64_RAX);
+                enc.shrRI64(X64_R10, 56);
+                enc.movMR64(X64_RBP, peSlot(dst), X64_R10);
+              } else {
+                enc.movRR32(X64_R10, X64_RCX);
+                enc.movRR32(X64_R11, X64_R10);
+                enc.shrRI32(X64_R11, 1);
+                enc.andRI32(X64_R11, 0x55555555);
+                enc.subRR32(X64_R10, X64_R11);
+                enc.movRR32(X64_R11, X64_R10);
+                enc.andRI32(X64_R10, 0x33333333);
+                enc.shrRI32(X64_R11, 2);
+                enc.andRI32(X64_R11, 0x33333333);
+                enc.addRR32(X64_R10, X64_R11);
+                enc.movRR32(X64_R11, X64_R10);
+                enc.shrRI32(X64_R11, 4);
+                enc.addRR32(X64_R10, X64_R11);
+                enc.andRI32(X64_R10, 0x0f0f0f0f);
+                enc.imulRRI32(X64_R10, X64_R10, 0x01010101);
+                enc.shrRI32(X64_R10, 24);
+                enc.movMR64(X64_RBP, peSlot(dst), X64_R10);
+              }
+            }
+          } else if (extra == BUILTIN_CTZ32 || extra == BUILTIN_CTZ64) {
+            if (a0 >= 0 && dst >= 0) {
+              let is64 = extra == BUILTIN_CTZ64;
+              enc.movRM64(X64_RCX, X64_RBP, peSlot(a0));
+              enc.movRI32(X64_R10, 64 if is64 else 32);
+              if (is64) {
+                enc.bsfRR64(X64_RAX, X64_RCX);
+                enc.testRR64(X64_RCX, X64_RCX);
+                enc.cmovccRR64(X64_CC_E, X64_RAX, X64_R10);
+              } else {
+                enc.bsfRR32(X64_RAX, X64_RCX);
+                enc.testRR32(X64_RCX, X64_RCX);
+                enc.cmovccRR32(X64_CC_E, X64_RAX, X64_R10);
+              }
+              enc.movMR64(X64_RBP, peSlot(dst), X64_RAX);
+            }
+          } else if (extra == BUILTIN_CLZ32 || extra == BUILTIN_CLZ64) {
+            if (a0 >= 0 && dst >= 0) {
+              let is64 = extra == BUILTIN_CLZ64;
+              enc.movRM64(X64_RCX, X64_RBP, peSlot(a0));
+              enc.movRI32(X64_R10, 64 if is64 else 32);
+              if (is64) {
+                enc.bsrRR64(X64_RAX, X64_RCX);
+                enc.xorRI64(X64_RAX, 63);
+                enc.testRR64(X64_RCX, X64_RCX);
+                enc.cmovccRR64(X64_CC_E, X64_RAX, X64_R10);
+              } else {
+                enc.bsrRR32(X64_RAX, X64_RCX);
+                enc.xorRI32(X64_RAX, 31);
+                enc.testRR32(X64_RCX, X64_RCX);
+                enc.cmovccRR32(X64_CC_E, X64_RAX, X64_R10);
+              }
+              enc.movMR64(X64_RBP, peSlot(dst), X64_RAX);
+            }
+          } else if (extra == BUILTIN_ROTL32 || extra == BUILTIN_ROTL64 || extra == BUILTIN_ROTR32 || extra == BUILTIN_ROTR64) {
+            if (ac >= 2 && dst >= 0) {
+              enc.movRM64(X64_RAX, X64_RBP, peSlot(a0));
+              enc.movRM64(X64_RCX, X64_RBP, peSlot(a1));
+              if (extra == BUILTIN_ROTL64) enc.rolRCL64(X64_RAX);
+              else if (extra == BUILTIN_ROTL32) enc.rolRCL32(X64_RAX);
+              else if (extra == BUILTIN_ROTR64) enc.rorRCL64(X64_RAX);
+              else enc.rorRCL32(X64_RAX);
+              enc.movMR64(X64_RBP, peSlot(dst), X64_RAX);
             }
           }
         }

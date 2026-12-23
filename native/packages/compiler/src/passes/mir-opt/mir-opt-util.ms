@@ -15,6 +15,7 @@ import {
   MIR_OP_BUILTIN,
   MIR_OP_CALL,
   MIR_OP_CALL_INDIRECT,
+  MIR_OP_CONST_INT,
   MIR_OP_DIALECT_OP,
   MIR_OP_FENCE,
   MIR_OP_GC_GET,
@@ -35,6 +36,8 @@ import {
   MIR_OP_ND_STORE,
   MIR_OP_NOP,
   MIR_OP_PROVED_GUARD,
+  MIR_OP_SDIV,
+  MIR_OP_SREM,
   MIR_OP_STACK_LOAD,
   MIR_OP_STACK_SLOT,
   MIR_OP_STACK_STORE,
@@ -49,7 +52,6 @@ import {
   TERM_RET,
   TERM_SWITCH,
   TERM_YIELD,
-  VF_NOTRAP,
 } from "../../ir/mir-types";
 
 @alloc(ManualScratch)
@@ -312,9 +314,15 @@ export function mirIsPureHoistable(fn: MirFunc, ii: i32): bool {
   ) {
     return false;
   }
-  let dst = fn.instDstVal[ii];
   if (mirOpIsIntDivRem(op)) {
-    if (dst < 0 || dst >= fn.valCount || (fn.getValFlags(dst) & VF_NOTRAP) == 0) return false;
+    if ((fn.instArgCount[ii] as i32) != 2) return false;
+    let d = fn.argPool[fn.instArgStart[ii] + 1];
+    if (d < 0 || d >= fn.valCount) return false;
+    let ddi = fn.valDefInst[d];
+    if (ddi < 0 || (fn.instOp[ddi] as i32) != MIR_OP_CONST_INT) return false;
+    let imm = fn.instImm64[ddi];
+    if (imm == (0 as i64)) return false;
+    if ((op == MIR_OP_SDIV || op == MIR_OP_SREM) && imm == (-1 as i64)) return false;
   }
   if ((op == MIR_OP_ADD || op == MIR_OP_SUB || op == MIR_OP_MUL) && instOvfMode(flags) == OVF_TRAP) {
     return false;

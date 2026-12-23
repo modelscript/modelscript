@@ -675,6 +675,186 @@ export extend CheckContext {
   }
 
   @alloc(ManualScratch)
+  checkIfStmt(node: AstNode): void {
+    let condNode = node.left;
+    let condTy = this.unwrapNewtype(this.checkExpr(condNode));
+    if (condNode != null && condTy != TY_ERROR && (condTy == TY_VOID || condTy == TY_STR || isStructId(condTy))) {
+      checkErrorCode(condNode, CheckError.TypeMismatch, TY_BOOL, condTy);
+    } else if (gWarnStrict && condNode != null && condTy != TY_ERROR && condTy != TY_BOOL) {
+      diagWarnAtFileId(condNode.fileId, condNode.line, condNode.col, "condition should have type 'bool'");
+    }
+    let snapMark = scratchMark();
+    let nSnap = 0;
+    let curLoc = this.firstLocal;
+    while (curLoc != 0) {
+      nSnap += 1;
+      unsafe { curLoc = (curLoc as LocalInfo).next; }
+    }
+    let snapPtrs = 0 as usize*;
+    let snapTys = 0 as i32*;
+    let thenTys = 0 as i32*;
+    let snapConsumed = 0 as i32*;
+    let thenConsumed = 0 as i32*;
+    if (nSnap > 0) {
+      unsafe { snapPtrs = scratchAlloc(nSnap * (sizeof(usize) as i32)) as usize*;
+      snapTys = scratchAlloc(nSnap * 4) as i32*;
+      snapConsumed = scratchAlloc(nSnap * 4) as i32*; }
+      let si = 0;
+      curLoc = this.firstLocal;
+      while (curLoc != 0 && si < nSnap) {
+        unsafe { let l = (curLoc as LocalInfo);
+        snapPtrs[si] = curLoc;
+        snapTys[si] = l.typeId;
+        snapConsumed[si] = l.consumed;
+        si += 1;
+        curLoc = l.next; }
+      }
+      nSnap = si;
+    }
+
+    let nNpSnap = 0;
+    let curNp = this.firstNarrowPath;
+    while (curNp != 0) {
+      nNpSnap += 1;
+      unsafe { curNp = (curNp as NarrowPathEntry).next; }
+    }
+    let snapNpPtrs = 0 as usize*;
+    let snapNpActives = 0 as i32*;
+    let thenNpActives = 0 as i32*;
+    if (nNpSnap > 0) {
+      unsafe { snapNpPtrs = scratchAlloc(nNpSnap * (sizeof(usize) as i32)) as usize*;
+      snapNpActives = scratchAlloc(nNpSnap * 4) as i32*; }
+      let nsi = 0;
+      curNp = this.firstNarrowPath;
+      while (curNp != 0 && nsi < nNpSnap) {
+        unsafe { let np = (curNp as NarrowPathEntry);
+        snapNpPtrs[nsi] = curNp;
+        snapNpActives[nsi] = np.active;
+        nsi += 1;
+        curNp = np.next; }
+      }
+      nNpSnap = nsi;
+    }
+
+    let nViewSnap = borrowViewCount();
+    let snapViewInv = 0 as i32*;
+    let thenViewInv = 0 as i32*;
+    if (nViewSnap > 0) {
+      unsafe { snapViewInv = scratchAlloc(nViewSnap * 4) as i32*; }
+      borrowSaveInvalidated(snapViewInv, nViewSnap);
+    }
+
+    this.scopeDepth += 1;
+    this.pushNarrowedFromCond(condNode, 1);
+    this.checkStmt(node.right);
+    this.popScopeLocals(this.scopeDepth);
+    this.scopeDepth -= 1;
+
+    let thenFalls = !(stmtAlwaysReturns(node.right) || stmtAlwaysExitsLoop(node.right));
+    if (nViewSnap > 0) {
+      if (thenFalls) {
+        unsafe { thenViewInv = scratchAlloc(nViewSnap * 4) as i32*; }
+        borrowSaveInvalidated(thenViewInv, nViewSnap);
+      }
+      borrowRestoreInvalidated(snapViewInv, nViewSnap);
+    }
+    if (nSnap > 0) {
+      if (thenFalls) {
+        unsafe { thenTys = scratchAlloc(nSnap * 4) as i32*;
+        thenConsumed = scratchAlloc(nSnap * 4) as i32*; }
+      }
+      for (let k2 = 0; k2 < nSnap; k2++) {
+        unsafe { let lp = (snapPtrs[k2] as LocalInfo);
+        if (thenFalls) {
+          thenTys[k2] = lp.typeId;
+          thenConsumed[k2] = lp.consumed;
+        }
+        lp.typeId = snapTys[k2];
+        lp.consumed = snapConsumed[k2]; }
+      }
+    }
+    if (nNpSnap > 0) {
+      unsafe { if (thenFalls) thenNpActives = scratchAlloc(nNpSnap * 4) as i32*; }
+      for (let k2 = 0; k2 < nNpSnap; k2++) {
+        unsafe { let np = (snapNpPtrs[k2] as NarrowPathEntry);
+        if (thenFalls) thenNpActives[k2] = np.active;
+        np.active = snapNpActives[k2]; }
+      }
+    }
+
+    let exNode = node.extra;
+    if (exNode != null) {
+      this.scopeDepth += 1;
+      this.pushNarrowedFromCond(condNode, 0);
+      if (exNode.kind == NodeKind.If) {
+        this.checkIfStmt(exNode);
+      } else {
+        this.checkStmt(exNode);
+      }
+      this.popScopeLocals(this.scopeDepth);
+      this.scopeDepth -= 1;
+    }
+
+    let elseFalls = true;
+    if (exNode != null) {
+      elseFalls = !(stmtAlwaysReturns(exNode) || stmtAlwaysExitsLoop(exNode));
+    }
+    if (nViewSnap > 0) {
+      if (thenFalls && elseFalls) {
+        borrowMergeInvalidated(thenViewInv, nViewSnap);
+      } else if (thenFalls && !elseFalls) {
+        borrowRestoreInvalidated(thenViewInv, nViewSnap);
+      } else if (!thenFalls && !elseFalls) {
+        borrowRestoreInvalidated(snapViewInv, nViewSnap);
+      }
+    }
+    if (nSnap > 0) {
+      for (let k3 = 0; k3 < nSnap; k3++) {
+        unsafe { let lp = (snapPtrs[k3] as LocalInfo);
+        if (thenFalls && elseFalls) {
+          let thenTy = thenTys[k3];
+          let elseTy = lp.typeId;
+          if (thenTy == elseTy) {
+            lp.typeId = thenTy;
+          } else if (isNullableType(thenTy)) {
+            lp.typeId = thenTy;
+          } else if (isNullableType(elseTy)) {
+            lp.typeId = elseTy;
+          } else {
+            lp.typeId = snapTys[k3];
+          }
+          lp.consumed = 1 if (thenConsumed[k3] != 0 || lp.consumed != 0) else 0;
+        } else if (thenFalls && !elseFalls) {
+          lp.typeId = thenTys[k3];
+          lp.consumed = thenConsumed[k3];
+        } else if (!thenFalls && !elseFalls) {
+          lp.typeId = snapTys[k3];
+          lp.consumed = snapConsumed[k3];
+        } }
+      }
+    }
+    if (nNpSnap > 0) {
+      for (let k3 = 0; k3 < nNpSnap; k3++) {
+        unsafe { let np = (snapNpPtrs[k3] as NarrowPathEntry);
+        if (thenFalls && elseFalls) {
+          np.active = 1 if (thenNpActives[k3] != 0 && np.active != 0) else 0;
+        } else if (thenFalls && !elseFalls) {
+          np.active = thenNpActives[k3];
+        } else if (!thenFalls && !elseFalls) {
+          np.active = snapNpActives[k3];
+        } }
+      }
+    }
+    scratchReset(snapMark);
+
+    if (stmtAlwaysReturns(node.right) || stmtAlwaysExitsLoop(node.right)) {
+      this.pushNarrowedFromCond(condNode, 0);
+    } else if (exNode != null && (stmtAlwaysReturns(exNode) || stmtAlwaysExitsLoop(exNode))) {
+      this.pushNarrowedFromCond(condNode, 1);
+    }
+  }
+
+  @alloc(ManualScratch)
   checkStmt(stmt: AstNode?): void {
     if (stmt == null) return;
     let node = stmt;
@@ -829,177 +1009,7 @@ export extend CheckContext {
         return;
       }
       case NodeKind.If: {
-        let condNode = node.left;
-        let condTy = this.unwrapNewtype(this.checkExpr(condNode));
-        if (condNode != null && condTy != TY_ERROR && (condTy == TY_VOID || condTy == TY_STR || isStructId(condTy))) {
-          checkErrorCode(condNode, CheckError.TypeMismatch, TY_BOOL, condTy);
-        } else if (gWarnStrict && condNode != null && condTy != TY_ERROR && condTy != TY_BOOL) {
-          diagWarnAtFileId(condNode.fileId, condNode.line, condNode.col, "condition should have type 'bool'");
-        }
-        let snapMark = scratchMark();
-        let nSnap = 0;
-        let curLoc = this.firstLocal;
-        while (curLoc != 0) {
-          nSnap += 1;
-          unsafe { curLoc = (curLoc as LocalInfo).next; }
-        }
-        let snapPtrs = 0 as usize*;
-        let snapTys = 0 as i32*;
-        let thenTys = 0 as i32*;
-        let snapConsumed = 0 as i32*;
-        let thenConsumed = 0 as i32*;
-        if (nSnap > 0) {
-          unsafe { snapPtrs = scratchAlloc(nSnap * (sizeof(usize) as i32)) as usize*;
-          snapTys = scratchAlloc(nSnap * 4) as i32*;
-          snapConsumed = scratchAlloc(nSnap * 4) as i32*; }
-          let si = 0;
-          curLoc = this.firstLocal;
-          while (curLoc != 0 && si < nSnap) {
-            unsafe { let l = (curLoc as LocalInfo);
-            snapPtrs[si] = curLoc;
-            snapTys[si] = l.typeId;
-            snapConsumed[si] = l.consumed;
-            si += 1;
-            curLoc = l.next; }
-          }
-          nSnap = si;
-        }
-
-        let nNpSnap = 0;
-        let curNp = this.firstNarrowPath;
-        while (curNp != 0) {
-          nNpSnap += 1;
-          unsafe { curNp = (curNp as NarrowPathEntry).next; }
-        }
-        let snapNpPtrs = 0 as usize*;
-        let snapNpActives = 0 as i32*;
-        let thenNpActives = 0 as i32*;
-        if (nNpSnap > 0) {
-          unsafe { snapNpPtrs = scratchAlloc(nNpSnap * (sizeof(usize) as i32)) as usize*;
-          snapNpActives = scratchAlloc(nNpSnap * 4) as i32*; }
-          let nsi = 0;
-          curNp = this.firstNarrowPath;
-          while (curNp != 0 && nsi < nNpSnap) {
-            unsafe { let np = (curNp as NarrowPathEntry);
-            snapNpPtrs[nsi] = curNp;
-            snapNpActives[nsi] = np.active;
-            nsi += 1;
-            curNp = np.next; }
-          }
-          nNpSnap = nsi;
-        }
-
-        let nViewSnap = borrowViewCount();
-        let snapViewInv = 0 as i32*;
-        let thenViewInv = 0 as i32*;
-        if (nViewSnap > 0) {
-          unsafe { snapViewInv = scratchAlloc(nViewSnap * 4) as i32*; }
-          borrowSaveInvalidated(snapViewInv, nViewSnap);
-        }
-
-        this.scopeDepth += 1;
-        this.pushNarrowedFromCond(condNode, 1);
-        this.checkStmt(node.right);
-        this.popScopeLocals(this.scopeDepth);
-        this.scopeDepth -= 1;
-
-        let thenFalls = !(stmtAlwaysReturns(node.right) || stmtAlwaysExitsLoop(node.right));
-        if (nViewSnap > 0) {
-          if (thenFalls) {
-            unsafe { thenViewInv = scratchAlloc(nViewSnap * 4) as i32*; }
-            borrowSaveInvalidated(thenViewInv, nViewSnap);
-          }
-          borrowRestoreInvalidated(snapViewInv, nViewSnap);
-        }
-        if (nSnap > 0) {
-          if (thenFalls) {
-            unsafe { thenTys = scratchAlloc(nSnap * 4) as i32*;
-            thenConsumed = scratchAlloc(nSnap * 4) as i32*; }
-          }
-          for (let k2 = 0; k2 < nSnap; k2++) {
-            unsafe { let lp = (snapPtrs[k2] as LocalInfo);
-            if (thenFalls) {
-              thenTys[k2] = lp.typeId;
-              thenConsumed[k2] = lp.consumed;
-            }
-            lp.typeId = snapTys[k2];
-            lp.consumed = snapConsumed[k2]; }
-          }
-        }
-        if (nNpSnap > 0) {
-          unsafe { if (thenFalls) thenNpActives = scratchAlloc(nNpSnap * 4) as i32*; }
-          for (let k2 = 0; k2 < nNpSnap; k2++) {
-            unsafe { let np = (snapNpPtrs[k2] as NarrowPathEntry);
-            if (thenFalls) thenNpActives[k2] = np.active;
-            np.active = snapNpActives[k2]; }
-          }
-        }
-
-        if (node.extra != null) {
-          this.scopeDepth += 1;
-          this.pushNarrowedFromCond(condNode, 0);
-          this.checkStmt(node.extra);
-          this.popScopeLocals(this.scopeDepth);
-          this.scopeDepth -= 1;
-        }
-
-        let elseFalls = true;
-        if (node.extra != null) {
-          elseFalls = !(stmtAlwaysReturns(node.extra) || stmtAlwaysExitsLoop(node.extra));
-        }
-        if (nViewSnap > 0) {
-          if (thenFalls && elseFalls) {
-            borrowMergeInvalidated(thenViewInv, nViewSnap);
-          } else if (thenFalls && !elseFalls) {
-            borrowRestoreInvalidated(thenViewInv, nViewSnap);
-          } else if (!thenFalls && !elseFalls) {
-            borrowRestoreInvalidated(snapViewInv, nViewSnap);
-          }
-        }
-        if (nSnap > 0) {
-          for (let k3 = 0; k3 < nSnap; k3++) {
-            unsafe { let lp = (snapPtrs[k3] as LocalInfo);
-            if (thenFalls && elseFalls) {
-              let thenTy = thenTys[k3];
-              let elseTy = lp.typeId;
-              if (thenTy == elseTy) {
-                lp.typeId = thenTy;
-              } else if (isNullableType(thenTy)) {
-                lp.typeId = thenTy;
-              } else if (isNullableType(elseTy)) {
-                lp.typeId = elseTy;
-              } else {
-                lp.typeId = snapTys[k3];
-              }
-              lp.consumed = 1 if (thenConsumed[k3] != 0 || lp.consumed != 0) else 0;
-            } else if (thenFalls && !elseFalls) {
-              lp.typeId = thenTys[k3];
-              lp.consumed = thenConsumed[k3];
-            } else if (!thenFalls && !elseFalls) {
-              lp.typeId = snapTys[k3];
-              lp.consumed = snapConsumed[k3];
-            } }
-          }
-        }
-        if (nNpSnap > 0) {
-          for (let k3 = 0; k3 < nNpSnap; k3++) {
-            unsafe { let np = (snapNpPtrs[k3] as NarrowPathEntry);
-            if (thenFalls && elseFalls) {
-              np.active = 1 if (thenNpActives[k3] != 0 && np.active != 0) else 0;
-            } else if (thenFalls && !elseFalls) {
-              np.active = thenNpActives[k3];
-            } else if (!thenFalls && !elseFalls) {
-              np.active = snapNpActives[k3];
-            } }
-          }
-        }
-        scratchReset(snapMark);
-
-        if (stmtAlwaysReturns(node.right) || stmtAlwaysExitsLoop(node.right)) {
-          this.pushNarrowedFromCond(condNode, 0);
-        } else if (node.extra != null && (stmtAlwaysReturns(node.extra) || stmtAlwaysExitsLoop(node.extra))) {
-          this.pushNarrowedFromCond(condNode, 1);
-        }
+        this.checkIfStmt(node);
         return;
       }
       case NodeKind.While: {

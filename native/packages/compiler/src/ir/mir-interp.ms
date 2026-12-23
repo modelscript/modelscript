@@ -124,7 +124,11 @@ import {
 } from "./mir-types";
 import {
   BUILTIN_CHANGETYPE,
+  BUILTIN_CLZ32,
+  BUILTIN_CLZ64,
   BUILTIN_CT_DECLASSIFY_I32,
+  BUILTIN_CTZ32,
+  BUILTIN_CTZ64,
   BUILTIN_F32_ABS,
   BUILTIN_F32_CEIL,
   BUILTIN_F32_COPYSIGN,
@@ -151,6 +155,12 @@ import {
   BUILTIN_MEM_ZEROIZE,
   BUILTIN_MIR_SP_RESTORE,
   BUILTIN_MIR_SP_SAVE,
+  BUILTIN_POPCNT32,
+  BUILTIN_POPCNT64,
+  BUILTIN_ROTL32,
+  BUILTIN_ROTL64,
+  BUILTIN_ROTR32,
+  BUILTIN_ROTR64,
   BUILTIN_SELECT_CT_I32,
   BUILTIN_STORE,
   BUILTIN_TRAP,
@@ -1196,6 +1206,72 @@ export class MirInterp {
         case BUILTIN_F32_MIN: return (f32ToBits(interpMinF64(bitsToF32(a0 as i32) as f64, bitsToF32(a1 as i32) as f64) as f32) as u32) as i64;
         case BUILTIN_F32_MAX: return (f32ToBits(interpMaxF64(bitsToF32(a0 as i32) as f64, bitsToF32(a1 as i32) as f64) as f32) as u32) as i64;
         case BUILTIN_F32_COPYSIGN: return (f32ToBits(interpCopySignF64(bitsToF32(a0 as i32) as f64, bitsToF32(a1 as i32) as f64) as f32) as u32) as i64;
+        case BUILTIN_POPCNT32: {
+          let ux = a0 as u32;
+          let c = 0;
+          while (ux != (0 as u32)) { ux = ux & (ux - (1 as u32)); c += 1; }
+          return c as i64;
+        }
+        case BUILTIN_POPCNT64: {
+          let ux = a0 as u64;
+          let c = 0;
+          while (ux != (0 as u64)) { ux = ux & (ux - (1 as u64)); c += 1; }
+          return c as i64;
+        }
+        case BUILTIN_CTZ32: {
+          let ux = a0 as u32;
+          if (ux == (0 as u32)) return 32 as i64;
+          let c = 0;
+          while ((ux & (1 as u32)) == (0 as u32)) { ux = ux >> (1 as u32); c += 1; }
+          return c as i64;
+        }
+        case BUILTIN_CTZ64: {
+          let ux = a0 as u64;
+          if (ux == (0 as u64)) return 64 as i64;
+          let c = 0;
+          while ((ux & (1 as u64)) == (0 as u64)) { ux = ux >> (1 as u64); c += 1; }
+          return c as i64;
+        }
+        case BUILTIN_CLZ32: {
+          let ux = a0 as u32;
+          if (ux == (0 as u32)) return 32 as i64;
+          let c = 0;
+          let top = (0x80000000 as u32);
+          while ((ux & top) == (0 as u32)) { ux = ux << (1 as u32); c += 1; }
+          return c as i64;
+        }
+        case BUILTIN_CLZ64: {
+          let ux = a0 as u64;
+          if (ux == (0 as u64)) return 64 as i64;
+          let c = 0;
+          let top = (0x8000000000000000 as u64);
+          while ((ux & top) == (0 as u64)) { ux = ux << (1 as u64); c += 1; }
+          return c as i64;
+        }
+        case BUILTIN_ROTL32: {
+          let ux = a0 as u32;
+          let s = (a1 as u32) & (31 as u32);
+          let rs = ((0 as u32) - s) & (31 as u32);
+          return (((ux << s) | (ux >> rs)) as u64) as i64;
+        }
+        case BUILTIN_ROTL64: {
+          let ux = a0 as u64;
+          let s = (a1 as u64) & (63 as u64);
+          let rs = ((0 as u64) - s) & (63 as u64);
+          return ((ux << s) | (ux >> rs)) as i64;
+        }
+        case BUILTIN_ROTR32: {
+          let ux = a0 as u32;
+          let s = (a1 as u32) & (31 as u32);
+          let ls = ((0 as u32) - s) & (31 as u32);
+          return (((ux >> s) | (ux << ls)) as u64) as i64;
+        }
+        case BUILTIN_ROTR64: {
+          let ux = a0 as u64;
+          let s = (a1 as u64) & (63 as u64);
+          let ls = ((0 as u64) - s) & (63 as u64);
+          return ((ux >> s) | (ux << ls)) as i64;
+        }
         default: {
           this.fail(MIR_INTERP_ERR_BAD_OPCODE, "unsupported MIR builtin");
           return 0 as i64;

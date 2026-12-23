@@ -283,6 +283,15 @@ export function mirRunSccp(mod: MirModule, fn: MirFunc): i32 {
               ii = nxt;
               continue;
             }
+            if (dKind == MIR_TY_INT && mod.tyKind[sTy] == MIR_TY_INT && ck == CAST_BITCAST && sBits == dBits) {
+              let out = maskIntBits(constVal[a0], dBits, mod.tyLenOrRank[ty] != 0);
+              rewriteToConstInt(fn, ii, ty, out);
+              constKind[dst] = 1u8;
+              constVal[dst] = out;
+              changed += 1;
+              ii = nxt;
+              continue;
+            }
             if ((dKind == MIR_TY_F64 || dKind == MIR_TY_F32) && (ck == CAST_SITOFP || ck == CAST_UITOFP)) {
               let fval: f64 = 0.0;
               if (ck == CAST_SITOFP) fval = maskIntBits(constVal[a0], sBits, true) as f64;

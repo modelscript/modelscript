@@ -1287,7 +1287,7 @@ const XDEC_IMUL_RR: i32 = 17;
 const XDEC_IMUL_RRI: i32 = 18;
 const XDEC_TEST_RR: i32 = 19;
 const XDEC_TEST_RI: i32 = 20;
-const XDEC_SHIFT_RI: i32 = 21;   // extra = grp (4=SHL,5=SHR,7=SAR)
+const XDEC_SHIFT_RI: i32 = 21;   // extra = grp (0=ROL,1=ROR,4=SHL,5=SHR,7=SAR)
 const XDEC_SHIFT_CL: i32 = 22;
 const XDEC_NEG: i32 = 23;
 const XDEC_NOT: i32 = 24;
@@ -1299,6 +1299,13 @@ const XDEC_CALL: i32 = 29;       // unsupported for proof -> UNVALIDATED
 const XDEC_IDIV: i32 = 30;
 const XDEC_DIV: i32 = 31;
 const XDEC_CDQ: i32 = 32;
+const XDEC_MUL: i32 = 33;        // 0xF7 /4 unsigned widening multiply
+const XDEC_IMUL1: i32 = 34;      // 0xF7 /5 signed widening multiply
+const XDEC_JMP_IND: i32 = 35;    // 0xFF /4 indirect jmp r64 / [mem] (jump table)
+const XDEC_POPCNT: i32 = 36;     // F3 [REX] 0F B8
+const XDEC_TZCNT: i32 = 37;      // F3 [REX] 0F BC
+const XDEC_LZCNT: i32 = 38;      // F3 [REX] 0F BD
+const XDEC_BSF: i32 = 39;        // [REX] 0F BC
 const XDEC_SSE_MOV_XX: i32 = 40; // extra = 32 (ss) | 64 (sd) | 128 (dqu/ups/upd)
 const XDEC_SSE_MOV_XM: i32 = 41;
 const XDEC_SSE_MOV_MX: i32 = 42;
@@ -1313,6 +1320,7 @@ const XDEC_UCOMI: i32 = 50;      // extra = 32 (ss) | 64 (sd)
 const XDEC_SSE_BIT_XX: i32 = 51; // extra = SOP_AND/OR/XOR
 const XDEC_AVX_ALU: i32 = 52;    // extra = SOP_VADD_F32/VMUL_F32/VADD_F64/VMUL_F64/etc., vvvv = src1
 const XDEC_AVX_MOV: i32 = 53;
+const XDEC_BSR: i32 = 54;        // [REX] 0F BD
 const XDEC_UNSUPPORTED: i32 = 99;
 
 export class X64DecInst {
@@ -1528,6 +1536,7 @@ export function decodeX64Inst(codePtr: usize, codeLen: i32, off: i32, out: X64De
       vexPp = v2 & 3;
       pos += 3;
     }
+    if (pos >= codeLen) return false;
     let vop = rdU8(codePtr, pos);
     pos += 1;
     if (vop == 0x77 && mmmm == 1) {
@@ -1542,12 +1551,18 @@ export function decodeX64Inst(codePtr: usize, codeLen: i32, off: i32, out: X64De
       let np = decodeModRM(codePtr, codeLen, pos, rexR, rexX, rexB, out, regArr, rmArr);
       if (np < 0) return false;
       pos = np;
+      // Consume trailing imm8 for 0F3A (e.g. vextracti128/vextractf128/vblendvps/vblendvpd) and vcmpps/vcmppd
+      if (mmmm == 3 || (mmmm == 1 && vop == 0xc2)) {
+        if (pos >= codeLen) return false;
+        out.imm = rdU8(codePtr, pos) as i64;
+        pos += 1;
+      }
       out.dst = regArr[0];
       out.src = rmArr[0];
       out.src2 = vexV;
       out.w64 = (vexW != 0);
       out.width = 256 if vexL != 0 else 128;
-      if (mmmm == 1 && (vop == 0x58 || vop == 0x59 || vop == 0x5c || vop == 0x5e)) {
+      if (mmmm == 1 && (vexPp == 0 || vexPp == 1) && (vop == 0x58 || vop == 0x59 || vop == 0x5c || vop == 0x5e)) {
         out.kind = XDEC_AVX_ALU;
         let isPd = (vexPp == 1);
         if (vop == 0x58) out.extra = SOP_VADD_F64 if isPd else SOP_VADD_F32;
@@ -1558,6 +1573,7 @@ export function decodeX64Inst(codePtr: usize, codeLen: i32, off: i32, out: X64De
         out.kind = XDEC_AVX_MOV;
         out.extra = vop;
       } else {
+        // VEX i64x4 / i32x8 / integer / broadcast / extract ops decode cleanly as UNVALIDATED
         out.kind = XDEC_UNSUPPORTED;
       }
       out.len = pos - off;
@@ -1742,6 +1758,21 @@ export function decodeX64Inst(codePtr: usize, codeLen: i32, off: i32, out: X64De
         out.dst = reg;
         out.src = rm;
         out.extra = 8 if op2 == 0xb6 else 16;
+      } else if (op2 == 0xb8 && pfxF3) {
+        out.kind = XDEC_POPCNT;
+        out.dst = reg;
+        out.src = rm;
+        out.width = 64 if rexW else 32;
+      } else if (op2 == 0xbc) {
+        out.kind = XDEC_TZCNT if pfxF3 else XDEC_BSF;
+        out.dst = reg;
+        out.src = rm;
+        out.width = 64 if rexW else 32;
+      } else if (op2 == 0xbd) {
+        out.kind = XDEC_LZCNT if pfxF3 else XDEC_BSR;
+        out.dst = reg;
+        out.src = rm;
+        out.width = 64 if rexW else 32;
       } else if (op2 == 0xaf) {
         out.kind = XDEC_IMUL_RR;
         out.dst = reg;
@@ -1937,6 +1968,10 @@ export function decodeX64Inst(codePtr: usize, codeLen: i32, off: i32, out: X64De
         out.kind = XDEC_NOT;
       } else if (grp == 3) {
         out.kind = XDEC_NEG;
+      } else if (grp == 4) {
+        out.kind = XDEC_MUL;
+      } else if (grp == 5) {
+        out.kind = XDEC_IMUL1;
       } else if (grp == 6) {
         out.kind = XDEC_DIV;
       } else if (grp == 7) {
@@ -1947,7 +1982,10 @@ export function decodeX64Inst(codePtr: usize, codeLen: i32, off: i32, out: X64De
     } else if (op == 0xff) {
       let grp = reg & 7;
       if (grp == 2) out.kind = XDEC_CALL;
-      else out.kind = XDEC_UNSUPPORTED;
+      else if (grp == 4) {
+        out.kind = XDEC_JMP_IND;
+        out.dst = rm;
+      } else out.kind = XDEC_UNSUPPORTED;
     } else {
       out.kind = XDEC_UNSUPPORTED;
     }
@@ -2272,6 +2310,20 @@ function x64ExecPath(
         out.retDefOff = off;
         out.reason = "x64 unsupported opcode or call" as u8*;
         return;
+      case XDEC_JMP_IND:
+        out.status = CODEGEN_VAL_UNVALIDATED;
+        out.retDefOff = off;
+        out.reason = "x64 indirect jump (jump table)" as u8*;
+        return;
+      case XDEC_POPCNT:
+      case XDEC_TZCNT:
+      case XDEC_LZCNT:
+      case XDEC_BSF:
+      case XDEC_BSR:
+        out.status = CODEGEN_VAL_UNVALIDATED;
+        out.retDefOff = off;
+        out.reason = "x64 bit-manipulation opcode" as u8*;
+        return;
       case XDEC_RET: {
         if (retIsFloat) {
           unsafe {
@@ -2401,6 +2453,7 @@ function x64ExecPath(
         if (inst.isMem) {
           out.status = CODEGEN_VAL_UNVALIDATED;
           out.retDefOff = off;
+          out.reason = "x64 memory movsxd/movsx" as u8*;
           return;
         }
         let uop = SOP_SEXT32 if inst.extra == 32 else (SOP_SEXT16 if inst.extra == 16 else SOP_SEXT8);
@@ -2468,6 +2521,11 @@ function x64ExecPath(
             st.flagDef = off;
           } else {
             let sop = x64GrpToSop(inst.extra);
+            if (sop < 0) {
+              out.status = CODEGEN_VAL_UNVALIDATED;
+              out.retDefOff = off;
+              return;
+            }
             st.gpr[inst.dst] = arena.mkBin(sop, l, r, bw);
             st.gprDef[inst.dst] = off;
             st.flagKind = 0;
@@ -2554,7 +2612,13 @@ function x64ExecPath(
       case XDEC_SHIFT_RI: {
         if (inst.isMem) { out.status = CODEGEN_VAL_UNVALIDATED; out.retDefOff = off; return; }
         let sop = x64ShiftGrpToSop(inst.extra);
-        if (sop < 0) { out.status = CODEGEN_VAL_UNVALIDATED; out.retDefOff = off; return; }
+        if (sop < 0) {
+          out.status = CODEGEN_VAL_UNVALIDATED;
+          out.retDefOff = off;
+          if (inst.extra == 0 || inst.extra == 1) out.reason = "x64 rotate opcode" as u8*;
+          else out.reason = "x64 unsupported shift opcode" as u8*;
+          return;
+        }
         unsafe {
           st.gpr[inst.dst] = arena.mkBin(sop, st.gpr[inst.dst], arena.mkConstI(inst.imm, bw), bw);
           st.gprDef[inst.dst] = off;
@@ -2566,10 +2630,34 @@ function x64ExecPath(
       case XDEC_SHIFT_CL: {
         if (inst.isMem) { out.status = CODEGEN_VAL_UNVALIDATED; out.retDefOff = off; return; }
         let sop = x64ShiftGrpToSop(inst.extra);
-        if (sop < 0) { out.status = CODEGEN_VAL_UNVALIDATED; out.retDefOff = off; return; }
+        if (sop < 0) {
+          out.status = CODEGEN_VAL_UNVALIDATED;
+          out.retDefOff = off;
+          if (inst.extra == 0 || inst.extra == 1) out.reason = "x64 rotate opcode" as u8*;
+          else out.reason = "x64 unsupported shift opcode" as u8*;
+          return;
+        }
         unsafe {
           st.gpr[inst.dst] = arena.mkBin(sop, st.gpr[inst.dst], st.gpr[1], bw); // RCX
           st.gprDef[inst.dst] = off;
+          st.flagKind = 0;
+        }
+        off = nextOff;
+        break;
+      }
+      case XDEC_MUL:
+      case XDEC_IMUL1: {
+        if (inst.isMem) {
+          out.status = CODEGEN_VAL_UNVALIDATED;
+          out.retDefOff = off;
+          out.reason = "x64 widening mul/imul memory operand" as u8*;
+          return;
+        }
+        unsafe {
+          st.gpr[0] = arena.mkBin(SOP_MUL, st.gpr[0], st.gpr[inst.dst], bw);
+          st.gpr[2] = 0; // High half (RDX) unmodeled -> UNVALIDATED if read
+          st.gprDef[0] = off;
+          st.gprDef[2] = off;
           st.flagKind = 0;
         }
         off = nextOff;
