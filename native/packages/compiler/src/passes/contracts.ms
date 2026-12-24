@@ -4673,6 +4673,25 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
   }
   if (k == NodeKind.ExprStmt) {
     checkCallsInExpr(stmt.left, caller, prog, env, 0);
+    let callExpr = stmt.left;
+    if (callExpr != null && callExpr.kind == NodeKind.Call && callExpr.left != null && callExpr.left.kind == NodeKind.Ident) {
+      let callee = findFnByName(prog, callExpr.left.nameView());
+      if (callee != null) {
+        let resultSv = String.fromCString("result" as usize);
+        let ensList = collectSingleExprEnsures(callee);
+        let ec = ensList.head;
+        while (ec != null) {
+          let eExpr = ec.left;
+          if (eExpr != null && !exprMentionsVar(eExpr, resultSv, 0)) {
+            let sub = substCallArgsIntoExpr(eExpr, callee.firstChild, callExpr.firstChild, 0);
+            if (sub != null) {
+              assertIntoEnv(env, sub, false);
+            }
+          }
+          ec = ec.next;
+        }
+      }
+    }
     updateEnvOnAssignExpr(env, stmt.left);
     return;
   }
@@ -5087,6 +5106,47 @@ export function validateAndInheritContracts(prog: AstNode): void {
             tc = tc.next;
           }
           checkCallsInStmt(cur.right, cur, prog, env, 0);
+          // Verify `ensure` postconditions at fall-through exit of void / lemma functions.
+          if (!stmtAlwaysTerminates(cur.right)) {
+            let ensList = collectSingleExprEnsures(cur);
+            if (ensList.head != null) {
+              let strict = gVerifyMode == VERIFY_MODE_STRICT || isVerifiedFn(cur);
+              let resultSv = String.fromCString("result" as usize);
+              let ec = ensList.head;
+              while (ec != null) {
+                let eExpr = ec.left;
+                if (eExpr != null && !exprMentionsVar(eExpr, resultSv, 0)) {
+                  let st = evalPredInEnv(eExpr, env);
+                  if (st == PRED_FALSE) {
+                    diagErrorAtFileId(ec.fileId, ec.line, ec.col, "postcondition 'ensure' violated");
+                    attachAndRecordCounterexample(
+                      synthesizeCounterexampleForExpr(
+                        eExpr,
+                        env.oct,
+                        env.iv,
+                        exprMayBeFloat(eExpr, env, 0),
+                        String.fromCString("octagon" as usize)
+                      )
+                    );
+                  } else if (st == PRED_UNKNOWN && strict) {
+                    diagErrorAtFileId(ec.fileId, ec.line, ec.col, "cannot statically prove postcondition 'ensure'");
+                    let cx = gLastCounterexampleModel;
+                    if (cx == null || cx.isEmpty()) {
+                      cx = synthesizeCounterexampleForExpr(
+                        eExpr,
+                        env.oct,
+                        env.iv,
+                        exprMayBeFloat(eExpr, env, 0),
+                        String.fromCString("lra" as usize)
+                      );
+                    }
+                    attachAndRecordCounterexample(cx);
+                  }
+                }
+                ec = ec.next;
+              }
+            }
+          }
           releaseCheckEnv(env);
           gCurrentCheckSummary = null;
 

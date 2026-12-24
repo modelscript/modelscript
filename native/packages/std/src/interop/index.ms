@@ -1,23 +1,36 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Polyglot Interop & Digital Thread barrel (`@modelscript/std/interop`).
 export {
+  LANG_DYNAMIC_BASE,
   LANG_MODELICA,
   LANG_PSCAD,
   LANG_PSSE,
   LANG_SYSML2,
   LANG_UNKNOWN,
+  MAX_POLYGLOT_LANG_ID,
+  PG_SYM_ENTITY,
+  PG_SYM_EQUATION,
+  PG_SYM_META,
+  PG_SYM_PARAM,
+  PG_SYM_PORT,
   PolyglotImportResult,
+  PolyglotLangDescriptor,
+  PolyglotSymbolEntry,
   langDetect,
   langDetectExt,
+  langDetectScheme,
   langDetectShebang,
   langHasSiblingDyrPath,
   langIsDyrPath,
   langKindName,
+  langRegisterDescriptor,
+  langRegisteredCount,
   langStemName,
+  polyglotResultAddSymbol,
   polyglotResultNew,
+  polyglotResultSymbolAt,
 } from "./polyglot-types";
 export {
-  MAX_POLYGLOT_LANG_ID,
   PolyglotLangAdapter,
   PolyglotSourceMeta,
   clearLangAdapter,
@@ -27,6 +40,7 @@ export {
   msImportPsseSources,
   msImportSource,
   registerLangAdapter,
+  registerPolyglotBridge,
 } from "./lang-import";
 export {
   ConstraintSense,

@@ -15,13 +15,22 @@ import {
   LANG_SYSML2,
   LANG_UNKNOWN,
   PolyglotImportResult,
+  PolyglotSymbolEntry,
   langDetect,
+  langDetectScheme,
   langHasSiblingDyrPath,
   langIsDyrPath,
   langKindName,
   langStemName,
+  polyglotResultSymbolAt,
 } from "@modelscript/std/interop/polyglot-types";
-import { PolyglotLangAdapter, msImportPsseSources, msImportSource } from "@modelscript/std/interop/lang-import";
+import {
+  PolyglotLangAdapter,
+  langHasAdapter,
+  langIsBuiltinSupported,
+  msImportPsseSources,
+  msImportSource,
+} from "@modelscript/std/interop/lang-import";
 
 // Keep `PolyglotLangAdapter` interface live for standalone compiler builds that import this module.
 class NoopPolyglotAdapter implements PolyglotLangAdapter {
@@ -273,14 +282,14 @@ function pdSynthesizeEntity(
     dyrHash
   );
   if (resPtr == 0) {
-    if (langKind == LANG_MODELICA || langKind == LANG_SYSML2 || langKind == LANG_PSCAD) {
-      resPtr = msImportSource(langKind, srcPtr, srcLen, targetPtr, targetLen);
-    } else if (langKind == LANG_PSSE) {
+    if (langKind == LANG_PSSE) {
       if (isDyrOnly) {
         resPtr = msImportPsseSources(0, 0, srcPtr, srcLen, targetPtr, targetLen);
       } else {
         resPtr = msImportPsseSources(srcPtr, srcLen, dyrPtr, dyrLen, targetPtr, targetLen);
       }
+    } else if (langIsBuiltinSupported(langKind) || langHasAdapter(langKind)) {
+      resPtr = msImportSource(langKind, srcPtr, srcLen, targetPtr, targetLen);
     } else {
       unsafe { pdReportErr(pathPtr, pathLen, "unsupported polyglot language kind" as u8*, langKind); }
       return null;
@@ -313,6 +322,30 @@ function pdSynthesizeEntity(
     }
     if (langKind == LANG_PSSE && dyrLen > 0) {
       appendChild(ent, pdMakeMetaProp("polyglot_dyr_len" as u8*, 0, 0, dyrLen));
+    }
+    // Eagerly materialize static symbol entries reported by the Language Bridge into native Entity props.
+    let resObj = resPtr as PolyglotImportResult;
+    for (let si: i32 = 0; si < resObj.symbolCount; si += 1) {
+      let sp: usize = polyglotResultSymbolAt(resPtr, si);
+      if (sp != 0) {
+        let sym = sp as PolyglotSymbolEntry;
+        let pn: AstNode = newNode(NodeKind.Prop, 1, 1);
+        pn.namePtr = pdCopyPermStr(sym.namePtr, sym.nameLen);
+        pn.nameLen = sym.nameLen;
+        pn.intVal = sym.kind;
+        if (sym.typePtr != 0 && sym.typeLen > 0) {
+          let tn: AstNode = newNode(NodeKind.Ident, 1, 1);
+          tn.namePtr = pdCopyPermStr(sym.typePtr, sym.typeLen);
+          tn.nameLen = sym.typeLen;
+          pn.typeNode = tn;
+        }
+        if (sym.hasDefault != 0) {
+          let dv: AstNode = newNode(NodeKind.Float, 1, 1);
+          dv.setFloatVal(sym.defaultVal);
+          pn.right = dv;
+        }
+        appendChild(ent, pn);
+      }
     }
   }
   return ent;
@@ -363,12 +396,40 @@ export function expandPolyglotImportFromSource(
   );
 }
 
+function pdDetectScheme(rawPtr: usize, rawLen: i32, outPathPtr: usize, outPathLen: usize): i32 {
+  if (rawPtr == 0 || rawLen <= 2) return LANG_UNKNOWN;
+  let colonIdx: i32 = -1;
+  let scanMax: i32 = rawLen if rawLen < 32 else 32;
+  unsafe {
+    let p = rawPtr as u8*;
+    for (let i = 0; i < scanMax; i++) {
+      let c = p[i] as i32;
+      if (c == 58) { // ':'
+        colonIdx = i;
+        break;
+      }
+      if (c == 47 || c == 92 || c == 46) break; // '/', '\', '.'
+    }
+  }
+  if (colonIdx <= 0 || colonIdx + 1 >= rawLen) return LANG_UNKNOWN;
+  let lang: i32 = langDetectScheme(rawPtr, colonIdx);
+  if (lang != LANG_UNKNOWN) {
+    unsafe {
+      (outPathPtr as usize*)[0] = rawPtr + ((colonIdx + 1) as usize);
+      (outPathLen as i32*)[0] = rawLen - colonIdx - 1;
+    }
+  }
+  return lang;
+}
+
 // Walks top-level `NodeKind.Import` nodes in `prog`, dispatching any polyglot import
-// (either pre-tagged with `resolvedIdx > 0` or auto-detected via extension/shebang)
+// (either pre-tagged with `resolvedIdx > 0`, scheme-qualified `<lang>:"path"`, or auto-detected via extension/shebang)
 // and replacing the import node with synthesized `NodeKind.Entity` AST nodes.
 export function expandPolyglotImports(prog: AstNode?): i32 {
   if (prog == null) return 0;
   let lenOut: usize = alloc(4);
+  let strippedPtrOut: usize = alloc(8);
+  let strippedLenOut: usize = alloc(4);
   let prev: AstNode? = null;
   let cur: AstNode? = prog.firstChild;
 
@@ -377,7 +438,14 @@ export function expandPolyglotImports(prog: AstNode?): i32 {
     let nextDecl: AstNode? = decl.next;
     let pathPtr: usize = decl.extPtr if (decl.extPtr != 0 && decl.extLen > 0) else decl.namePtr;
     let pathLen: i32 = decl.extLen if (decl.extPtr != 0 && decl.extLen > 0) else decl.nameLen;
-    let extLang: i32 = decl.resolvedIdx if decl.resolvedIdx > 0 else langDetect(pathPtr, pathLen, 0, 0);
+    let schemeLang: i32 = pdDetectScheme(decl.namePtr, decl.nameLen, strippedPtrOut, strippedLenOut);
+    if (schemeLang != LANG_UNKNOWN) {
+      unsafe {
+        pathPtr = (strippedPtrOut as usize*)[0];
+        pathLen = (strippedLenOut as i32*)[0];
+      }
+    }
+    let extLang: i32 = decl.resolvedIdx if decl.resolvedIdx > 0 else (schemeLang if schemeLang != LANG_UNKNOWN else langDetect(pathPtr, pathLen, 0, 0));
 
     if (decl.kind == NodeKind.Import && extLang > 0) {
       let srcPtr: usize = pdReadPolyglotFile(pathPtr, pathLen, lenOut);

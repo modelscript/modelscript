@@ -177,10 +177,14 @@ export {
 export { daeScalarize } from "./scalarize";
 
 export {
+  CONNECTOR_ROLE_FLOW,
+  CONNECTOR_ROLE_POTENTIAL,
+  CONNECTOR_ROLE_UNKNOWN,
   ConnectGraph,
   connectGraphNew,
   connectNewPort,
   connectAddPortVar,
+  connectAddUnitPortVar,
   connectAddPin,
   connectPorts,
   connectAreConnected,
@@ -188,6 +192,7 @@ export {
   connectBranch,
   connectEmitKcl,
   connectEmitEquations,
+  daeInferUnitRole,
 } from "./connect";
 
 export {

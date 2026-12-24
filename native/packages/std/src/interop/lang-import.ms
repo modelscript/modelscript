@@ -10,14 +10,15 @@ import {
   LANG_PSSE,
   LANG_SYSML2,
   LANG_UNKNOWN,
+  MAX_POLYGLOT_LANG_ID,
   PolyglotImportResult,
   langDetect,
+  langDetectScheme,
   langHasSiblingDyrPath,
   langIsDyrPath,
+  langRegisterDescriptor,
   polyglotResultNew,
 } from "./polyglot-types";
-
-export const MAX_POLYGLOT_LANG_ID: i32 = 32;
 
 // Metadata envelope attached to `PolyglotImportResult.auxPtr` when a language is recognized
 // but no native language lowering adapter has been linked yet.
@@ -97,6 +98,34 @@ export function registerLangAdapter(langKind: i32, adapter: PolyglotLangAdapter)
     gLangAdapters[langKind] = adapter as usize;
   }
   return true;
+}
+
+// Registers a dynamic Language Bridge descriptor (scheme, up to 2 extensions, optional shebang)
+// and binds its `PolyglotLangAdapter` in one call. Returns the allocated `langId` (or `LANG_UNKNOWN`).
+export function registerPolyglotBridge(
+  schemePtr: usize,
+  schemeLen: i32,
+  ext1Ptr: usize,
+  ext1Len: i32,
+  ext2Ptr: usize,
+  ext2Len: i32,
+  shebangPtr: usize,
+  shebangLen: i32,
+  adapter: PolyglotLangAdapter
+): i32 {
+  let langId: i32 = langRegisterDescriptor(
+    schemePtr,
+    schemeLen,
+    ext1Ptr,
+    ext1Len,
+    ext2Ptr,
+    ext2Len,
+    shebangPtr,
+    shebangLen
+  );
+  if (langId == LANG_UNKNOWN) return LANG_UNKNOWN;
+  if (!registerLangAdapter(langId, adapter)) return LANG_UNKNOWN;
+  return langId;
 }
 
 export function clearLangAdapter(langKind: i32): void {
@@ -228,13 +257,39 @@ export function msImportFile(
   targetPtr: usize,
   targetLen: i32
 ): usize {
+  let actualPathPtr: usize = pathPtr;
+  let actualPathLen: i32 = pathLen;
+  let schemeLang: i32 = LANG_UNKNOWN;
+  if (pathPtr != 0 && pathLen > 2) {
+    let scanMax: i32 = pathLen if pathLen < 32 else 32;
+    let colonIdx: i32 = -1;
+    unsafe {
+      let p = pathPtr as u8*;
+      for (let i: i32 = 0; i < scanMax; i += 1) {
+        let c: i32 = p[i] as i32;
+        if (c == 58) {
+          colonIdx = i;
+          break;
+        }
+        if (c == 47 || c == 92 || c == 46) break;
+      }
+    }
+    if (colonIdx > 0 && colonIdx + 1 < pathLen) {
+      let cand: i32 = langDetectScheme(pathPtr, colonIdx);
+      if (cand != LANG_UNKNOWN) {
+        schemeLang = cand;
+        actualPathPtr = pathPtr + ((colonIdx + 1) as usize);
+        actualPathLen = pathLen - colonIdx - 1;
+      }
+    }
+  }
   let lenOut: usize = alloc(8);
-  let srcPtr: usize = liReadWholeFileDyn(pathPtr, pathLen, lenOut);
+  let srcPtr: usize = liReadWholeFileDyn(actualPathPtr, actualPathLen, lenOut);
   let srcLen: i32 = 0;
   unsafe {
     srcLen = (lenOut as i32*)[0];
   }
-  let lang: i32 = langDetect(pathPtr, pathLen, srcPtr, srcLen);
+  let lang: i32 = schemeLang if schemeLang != LANG_UNKNOWN else langDetect(actualPathPtr, actualPathLen, srcPtr, srcLen);
   if (lang == LANG_UNKNOWN) {
     let errPtr: usize = polyglotResultNew(LANG_UNKNOWN);
     unsafe {

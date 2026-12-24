@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
 import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
-import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
+import { AstNode, CONTRACT_REQUIRE, NodeKind, appendChild, newNode } from "../ir/ast";
 import { LEX_IDENT, LEX_INT } from "../parse/lexer";
 import {
   CST_F_ARGS,
   CST_F_BOUND,
   CST_F_DEFAULT,
   CST_F_NAME,
+  CST_F_PREDICATE,
   CST_F_TYPE,
   CST_R_ANNOTATION,
   CST_R_ARG_LIST,
@@ -463,6 +464,29 @@ export extend CstLoweringContext {
         }
       } }
     }
+  }
+
+  lowerParamContractsCst(paramListId: i32): AstNode? {
+    let head: AstNode? = null;
+    let tail: AstNode? = null;
+    let pv = this.children(paramListId);
+    for (let i = 0; i < pv.count; i++) {
+      unsafe { let pid = pv.items[i];
+      if (this.node(pid).kind == CST_R_PARAM) {
+        let predId = this.childByField(pid, CST_F_PREDICATE);
+        if (predId >= 0) {
+          let cn = newNode(NodeKind.Contract, 1, 1);
+          this.setNodeSpan(cn, pid);
+          cn.op = CONTRACT_REQUIRE;
+          cn.intVal = 0;
+          cn.left = this.lowerExprCst(predId);
+          if (tail == null) head = cn;
+          else tail.next = cn;
+          tail = cn;
+        }
+      } }
+    }
+    return head;
   }
 
   lowerTypeBoundChain(boundId: i32): AstNode? {

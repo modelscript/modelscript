@@ -4,9 +4,14 @@
 // - Flow conservation / Kirchhoff Current Law (i_0 + i_1 + ... + i_{k-1} = 0)
 // - Overdetermined connector spanning-tree cycle breaking (Connections.root / branch)
 import { allocUninit } from "../mem/arena";
-import { copyBytes, fillBytes } from "../mem/bytes";
+import { bytesSliceEqual, copyBytes, fillBytes } from "../mem/bytes";
+import { String } from "../text/string";
 import { DAE_OP_ADD, DAE_VFLAG_FLOW, DAE_VFLAG_STREAM, DaeModel } from "./dae-model";
 import { daeAddSimpleEq, daeExprBin, daeExprReal, daeExprVar } from "./dae-builder";
+
+export const CONNECTOR_ROLE_UNKNOWN: i32 = 0;
+export const CONNECTOR_ROLE_POTENTIAL: i32 = 1;
+export const CONNECTOR_ROLE_FLOW: i32 = 2;
 
 const CG_INIT_PORTS: i32 = 64;
 const CG_INIT_PVARS: i32 = 256;
@@ -177,6 +182,70 @@ export function connectAddPin(g: ConnectGraph, potentialVarId: i32, flowVarId: i
     connectAddPortVar(g, pid, 1, flowVarId);
   }
   return pid;
+}
+
+function cgUnitEq(u: String, lit: u8*, litLen: i32): bool {
+  if ((u.len as i32) != litLen) return false;
+  return bytesSliceEqual(u.data as usize, u.len as i32, lit as usize, litLen);
+}
+
+// Infers acausal connector causality (flow/through vs potential/across) directly from SI unit symbols.
+export function daeInferUnitRole(unitName: String): i32 {
+  if (unitName.len <= 0) return CONNECTOR_ROLE_UNKNOWN;
+  unsafe {
+    // Through / Flow quantities (conservation: sum = 0)
+    if (cgUnitEq(unitName, "A" as u8*, 1) ||
+        cgUnitEq(unitName, "mA" as u8*, 2) ||
+        cgUnitEq(unitName, "kA" as u8*, 2) ||
+        cgUnitEq(unitName, "N" as u8*, 1) ||
+        cgUnitEq(unitName, "kN" as u8*, 2) ||
+        cgUnitEq(unitName, "W" as u8*, 1) ||
+        cgUnitEq(unitName, "kW" as u8*, 2) ||
+        cgUnitEq(unitName, "N*m" as u8*, 3) ||
+        cgUnitEq(unitName, "N.m" as u8*, 3) ||
+        cgUnitEq(unitName, "kg/s" as u8*, 4) ||
+        cgUnitEq(unitName, "m3/s" as u8*, 4) ||
+        cgUnitEq(unitName, "m^3/s" as u8*, 5) ||
+        cgUnitEq(unitName, "mol/s" as u8*, 5)) {
+      return CONNECTOR_ROLE_FLOW;
+    }
+    // Across / Potential quantities (equivalence: v_0 = v_1 = ...)
+    if (cgUnitEq(unitName, "V" as u8*, 1) ||
+        cgUnitEq(unitName, "mV" as u8*, 2) ||
+        cgUnitEq(unitName, "kV" as u8*, 2) ||
+        cgUnitEq(unitName, "m" as u8*, 1) ||
+        cgUnitEq(unitName, "mm" as u8*, 2) ||
+        cgUnitEq(unitName, "m/s" as u8*, 3) ||
+        cgUnitEq(unitName, "K" as u8*, 1) ||
+        cgUnitEq(unitName, "degC" as u8*, 4) ||
+        cgUnitEq(unitName, "Pa" as u8*, 2) ||
+        cgUnitEq(unitName, "kPa" as u8*, 3) ||
+        cgUnitEq(unitName, "bar" as u8*, 3) ||
+        cgUnitEq(unitName, "rad" as u8*, 3) ||
+        cgUnitEq(unitName, "rad/s" as u8*, 5) ||
+        cgUnitEq(unitName, "Wb" as u8*, 2)) {
+      return CONNECTOR_ROLE_POTENTIAL;
+    }
+  }
+  return CONNECTOR_ROLE_UNKNOWN;
+}
+
+// Adds a connector variable whose flow/potential role is inferred from its SI unit (zero `flow` flag ceremony).
+export function connectAddUnitPortVar(
+  g: ConnectGraph,
+  portId: i32,
+  slotIdx: i32,
+  varId: i32,
+  unitName: String
+): i32 {
+  let role: i32 = daeInferUnitRole(unitName);
+  if (role == CONNECTOR_ROLE_FLOW && varId >= 0 && varId < g.model.varCount) {
+    unsafe {
+      g.model.varFlags[varId] = g.model.varFlags[varId] | DAE_VFLAG_FLOW;
+    }
+  }
+  connectAddPortVar(g, portId, slotIdx, varId);
+  return role;
 }
 
 export function connectPorts(g: ConnectGraph, portA: i32, portB: i32): void {

@@ -2620,12 +2620,38 @@ export extend CheckContext {
         !isUnsafeExemptFile(node.fileId) &&
         !(lNode != null && lNode.kind == NodeKind.Cast && (lNode.op & CAST_FLAG_USER) == 0)
       ) {
-        diagErrorAtFileId(
-          node.fileId,
-          node.line,
-          node.col,
-          String.fromCString("raw pointer indexing requires an 'unsafe' block or 'unsafe function'" as usize)
-        );
+        let provenSafeIdx: bool = false;
+        let idxNode = node.right;
+        if (lNode != null && lNode.kind == NodeKind.Ident && idxNode != null && idxNode.kind == NodeKind.Int) {
+          let lpIdx = this.findLocal(lNode.namePtr, lNode.nameLen);
+          if (lpIdx != 0) {
+            unsafe {
+              let li = lpIdx as LocalInfo;
+              if (li.isMutated == 0 && li.knownElemCount > 0) {
+                let iv = idxNode.intVal;
+                if (iv >= 0 && iv < li.knownElemCount) {
+                  provenSafeIdx = true;
+                } else {
+                  provenSafeIdx = true;
+                  diagErrorAtFileId(
+                    node.fileId,
+                    node.line,
+                    node.col,
+                    String.fromCString("pointer index out of bounds for statically known allocation" as usize)
+                  );
+                }
+              }
+            }
+          }
+        }
+        if (!provenSafeIdx) {
+          diagErrorAtFileId(
+            node.fileId,
+            node.line,
+            node.col,
+            String.fromCString("raw pointer indexing requires an 'unsafe' block or 'unsafe function'" as usize)
+          );
+        }
       }
       if (
         node.op != 4 &&

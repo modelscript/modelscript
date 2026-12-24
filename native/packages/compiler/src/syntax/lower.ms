@@ -223,6 +223,17 @@ export extend CstLoweringContext {
 
     let contractHead: AstNode? = null;
     let contractTail: AstNode? = null;
+    if (paramsId >= 0) {
+      let paramReq = this.lowerParamContractsCst(paramsId);
+      while (paramReq != null) {
+        let nxtReq = paramReq.next;
+        paramReq.next = null;
+        if (contractTail == null) contractHead = paramReq;
+        else contractTail.next = paramReq;
+        contractTail = paramReq;
+        paramReq = nxtReq;
+      }
+    }
     let implListId = this.childByField(fnId, CST_F_IMPLEMENTS);
     if (implListId >= 0) {
       let tlv = this.children(implListId);
@@ -540,8 +551,16 @@ export extend CstLoweringContext {
             if (scopeId >= 0 && pkgId >= 0) {
               let sPtr = this.textPtr(scopeId);
               let sLen = this.textLen(scopeId);
-              let pPtr = this.textPtr(pkgId);
-              let pLen = this.textLen(pkgId);
+              let pPtr: usize = 0;
+              let pLen: i32 = 0;
+              if (this.node(pkgId).kind == LEX_STR) {
+                let lenOut = (this.lcBuf + 20) as i32*;
+                pPtr = this.unquote(pkgId, lenOut);
+                pLen = lenOut[0];
+              } else {
+                pPtr = this.textPtr(pkgId);
+                pLen = this.textLen(pkgId);
+              }
               let total = sLen + 1 + pLen;
               let buf = alloc((total + 1) as isize) as u8*;
               copyBytes(buf as usize, sPtr, sLen as usize);

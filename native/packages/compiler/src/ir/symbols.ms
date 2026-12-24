@@ -623,6 +623,7 @@ export class CheckContext {
     l.initialized = 1;
     l.consumed = 0;
     l.viewOwnerIdx = -1;
+    l.knownElemCount = -1;
     // Prepend so inner scopes shadow outer scopes
     l.next = this.firstLocal; }
     this.firstLocal = lPtr;
@@ -656,6 +657,7 @@ export class CheckContext {
     l.defBlock = orig.defBlock;
     l.initialized = orig.initialized;
     l.consumed = orig.consumed;
+    l.knownElemCount = orig.knownElemCount;
     l.next = this.firstLocal;
     this.firstLocal = lPtr; }
   }

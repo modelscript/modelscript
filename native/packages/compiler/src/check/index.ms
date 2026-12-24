@@ -921,6 +921,39 @@ export extend CheckContext {
           }
         }
         let idx = this.addLocal(node.namePtr, node.nameLen, ty, this.curBlock);
+        if (hasInit && isTypedPtr(ty) && initNode != null) {
+          let knownN: i32 = -1;
+          if (initNode.kind == NodeKind.ArrayLit) {
+            let cnt: i32 = 0;
+            let ac = initNode.firstChild;
+            while (ac != null) {
+              cnt += 1;
+              ac = ac.next;
+            }
+            if (cnt > 0) knownN = cnt;
+          } else if (isArrayType(initTy) && arrayLen(initTy) > 0) {
+            knownN = arrayLen(initTy);
+          } else if (initNode.kind == NodeKind.Cast && initNode.left != null && initNode.left.kind == NodeKind.Call) {
+            let allocCall = initNode.left;
+            if (
+              allocCall.left != null &&
+              allocCall.left.kind == NodeKind.Ident &&
+              bytesSliceEqual(allocCall.left.namePtr, allocCall.left.nameLen, "alloc" as usize, 5) &&
+              allocCall.firstChild != null
+            ) {
+              let szArg = allocCall.firstChild;
+              if (szArg != null && szArg.kind == NodeKind.Cast && szArg.left != null) szArg = szArg.left;
+              let elemSz = typeByteSize(this.unwrapNewtype(ptrElemType(ty)));
+              if (elemSz > 0 && szArg != null && szArg.kind == NodeKind.Int && szArg.intVal > 0) {
+                knownN = szArg.intVal / elemSz;
+              }
+            }
+          }
+          if (knownN > 0) {
+            let lpKnown = this.findLocal(node.namePtr, node.nameLen);
+            unsafe { if (lpKnown != 0) (lpKnown as LocalInfo).knownElemCount = knownN; }
+          }
+        }
         if (hasInit && initNode != null && initNode.kind == NodeKind.Ident && !this.writeEmitMeta && borrowIsAffineType(this, initTy)) {
           this.markConsumedExpr(initNode);
         }

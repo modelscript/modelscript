@@ -450,17 +450,60 @@ class RaiiPass {
     let singleCloses = String.new(0, 0);
     let closesCount = 0;
     unsafe { let slot = (this.cleanupBuckets as usize*)[cb];
-    if (slot == 0) return singleCloses;
-    let cur: RaiiCleanupInfo? = slot as RaiiCleanupInfo;
-    while (cur != null) {
-      if (cur.ownerLen == tLen && bytesSliceEqual(cur.ownerPtr, tLen, tPtr, tLen)) {
-        if (cur.isDefault) return cur.fnName;
-        singleCloses = cur.fnName;
-        closesCount += 1;
+    if (slot != 0) {
+      let cur: RaiiCleanupInfo? = slot as RaiiCleanupInfo;
+      while (cur != null) {
+        if (cur.ownerLen == tLen && bytesSliceEqual(cur.ownerPtr, tLen, tPtr, tLen)) {
+          if (cur.isDefault) return cur.fnName;
+          singleCloses = cur.fnName;
+          closesCount += 1;
+        }
+        cur = cur.next;
       }
-      cur = cur.next;
     } }
     if (closesCount == 1) return singleCloses;
+    // Zero-annotation fallback: if `typeName` implements `Close` or `AutoCloseable`
+    // and defines a non-throwing 0-arg `close()` method, use it as the RAII cleanup hook.
+    if (this.typeBuckets != 0) {
+      let closeIfSv = String.fromCString("Close" as usize);
+      let autoCloseIfSv = String.fromCString("AutoCloseable" as usize);
+      let tb = (fnv1a32Raii(tPtr, tLen) as i32) & this.typeMask;
+      unsafe {
+        let tSlot = (this.typeBuckets as usize*)[tb];
+        if (tSlot != 0) {
+          let tCur: RaiiDeclNode? = tSlot as RaiiDeclNode;
+          while (tCur != null) {
+            let td = tCur.node;
+            if (td.nameLen == tLen && bytesSliceEqual(td.namePtr, tLen, tPtr, tLen)) {
+              let implCur = td.typeNode;
+              let hasCloseImpl = false;
+              while (implCur != null) {
+                if (implCur.kind == NodeKind.TypeNamed && (implCur.hasName(closeIfSv) || implCur.hasName(autoCloseIfSv))) {
+                  hasCloseImpl = true;
+                  break;
+                }
+                implCur = implCur.next;
+              }
+              if (hasCloseImpl) {
+                let nb = new ByteBuffer(tLen + 8);
+                nb.writeView(typeName);
+                nb.writeString("_close" as u8*);
+                let closeFnName = nb.toView();
+                let closeFn = this.findFnNamed(closeFnName);
+                if (closeFn != null && closeFn.throwsType == null) {
+                  let p0 = closeFn.firstChild;
+                  if (p0 == null || (p0.kind == NodeKind.Param && p0.next == null)) {
+                    return closeFnName;
+                  }
+                }
+              }
+              break;
+            }
+            tCur = tCur.next;
+          }
+        }
+      }
+    }
     return String.new(0, 0);
   }
 

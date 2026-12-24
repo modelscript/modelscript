@@ -157,6 +157,36 @@ function insertResTypeHash(info: ResourceTypeInfo): void {
   arr[bucket] = node as usize; }
 }
 
+function implementsCloseInterface(typeDecl: AstNode): bool {
+  let closeSv = String.fromCString("Close" as usize);
+  let autoCloseSv = String.fromCString("AutoCloseable" as usize);
+  let tn = typeDecl.typeNode;
+  while (tn != null) {
+    if (tn.kind == NodeKind.TypeNamed && (tn.hasName(closeSv) || tn.hasName(autoCloseSv))) {
+      return true;
+    }
+    tn = tn.next;
+  }
+  return false;
+}
+
+function rebuildResTypeHash(resCount: i32): void {
+  if (resCount <= 0) return;
+  let cap = 16;
+  while (cap < resCount * 2) {
+    cap = cap * 2;
+  }
+  gResTypeBuckets = resZeroBuckets(cap);
+  gResTypeMask = cap - 1;
+  let tiCur = gResTypesHead;
+  while (tiCur != null) {
+    if (findResType(tiCur.name) == null) {
+      insertResTypeHash(tiCur);
+    }
+    tiCur = tiCur.next;
+  }
+}
+
 function collectResourceTypes(prog: AstNode): void {
   gResTypesHead = null;
   gResTypeBuckets = 0;
@@ -164,6 +194,7 @@ function collectResourceTypes(prog: AstNode): void {
   let localSv = String.fromCString("local" as usize);
   let resourceSv = String.fromCString("resource" as usize);
   let closesSv = String.fromCString("closes" as usize);
+  let closeMethodSv = String.fromCString("close" as usize);
   let dtorSv = String.fromCString("destructor" as usize);
   let resCount = 0;
 
@@ -171,17 +202,27 @@ function collectResourceTypes(prog: AstNode): void {
   while (cur != null) {
     if (cur.kind == NodeKind.Struct || cur.kind == NodeKind.Class) {
       let isLocal = hasAnn(cur.extra, localSv) || hasAnn(cur.typeNode, localSv);
-      let isResource = hasAnn(cur.extra, resourceSv) || hasAnn(cur.typeNode, resourceSv);
+      let implClose = implementsCloseInterface(cur);
+      let isResource = hasAnn(cur.extra, resourceSv) || hasAnn(cur.typeNode, resourceSv) || implClose;
       if (isLocal || isResource) {
         let tName = cur.nameView();
         let hasDtor = findFnByName(prog, joinMethodName(tName, dtorSv)) != null;
         let info = new ResourceTypeInfo(tName, isLocal, isResource, hasDtor);
+        if (implClose) {
+          let closeFn = findFnByName(prog, joinMethodName(tName, closeMethodSv));
+          if (closeFn != null && closeFn.throwsType == null) {
+            info.closesHead = new ClosesMethodNode(closeMethodSv, true, info.closesHead);
+          }
+        }
         // Also scan unhoisted methods on generic classes/structs (methods remain under
         // `cur.firstChild` until monomorphization).
         let ch = cur.firstChild;
         while (ch != null) {
           if (ch.kind == NodeKind.Fn) {
             if (ch.hasName(dtorSv)) info.hasDtor = true;
+            if (implClose && ch.hasName(closeMethodSv) && ch.throwsType == null && !info.hasClosesMethod(closeMethodSv)) {
+              info.closesHead = new ClosesMethodNode(closeMethodSv, true, info.closesHead);
+            }
             let ann = ch.typeNode;
             while (ann != null) {
               if (ann.kind == NodeKind.Annotation && ann.hasName(closesSv)) {
@@ -205,22 +246,7 @@ function collectResourceTypes(prog: AstNode): void {
   }
 
   if (resCount == 0) return;
-  let cap = 16;
-  while (cap < resCount * 2) {
-    cap = cap * 2;
-  }
-  gResTypeBuckets = resZeroBuckets(cap);
-  gResTypeMask = cap - 1;
-  // Insert in reverse order (walking gResTypesHead tail-to-head isn't needed if we note
-  // prepend reverses: we want findResType to match the first node in gResTypesHead).
-  // Wait: walking gResTypesHead and checking duplicates preserves exact first-match!
-  let tiCur = gResTypesHead;
-  while (tiCur != null) {
-    if (findResType(tiCur.name) == null) {
-      insertResTypeHash(tiCur);
-    }
-    tiCur = tiCur.next;
-  }
+  rebuildResTypeHash(resCount);
 
   // Attach hoisted `@closes` / `@closes(default)` methods onto their owner `ResourceTypeInfo`.
   cur = prog.firstChild;
@@ -293,6 +319,60 @@ function collectResourceTypes(prog: AstNode): void {
       }
     }
     cur = cur.next;
+  }
+
+  // Transitive fixed-point inference: any struct/class holding a `@local` field is inferred `@local`,
+  // and any struct/class holding an unclosed must-close `@resource` field is inferred `@resource`.
+  let changed = true;
+  let rounds = 0;
+  while (changed && rounds < 16) {
+    changed = false;
+    rounds += 1;
+    let addedNew = false;
+    cur = prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Struct || cur.kind == NodeKind.Class) {
+        let tName = cur.nameView();
+        let existing = findResType(tName);
+        let needLocal = existing != null && existing.isLocal;
+        let needRes = existing != null && existing.isResource;
+        let fCur = cur.firstChild;
+        while (fCur != null) {
+          if (fCur.kind == NodeKind.Field && fCur.typeNode != null && fCur.typeNode.kind == NodeKind.TypeNamed) {
+            let fInfo = findResType(fCur.typeNode.nameView());
+            if (fInfo != null) {
+              if (fInfo.isLocal && !needLocal) needLocal = true;
+              if (fInfo.isResource && !fInfo.hasDtor && fInfo.defaultOrUniqueCloses().len == 0 && !needRes) {
+                needRes = true;
+              }
+            }
+          }
+          fCur = fCur.next;
+        }
+        if (existing != null) {
+          if (needLocal && !existing.isLocal) {
+            existing.isLocal = true;
+            changed = true;
+          }
+          if (needRes && !existing.isResource) {
+            existing.isResource = true;
+            changed = true;
+          }
+        } else if (needLocal || needRes) {
+          let hasDtor = findFnByName(prog, joinMethodName(tName, dtorSv)) != null;
+          let info = new ResourceTypeInfo(tName, needLocal, needRes, hasDtor);
+          info.next = gResTypesHead;
+          gResTypesHead = info;
+          resCount += 1;
+          addedNew = true;
+          changed = true;
+        }
+      }
+      cur = cur.next;
+    }
+    if (addedNew) {
+      rebuildResTypeHash(resCount);
+    }
   }
 }
 

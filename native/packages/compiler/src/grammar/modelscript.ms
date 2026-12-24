@@ -65,7 +65,7 @@ language modelscript {
       semanticToken("keyword", "abstract")
     ));
 
-    import_scoped_path = seq(field("scope", ident), ":", field("pkg", ident));
+    import_scoped_path = seq(field("scope", ident), ":", field("pkg", choice(str_lit, ident)));
 
     reexport_spec = seq(field("name", ident), optional(seq(semanticToken("keyword", "as"), field("alias", ident))));
     reexport_list = seq(reexport_spec, repeat(seq(",", reexport_spec)), optional(","));
@@ -480,7 +480,13 @@ language modelscript {
     );
 
     param_list = seq(param, repeat(seq(",", param)), optional(","));
-    param = seq(field("name", ident), ":", field("type", type_ref), optional(seq("=", field("default", expr))));
+    param = seq(
+      field("name", ident),
+      ":",
+      field("type", type_ref),
+      optional(seq(semanticToken("keyword", "where"), field("predicate", cond_expr))),
+      optional(seq("=", field("default", expr)))
+    );
     ident_list = seq(ident, repeat(seq(",", ident)), optional(","));
 
     qname = seq(field("prefix", ident), "::", field("local", ident));

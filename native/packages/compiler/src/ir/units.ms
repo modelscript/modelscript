@@ -419,3 +419,42 @@ export function parseUnitExpr(ptr: usize, len: i32): i32 {
   posBuf[0] = 0;
   return parseUnitGroup(ptr, ptr as u8*, len, posBuf, false, 0); }
 }
+
+// Acausal connector causality inferred from SI packed dimensions:
+//   - CAUSALITY_POTENTIAL (across): V, m, m/s, K, Pa, 1/s (rad/s), Wb
+//   - CAUSALITY_FLOW (through): A, N, W (heat flow), kg/s, m^3/s, mol/s
+export const CAUSALITY_UNKNOWN: i32 = 0;
+export const CAUSALITY_POTENTIAL: i32 = 1;
+export const CAUSALITY_FLOW: i32 = 2;
+
+export function dimInferConnectorRole(d: i32): i32 {
+  if (d <= 0) return CAUSALITY_UNKNOWN;
+  let l = dimL(d);
+  let m = dimM(d);
+  let t = dimT(d);
+  let i = dimI(d);
+  let k = dimK(d);
+  let n = dimN(d);
+  let j = dimJ(d);
+  if (j != 0) return CAUSALITY_UNKNOWN;
+  // Through / Flow quantities:
+  //   A: (0,0,0,1,0,0), N: (1,1,-2,0,0,0), W: (2,1,-3,0,0,0),
+  //   kg/s: (0,1,-1,0,0,0), m^3/s: (3,0,-1,0,0,0), mol/s: (0,0,-1,0,0,1)
+  if (l == 0 && m == 0 && t == 0 && i == 1 && k == 0 && n == 0) return CAUSALITY_FLOW;
+  if (l == 1 && m == 1 && t == -2 && i == 0 && k == 0 && n == 0) return CAUSALITY_FLOW;
+  if (l == 2 && m == 1 && t == -3 && i == 0 && k == 0 && n == 0) return CAUSALITY_FLOW;
+  if (l == 0 && m == 1 && t == -1 && i == 0 && k == 0 && n == 0) return CAUSALITY_FLOW;
+  if (l == 3 && m == 0 && t == -1 && i == 0 && k == 0 && n == 0) return CAUSALITY_FLOW;
+  if (l == 0 && m == 0 && t == -1 && i == 0 && k == 0 && n == 1) return CAUSALITY_FLOW;
+  // Across / Potential quantities:
+  //   V: (2,1,-3,-1,0,0), m: (1,0,0,0,0,0), m/s: (1,0,-1,0,0,0),
+  //   K: (0,0,0,0,1,0), Pa: (-1,1,-2,0,0,0), 1/s: (0,0,-1,0,0,0), Wb: (2,1,-2,-1,0,0)
+  if (l == 2 && m == 1 && t == -3 && i == -1 && k == 0 && n == 0) return CAUSALITY_POTENTIAL;
+  if (l == 1 && m == 0 && t == 0 && i == 0 && k == 0 && n == 0) return CAUSALITY_POTENTIAL;
+  if (l == 1 && m == 0 && t == -1 && i == 0 && k == 0 && n == 0) return CAUSALITY_POTENTIAL;
+  if (l == 0 && m == 0 && t == 0 && i == 0 && k == 1 && n == 0) return CAUSALITY_POTENTIAL;
+  if (l == -1 && m == 1 && t == -2 && i == 0 && k == 0 && n == 0) return CAUSALITY_POTENTIAL;
+  if (l == 0 && m == 0 && t == -1 && i == 0 && k == 0 && n == 0) return CAUSALITY_POTENTIAL;
+  if (l == 2 && m == 1 && t == -2 && i == -1 && k == 0 && n == 0) return CAUSALITY_POTENTIAL;
+  return CAUSALITY_UNKNOWN;
+}

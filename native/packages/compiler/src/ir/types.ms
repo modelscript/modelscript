@@ -642,6 +642,7 @@ export class LocalInfo {
   isConst: i32;
   isMutated: i32;
   isUserLet: i32;
+  knownElemCount: i32;
   defLine: i32;
   defCol: i32;
   defFileId: i32;
