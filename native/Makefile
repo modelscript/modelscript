@@ -66,9 +66,9 @@ regen-grammar:
 	$(NODE) tools/host/run-wasm.mjs dist/regen-mir.wasm --strict-conflicts
 
 verify: regen-grammar
-	$(MSC) packages/compiler/src/main.ms -o dist/msc_gen1.wasm
-	$(NODE) tools/host/run-wasm.mjs dist/msc_gen1.wasm packages/compiler/src/main.ms -o dist/msc_gen2.wasm
-	$(NODE) tools/host/run-wasm.mjs dist/msc_gen2.wasm packages/compiler/src/main.ms -o dist/msc_gen3.wasm
+	$(MSC) --no-cache packages/compiler/src/main.ms -o dist/msc_gen1.wasm
+	$(NODE) tools/host/run-wasm.mjs dist/msc_gen1.wasm --no-cache packages/compiler/src/main.ms -o dist/msc_gen2.wasm
+	$(NODE) tools/host/run-wasm.mjs dist/msc_gen2.wasm --no-cache packages/compiler/src/main.ms -o dist/msc_gen3.wasm
 	cmp dist/msc_gen2.wasm dist/msc_gen3.wasm
 	cp dist/msc_gen3.wasm dist/msc.wasm
 	$(NODE) tools/host/test-runner.mjs $(JOB_FLAG)

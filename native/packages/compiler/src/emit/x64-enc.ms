@@ -975,6 +975,18 @@ export class X64Encoder {
     this.b2(0x0f, 0xb8);
     this.modrm(3, dst, src);
   }
+  popcntRM64SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void {
+    this.b1(0xf3);
+    this.rex(true, dst, idx, base, false);
+    this.b2(0x0f, 0xb8);
+    this.emitMemSIB(dst, base, idx, scaleLog2, disp);
+  }
+  popcntRM32SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void {
+    this.b1(0xf3);
+    this.rex(false, dst, idx, base, false);
+    this.b2(0x0f, 0xb8);
+    this.emitMemSIB(dst, base, idx, scaleLog2, disp);
+  }
   bsfRR64(dst: i32, src: i32): void {
     this.rex(true, dst, 0, src, false);
     this.b2(0x0f, 0xbc);
@@ -1719,6 +1731,7 @@ export class X64Encoder {
   vpcmpeqqYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 1, a, dst, b, 0x29); }
   vpcmpgtqYYY(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 1, a, dst, b, 0x37); }
   vpmovsxdqYX(dstYmm: i32, srcXmm: i32): void { this.vex3RR(1, 2, 0, 1, 0, dstYmm, srcXmm, 0x25); }
+  vpmovsxdqYMSIB(dstYmm: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.vex3RMSIB(1, 2, 0, 1, 0, dstYmm, base, idx, scaleLog2, disp, 0x25); }
   vpmovzxdqYX(dstYmm: i32, srcXmm: i32): void { this.vex3RR(1, 2, 0, 1, 0, dstYmm, srcXmm, 0x35); }
 
   // Broadcast & lane extract (AVX2)

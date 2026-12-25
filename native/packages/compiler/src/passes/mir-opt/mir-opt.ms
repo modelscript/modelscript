@@ -10,11 +10,13 @@ import {
   MIR_OP_CONST_INT,
   MIR_OP_COPY,
   mirOpIsIntDivRem,
+  TERM_JMP,
+  TERM_RET,
   VF_NONZERO,
   VF_NOTRAP,
 } from "../../ir/mir-types";
 import { verifyMir } from "../../ir/mir-verify";
-import { mirClearInterprocIntervals, mirRunAbstractInterp, mirRunInterprocAttrProp } from "./mir-abstract-interp";
+import { mirClearInterprocIntervals, mirRunAbstractInterp, mirRunDevirt, mirRunInterprocAttrProp } from "./mir-abstract-interp";
 import { mirRunFuncDce } from "./mir-dce";
 import { mirRunEgraph } from "./mir-egraph";
 import { mirRunGvn } from "./mir-gvn";
@@ -125,6 +127,48 @@ function funcHasUnprovedDynamicDivRem(fn: MirFunc): bool {
   return false;
 }
 
+function collapseSingleBlockRetFunc(fn: MirFunc): void {
+  if (fn.blkCount <= 1 || fn.regCount != 1) return;
+  unsafe {
+    if (fn.blkParamCount[0] != 0) return;
+    let foldTgt = -1;
+    let foldRetVal = -1;
+    if (fn.blkTermOp[0] == TERM_JMP && fn.blkArg0Count[0] == 0) {
+      let tgt = fn.blkSucc0[0];
+      if (tgt > 0 && tgt < fn.blkCount && fn.blkParamCount[tgt] == 0 &&
+          fn.blkFirstInst[tgt] < 0 && fn.blkTermOp[tgt] == TERM_RET) {
+        let trv = fn.blkRetVal[tgt];
+        if (trv < 0 || (trv < fn.valCount && fn.valDefBlock[trv] == 0)) {
+          foldTgt = tgt;
+          foldRetVal = trv;
+        }
+      }
+    }
+    if (foldTgt < 0 && fn.blkTermOp[0] != TERM_RET) return;
+    let ii = fn.blkFirstInst[0];
+    while (ii >= 0) {
+      let ac = fn.instArgCount[ii] as i32;
+      let as0 = fn.instArgStart[ii];
+      for (let k = 0; k < ac; k += 1) {
+        let av = fn.argPool[as0 + k];
+        if (av < 0 || av >= fn.valCount || fn.valDefBlock[av] != 0) return;
+      }
+      ii = fn.instNext[ii];
+    }
+    let rv = foldRetVal if foldTgt >= 0 else fn.blkRetVal[0];
+    if (rv >= 0 && (rv >= fn.valCount || fn.valDefBlock[rv] != 0)) return;
+    if (foldTgt >= 0) {
+      fn.blkTermOp[0] = TERM_RET;
+      fn.blkRetVal[0] = foldRetVal;
+      fn.blkSucc0[0] = -1;
+      fn.blkSucc1[0] = -1;
+    }
+    fn.blkCount = 1;
+    fn.cfgDirty = 1;
+  }
+  mirAnalyzeFunc(fn);
+}
+
 export function optimizeMir(
   mod: MirModule,
   level: i32,
@@ -137,6 +181,10 @@ export function optimizeMir(
 
   mirClearInterprocIntervals();
   if (level >= 2) {
+    if (!gMirOptSkipPreOpt) {
+      mirRunDevirt(mod);
+      if (verifyEachPass && !verifyPass(mod, "devirt" as u8*, errOut)) return 1;
+    }
     let skipM: u8* = gMirOptSplicedMask if gMirOptSkipPreOpt else (0 as u8*);
     let skipC: i32 = gMirOptSplicedCount if gMirOptSkipPreOpt else 0;
     mirRunInterprocAttrProp(mod, skipM, skipC);
@@ -176,7 +224,10 @@ export function optimizeMir(
     if (verifyEachPass && !verifyPass(mod, "tailrec" as u8*, errOut)) return 1;
 
     if (level >= 2) {
-      mirRunIdiom(mod, fn);
+      if (mirRunIdiom(mod, fn) > 0) {
+        mirRunSccp(mod, fn);
+        collapseSingleBlockRetFunc(fn);
+      }
       if (verifyEachPass && !verifyPass(mod, "idiom0" as u8*, errOut)) return 1;
       mirRunScev(mod, fn);
       if (verifyEachPass && !verifyPass(mod, "scev0" as u8*, errOut)) return 1;

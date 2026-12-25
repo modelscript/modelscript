@@ -84,6 +84,9 @@ import {
   MIR_OP_LNOT,
   MIR_OP_LOAD,
   MIR_OP_LSHR,
+  MIR_OP_MEM_COPY,
+  MIR_OP_MEM_FILL,
+  MIR_OP_MEM_ZEROIZE,
   MIR_OP_MUL,
   MIR_OP_NEG,
   MIR_OP_NOP,
@@ -133,6 +136,7 @@ const RV_S1: i32 = 9;  // linear memory base
 const RV_A0: i32 = 10; // a0..a7 = 10..17
 const RV_A7: i32 = 17;
 const RV_T3: i32 = 28;
+const RV_T4: i32 = 29;
 const RV_FA0: i32 = 10;
 const RV_FT0: i32 = 0;
 const RV_FT1: i32 = 1;
@@ -219,6 +223,11 @@ class RvEnc {
   fixArg: i32*;  // rs/rd/f3 packed
   fixCount: i32;
   fixCap: i32;
+  jtOff: i32*;
+  jtBaseLbl: i32*;
+  jtTgtLbl: i32*;
+  jtCount: i32;
+  jtCap: i32;
 
   constructor(cap: isize, is64: bool) {
     this.code = new ByteBuffer(cap);
@@ -227,12 +236,17 @@ class RvEnc {
     this.lblCount = 0;
     this.fixCap = 64;
     this.fixCount = 0;
+    this.jtCap = 64;
+    this.jtCount = 0;
     unsafe {
       this.lblOff = alloc(64 * 4) as i32*;
       this.fixOff = alloc(64 * 4) as i32*;
       this.fixLbl = alloc(64 * 4) as i32*;
       this.fixKind = alloc(64 * 4) as i32*;
       this.fixArg = alloc(64 * 4) as i32*;
+      this.jtOff = alloc(64 * 4) as i32*;
+      this.jtBaseLbl = alloc(64 * 4) as i32*;
+      this.jtTgtLbl = alloc(64 * 4) as i32*;
     }
   }
 
@@ -271,6 +285,23 @@ class RvEnc {
     this.fixCount = i + 1;
   }
 
+  addJtFixup(off: i32, baseLbl: i32, tgtLbl: i32): void {
+    let i = this.jtCount;
+    if (i + 1 > this.jtCap) {
+      let nc = this.jtCap * 2;
+      this.jtOff = rvGrowI32(this.jtOff, this.jtCount, nc);
+      this.jtBaseLbl = rvGrowI32(this.jtBaseLbl, this.jtCount, nc);
+      this.jtTgtLbl = rvGrowI32(this.jtTgtLbl, this.jtCount, nc);
+      this.jtCap = nc;
+    }
+    unsafe {
+      this.jtOff[i] = off;
+      this.jtBaseLbl[i] = baseLbl;
+      this.jtTgtLbl[i] = tgtLbl;
+    }
+    this.jtCount = i + 1;
+  }
+
   resolve(): void {
     for (let i = 0; i < this.fixCount; i += 1) {
       unsafe {
@@ -294,6 +325,13 @@ class RvEnc {
           rvPatch32(this.code, off, encU(0x17, rd, hi));
           rvPatch32(this.code, off + 4, encI(0x13, rd, 0, rd, lo));
         }
+      }
+    }
+    for (let i = 0; i < this.jtCount; i += 1) {
+      unsafe {
+        let baseOff = this.lblOff[this.jtBaseLbl[i]];
+        let tgtOff = this.lblOff[this.jtTgtLbl[i]];
+        if (baseOff >= 0 && tgtOff >= 0) rvPatch32(this.code, this.jtOff[i], tgtOff - baseOff);
       }
     }
   }
@@ -396,73 +434,567 @@ function rvNameEq(ptr: usize, len: i32, lit: u8*, litLen: i32): bool {
   return bytesSliceEqual(ptr, len as usize, lit as usize, litLen as usize);
 }
 
-function rvSlotOff(valId: i32): i32 { return (valId + 1) * 8; }
-function rvLoadVal(enc: RvEnc, valId: i32, rd: i32): void { enc.ldWord(rd, RV_S0, -rvSlotOff(valId)); }
-function rvStoreVal(enc: RvEnc, valId: i32, rs: i32): void { enc.stWord(rs, RV_S0, -rvSlotOff(valId)); }
+function rvPow2Shift(v: i64): i32 {
+  if (v <= (0 as i64)) return -1;
+  if ((v & (v - (1 as i64))) != (0 as i64)) return -1;
+  let sh = 0;
+  let t = v;
+  while (t > (1 as i64)) {
+    t = t >> (1 as i64);
+    sh += 1;
+  }
+  return sh;
+}
 
-function rvLoadF(enc: RvEnc, valId: i32, fd: i32, is64: bool): void {
-  let off = -rvSlotOff(valId);
+// ─── Hot-Value Callee-Saved Register Allocator (s2..s11 = x18..x27) ──────────
+class RvRegAlloc {
+  valCount: i32;
+  valReg: i32*;
+  usedRegs: i32*;
+  usedCount: i32;
+  constKnown: u8*;
+  constVal: i64*;
+
+  constructor(mod: MirModule, fn: MirFunc) {
+    let vc = fn.valCount;
+    let bc = fn.blkCount;
+    this.valCount = vc;
+    this.usedCount = 0;
+    unsafe {
+      this.valReg = alloc(((vc + 1) as usize) * 4) as i32*;
+      this.usedRegs = alloc(12 * 4) as i32*;
+      this.constKnown = alloc((vc + 1) as usize) as u8*;
+      this.constVal = alloc(((vc + 1) as usize) * 8) as i64*;
+      for (let v = 0; v <= vc; v += 1) {
+        this.valReg[v] = -1;
+        this.constKnown[v] = 0u8;
+        this.constVal[v] = 0 as i64;
+      }
+      if (vc <= 0 || bc <= 0) return;
+
+      let isBlkParam = alloc((vc + 1) as usize) as u8*;
+      let isFnParam = alloc((vc + 1) as usize) as u8*;
+      let defCnt = alloc(((vc + 1) as usize) * 4) as i32*;
+      let useWt = alloc(((vc + 1) as usize) * 4) as i32*;
+      for (let v = 0; v <= vc; v += 1) {
+        isBlkParam[v] = 0u8;
+        isFnParam[v] = 0u8;
+        defCnt[v] = 0;
+        useWt[v] = 0;
+      }
+      for (let bi = 0; bi < bc; bi += 1) {
+        let pStart = fn.blkParamStart[bi];
+        let pCnt = fn.blkParamCount[bi];
+        for (let k = 0; k < pCnt; k += 1) {
+          let pv = fn.argPool[pStart + k];
+          if (pv >= 0 && pv < vc) isBlkParam[pv] = 1u8;
+        }
+      }
+      let gp = 0;
+      for (let p = 0; p < fn.paramCount; p += 1) {
+        let pv = fn.paramValStart + p;
+        if (pv >= 0 && pv < vc) {
+          let pty = fn.valTy[pv];
+          if (!rvTyIsFloat(mod, pty) && pty >= 0 && pty < mod.tyCount && mod.tyKind[pty] != MIR_TY_VOID) {
+            if (gp < 8) {
+              isFnParam[pv] = 1u8;
+              defCnt[pv] = defCnt[pv] + 1;
+            }
+            gp += 1;
+          }
+        }
+      }
+
+      // Compute block loop depth (back-edge fallback when blkLoopDepth is null)
+      let blkDepth = alloc(((bc + 1) as usize) * 4) as i32*;
+      let hasLD = (fn.blkLoopDepth as usize) != 0;
+      for (let bi = 0; bi < bc; bi += 1) {
+        blkDepth[bi] = fn.blkLoopDepth[bi] if hasLD else 0;
+      }
+      if (!hasLD) {
+        for (let bi = 0; bi < bc; bi += 1) {
+          let top = fn.blkTermOp[bi];
+          if (top == TERM_JMP || top == TERM_BR) {
+            let s0 = fn.blkSucc0[bi];
+            if (s0 >= 0 && s0 <= bi) {
+              for (let j = s0; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
+            }
+            if (top == TERM_BR) {
+              let s1 = fn.blkSucc1[bi];
+              if (s1 >= 0 && s1 <= bi) {
+                for (let j = s1; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
+              }
+            }
+          } else if (top == TERM_SWITCH) {
+            let s0 = fn.blkSucc0[bi];
+            if (s0 >= 0 && s0 <= bi) {
+              for (let j = s0; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
+            }
+            let ss = fn.blkSwitchStart[bi];
+            let sc = fn.blkSwitchCount[bi];
+            for (let si = 0; si < sc; si += 1) {
+              let tb = fn.switchTargets[ss + si];
+              if (tb >= 0 && tb <= bi) {
+                for (let j = tb; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
+              }
+            }
+          }
+        }
+      }
+
+      // Scan instructions for defs, loop-weighted uses, and single-def CONST_INT
+      for (let bi = 0; bi < bc; bi += 1) {
+        let d = blkDepth[bi];
+        if (d < 0) d = 0;
+        if (d > 6) d = 6;
+        let wt = 1 << d;
+        let ii = fn.blkFirstInst[bi];
+        while (ii >= 0) {
+          let op = fn.instOp[ii] as i32;
+          let dst = fn.instDstVal[ii];
+          let a0s = fn.instArgStart[ii];
+          let ac = fn.instArgCount[ii] as i32;
+          for (let k = 0; k < ac; k += 1) {
+            let av = fn.argPool[a0s + k];
+            if (av >= 0 && av < vc) useWt[av] = useWt[av] + wt;
+          }
+          if (dst >= 0 && dst < vc) {
+            defCnt[dst] = defCnt[dst] + 1;
+            if (op == MIR_OP_CONST_INT) {
+              this.constKnown[dst] = 1u8;
+              this.constVal[dst] = fn.instImm64[ii];
+            } else {
+              this.constKnown[dst] = 0u8;
+            }
+          }
+          ii = fn.instNext[ii];
+        }
+        let top = fn.blkTermOp[bi];
+        if (top == TERM_JMP) {
+          let a0s = fn.blkArg0Start[bi];
+          let a0c = fn.blkArg0Count[bi];
+          for (let k = 0; k < a0c; k += 1) {
+            let av = fn.argPool[a0s + k];
+            if (av >= 0 && av < vc) useWt[av] = useWt[av] + wt;
+          }
+        } else if (top == TERM_BR) {
+          let cv = fn.blkCondVal[bi];
+          if (cv >= 0 && cv < vc) useWt[cv] = useWt[cv] + wt;
+          let a0s = fn.blkArg0Start[bi];
+          let a0c = fn.blkArg0Count[bi];
+          for (let k = 0; k < a0c; k += 1) {
+            let av = fn.argPool[a0s + k];
+            if (av >= 0 && av < vc) useWt[av] = useWt[av] + wt;
+          }
+          let a1s = fn.blkArg1Start[bi];
+          let a1c = fn.blkArg1Count[bi];
+          for (let k = 0; k < a1c; k += 1) {
+            let av = fn.argPool[a1s + k];
+            if (av >= 0 && av < vc) useWt[av] = useWt[av] + wt;
+          }
+        } else if (top == TERM_SWITCH) {
+          let cv = fn.blkCondVal[bi];
+          if (cv >= 0 && cv < vc) useWt[cv] = useWt[cv] + wt;
+        } else if (top == TERM_RET) {
+          let rv = fn.blkRetVal[bi];
+          if (rv >= 0 && rv < vc && fn.retTy != MIR_TY_VOID) useWt[rv] = useWt[rv] + wt;
+        }
+      }
+
+      for (let v = 0; v < vc; v += 1) {
+        if (defCnt[v] != 1 || isBlkParam[v] != 0u8 || isFnParam[v] != 0u8) {
+          this.constKnown[v] = 0u8;
+        }
+      }
+
+      let maxCand = 32;
+      let candVal = alloc((maxCand as usize) * 4) as i32*;
+      let candWt = alloc((maxCand as usize) * 4) as i32*;
+      let candCount = 0;
+      for (let v = 0; v < vc; v += 1) {
+        if (defCnt[v] != 1 || isBlkParam[v] != 0u8) continue;
+        if (useWt[v] <= 0) continue;
+        let ty = fn.valTy[v];
+        if (ty < 0 || ty >= mod.tyCount) continue;
+        let tk = mod.tyKind[ty];
+        if (tk == MIR_TY_VOID || tk == MIR_TY_F32 || tk == MIR_TY_F64) continue;
+        let w = useWt[v];
+        if (candCount < maxCand) {
+          let pos = candCount;
+          while (pos > 0 && candWt[pos - 1] < w) {
+            candVal[pos] = candVal[pos - 1];
+            candWt[pos] = candWt[pos - 1];
+            pos -= 1;
+          }
+          candVal[pos] = v;
+          candWt[pos] = w;
+          candCount += 1;
+        } else if (w > candWt[maxCand - 1]) {
+          let pos = maxCand - 1;
+          while (pos > 0 && candWt[pos - 1] < w) {
+            candVal[pos] = candVal[pos - 1];
+            candWt[pos] = candWt[pos - 1];
+            pos -= 1;
+          }
+          candVal[pos] = v;
+          candWt[pos] = w;
+        }
+      }
+      if (candCount == 0) return;
+
+      let valCand = alloc(((vc + 1) as usize) * 4) as i32*;
+      for (let v = 0; v <= vc; v += 1) valCand[v] = -1;
+      let paramMask = 0;
+      for (let c = 0; c < candCount; c += 1) {
+        let v = candVal[c];
+        valCand[v] = c;
+        if (isFnParam[v] != 0u8) paramMask = paramMask | (1 << c);
+      }
+
+      // Exact block gen/kill bitmasks over the top 32 candidates
+      let gen = alloc(((bc + 1) as usize) * 4) as i32*;
+      let kill = alloc(((bc + 1) as usize) * 4) as i32*;
+      let liveIn = alloc(((bc + 1) as usize) * 4) as i32*;
+      let liveOut = alloc(((bc + 1) as usize) * 4) as i32*;
+      for (let bi = 0; bi < bc; bi += 1) {
+        let g = 0;
+        let k = paramMask if bi == 0 else 0;
+        let ii = fn.blkFirstInst[bi];
+        while (ii >= 0) {
+          let a0s = fn.instArgStart[ii];
+          let ac = fn.instArgCount[ii] as i32;
+          for (let j = 0; j < ac; j += 1) {
+            let av = fn.argPool[a0s + j];
+            if (av >= 0 && av < vc) {
+              let c = valCand[av];
+              if (c >= 0 && (k & (1 << c)) == 0) g = g | (1 << c);
+            }
+          }
+          let dst = fn.instDstVal[ii];
+          if (dst >= 0 && dst < vc) {
+            let c = valCand[dst];
+            if (c >= 0) k = k | (1 << c);
+          }
+          ii = fn.instNext[ii];
+        }
+        let top = fn.blkTermOp[bi];
+        if (top == TERM_JMP) {
+          let a0s = fn.blkArg0Start[bi];
+          let a0c = fn.blkArg0Count[bi];
+          for (let j = 0; j < a0c; j += 1) {
+            let av = fn.argPool[a0s + j];
+            if (av >= 0 && av < vc) {
+              let c = valCand[av];
+              if (c >= 0 && (k & (1 << c)) == 0) g = g | (1 << c);
+            }
+          }
+        } else if (top == TERM_BR) {
+          let cv = fn.blkCondVal[bi];
+          if (cv >= 0 && cv < vc) {
+            let c = valCand[cv];
+            if (c >= 0 && (k & (1 << c)) == 0) g = g | (1 << c);
+          }
+          let a0s = fn.blkArg0Start[bi];
+          let a0c = fn.blkArg0Count[bi];
+          for (let j = 0; j < a0c; j += 1) {
+            let av = fn.argPool[a0s + j];
+            if (av >= 0 && av < vc) {
+              let c = valCand[av];
+              if (c >= 0 && (k & (1 << c)) == 0) g = g | (1 << c);
+            }
+          }
+          let a1s = fn.blkArg1Start[bi];
+          let a1c = fn.blkArg1Count[bi];
+          for (let j = 0; j < a1c; j += 1) {
+            let av = fn.argPool[a1s + j];
+            if (av >= 0 && av < vc) {
+              let c = valCand[av];
+              if (c >= 0 && (k & (1 << c)) == 0) g = g | (1 << c);
+            }
+          }
+        } else if (top == TERM_SWITCH) {
+          let cv = fn.blkCondVal[bi];
+          if (cv >= 0 && cv < vc) {
+            let c = valCand[cv];
+            if (c >= 0 && (k & (1 << c)) == 0) g = g | (1 << c);
+          }
+        } else if (top == TERM_RET) {
+          let rv = fn.blkRetVal[bi];
+          if (rv >= 0 && rv < vc && fn.retTy != MIR_TY_VOID) {
+            let c = valCand[rv];
+            if (c >= 0 && (k & (1 << c)) == 0) g = g | (1 << c);
+          }
+        }
+        gen[bi] = g;
+        kill[bi] = k;
+        liveIn[bi] = g;
+        liveOut[bi] = 0;
+      }
+
+      // Backward dataflow fixed-point
+      let changed = true;
+      let iter = 0;
+      while (changed && iter < 64) {
+        changed = false;
+        iter += 1;
+        for (let bi = bc - 1; bi >= 0; bi -= 1) {
+          let outM = 0;
+          let top = fn.blkTermOp[bi];
+          if (top == TERM_JMP) {
+            let s0 = fn.blkSucc0[bi];
+            if (s0 >= 0 && s0 < bc) outM = outM | liveIn[s0];
+          } else if (top == TERM_BR) {
+            let s0 = fn.blkSucc0[bi];
+            let s1 = fn.blkSucc1[bi];
+            if (s0 >= 0 && s0 < bc) outM = outM | liveIn[s0];
+            if (s1 >= 0 && s1 < bc) outM = outM | liveIn[s1];
+          } else if (top == TERM_SWITCH) {
+            let s0 = fn.blkSucc0[bi];
+            if (s0 >= 0 && s0 < bc) outM = outM | liveIn[s0];
+            let ss = fn.blkSwitchStart[bi];
+            let sc = fn.blkSwitchCount[bi];
+            for (let si = 0; si < sc; si += 1) {
+              let tb = fn.switchTargets[ss + si];
+              if (tb >= 0 && tb < bc) outM = outM | liveIn[tb];
+            }
+          }
+          let inM = gen[bi] | (outM & (kill[bi] ^ -1));
+          if (outM != liveOut[bi] || inM != liveIn[bi]) {
+            liveOut[bi] = outM;
+            liveIn[bi] = inM;
+            changed = true;
+          }
+        }
+      }
+
+      // Interference graph by walking each block backwards
+      let interf = alloc((maxCand as usize) * 4) as i32*;
+      for (let c = 0; c < maxCand; c += 1) interf[c] = 0;
+      let instCap = 64;
+      let instList = alloc((instCap as usize) * 4) as i32*;
+
+      for (let bi = 0; bi < bc; bi += 1) {
+        let live = liveOut[bi];
+        let top = fn.blkTermOp[bi];
+        if (top == TERM_JMP) {
+          let a0s = fn.blkArg0Start[bi];
+          let a0c = fn.blkArg0Count[bi];
+          for (let j = 0; j < a0c; j += 1) {
+            let av = fn.argPool[a0s + j];
+            if (av >= 0 && av < vc) { let c = valCand[av]; if (c >= 0) live = live | (1 << c); }
+          }
+        } else if (top == TERM_BR) {
+          let cv = fn.blkCondVal[bi];
+          if (cv >= 0 && cv < vc) { let c = valCand[cv]; if (c >= 0) live = live | (1 << c); }
+          let a0s = fn.blkArg0Start[bi];
+          let a0c = fn.blkArg0Count[bi];
+          for (let j = 0; j < a0c; j += 1) {
+            let av = fn.argPool[a0s + j];
+            if (av >= 0 && av < vc) { let c = valCand[av]; if (c >= 0) live = live | (1 << c); }
+          }
+          let a1s = fn.blkArg1Start[bi];
+          let a1c = fn.blkArg1Count[bi];
+          for (let j = 0; j < a1c; j += 1) {
+            let av = fn.argPool[a1s + j];
+            if (av >= 0 && av < vc) { let c = valCand[av]; if (c >= 0) live = live | (1 << c); }
+          }
+        } else if (top == TERM_SWITCH) {
+          let cv = fn.blkCondVal[bi];
+          if (cv >= 0 && cv < vc) { let c = valCand[cv]; if (c >= 0) live = live | (1 << c); }
+        } else if (top == TERM_RET) {
+          let rv = fn.blkRetVal[bi];
+          if (rv >= 0 && rv < vc && fn.retTy != MIR_TY_VOID) {
+            let c = valCand[rv];
+            if (c >= 0) live = live | (1 << c);
+          }
+        }
+
+        let nInst = 0;
+        let ii = fn.blkFirstInst[bi];
+        while (ii >= 0) {
+          if (nInst + 1 > instCap) {
+            let nc = instCap * 2;
+            instList = rvGrowI32(instList, nInst, nc);
+            instCap = nc;
+          }
+          instList[nInst] = ii;
+          nInst += 1;
+          ii = fn.instNext[ii];
+        }
+        for (let idx = nInst - 1; idx >= 0; idx -= 1) {
+          let cur = instList[idx];
+          let dst = fn.instDstVal[cur];
+          if (dst >= 0 && dst < vc) {
+            let cd = valCand[dst];
+            if (cd >= 0) {
+              let dBit = 1 << cd;
+              let others = live & (dBit ^ -1);
+              interf[cd] = interf[cd] | others;
+              for (let j = 0; j < candCount; j += 1) {
+                if ((others & (1 << j)) != 0) interf[j] = interf[j] | dBit;
+              }
+              live = live & (dBit ^ -1);
+            }
+          }
+          let a0s = fn.instArgStart[cur];
+          let ac = fn.instArgCount[cur] as i32;
+          for (let j = 0; j < ac; j += 1) {
+            let av = fn.argPool[a0s + j];
+            if (av >= 0 && av < vc) { let c = valCand[av]; if (c >= 0) live = live | (1 << c); }
+          }
+        }
+        if (bi == 0 && paramMask != 0) {
+          let allP = live | paramMask;
+          for (let j = 0; j < candCount; j += 1) {
+            let jb = 1 << j;
+            if ((paramMask & jb) != 0) {
+              let others = allP & (jb ^ -1);
+              interf[j] = interf[j] | others;
+              for (let k = 0; k < candCount; k += 1) {
+                if ((others & (1 << k)) != 0) interf[k] = interf[k] | jb;
+              }
+            }
+          }
+        }
+      }
+
+      // Greedy coloring in descending hotness order into s2..s11 (x18..x27, 10 regs)
+      let color = alloc((maxCand as usize) * 4) as i32*;
+      for (let c = 0; c < candCount; c += 1) color[c] = -1;
+      let usedMask = 0;
+      for (let c = 0; c < candCount; c += 1) {
+        let forbidden = 0;
+        let adj = interf[c];
+        for (let j = 0; j < c; j += 1) {
+          if ((adj & (1 << j)) != 0 && color[j] >= 0) {
+            forbidden = forbidden | (1 << color[j]);
+          }
+        }
+        let chosen = -1;
+        for (let r = 0; r < 10; r += 1) {
+          if ((forbidden & (1 << r)) == 0) {
+            chosen = r;
+            break;
+          }
+        }
+        if (chosen >= 0) {
+          color[c] = chosen;
+          this.valReg[candVal[c]] = 18 + chosen;
+          usedMask = usedMask | (1 << chosen);
+        }
+      }
+      for (let r = 0; r < 10; r += 1) {
+        if ((usedMask & (1 << r)) != 0) {
+          this.usedRegs[this.usedCount] = 18 + r;
+          this.usedCount += 1;
+        }
+      }
+    }
+  }
+}
+
+function rvSlotOff(valId: i32, savedBytes: i32): i32 { return savedBytes + (valId + 1) * 8; }
+function rvLoadVal(enc: RvEnc, ra: RvRegAlloc, savedBytes: i32, valId: i32, rd: i32): void {
+  if (valId >= 0 && valId < ra.valCount) {
+    unsafe {
+      let hr = ra.valReg[valId];
+      if (hr >= 0) { enc.mv(rd, hr); return; }
+    }
+  }
+  enc.ldWord(rd, RV_S0, -rvSlotOff(valId, savedBytes));
+}
+function rvStoreVal(enc: RvEnc, ra: RvRegAlloc, savedBytes: i32, valId: i32, rs: i32): void {
+  if (valId >= 0 && valId < ra.valCount) {
+    unsafe {
+      let hr = ra.valReg[valId];
+      if (hr >= 0) { enc.mv(hr, rs); return; }
+    }
+  }
+  enc.stWord(rs, RV_S0, -rvSlotOff(valId, savedBytes));
+}
+
+function rvLoadF(enc: RvEnc, savedBytes: i32, valId: i32, fd: i32, is64: bool): void {
+  let off = -rvSlotOff(valId, savedBytes);
   let f3 = 3 if is64 else 2;
   if (off >= -2048 && off < 2048) enc.insn(encI(0x07, fd, f3, RV_S0, off));
   else { enc.li32(RV_T3, off); enc.insn(encR(0x33, RV_T3, 0, RV_S0, RV_T3, 0)); enc.insn(encI(0x07, fd, f3, RV_T3, 0)); }
 }
 
-function rvStoreF(enc: RvEnc, valId: i32, fs: i32, is64: bool): void {
-  let off = -rvSlotOff(valId);
+function rvStoreF(enc: RvEnc, savedBytes: i32, valId: i32, fs: i32, is64: bool): void {
+  let off = -rvSlotOff(valId, savedBytes);
   let f3 = 3 if is64 else 2;
   if (off >= -2048 && off < 2048) enc.insn(encS(0x27, f3, RV_S0, fs, off));
   else { enc.li32(RV_T3, off); enc.insn(encR(0x33, RV_T3, 0, RV_S0, RV_T3, 0)); enc.insn(encS(0x27, f3, RV_T3, fs, 0)); }
 }
 
-function rvEmitEdgeArgs(enc: RvEnc, fn: MirFunc, argStart: i32, argCnt: i32, targetBlk: i32): void {
+function rvEmitEdgeArgs(enc: RvEnc, fn: MirFunc, ra: RvRegAlloc, savedBytes: i32, argStart: i32, argCnt: i32, targetBlk: i32): void {
   if (argCnt <= 0 || targetBlk < 0 || targetBlk >= fn.blkCount) return;
   unsafe {
     let pStart = fn.blkParamStart[targetBlk];
     let pCnt = fn.blkParamCount[targetBlk];
     let n = argCnt if argCnt < pCnt else pCnt;
-    let stageBase = (fn.valCount + 16) * 8;
+    let stageBase = savedBytes + (fn.valCount + 16) * 8;
     for (let i = 0; i < n; i += 1) {
-      rvLoadVal(enc, fn.argPool[argStart + i], RV_T0);
+      rvLoadVal(enc, ra, savedBytes, fn.argPool[argStart + i], RV_T0);
       enc.stWord(RV_T0, RV_S0, -(stageBase + i * 8));
     }
     for (let i = 0; i < n; i += 1) {
       enc.ldWord(RV_T0, RV_S0, -(stageBase + i * 8));
-      rvStoreVal(enc, fn.argPool[pStart + i], RV_T0);
+      rvStoreVal(enc, ra, savedBytes, fn.argPool[pStart + i], RV_T0);
     }
   }
 }
 
 function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, strOffsets: i32*, memLbl: i32): void {
   unsafe {
-    let nSlots = fn.valCount + 32;
-    let frameSize = ((nSlots * 8 + 32 + 15) / 16) * 16;
-    if (frameSize > 32768) frameSize = 32768;
+    let ra = new RvRegAlloc(mod, fn);
+    let saveList = alloc(16 * 4) as i32*;
+    saveList[0] = RV_RA;
+    saveList[1] = RV_S0;
+    saveList[2] = RV_S1;
+    for (let ri = 0; ri < ra.usedCount; ri += 1) saveList[3 + ri] = ra.usedRegs[ri];
+    let totalSaved = 3 + ra.usedCount;
+    let wordBytes = 8 if enc.is64 else 4;
+    let savedBytes = ((totalSaved * wordBytes + 15) / 16) * 16;
 
-    // Prologue
-    enc.addi(RV_SP, RV_SP, -32);
-    enc.stWord(RV_RA, RV_SP, 24);
-    enc.stWord(RV_S0, RV_SP, 16);
-    enc.stWord(RV_S1, RV_SP, 8);
-    enc.addi(RV_S0, RV_SP, 32);
+    let nSlots = fn.valCount + 32;
+    let frameSize = ((nSlots * 8 + 15) / 16) * 16;
+
+    // Prologue: save ra, s0, s1 + used s2..s11 maintaining 16-byte SP alignment
+    enc.addi(RV_SP, RV_SP, -savedBytes);
+    for (let si = 0; si < totalSaved; si += 1) {
+      enc.stWord(saveList[si], RV_SP, savedBytes - (si + 1) * wordBytes);
+    }
+    enc.addi(RV_S0, RV_SP, savedBytes);
     enc.addi(RV_SP, RV_SP, -frameSize);
     enc.auipcAddiLbl(RV_S1, memLbl);
 
-    // Spill incoming args
+    // Spill / move incoming args
     let gi = 0;
     let fi = 0;
     for (let p = 0; p < fn.paramCount; p += 1) {
       let pv = fn.paramValStart + p;
       let pty = fn.valTy[pv];
       if (rvTyIsFloat(mod, pty)) {
-        if (fi < 8) { rvStoreF(enc, pv, RV_FA0 + fi, rvTyIsF64(mod, pty)); fi += 1; }
+        if (fi < 8) { rvStoreF(enc, savedBytes, pv, RV_FA0 + fi, rvTyIsF64(mod, pty)); fi += 1; }
       } else {
-        if (gi < 8) { rvStoreVal(enc, pv, RV_A0 + gi); gi += 1; }
+        if (gi < 8) { rvStoreVal(enc, ra, savedBytes, pv, RV_A0 + gi); gi += 1; }
       }
     }
 
     let blkLabels = alloc(((fn.blkCount + 1) as usize) * 4) as i32*;
     for (let bi = 0; bi < fn.blkCount; bi += 1) blkLabels[bi] = enc.newLabel();
     let localOff = 0;
+
+    // Deferred per-function dense jump tables (emitted 4-byte aligned after blocks)
+    let jtCap = 8;
+    let jtCnt = 0;
+    let jtLabels = alloc((jtCap as usize) * 4) as i32*;
+    let jtSpan = alloc((jtCap as usize) * 4) as i32*;
+    let jtEntryStart = alloc((jtCap as usize) * 4) as i32*;
+    let jtPoolCap = 64;
+    let jtPoolCnt = 0;
+    let jtPool = alloc((jtPoolCap as usize) * 4) as i32*;
 
     for (let bi = 0; bi < fn.blkCount; bi += 1) {
       enc.bindLabel(blkLabels[bi]);
@@ -484,82 +1016,162 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
           let v = imm if op != MIR_OP_CONST_NULL else (0 as i64);
           if (op == MIR_OP_FN_ADDR) v = extra as i64;
           enc.li64(RV_T0, v);
-          if (dst >= 0) rvStoreVal(enc, dst, RV_T0);
+          if (dst >= 0) rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
         } else if (op == MIR_OP_STR_ADDR) {
           let so = strOffsets[extra] if extra >= 0 && extra < mod.strCount else 0;
           enc.li32(RV_T0, so);
-          if (dst >= 0) rvStoreVal(enc, dst, RV_T0);
+          if (dst >= 0) rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
         } else if (op == MIR_OP_COPY) {
-          if (a0 >= 0 && dst >= 0) { rvLoadVal(enc, a0, RV_T0); rvStoreVal(enc, dst, RV_T0); }
+          if (a0 >= 0 && dst >= 0) { rvLoadVal(enc, ra, savedBytes, a0, RV_T0); rvStoreVal(enc, ra, savedBytes, dst, RV_T0); }
         } else if (op == MIR_OP_SELECT || op == MIR_OP_SELECT_CT) {
           if (ac >= 3 && dst >= 0) {
             let lElse = enc.newLabel();
             let lDone = enc.newLabel();
-            rvLoadVal(enc, a0, RV_T0);
+            rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
             enc.bLbl(0, RV_T0, RV_ZERO, lElse);
-            rvLoadVal(enc, a1, RV_T0);
+            rvLoadVal(enc, ra, savedBytes, a1, RV_T0);
             enc.jalLbl(RV_ZERO, lDone);
             enc.bindLabel(lElse);
-            rvLoadVal(enc, a2, RV_T0);
+            rvLoadVal(enc, ra, savedBytes, a2, RV_T0);
             enc.bindLabel(lDone);
-            rvStoreVal(enc, dst, RV_T0);
+            rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
           }
         } else if (op >= MIR_OP_ADD && op <= MIR_OP_LSHR) {
           if (ac >= 2 && dst >= 0) {
-            rvLoadVal(enc, a0, RV_T0);
-            rvLoadVal(enc, a1, RV_T1);
-            if (op == MIR_OP_ADD) enc.insn(encR(0x33, RV_T0, 0, RV_T0, RV_T1, 0x00));
-            else if (op == MIR_OP_SUB) enc.insn(encR(0x33, RV_T0, 0, RV_T0, RV_T1, 0x20));
-            else if (op == MIR_OP_MUL) enc.insn(encR(0x33, RV_T0, 0, RV_T0, RV_T1, 0x01));
-            else if (op == MIR_OP_SDIV) enc.insn(encR(0x33, RV_T0, 4, RV_T0, RV_T1, 0x01));
-            else if (op == MIR_OP_UDIV) enc.insn(encR(0x33, RV_T0, 5, RV_T0, RV_T1, 0x01));
-            else if (op == MIR_OP_SREM) enc.insn(encR(0x33, RV_T0, 6, RV_T0, RV_T1, 0x01));
-            else if (op == MIR_OP_UREM) enc.insn(encR(0x33, RV_T0, 7, RV_T0, RV_T1, 0x01));
-            else if (op == MIR_OP_AND) enc.insn(encR(0x33, RV_T0, 7, RV_T0, RV_T1, 0x00));
-            else if (op == MIR_OP_OR) enc.insn(encR(0x33, RV_T0, 6, RV_T0, RV_T1, 0x00));
-            else if (op == MIR_OP_XOR) enc.insn(encR(0x33, RV_T0, 4, RV_T0, RV_T1, 0x00));
-            else if (op == MIR_OP_SHL) enc.insn(encR(0x33, RV_T0, 1, RV_T0, RV_T1, 0x00));
-            else if (op == MIR_OP_LSHR) enc.insn(encR(0x33, RV_T0, 5, RV_T0, RV_T1, 0x00));
-            else if (op == MIR_OP_ASHR) enc.insn(encR(0x33, RV_T0, 5, RV_T0, RV_T1, 0x20));
-            rvStoreVal(enc, dst, RV_T0);
+            let handled = false;
+            if ((op == MIR_OP_UDIV || op == MIR_OP_UREM || op == MIR_OP_SDIV || op == MIR_OP_SREM) &&
+                a1 >= 0 && a1 < ra.valCount && ra.constKnown[a1] != 0u8) {
+              let bits = rvTyBits(mod, ty);
+              let is64Op = enc.is64 && bits > 32;
+              let rawD = ra.constVal[a1];
+              let dSigned = rawD if is64Op else ((rawD as i32) as i64);
+              let regW = 64 if enc.is64 else 32;
+              let sh = -1;
+              if (op == MIR_OP_UDIV || op == MIR_OP_UREM) {
+                let dU = dSigned if is64Op else ((rawD as u32) as i64);
+                if (dU > (0 as i64)) sh = rvPow2Shift(dU);
+                if (sh == 0) {
+                  if (op == MIR_OP_UDIV) {
+                    rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
+                    if (enc.is64 && !is64Op) {
+                      enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32));
+                      enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32));
+                    }
+                  } else {
+                    enc.mv(RV_T0, RV_ZERO);
+                  }
+                  rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
+                  handled = true;
+                } else if (sh > 0 && sh < (63 if is64Op else 32)) {
+                  rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
+                  if (op == MIR_OP_UDIV) {
+                    if (enc.is64 && !is64Op) {
+                      enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32));
+                      enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32));
+                    }
+                    enc.insn(encI(0x13, RV_T0, 5, RV_T0, sh)); // srli
+                  } else {
+                    let mask = ((1 as i64) << (sh as i64)) - (1 as i64);
+                    if (mask <= (2047 as i64)) {
+                      enc.insn(encI(0x13, RV_T0, 7, RV_T0, mask as i32)); // andi
+                    } else {
+                      enc.li64(RV_T1, mask);
+                      enc.insn(encR(0x33, RV_T0, 7, RV_T0, RV_T1, 0x00)); // and
+                    }
+                  }
+                  rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
+                  handled = true;
+                }
+              } else if (dSigned > (0 as i64)) {
+                sh = rvPow2Shift(dSigned);
+                if (sh == 0) {
+                  if (op == MIR_OP_SDIV) {
+                    rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
+                    if (enc.is64 && !is64Op) {
+                      enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32));
+                      enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32 | 0x400));
+                    }
+                  } else {
+                    enc.mv(RV_T0, RV_ZERO);
+                  }
+                  rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
+                  handled = true;
+                } else if (sh > 0 && sh <= (62 if is64Op else 30)) {
+                  rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
+                  if (enc.is64 && !is64Op) {
+                    enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32));
+                    enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32 | 0x400));
+                  }
+                  if (op == MIR_OP_SREM) enc.mv(RV_T2, RV_T0);
+                  enc.insn(encI(0x13, RV_T1, 5, RV_T0, (regW - 1) | 0x400)); // srai t1, t0, W-1
+                  enc.insn(encI(0x13, RV_T1, 5, RV_T1, regW - sh));          // srli t1, t1, W-sh
+                  enc.insn(encR(0x33, RV_T0, 0, RV_T0, RV_T1, 0x00));        // add t0, t0, t1
+                  enc.insn(encI(0x13, RV_T0, 5, RV_T0, sh | 0x400));         // srai t0, t0, sh
+                  if (op == MIR_OP_SREM) {
+                    enc.insn(encI(0x13, RV_T0, 1, RV_T0, sh));               // slli t0, t0, sh
+                    enc.insn(encR(0x33, RV_T0, 0, RV_T2, RV_T0, 0x20));      // sub t0, t2, t0
+                  }
+                  rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
+                  handled = true;
+                }
+              }
+            }
+            if (!handled) {
+              rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
+              rvLoadVal(enc, ra, savedBytes, a1, RV_T1);
+              if (op == MIR_OP_ADD) enc.insn(encR(0x33, RV_T0, 0, RV_T0, RV_T1, 0x00));
+              else if (op == MIR_OP_SUB) enc.insn(encR(0x33, RV_T0, 0, RV_T0, RV_T1, 0x20));
+              else if (op == MIR_OP_MUL) enc.insn(encR(0x33, RV_T0, 0, RV_T0, RV_T1, 0x01));
+              else if (op == MIR_OP_SDIV) enc.insn(encR(0x33, RV_T0, 4, RV_T0, RV_T1, 0x01));
+              else if (op == MIR_OP_UDIV) enc.insn(encR(0x33, RV_T0, 5, RV_T0, RV_T1, 0x01));
+              else if (op == MIR_OP_SREM) enc.insn(encR(0x33, RV_T0, 6, RV_T0, RV_T1, 0x01));
+              else if (op == MIR_OP_UREM) enc.insn(encR(0x33, RV_T0, 7, RV_T0, RV_T1, 0x01));
+              else if (op == MIR_OP_AND) enc.insn(encR(0x33, RV_T0, 7, RV_T0, RV_T1, 0x00));
+              else if (op == MIR_OP_OR) enc.insn(encR(0x33, RV_T0, 6, RV_T0, RV_T1, 0x00));
+              else if (op == MIR_OP_XOR) enc.insn(encR(0x33, RV_T0, 4, RV_T0, RV_T1, 0x00));
+              else if (op == MIR_OP_SHL) enc.insn(encR(0x33, RV_T0, 1, RV_T0, RV_T1, 0x00));
+              else if (op == MIR_OP_LSHR) enc.insn(encR(0x33, RV_T0, 5, RV_T0, RV_T1, 0x00));
+              else if (op == MIR_OP_ASHR) enc.insn(encR(0x33, RV_T0, 5, RV_T0, RV_T1, 0x20));
+              rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
+            }
           }
         } else if (op == MIR_OP_NEG || op == MIR_OP_BITNOT || op == MIR_OP_LNOT) {
           if (a0 >= 0 && dst >= 0) {
-            rvLoadVal(enc, a0, RV_T0);
+            rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
             if (op == MIR_OP_NEG) enc.insn(encR(0x33, RV_T0, 0, RV_ZERO, RV_T0, 0x20));
             else if (op == MIR_OP_BITNOT) enc.insn(encI(0x13, RV_T0, 4, RV_T0, -1));
             else enc.insn(encI(0x13, RV_T0, 3, RV_T0, 1)); // sltiu t0, t0, 1
-            rvStoreVal(enc, dst, RV_T0);
+            rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
           }
         } else if (op >= MIR_OP_FADD && op <= MIR_OP_FDIV) {
           if (ac >= 2 && dst >= 0) {
             let is64 = rvTyIsF64(mod, ty) && enc.is64;
             let f7 = 0x01 if op == MIR_OP_FADD else (0x05 if op == MIR_OP_FSUB else (0x09 if op == MIR_OP_FMUL else 0x0d));
-            rvLoadF(enc, a0, RV_FT0, is64);
-            rvLoadF(enc, a1, RV_FT1, is64);
+            rvLoadF(enc, savedBytes, a0, RV_FT0, is64);
+            rvLoadF(enc, savedBytes, a1, RV_FT1, is64);
             enc.insn(encR(0x53, RV_FT0, 7, RV_FT0, RV_FT1, f7 if is64 else (f7 - 1)));
-            rvStoreF(enc, dst, RV_FT0, is64);
+            rvStoreF(enc, savedBytes, dst, RV_FT0, is64);
           }
         } else if (op == MIR_OP_FMA) {
           if (ac >= 3 && dst >= 0) {
             let is64 = rvTyIsF64(mod, ty) && enc.is64;
-            rvLoadF(enc, a0, RV_FT0, is64);
-            rvLoadF(enc, a1, RV_FT1, is64);
-            rvLoadF(enc, a2, RV_FT2, is64);
+            rvLoadF(enc, savedBytes, a0, RV_FT0, is64);
+            rvLoadF(enc, savedBytes, a1, RV_FT1, is64);
+            rvLoadF(enc, savedBytes, a2, RV_FT2, is64);
             enc.insn(encR4(0x43, RV_FT0, 7, RV_FT0, RV_FT1, RV_FT2, 1 if is64 else 0)); // fmadd
-            rvStoreF(enc, dst, RV_FT0, is64);
+            rvStoreF(enc, savedBytes, dst, RV_FT0, is64);
           }
         } else if (op == MIR_OP_FNEG) {
           if (a0 >= 0 && dst >= 0) {
             let is64 = rvTyIsF64(mod, ty) && enc.is64;
-            rvLoadF(enc, a0, RV_FT0, is64);
+            rvLoadF(enc, savedBytes, a0, RV_FT0, is64);
             enc.insn(encR(0x53, RV_FT0, 1, RV_FT0, RV_FT0, 0x11 if is64 else 0x10)); // fsgnjn
-            rvStoreF(enc, dst, RV_FT0, is64);
+            rvStoreF(enc, savedBytes, dst, RV_FT0, is64);
           }
         } else if (op == MIR_OP_ICMP) {
           if (ac >= 2 && dst >= 0) {
-            rvLoadVal(enc, a0, RV_T0);
-            rvLoadVal(enc, a1, RV_T1);
+            rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
+            rvLoadVal(enc, ra, savedBytes, a1, RV_T1);
             if (extra == MIR_CC_EQ) { enc.insn(encR(0x33, RV_T0, 4, RV_T0, RV_T1, 0)); enc.insn(encI(0x13, RV_T0, 3, RV_T0, 1)); }
             else if (extra == MIR_CC_NE) { enc.insn(encR(0x33, RV_T0, 4, RV_T0, RV_T1, 0)); enc.insn(encR(0x33, RV_T0, 3, RV_ZERO, RV_T0, 0)); }
             else if (extra == MIR_CC_SLT) enc.insn(encR(0x33, RV_T0, 2, RV_T0, RV_T1, 0));
@@ -570,109 +1182,193 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
             else if (extra == MIR_CC_UGT) enc.insn(encR(0x33, RV_T0, 3, RV_T1, RV_T0, 0));
             else if (extra == MIR_CC_ULE) { enc.insn(encR(0x33, RV_T0, 3, RV_T1, RV_T0, 0)); enc.insn(encI(0x13, RV_T0, 4, RV_T0, 1)); }
             else { enc.insn(encR(0x33, RV_T0, 3, RV_T0, RV_T1, 0)); enc.insn(encI(0x13, RV_T0, 4, RV_T0, 1)); }
-            rvStoreVal(enc, dst, RV_T0);
+            rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
           }
         } else if (op == MIR_OP_FCMP) {
           if (ac >= 2 && dst >= 0) {
             let is64 = rvTyIsF64(mod, fn.valTy[a0]) && enc.is64;
             let f7 = 0x51 if is64 else 0x50;
-            rvLoadF(enc, a0, RV_FT0, is64);
-            rvLoadF(enc, a1, RV_FT1, is64);
+            rvLoadF(enc, savedBytes, a0, RV_FT0, is64);
+            rvLoadF(enc, savedBytes, a1, RV_FT1, is64);
             if (extra == MIR_CC_EQ) enc.insn(encR(0x53, RV_T0, 2, RV_FT0, RV_FT1, f7));
             else if (extra == MIR_CC_NE) { enc.insn(encR(0x53, RV_T0, 2, RV_FT0, RV_FT1, f7)); enc.insn(encI(0x13, RV_T0, 4, RV_T0, 1)); }
             else if (extra == MIR_CC_SLT || extra == MIR_CC_ULT) enc.insn(encR(0x53, RV_T0, 1, RV_FT0, RV_FT1, f7));
             else if (extra == MIR_CC_SLE || extra == MIR_CC_ULE) enc.insn(encR(0x53, RV_T0, 0, RV_FT0, RV_FT1, f7));
             else if (extra == MIR_CC_SGT || extra == MIR_CC_UGT) enc.insn(encR(0x53, RV_T0, 1, RV_FT1, RV_FT0, f7));
             else enc.insn(encR(0x53, RV_T0, 0, RV_FT1, RV_FT0, f7));
-            rvStoreVal(enc, dst, RV_T0);
+            rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
           }
         } else if (op == MIR_OP_CAST) {
           if (a0 >= 0 && dst >= 0) {
             let is64 = rvTyIsF64(mod, ty) && enc.is64;
             if (extra == CAST_SITOFP || extra == CAST_UITOFP) {
-              rvLoadVal(enc, a0, RV_T0);
+              rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
               let rs2 = 0 if extra == CAST_SITOFP else 1;
               enc.insn(encR(0x53, RV_FT0, 7, RV_T0, rs2, 0x69 if is64 else 0x68));
-              rvStoreF(enc, dst, RV_FT0, is64);
+              rvStoreF(enc, savedBytes, dst, RV_FT0, is64);
             } else if (extra == CAST_FPTOSI || extra == CAST_FPTOUI) {
               let sf64 = rvTyIsF64(mod, fn.valTy[a0]) && enc.is64;
-              rvLoadF(enc, a0, RV_FT0, sf64);
+              rvLoadF(enc, savedBytes, a0, RV_FT0, sf64);
               let rs2 = 0 if extra == CAST_FPTOSI else 1;
               enc.insn(encR(0x53, RV_T0, 1, RV_FT0, rs2, 0x61 if sf64 else 0x60));
-              rvStoreVal(enc, dst, RV_T0);
+              rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
             } else if (extra == CAST_FPEXT && enc.is64) {
-              rvLoadF(enc, a0, RV_FT0, false);
+              rvLoadF(enc, savedBytes, a0, RV_FT0, false);
               enc.insn(encR(0x53, RV_FT0, 7, RV_FT0, 0, 0x21)); // fcvt.d.s
-              rvStoreF(enc, dst, RV_FT0, true);
+              rvStoreF(enc, savedBytes, dst, RV_FT0, true);
             } else if (extra == CAST_FPTRUNC && enc.is64) {
-              rvLoadF(enc, a0, RV_FT0, true);
+              rvLoadF(enc, savedBytes, a0, RV_FT0, true);
               enc.insn(encR(0x53, RV_FT0, 7, RV_FT0, 1, 0x20)); // fcvt.s.d
-              rvStoreF(enc, dst, RV_FT0, false);
+              rvStoreF(enc, savedBytes, dst, RV_FT0, false);
             } else if (extra == CAST_ZEXT || extra == CAST_TRUNC) {
-              rvLoadVal(enc, a0, RV_T0);
+              rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
               let b = rvTyBits(mod, ty if extra == CAST_TRUNC else fn.valTy[a0]);
               if (b <= 8) enc.insn(encI(0x13, RV_T0, 7, RV_T0, 0xff));
               else if (b <= 16) { enc.insn(encI(0x13, RV_T0, 1, RV_T0, 16)); enc.insn(encI(0x13, RV_T0, 5, RV_T0, 16)); }
-              rvStoreVal(enc, dst, RV_T0);
+              rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
             } else if (extra == CAST_SEXT) {
-              rvLoadVal(enc, a0, RV_T0);
+              rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
               let b = rvTyBits(mod, fn.valTy[a0]);
               let sh = (64 - b) if enc.is64 else (32 - b);
-              if (sh > 0 && sh < 64) {
+              if (sh > 0 && sh < (64 if enc.is64 else 32)) {
                 enc.insn(encI(0x13, RV_T0, 1, RV_T0, sh));
                 enc.insn(encI(0x13, RV_T0, 5, RV_T0, sh | 0x400));
               }
-              rvStoreVal(enc, dst, RV_T0);
+              rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
             } else {
-              rvLoadVal(enc, a0, RV_T0);
-              rvStoreVal(enc, dst, RV_T0);
+              rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
+              rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
             }
           }
         } else if (op == MIR_OP_STACK_SLOT) {
           let sz = ((extra if extra > 0 else 8) + 7) & (-8);
           localOff += sz;
-          if (dst >= 0) { enc.li32(RV_T0, localOff); rvStoreVal(enc, dst, RV_T0); }
+          if (dst >= 0) { enc.li32(RV_T0, localOff); rvStoreVal(enc, ra, savedBytes, dst, RV_T0); }
         } else if (op == MIR_OP_STACK_LOAD || op == MIR_OP_LOAD || op == MIR_OP_ATOMIC_LOAD || op == MIR_OP_GLOBAL_LOAD) {
           if (dst >= 0) {
             if (op == MIR_OP_GLOBAL_LOAD) enc.li32(RV_T1, extra * 8);
-            else if (a0 >= 0) rvLoadVal(enc, a0, RV_T1);
+            else if (a0 >= 0) rvLoadVal(enc, ra, savedBytes, a0, RV_T1);
             else enc.mv(RV_T1, RV_ZERO);
             enc.insn(encR(0x33, RV_T1, 0, RV_S1, RV_T1, 0));
             let b = rvTyBits(mod, ty);
             let f3 = 4 if b <= 8 else (5 if b <= 16 else (2 if (b <= 32 || !enc.is64) else 3));
             enc.insn(encI(0x03, RV_T0, f3, RV_T1, 0));
-            rvStoreVal(enc, dst, RV_T0);
+            rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
           }
         } else if (op == MIR_OP_STACK_STORE || op == MIR_OP_STORE || op == MIR_OP_ATOMIC_STORE || op == MIR_OP_GLOBAL_STORE) {
           if (op == MIR_OP_GLOBAL_STORE && a0 >= 0) {
             enc.li32(RV_T1, extra * 8);
             enc.insn(encR(0x33, RV_T1, 0, RV_S1, RV_T1, 0));
-            rvLoadVal(enc, a0, RV_T0);
+            rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
             enc.stWord(RV_T0, RV_T1, 0);
           } else if (ac >= 2) {
-            rvLoadVal(enc, a0, RV_T1);
+            rvLoadVal(enc, ra, savedBytes, a0, RV_T1);
             enc.insn(encR(0x33, RV_T1, 0, RV_S1, RV_T1, 0));
-            rvLoadVal(enc, a1, RV_T0);
+            rvLoadVal(enc, ra, savedBytes, a1, RV_T0);
             let b = rvTyBits(mod, fn.valTy[a1]);
             let f3 = 0 if b <= 8 else (1 if b <= 16 else (2 if (b <= 32 || !enc.is64) else 3));
             enc.insn(encS(0x23, f3, RV_T1, RV_T0, 0));
           }
+        } else if (op == MIR_OP_MEM_COPY) {
+          if (ac >= 3) {
+            // Overlap-safe memmove on [s1 + dst], [s1 + src], len (s1 preserved)
+            rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
+            rvLoadVal(enc, ra, savedBytes, a1, RV_T1);
+            rvLoadVal(enc, ra, savedBytes, a2, RV_T2);
+            if (enc.is64) {
+              enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32)); enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32));
+              enc.insn(encI(0x13, RV_T1, 1, RV_T1, 32)); enc.insn(encI(0x13, RV_T1, 5, RV_T1, 32));
+              enc.insn(encI(0x13, RV_T2, 1, RV_T2, 32)); enc.insn(encI(0x13, RV_T2, 5, RV_T2, 32));
+            }
+            let lFwd = enc.newLabel();
+            let lBwd = enc.newLabel();
+            let lDone = enc.newLabel();
+            enc.bLbl(0, RV_T2, RV_ZERO, lDone); // beq len, 0, done
+            enc.insn(encR(0x33, RV_T0, 0, RV_S1, RV_T0, 0));
+            enc.insn(encR(0x33, RV_T1, 0, RV_S1, RV_T1, 0));
+            enc.bLbl(0, RV_T0, RV_T1, lDone);    // beq dst, src, done
+            enc.bLbl(6, RV_T0, RV_T1, lFwd);     // bltu dst, src, fwd
+            enc.insn(encR(0x33, RV_T4, 0, RV_T1, RV_T2, 0));
+            enc.bLbl(7, RV_T0, RV_T4, lFwd);     // bgeu dst, src+len, fwd
+            // Backward copy
+            enc.insn(encR(0x33, RV_T0, 0, RV_T0, RV_T2, 0));
+            enc.insn(encI(0x13, RV_T0, 0, RV_T0, -1));
+            enc.insn(encR(0x33, RV_T1, 0, RV_T1, RV_T2, 0));
+            enc.insn(encI(0x13, RV_T1, 0, RV_T1, -1));
+            enc.bindLabel(lBwd);
+            enc.insn(encI(0x03, RV_T4, 4, RV_T1, 0)); // lbu t4, 0(t1)
+            enc.insn(encS(0x23, 0, RV_T0, RV_T4, 0)); // sb t4, 0(t0)
+            enc.insn(encI(0x13, RV_T0, 0, RV_T0, -1));
+            enc.insn(encI(0x13, RV_T1, 0, RV_T1, -1));
+            enc.insn(encI(0x13, RV_T2, 0, RV_T2, -1));
+            enc.bLbl(1, RV_T2, RV_ZERO, lBwd); // bne
+            enc.jalLbl(RV_ZERO, lDone);
+            // Forward copy
+            enc.bindLabel(lFwd);
+            enc.insn(encI(0x03, RV_T4, 4, RV_T1, 0)); // lbu t4, 0(t1)
+            enc.insn(encS(0x23, 0, RV_T0, RV_T4, 0)); // sb t4, 0(t0)
+            enc.insn(encI(0x13, RV_T0, 0, RV_T0, 1));
+            enc.insn(encI(0x13, RV_T1, 0, RV_T1, 1));
+            enc.insn(encI(0x13, RV_T2, 0, RV_T2, -1));
+            enc.bLbl(1, RV_T2, RV_ZERO, lFwd); // bne
+            enc.bindLabel(lDone);
+          }
+        } else if (op == MIR_OP_MEM_FILL) {
+          if (ac >= 3) {
+            rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
+            rvLoadVal(enc, ra, savedBytes, a1, RV_T1);
+            rvLoadVal(enc, ra, savedBytes, a2, RV_T2);
+            if (enc.is64) {
+              enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32)); enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32));
+              enc.insn(encI(0x13, RV_T2, 1, RV_T2, 32)); enc.insn(encI(0x13, RV_T2, 5, RV_T2, 32));
+            }
+            enc.insn(encI(0x13, RV_T1, 7, RV_T1, 0xff)); // andi
+            let lLoop = enc.newLabel();
+            let lDone = enc.newLabel();
+            enc.bLbl(0, RV_T2, RV_ZERO, lDone);
+            enc.insn(encR(0x33, RV_T0, 0, RV_S1, RV_T0, 0));
+            enc.bindLabel(lLoop);
+            enc.insn(encS(0x23, 0, RV_T0, RV_T1, 0)); // sb
+            enc.insn(encI(0x13, RV_T0, 0, RV_T0, 1));
+            enc.insn(encI(0x13, RV_T2, 0, RV_T2, -1));
+            enc.bLbl(1, RV_T2, RV_ZERO, lLoop);
+            enc.bindLabel(lDone);
+          }
+        } else if (op == MIR_OP_MEM_ZEROIZE) {
+          if (ac >= 2) {
+            rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
+            rvLoadVal(enc, ra, savedBytes, a1, RV_T2);
+            if (enc.is64) {
+              enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32)); enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32));
+              enc.insn(encI(0x13, RV_T2, 1, RV_T2, 32)); enc.insn(encI(0x13, RV_T2, 5, RV_T2, 32));
+            }
+            let lLoop = enc.newLabel();
+            let lDone = enc.newLabel();
+            enc.bLbl(0, RV_T2, RV_ZERO, lDone);
+            enc.insn(encR(0x33, RV_T0, 0, RV_S1, RV_T0, 0));
+            enc.bindLabel(lLoop);
+            enc.insn(encS(0x23, 0, RV_T0, RV_ZERO, 0)); // sb zero, 0(t0)
+            enc.insn(encI(0x13, RV_T0, 0, RV_T0, 1));
+            enc.insn(encI(0x13, RV_T2, 0, RV_T2, -1));
+            enc.bLbl(1, RV_T2, RV_ZERO, lLoop);
+            enc.bindLabel(lDone);
+          }
         } else if (op == MIR_OP_FIELD_ADDR || op == MIR_OP_INDEX_ADDR) {
           if (a0 >= 0 && dst >= 0) {
-            rvLoadVal(enc, a0, RV_T0);
+            rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
             if (op == MIR_OP_FIELD_ADDR) {
               let off = mod.fieldOffset[extra] if extra >= 0 && extra < mod.fieldCount else extra;
               enc.addi(RV_T0, RV_T0, off);
             } else if (a1 >= 0) {
-              rvLoadVal(enc, a1, RV_T1);
+              rvLoadVal(enc, ra, savedBytes, a1, RV_T1);
               enc.li32(RV_T2, extra if extra > 0 else 8);
               enc.insn(encR(0x33, RV_T1, 0, RV_T1, RV_T2, 0x01));
               enc.insn(encR(0x33, RV_T0, 0, RV_T0, RV_T1, 0x00));
             }
-            rvStoreVal(enc, dst, RV_T0);
+            rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
           }
         } else if (op == MIR_OP_GLOBAL_ADDR) {
-          if (dst >= 0) { enc.li32(RV_T0, extra * 8); rvStoreVal(enc, dst, RV_T0); }
+          if (dst >= 0) { enc.li32(RV_T0, extra * 8); rvStoreVal(enc, ra, savedBytes, dst, RV_T0); }
         } else if (op == MIR_OP_FENCE) {
           enc.fence();
         } else if (op == MIR_OP_CALL || op == MIR_OP_CALL_INDIRECT) {
@@ -682,34 +1378,34 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
           for (let ai = startIdx; ai < ac; ai += 1) {
             let av = fn.argPool[a0s + ai];
             if (rvTyIsFloat(mod, fn.valTy[av])) {
-              if (fArg < 8) { rvLoadF(enc, av, RV_FA0 + fArg, rvTyIsF64(mod, fn.valTy[av]) && enc.is64); fArg += 1; }
+              if (fArg < 8) { rvLoadF(enc, savedBytes, av, RV_FA0 + fArg, rvTyIsF64(mod, fn.valTy[av]) && enc.is64); fArg += 1; }
             } else {
-              if (gArg < 8) { rvLoadVal(enc, av, RV_A0 + gArg); gArg += 1; }
+              if (gArg < 8) { rvLoadVal(enc, ra, savedBytes, av, RV_A0 + gArg); gArg += 1; }
             }
           }
           if (op == MIR_OP_CALL && extra >= 0 && extra < mod.fnCount) enc.jalLbl(RV_RA, fnLabels[extra]);
-          else if (op == MIR_OP_CALL_INDIRECT && a0 >= 0) { rvLoadVal(enc, a0, RV_T0); enc.jalr(RV_RA, RV_T0, 0); }
+          else if (op == MIR_OP_CALL_INDIRECT && a0 >= 0) { rvLoadVal(enc, ra, savedBytes, a0, RV_T0); enc.jalr(RV_RA, RV_T0, 0); }
           if (dst >= 0) {
-            if (rvTyIsFloat(mod, ty)) rvStoreF(enc, dst, RV_FA0, rvTyIsF64(mod, ty) && enc.is64);
-            else rvStoreVal(enc, dst, RV_A0);
+            if (rvTyIsFloat(mod, ty)) rvStoreF(enc, savedBytes, dst, RV_FA0, rvTyIsF64(mod, ty) && enc.is64);
+            else rvStoreVal(enc, ra, savedBytes, dst, RV_A0);
           }
         } else if (op == MIR_OP_BUILTIN) {
           if (extra == BUILTIN_TRAP) enc.ebreak();
           else if (extra == BUILTIN_F64_SQRT || extra == BUILTIN_F32_SQRT) {
             let is64 = (extra == BUILTIN_F64_SQRT) && enc.is64;
-            if (a0 >= 0 && dst >= 0) { rvLoadF(enc, a0, RV_FT0, is64); enc.insn(encR(0x53, RV_FT0, 7, RV_FT0, 0, 0x2d if is64 else 0x2c)); rvStoreF(enc, dst, RV_FT0, is64); }
+            if (a0 >= 0 && dst >= 0) { rvLoadF(enc, savedBytes, a0, RV_FT0, is64); enc.insn(encR(0x53, RV_FT0, 7, RV_FT0, 0, 0x2d if is64 else 0x2c)); rvStoreF(enc, savedBytes, dst, RV_FT0, is64); }
           } else if (extra == BUILTIN_F64_ABS || extra == BUILTIN_F32_ABS) {
             let is64 = (extra == BUILTIN_F64_ABS) && enc.is64;
-            if (a0 >= 0 && dst >= 0) { rvLoadF(enc, a0, RV_FT0, is64); enc.insn(encR(0x53, RV_FT0, 2, RV_FT0, RV_FT0, 0x11 if is64 else 0x10)); rvStoreF(enc, dst, RV_FT0, is64); }
+            if (a0 >= 0 && dst >= 0) { rvLoadF(enc, savedBytes, a0, RV_FT0, is64); enc.insn(encR(0x53, RV_FT0, 2, RV_FT0, RV_FT0, 0x11 if is64 else 0x10)); rvStoreF(enc, savedBytes, dst, RV_FT0, is64); }
           } else if (extra == BUILTIN_F64_MIN || extra == BUILTIN_F32_MIN || extra == BUILTIN_F64_MAX || extra == BUILTIN_F32_MAX) {
             let is64 = (extra == BUILTIN_F64_MIN || extra == BUILTIN_F64_MAX) && enc.is64;
             let f3 = 0 if (extra == BUILTIN_F64_MIN || extra == BUILTIN_F32_MIN) else 1;
-            if (ac >= 2 && dst >= 0) { rvLoadF(enc, a0, RV_FT0, is64); rvLoadF(enc, a1, RV_FT1, is64); enc.insn(encR(0x53, RV_FT0, f3, RV_FT0, RV_FT1, 0x15 if is64 else 0x14)); rvStoreF(enc, dst, RV_FT0, is64); }
+            if (ac >= 2 && dst >= 0) { rvLoadF(enc, savedBytes, a0, RV_FT0, is64); rvLoadF(enc, savedBytes, a1, RV_FT1, is64); enc.insn(encR(0x53, RV_FT0, f3, RV_FT0, RV_FT1, 0x15 if is64 else 0x14)); rvStoreF(enc, savedBytes, dst, RV_FT0, is64); }
           } else if (extra == BUILTIN_POPCNT32 || extra == BUILTIN_POPCNT64) {
             if (a0 >= 0 && dst >= 0) {
               let lLoop = enc.newLabel();
               let lDone = enc.newLabel();
-              rvLoadVal(enc, a0, RV_T0);
+              rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
               if (extra == BUILTIN_POPCNT32 && enc.is64) {
                 enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32)); // slli t0, t0, 32
                 enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32)); // srli t0, t0, 32
@@ -722,14 +1418,14 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
               enc.insn(encI(0x13, RV_T2, 0, RV_T2, 1)); // addi t2, t2, 1
               enc.jalLbl(RV_ZERO, lLoop);
               enc.bindLabel(lDone);
-              rvStoreVal(enc, dst, RV_T2);
+              rvStoreVal(enc, ra, savedBytes, dst, RV_T2);
             }
           } else if (extra == BUILTIN_CTZ32 || extra == BUILTIN_CTZ64) {
             if (a0 >= 0 && dst >= 0) {
               let width = 64 if (extra == BUILTIN_CTZ64 && enc.is64) else 32;
               let lLoop = enc.newLabel();
               let lDone = enc.newLabel();
-              rvLoadVal(enc, a0, RV_T0);
+              rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
               if (extra == BUILTIN_CTZ32 && enc.is64) {
                 enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32));
                 enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32));
@@ -744,14 +1440,14 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
               enc.insn(encI(0x13, RV_T2, 0, RV_T2, 1));
               enc.jalLbl(RV_ZERO, lLoop);
               enc.bindLabel(lDone);
-              rvStoreVal(enc, dst, RV_T2);
+              rvStoreVal(enc, ra, savedBytes, dst, RV_T2);
             }
           } else if (extra == BUILTIN_CLZ32 || extra == BUILTIN_CLZ64) {
             if (a0 >= 0 && dst >= 0) {
               let width = 64 if (extra == BUILTIN_CLZ64 && enc.is64) else 32;
               let lLoop = enc.newLabel();
               let lDone = enc.newLabel();
-              rvLoadVal(enc, a0, RV_T0);
+              rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
               if (extra == BUILTIN_CLZ32 && enc.is64) {
                 enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32)); // align bit 31 to sign bit 63
               }
@@ -764,7 +1460,7 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
               enc.insn(encI(0x13, RV_T0, 1, RV_T0, 1)); // slli t0, t0, 1
               enc.jalLbl(RV_ZERO, lLoop);
               enc.bindLabel(lDone);
-              rvStoreVal(enc, dst, RV_T2);
+              rvStoreVal(enc, ra, savedBytes, dst, RV_T2);
             }
           } else if (extra == BUILTIN_ROTL32 || extra == BUILTIN_ROTL64 || extra == BUILTIN_ROTR32 || extra == BUILTIN_ROTR64) {
             if (ac >= 2 && dst >= 0) {
@@ -772,8 +1468,8 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
               let isRotl = extra == BUILTIN_ROTL32 || extra == BUILTIN_ROTL64;
               let mask = 63 if is64 else 31;
               let width = 64 if is64 else 32;
-              rvLoadVal(enc, a0, RV_T0);
-              rvLoadVal(enc, a1, RV_T1);
+              rvLoadVal(enc, ra, savedBytes, a0, RV_T0);
+              rvLoadVal(enc, ra, savedBytes, a1, RV_T1);
               if (!is64 && enc.is64) {
                 enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32));
                 enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32));
@@ -794,7 +1490,7 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
                 enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32));
                 enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32));
               }
-              rvStoreVal(enc, dst, RV_T0);
+              rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
             }
           }
         }
@@ -805,7 +1501,7 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
       let term = fn.blkTermOp[bi];
       if (term == TERM_JMP) {
         let s0 = fn.blkSucc0[bi];
-        rvEmitEdgeArgs(enc, fn, fn.blkArg0Start[bi], fn.blkArg0Count[bi], s0);
+        rvEmitEdgeArgs(enc, fn, ra, savedBytes, fn.blkArg0Start[bi], fn.blkArg0Count[bi], s0);
         if (s0 >= 0 && s0 < fn.blkCount) enc.jalLbl(RV_ZERO, blkLabels[s0]);
       } else if (term == TERM_BR) {
         let cv = fn.blkCondVal[bi];
@@ -813,43 +1509,144 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
         let s1 = fn.blkSucc1[bi];
         let lThen = enc.newLabel();
         let lElse = enc.newLabel();
-        if (cv >= 0) rvLoadVal(enc, cv, RV_T0);
+        if (cv >= 0) rvLoadVal(enc, ra, savedBytes, cv, RV_T0);
         else enc.mv(RV_T0, RV_ZERO);
         enc.bLbl(1, RV_T0, RV_ZERO, lThen); // bne
         enc.jalLbl(RV_ZERO, lElse);
         enc.bindLabel(lThen);
-        rvEmitEdgeArgs(enc, fn, fn.blkArg0Start[bi], fn.blkArg0Count[bi], s0);
+        rvEmitEdgeArgs(enc, fn, ra, savedBytes, fn.blkArg0Start[bi], fn.blkArg0Count[bi], s0);
         if (s0 >= 0 && s0 < fn.blkCount) enc.jalLbl(RV_ZERO, blkLabels[s0]);
         enc.bindLabel(lElse);
-        rvEmitEdgeArgs(enc, fn, fn.blkArg1Start[bi], fn.blkArg1Count[bi], s1);
+        rvEmitEdgeArgs(enc, fn, ra, savedBytes, fn.blkArg1Start[bi], fn.blkArg1Count[bi], s1);
         if (s1 >= 0 && s1 < fn.blkCount) enc.jalLbl(RV_ZERO, blkLabels[s1]);
       } else if (term == TERM_SWITCH) {
         let cv = fn.blkCondVal[bi];
         let defBlk = fn.blkSucc0[bi];
         let swStart = fn.blkSwitchStart[bi];
         let swCnt = fn.blkSwitchCount[bi];
-        if (cv >= 0) rvLoadVal(enc, cv, RV_T0);
+        if (cv >= 0) rvLoadVal(enc, ra, savedBytes, cv, RV_T0);
         else enc.mv(RV_T0, RV_ZERO);
-        for (let si = 0; si < swCnt; si += 1) {
-          enc.li64(RV_T1, fn.switchVals[swStart + si]);
-          let tb = fn.switchTargets[swStart + si];
-          if (tb >= 0 && tb < fn.blkCount) enc.bLbl(0, RV_T0, RV_T1, blkLabels[tb]);
+        let useJtbl = false;
+        let minVal: i64 = 0 as i64;
+        let maxVal: i64 = 0 as i64;
+        let span = 0;
+        let cmp64 = enc.is64 && cv >= 0 && rvTyBits(mod, fn.valTy[cv]) > 32;
+        if (swCnt >= 4 && defBlk >= 0 && defBlk < fn.blkCount) {
+          let v0 = fn.switchVals[swStart];
+          minVal = v0 if cmp64 else ((v0 as i32) as i64);
+          maxVal = minVal;
+          for (let si = 1; si < swCnt; si += 1) {
+            let sv = fn.switchVals[swStart + si];
+            let csv = sv if cmp64 else ((sv as i32) as i64);
+            if (csv < minVal) minVal = csv;
+            if (csv > maxVal) maxVal = csv;
+          }
+          let diffU: u64 = (maxVal as u64) - (minVal as u64);
+          if (maxVal >= minVal && diffU < (256 as u64)) {
+            span = (diffU as i32) + 1;
+            if (span <= 256 && swCnt * 4 >= span) useJtbl = true;
+          }
         }
-        if (defBlk >= 0 && defBlk < fn.blkCount) enc.jalLbl(RV_ZERO, blkLabels[defBlk]);
+        if (useJtbl) {
+          let jtLbl = enc.newLabel();
+          if (jtCnt + 1 > jtCap) {
+            let nc = jtCap * 2;
+            jtLabels = rvGrowI32(jtLabels, jtCnt, nc);
+            jtSpan = rvGrowI32(jtSpan, jtCnt, nc);
+            jtEntryStart = rvGrowI32(jtEntryStart, jtCnt, nc);
+            jtCap = nc;
+          }
+          if (jtPoolCnt + span > jtPoolCap) {
+            let nc = jtPoolCap * 2;
+            while (nc < jtPoolCnt + span) nc = nc * 2;
+            jtPool = rvGrowI32(jtPool, jtPoolCnt, nc);
+            jtPoolCap = nc;
+          }
+          let baseIdx = jtPoolCnt;
+          for (let e = 0; e < span; e += 1) jtPool[baseIdx + e] = -1;
+          for (let si = 0; si < swCnt; si += 1) {
+            let sv = fn.switchVals[swStart + si];
+            let csv = sv if cmp64 else ((sv as i32) as i64);
+            let idx = (csv - minVal) as i32;
+            let tb = fn.switchTargets[swStart + si];
+            if (idx >= 0 && idx < span && jtPool[baseIdx + idx] < 0 && tb >= 0 && tb < fn.blkCount) {
+              jtPool[baseIdx + idx] = blkLabels[tb];
+            }
+          }
+          for (let e = 0; e < span; e += 1) {
+            if (jtPool[baseIdx + e] < 0) jtPool[baseIdx + e] = blkLabels[defBlk];
+          }
+          jtLabels[jtCnt] = jtLbl;
+          jtSpan[jtCnt] = span;
+          jtEntryStart[jtCnt] = baseIdx;
+          jtCnt += 1;
+          jtPoolCnt += span;
+
+          if (!cmp64 && enc.is64) {
+            enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32));
+            enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32 | 0x400));
+          }
+          if (minVal != (0 as i64)) {
+            if (cmp64) {
+              enc.li64(RV_T1, minVal);
+              enc.insn(encR(0x33, RV_T0, 0, RV_T0, RV_T1, 0x20));
+            } else {
+              let min32 = minVal as i32;
+              if (min32 > -2048 && min32 <= 2048) {
+                enc.insn(encI(0x13, RV_T0, 0, RV_T0, -min32));
+              } else {
+                enc.li32(RV_T1, min32);
+                enc.insn(encR(0x33, RV_T0, 0, RV_T0, RV_T1, 0x20));
+              }
+            }
+          }
+          if (!cmp64 && enc.is64) {
+            enc.insn(encI(0x13, RV_T0, 1, RV_T0, 32));
+            enc.insn(encI(0x13, RV_T0, 5, RV_T0, 32));
+          }
+          enc.li32(RV_T1, span - 1);
+          enc.bLbl(6, RV_T1, RV_T0, blkLabels[defBlk]); // bltu (span-1), idx, default
+          enc.auipcAddiLbl(RV_T1, jtLbl);
+          enc.insn(encI(0x13, RV_T2, 1, RV_T0, 2)); // slli t2, t0, 2
+          enc.insn(encR(0x33, RV_T2, 0, RV_T1, RV_T2, 0x00)); // add t2, t1, t2
+          enc.insn(encI(0x03, RV_T2, 2, RV_T2, 0)); // lw t2, 0(t2) (sign-extends on RV64)
+          enc.insn(encR(0x33, RV_T1, 0, RV_T1, RV_T2, 0x00)); // add t1, t1, t2
+          enc.jalr(RV_ZERO, RV_T1, 0);
+        } else {
+          for (let si = 0; si < swCnt; si += 1) {
+            enc.li64(RV_T1, fn.switchVals[swStart + si]);
+            let tb = fn.switchTargets[swStart + si];
+            if (tb >= 0 && tb < fn.blkCount) enc.bLbl(0, RV_T0, RV_T1, blkLabels[tb]);
+          }
+          if (defBlk >= 0 && defBlk < fn.blkCount) enc.jalLbl(RV_ZERO, blkLabels[defBlk]);
+        }
       } else if (term == TERM_RET) {
         let rv = fn.blkRetVal[bi];
         if (rv >= 0 && fn.retTy != MIR_TY_VOID) {
-          if (rvTyIsFloat(mod, fn.retTy)) rvLoadF(enc, rv, RV_FA0, rvTyIsF64(mod, fn.retTy) && enc.is64);
-          else rvLoadVal(enc, rv, RV_A0);
+          if (rvTyIsFloat(mod, fn.retTy)) rvLoadF(enc, savedBytes, rv, RV_FA0, rvTyIsF64(mod, fn.retTy) && enc.is64);
+          else rvLoadVal(enc, ra, savedBytes, rv, RV_A0);
         }
         enc.addi(RV_SP, RV_SP, frameSize);
-        enc.ldWord(RV_S1, RV_SP, 8);
-        enc.ldWord(RV_S0, RV_SP, 16);
-        enc.ldWord(RV_RA, RV_SP, 24);
-        enc.addi(RV_SP, RV_SP, 32);
+        for (let si = totalSaved - 1; si >= 0; si -= 1) {
+          enc.ldWord(saveList[si], RV_SP, savedBytes - (si + 1) * wordBytes);
+        }
+        enc.addi(RV_SP, RV_SP, savedBytes);
         enc.ret();
       } else if (term == TERM_UNREACHABLE) {
         enc.ebreak();
+      }
+    }
+
+    // Emit 4-byte aligned PC-relative jump tables (signed 32-bit offsets from table base)
+    for (let j = 0; j < jtCnt; j += 1) {
+      while ((enc.pos() & 3) != 0) enc.insn(0x00000013);
+      let lbl = jtLabels[j];
+      let sp = jtSpan[j];
+      let es = jtEntryStart[j];
+      enc.bindLabel(lbl);
+      for (let e = 0; e < sp; e += 1) {
+        enc.addJtFixup(enc.pos(), lbl, jtPool[es + e]);
+        enc.insn(0);
       }
     }
   }

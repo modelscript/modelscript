@@ -141,3 +141,25 @@ export function test_interproc_interval_and_call_split(): i32 {
   }
   return 0;
 }
+
+function retBoundedDivisor(pick: i32): i32 {
+  if ((pick & 1) == 0) return 3;
+  return 7;
+}
+
+function retConstDivisor(): i32 {
+  return 5;
+}
+
+export function test_interproc_ret_range_prop(): i32 {
+  let d1 = retBoundedDivisor(0);
+  let d2 = retBoundedDivisor(1);
+  let d3 = retConstDivisor();
+  let q1 = 100 / d1 + 100 % d1;
+  let q2 = 100 / d2 + 100 % d2;
+  let q3 = 103 / d3 + 103 % d3;
+  if (q1 != 34) return 1;
+  if (q2 != 16) return 2;
+  if (q3 != 23) return 3;
+  return 0;
+}

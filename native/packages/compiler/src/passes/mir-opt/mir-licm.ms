@@ -17,6 +17,7 @@ import {
   BUILTIN_CLZ64,
   BUILTIN_CTZ32,
   BUILTIN_CTZ64,
+  BUILTIN_MIR_SP_RESTORE,
   BUILTIN_POPCNT32,
   BUILTIN_POPCNT64,
   BUILTIN_ROTL32,
@@ -61,6 +62,7 @@ import {
   TERM_RET,
   TERM_SWITCH,
   TY_MIR_BOOL,
+  TY_MIR_VOID,
 } from "../../ir/mir-types";
 import { mirInitValMap, mirInsertInstBeforeEnd, mirIsPureHoistable, mirReplaceAllUses, mirUnlinkInst } from "./mir-opt-util";
 
@@ -1032,9 +1034,22 @@ export function mirRunUnroll(mod: MirModule, fn: MirFunc): i32 {
           if (fn.blkLoopDepth[latch] != depth) continue;
         }
 
-        // Header must contain exactly one instruction: `icmp slt/ult (ivParam, bound)`.
+        // Header must contain `icmp slt/ult (ivParam, bound)`, optionally preceded by `BUILTIN_MIR_SP_RESTORE`.
         let cmpInst = fn.blkFirstInst[h];
-        if (cmpInst < 0 || fn.instNext[cmpInst] >= 0) continue;
+        if (cmpInst < 0) continue;
+        let headerSpRestoreVal = -1;
+        if ((fn.instOp[cmpInst] as i32) == MIR_OP_BUILTIN && fn.instExtra[cmpInst] == BUILTIN_MIR_SP_RESTORE) {
+          if ((fn.instArgCount[cmpInst] as i32) >= 1) {
+            let spv = fn.argPool[fn.instArgStart[cmpInst]];
+            if (spv < 0 || spv >= fn.valCount || fn.valDefBlock[spv] < 0 || !mirDominates(fn, fn.valDefBlock[spv], pre)) {
+              continue;
+            }
+            headerSpRestoreVal = spv;
+          }
+          cmpInst = fn.instNext[cmpInst];
+          if (cmpInst < 0) continue;
+        }
+        if (fn.instNext[cmpInst] >= 0) continue;
         if ((fn.instOp[cmpInst] as i32) != MIR_OP_ICMP) continue;
         let cmpCc = fn.instExtra[cmpInst];
         if (cmpCc != MIR_CC_SLT && cmpCc != MIR_CC_ULT) continue;
@@ -1234,6 +1249,9 @@ export function mirRunUnroll(mod: MirModule, fn: MirFunc): i32 {
         // `preUnr`: lim = init_iv + (trip & -4); jmp ubody(initVal..., [0])
         // Bottom-tested loop: `has4` guarantees `trip >= 4`, so `ubody` executes at least once.
         bld.positionAtBlock(preUnr);
+        if (headerSpRestoreVal >= 0) {
+          bld.appendInst1(MIR_OP_BUILTIN, TY_MIR_VOID, 0, BUILTIN_MIR_SP_RESTORE, 0 as i64, 0, headerSpRestoreVal);
+        }
         let cm4 = bld.appendInst0(MIR_OP_CONST_INT, ivTy, 0, 0, (-4 as i64), 0);
         let aligned = bld.appendInst2(MIR_OP_AND, ivTy, 0, 0, 0 as i64, 0, trip, cm4);
         let lim = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, initVal[ivIdx], aligned);

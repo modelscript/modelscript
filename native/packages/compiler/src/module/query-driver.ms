@@ -34,7 +34,7 @@ import {
 import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { readFile, writeFile } from "@modelscript/std/sys/bootstrap/fs";
-import { closeDescriptor } from "@modelscript/std/sys/pal";
+import { OpenFlags, closeDescriptor, openPath, writeDescriptor } from "@modelscript/std/sys/pal";
 import {
   FileKind,
   makeDirectory,
@@ -1166,14 +1166,49 @@ export function compilerDbSaveSnapshot(db: CompilerDb, cacheDir: String): bool {
 }
 
 function writeMirCacheFile(mirPath: String, encoded: ByteBuffer): bool {
+  let fd = openPath(mirPath.data as usize, mirPath.len as usize, OpenFlags.Write | OpenFlags.Create | OpenFlags.Truncate);
+  if (fd < 0) return false;
+  let hdr = alloc(MCV_HEADER_BYTES as usize);
+  writeLeU32(hdr, MCV_MAGIC as u32);
+  writeLeU32(hdr + (4 as usize), MCV_VERSION as u32);
+  writeLeU64(hdr + (8 as usize), getCompilerCacheFingerprint());
+  let wHdr = writeDescriptor(fd, hdr, MCV_HEADER_BYTES as usize);
   let payloadLen = encoded.len as usize;
-  let totalLen = (MCV_HEADER_BYTES as usize) + payloadLen;
-  let buf = alloc(totalLen);
-  writeLeU32(buf, MCV_MAGIC as u32);
-  writeLeU32(buf + (4 as usize), MCV_VERSION as u32);
-  writeLeU64(buf + (8 as usize), getCompilerCacheFingerprint());
-  copyBytes(buf + (MCV_HEADER_BYTES as usize), encoded.data as usize, payloadLen);
-  return writeFile(mirPath.data as usize, mirPath.len as usize, buf, totalLen) == 0;
+  let wBody: i32 = 0;
+  if (wHdr == MCV_HEADER_BYTES && payloadLen > (0 as usize)) {
+    wBody = writeDescriptor(fd, encoded.data as usize, payloadLen);
+  }
+  closeDescriptor(fd);
+  return wHdr == MCV_HEADER_BYTES && (payloadLen == (0 as usize) || (wBody as usize) == payloadLen);
+}
+
+export function tryLoadCachedWasmBodies(cacheDir: String, keyHex: String, outLen: i32*): usize {
+  unsafe { outLen[0] = 0; }
+  if (!cacheDir.isValid() || cacheDir.len <= 0 || keyHex.len <= 0) return 0;
+  let wasmDir = joinCachePath(cacheDir, "wasm");
+  let nameBuf = new ByteBuffer(keyHex.len + 8);
+  nameBuf.writeView(keyHex);
+  nameBuf.writeString(".wbc" as u8*);
+  let wbcPath = joinCachePath(wasmDir, nameBuf.toView());
+  return readWholeFileBytes(wbcPath, outLen);
+}
+
+export function saveCachedWasmBodies(
+  cacheDir: String,
+  keyHex: String,
+  dataPtr: usize,
+  dataLen: i32
+): bool {
+  if (!cacheDir.isValid() || cacheDir.len <= 0 || keyHex.len <= 0 || dataPtr == 0 || dataLen <= 0) {
+    return false;
+  }
+  let wasmDir = joinCachePath(cacheDir, "wasm");
+  if (!ensureDirRecursive(wasmDir)) return false;
+  let nameBuf = new ByteBuffer(keyHex.len + 8);
+  nameBuf.writeView(keyHex);
+  nameBuf.writeString(".wbc" as u8*);
+  let wbcPath = joinCachePath(wasmDir, nameBuf.toView());
+  return writeFile(wbcPath.data as usize, wbcPath.len as usize, dataPtr, dataLen as usize) == 0;
 }
 
 function unwrapMirCachePayload(ptr: usize, totalLen: i32, outPayloadLen: i32*): usize {

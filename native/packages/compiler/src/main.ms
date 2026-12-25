@@ -43,7 +43,15 @@ import {
   X64_CPU_V2,
   X64_CPU_V3,
 } from "./emit/config";
-import { emitWasmMir, setWasmRelaxedSimd } from "./emit/wasm-mir";
+import {
+  clearWasmBodyCache,
+  emitWasmMir,
+  getWasmBodyCacheMisses,
+  getWasmBodyCacheOutputLen,
+  getWasmBodyCacheOutputPtr,
+  setWasmBodyCacheConfig,
+  setWasmRelaxedSimd,
+} from "./emit/wasm-mir";
 import { emitWgslMir } from "./emit/wgsl-mir";
 import { emitSpirvMir, setSpirvEnableF64, setSpirvEnableI64 } from "./emit/spirv-mir";
 import {
@@ -84,11 +92,13 @@ import {
   readDepsManifestMirKey,
   saveCachedMir,
   saveCachedMirWithHashes,
+  saveCachedWasmBodies,
   saveDepsManifest,
   saveDepsManifestWithNorm,
   setDepsUseNormalized,
   tryLoadCachedMir,
   tryLoadCachedMirIndex,
+  tryLoadCachedWasmBodies,
   verifyDepsManifest,
 } from "./module/query-driver";
 import { LANG_AR, LANG_EN } from "./parse/lexer";
@@ -286,7 +296,11 @@ function writeMirBackendOutput(
   emitElfX64Mode: bool,
   emitObjX64Mode: bool,
   emitExtraTarget: i32,
-  verifyCodegenMode: bool
+  verifyCodegenMode: bool,
+  cacheDir: String,
+  prevWbcKey: String,
+  saveWbcKey: String,
+  wbcEnabled: bool
 ): i32 {
   if (emitExtraTarget != 0) {
     let extBuf = emitAArch64Mir(mirMod) if emitExtraTarget == 1 else (
@@ -369,11 +383,39 @@ function writeMirBackendOutput(
     if (getAllocStats()) printAllocStatsSummary();
     return 0;
   }
+  let useWbc =
+    wbcEnabled &&
+    !emitWgslMode &&
+    !emitSpirvMode &&
+    !emitC23Mode &&
+    !getEmitWasmNames() &&
+    getEmitSharedMemory() == 0;
+  let wbcInPtr: usize = 0;
+  let wbcInLen: i32 = 0;
+  let wbcForceOut = false;
+  if (useWbc) {
+    if (prevWbcKey.len == 16) {
+      unsafe { let lenBox = alloc(4) as i32*;
+      wbcInPtr = tryLoadCachedWasmBodies(cacheDir, prevWbcKey, lenBox);
+      wbcInLen = lenBox[0]; }
+    }
+    wbcForceOut = saveWbcKey.len == 16 && (wbcInPtr == 0 || !prevWbcKey.equals(saveWbcKey));
+    setWasmBodyCacheConfig(wbcInPtr, wbcInLen, getCompilerCacheFingerprint(), saveWbcKey.len == 16, wbcForceOut);
+  }
   let mirOutBuf = emitWgslMir(mirMod) if emitWgslMode else (
     emitSpirvMir(mirMod) if emitSpirvMode else (
       emitC23Mir(mirMod) if emitC23Mode else emitWasmMir(mirMod)
     )
   );
+  if (useWbc) {
+    let wbcOutPtr = getWasmBodyCacheOutputPtr();
+    let wbcOutLen = getWasmBodyCacheOutputLen();
+    let wbcMisses = getWasmBodyCacheMisses();
+    clearWasmBodyCache();
+    if (saveWbcKey.len == 16 && wbcOutPtr != 0 && wbcOutLen > 0 && (wbcMisses > 0 || wbcForceOut)) {
+      saveCachedWasmBodies(cacheDir, saveWbcKey, wbcOutPtr, wbcOutLen);
+    }
+  }
   recordAllocPhase("emitWasmMir" as u8*);
   if (verifyCodegenMode && !emitWgslMode && !emitSpirvMode && !emitC23Mode) {
     let cvRes = validateWasmCodegen(mirMod, mirOutBuf);
@@ -1167,15 +1209,7 @@ export function main(): i32 {
   if (emitObjX64Mode) flagHash = hashMixI32(flagHash, 0x783635);
   flagHash = hashMixI32(flagHash, getX64CpuLevel() + 0x637075);
   let entryKeyHex = formatHash64Hex(hashMixBytes(flagHash, inPath.data as usize, inPath.len as i32));
-  let prevCdb = compilerDbNew(cacheDir);
-  let hasPrevCdb = false;
-  if (cacheEnabled) {
-    hasPrevCdb = compilerDbLoadSnapshot(prevCdb, cacheDir);
-  }
-  let cdb = compilerDbNew(cacheDir);
-  if (cacheEnabled && hasPrevCdb) {
-    compilerDbLoadSnapshot(cdb, cacheDir);
-  }
+  let emptyKey = String.new(0, 0);
 
   gLastPhaseArena = (arenaAllocatedBytes() as u32) as u64;
   gLastPhaseScratch = (scratchAllocatedBytes() as u32) as u64;
@@ -1191,10 +1225,16 @@ export function main(): i32 {
         if (emitC23Mode || emitWgslMode || emitSpirvMode || emitElfX64Mode || emitObjX64Mode || emitExtraTarget != 0) {
           setWasmGcNative(false);
         }
-        return writeMirBackendOutput(cachedMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode, emitExtraTarget, verifyCodegenMode);
+        return writeMirBackendOutput(cachedMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode, emitExtraTarget, verifyCodegenMode, cacheDir, hitMirKey, hitMirKey, cacheEnabled);
       }
     }
     recordAllocPhase("cacheMiss" as u8*);
+  }
+
+  let cdb = compilerDbNew(cacheDir);
+  let hasPrevCdb = false;
+  if (cacheEnabled) {
+    hasPrevCdb = compilerDbLoadSnapshot(cdb, cacheDir);
   }
 
   astPoolInit();
@@ -1339,9 +1379,11 @@ export function main(): i32 {
     }
     setEmitMirLocs(getEmitWasmNames() || emitMirMode || verifyMirRoundtripMode || emitC23Mode);
     clearIncrementalMirBase();
+    let prevMirKeyHex = emptyKey;
     if (cacheEnabled && hasPrevCdb) {
       let prevKey = readDepsManifestMirKey(cacheDir, entryKeyHex);
       if (prevKey.len == 16) {
+        prevMirKeyHex = prevKey;
         let prevIdx = tryLoadCachedMirIndex(cacheDir, prevKey);
         if (prevIdx != null) {
           setIncrementalMirIndex(prevIdx, 0 as u8*, 0, 0 as u64*, 0);
@@ -1435,10 +1477,12 @@ export function main(): i32 {
       }
     }
     if (useMirBackend) {
+      let saveMirKeyHex = emptyKey;
       if (cacheEnabled) {
         let sigHash = precomputedSigHash;
         let sigHashHex = formatHash64Hex(sigHash);
         let mirKeyHex = formatHash64Hex(computeModuleGraphHash(flagHash));
+        saveMirKeyHex = mirKeyHex;
         compilerDbRecordSignature(cdb, 0, sigHash);
         if (saveCachedMirWithHashes(cacheDir, mirKeyHex, mirMod, getLoweredFnBodyHashes(), getLoweredFnBodyHashCount())) {
           saveDepsManifestWithNorm(
@@ -1471,7 +1515,7 @@ export function main(): i32 {
           return 3;
         }
       }
-      return writeMirBackendOutput(mirMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode, emitExtraTarget, verifyCodegenMode);
+      return writeMirBackendOutput(mirMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode, emitExtraTarget, verifyCodegenMode, cacheDir, prevMirKeyHex, saveMirKeyHex, cacheEnabled);
     }
   }
 

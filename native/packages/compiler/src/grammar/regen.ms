@@ -22,7 +22,7 @@ import { alloc, arenaInit } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { printError, print } from "@modelscript/std/sys/bootstrap/io";
 import { argumentCount, getArgument } from "@modelscript/std/sys/bootstrap/sys";
-import { writeFile } from "@modelscript/std/sys/bootstrap/fs";
+import { readFile, writeFile } from "@modelscript/std/sys/bootstrap/fs";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import {
@@ -131,6 +131,31 @@ function isOperatorPunctSym(ptr: usize, len: i32): bool {
   return c == '+' || c == '-' || c == '*' || c == '/' || c == '%' ||
     c == '=' || c == '!' || c == '<' || c == '>' || c == '&' ||
     c == '|' || c == '^' || c == '~' || c == '?'; }
+}
+
+function nonWhitespaceBytesEqual(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool {
+  unsafe { let a = aPtr as u8*;
+  let b = bPtr as u8*;
+  let i = 0;
+  let j = 0;
+  while (true) {
+    while (i < aLen) {
+      let ca = a[i] as i32;
+      if (ca != 32 && ca != 9 && ca != 10 && ca != 13) break;
+      i += 1;
+    }
+    while (j < bLen) {
+      let cb = b[j] as i32;
+      if (cb != 32 && cb != 9 && cb != 10 && cb != 13) break;
+      j += 1;
+    }
+    if (i >= aLen && j >= bLen) return true;
+    if (i >= aLen || j >= bLen) return false;
+    if (a[i] != b[j]) return false;
+    i += 1;
+    j += 1;
+  } }
+  return true;
 }
 
 // Auto-generates TextMate grammar JSON from the emitted TBLB v2 blob (LSPT + SYMN).
@@ -478,7 +503,13 @@ export function main(): i32 {
       printError("error: emitTextMate failed\n" as usize, 27);
       return 10;
     }
-    if (writeFile(tmPathPtr, tmPathLen, tmBuf, tmLen) < 0) return 11;
+    let tmOldCap = 131072;
+    let tmOldBuf = alloc(tmOldCap as usize);
+    let tmOldLen = readFile(tmPathPtr, tmPathLen as usize, tmOldBuf, tmOldCap as usize);
+    let tmUnchanged = tmOldLen > 0 && nonWhitespaceBytesEqual(tmOldBuf, tmOldLen, tmBuf, tmLen);
+    if (!tmUnchanged) {
+      if (writeFile(tmPathPtr, tmPathLen, tmBuf, tmLen) < 0) return 11;
+    }
   }
 
   let out = new ByteBuffer(512);

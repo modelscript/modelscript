@@ -18,6 +18,7 @@ import {
   scratchReset,
   scratchResetPool,
 } from "@modelscript/std/mem/arena";
+import { copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { MirFunc, MirModule } from "../ir/mir";
 import { bitsToF64 } from "../ir/mir-builder";
@@ -663,6 +664,7 @@ class WasmMirFnCtx {
   valLocal: i32*;      // ValId -> WASM local index (-1 if none / promoted slot); lo 128b for 256-bit vecs
   valLocalHi: i32*;    // ValId -> WASM local index for hi 128b half of legalized 256-bit vecs
   slotPromoted: i32*;  // ValId -> WASM local index if STACK_SLOT promoted to scalar local, else -1
+  valStacked: u8*;     // ValId -> 1 if forwarded on the WASM operand stack (no local allocated)
   locWts: i32*;
   locWtCap: i32;
   extraLocCount: i32;
@@ -773,6 +775,7 @@ class WasmMirFnCtx {
       this.valLocalHi[i] = -1;
       this.slotPromoted[i] = -1; }
     }
+    this.valStacked = 0 as u8*;
     this.locWts = 0 as i32*;
     this.locWtCap = 0;
     this.extraLocCount = 0;
@@ -890,7 +893,10 @@ class WasmMirFnCtx {
       this.i32Const(0);
       return;
     }
-    unsafe { let li = this.valLocal[v];
+    unsafe { if ((this.valStacked as usize) != 0 && this.valStacked[v] != 0u8) {
+      return;
+    }
+    let li = this.valLocal[v];
     if (li >= 0) {
       this.localGet(li);
     } else {
@@ -903,11 +909,194 @@ class WasmMirFnCtx {
       this.drop();
       return;
     }
-    unsafe { let li = this.valLocal[v];
+    unsafe { if ((this.valStacked as usize) != 0 && this.valStacked[v] != 0u8) {
+      return;
+    }
+    let li = this.valLocal[v];
     if (li >= 0) {
       this.localSet(li);
     } else {
       this.drop();
+    } }
+  }
+
+  // Verified producers that ALWAYS leave exactly 1 value on the WASM stack and call emitStoreVal(dst) last.
+  private isStackableProducer(op: i32, iTy: i32): bool {
+    switch (op) {
+      case MIR_OP_CONST_INT:
+      case MIR_OP_CONST_BOOL:
+      case MIR_OP_CONST_FLOAT:
+      case MIR_OP_CONST_NULL:
+      case MIR_OP_STR_ADDR:
+      case MIR_OP_FN_ADDR:
+      case MIR_OP_SELECT:
+      case MIR_OP_SELECT_CT:
+      case MIR_OP_ADD:
+      case MIR_OP_SUB:
+      case MIR_OP_MUL:
+      case MIR_OP_SDIV:
+      case MIR_OP_UDIV:
+      case MIR_OP_SREM:
+      case MIR_OP_UREM:
+      case MIR_OP_AND:
+      case MIR_OP_OR:
+      case MIR_OP_XOR:
+      case MIR_OP_SHL:
+      case MIR_OP_ASHR:
+      case MIR_OP_LSHR:
+      case MIR_OP_NEG:
+      case MIR_OP_BITNOT:
+      case MIR_OP_LNOT:
+      case MIR_OP_FADD:
+      case MIR_OP_FSUB:
+      case MIR_OP_FMUL:
+      case MIR_OP_FDIV:
+      case MIR_OP_FREM:
+      case MIR_OP_FMA:
+      case MIR_OP_FNEG:
+      case MIR_OP_ICMP:
+      case MIR_OP_FCMP:
+      case MIR_OP_CAST:
+      case MIR_OP_STACK_LOAD:
+      case MIR_OP_LOAD:
+      case MIR_OP_FIELD_ADDR:
+      case MIR_OP_INDEX_ADDR:
+      case MIR_OP_GLOBAL_LOAD:
+      case MIR_OP_MEM_GROW:
+      case MIR_OP_CALL:
+      case MIR_OP_CALL_INDIRECT:
+      case MIR_OP_ATOMIC_LOAD:
+      case MIR_OP_ATOMIC_CAS:
+      case MIR_OP_ATOMIC_RMW:
+        return true;
+      case MIR_OP_COPY:
+        return !mirIsVec256(this.mod, iTy);
+      default:
+        return false;
+    }
+  }
+
+  // Verified consumers that ALWAYS emit emitLoadVal(arg0) as their very first WASM op, exactly once.
+  // NOTE: MIR_OP_NEG is excluded because emitInst pushes constant 0 before arg0.
+  private isStackableConsumerArg0(nx: i32, dst: i32): bool {
+    let fn = this.fn;
+    unsafe { let ac = fn.instArgCount[nx] as i32;
+    if (ac < 1) return false;
+    let ast = fn.instArgStart[nx];
+    if (fn.argPool[ast] != dst) return false;
+    let op = fn.instOp[nx] as i32;
+    switch (op) {
+      case MIR_OP_ADD:
+      case MIR_OP_SUB:
+      case MIR_OP_MUL:
+      case MIR_OP_SDIV:
+      case MIR_OP_UDIV:
+      case MIR_OP_SREM:
+      case MIR_OP_UREM:
+      case MIR_OP_AND:
+      case MIR_OP_OR:
+      case MIR_OP_XOR:
+      case MIR_OP_SHL:
+      case MIR_OP_LSHR:
+      case MIR_OP_ASHR:
+      case MIR_OP_FADD:
+      case MIR_OP_FSUB:
+      case MIR_OP_FMUL:
+      case MIR_OP_FDIV:
+      case MIR_OP_FCMP:
+      case MIR_OP_INDEX_ADDR:
+        return ac >= 2;
+      case MIR_OP_ICMP: {
+        if (ac < 2) return false;
+        let rv = fn.argPool[ast + 1];
+        if (rv < 0 || rv >= fn.valCount) return false;
+        return !this.isGcRefType(fn.valTy[dst]) && !this.isGcRefType(fn.valTy[rv]);
+      }
+      case MIR_OP_BITNOT:
+      case MIR_OP_LNOT:
+      case MIR_OP_FNEG:
+      case MIR_OP_CAST:
+      case MIR_OP_LOAD:
+      case MIR_OP_FIELD_ADDR:
+        return true;
+      case MIR_OP_COPY:
+        return !mirIsVec256(this.mod, fn.instTy[nx]);
+      default:
+        return false;
+    } }
+  }
+
+  @alloc(ManualScratch)
+  private assignPooledLocals(
+    vc: i32,
+    isPoolCand: u8*,
+    valWt: i32*,
+    startPos: i32*,
+    endPos: i32*
+  ): void {
+    unsafe { let order = scratchAlloc(((vc + 1) as usize) * 4) as i32*;
+    let orderCnt = 0;
+    for (let v = 0; v < vc; v += 1) {
+      if (isPoolCand[v] != 0u8) {
+        if (endPos[v] < 0) {
+          startPos[v] = 0;
+          endPos[v] = 1;
+        }
+        order[orderCnt] = v;
+        orderCnt += 1;
+      }
+    }
+    // Sort by startPos (simple O(n log n) shell sort — fast and Stage-0 safe).
+    let gap = orderCnt >> 1;
+    while (gap > 0) {
+      for (let i = gap; i < orderCnt; i += 1) {
+        let key = order[i];
+        let ks = startPos[key];
+        let j = i;
+        while (j >= gap && startPos[order[j - gap]] > ks) {
+          order[j] = order[j - gap];
+          j -= gap;
+        }
+        order[j] = key;
+      }
+      gap = gap >> 1;
+    }
+
+    let active = scratchAlloc(((orderCnt + 1) as usize) * 4) as i32*;
+    let activeCnt = 0;
+    let freeCap = orderCnt + 1;
+    let freeStk = scratchAlloc(((5 * freeCap) as usize) * 4) as i32*;
+    let freeTop = scratchAlloc(5 * 4) as i32*;
+    for (let bk = 0; bk < 5; bk += 1) freeTop[bk] = 0;
+
+    for (let oi = 0; oi < orderCnt; oi += 1) {
+      let v = order[oi];
+      let vs = startPos[v];
+      let na = 0;
+      for (let ai = 0; ai < activeCnt; ai += 1) {
+        let av = active[ai];
+        if (endPos[av] <= vs) {
+          let abk = this.wtBucket(valWt[av]);
+          let t = freeTop[abk];
+          freeStk[abk * freeCap + t] = this.valLocal[av];
+          freeTop[abk] = t + 1;
+        } else {
+          active[na] = av;
+          na += 1;
+        }
+      }
+      activeCnt = na;
+      let bk = this.wtBucket(valWt[v]);
+      let t = freeTop[bk];
+      if (t > 0) {
+        t -= 1;
+        freeTop[bk] = t;
+        this.valLocal[v] = freeStk[bk * freeCap + t];
+      } else {
+        this.valLocal[v] = this.allocLoc(valWt[v]);
+      }
+      active[activeCnt] = v;
+      activeCnt += 1;
     } }
   }
 
@@ -1265,11 +1454,108 @@ class WasmMirFnCtx {
       this.valLocal[pv] = pi;
     }
 
-    // Liveness-based per-type WASM local-slot coalescing (falls back to 1-per-value on huge CFGs).
+    // Value-stack forwarding (stackification) for single-use same-block temporaries.
+    let valStacked = scratchAlloc((vc + 1) as usize) as u8*;
+    for (let i = 0; i <= vc; i += 1) valStacked[i] = 0u8;
+    if (vc > 0 && fn.blkCount > 0) {
+      let scStk = scratchMark();
+      let useCnt = scratchAlloc(((vc + 1) as usize) * 4) as i32*;
+      for (let i = 0; i <= vc; i += 1) useCnt[i] = 0;
+      for (let bi = 0; bi < fn.blkCount; bi += 1) {
+        let ii = fn.blkFirstInst[bi];
+        while (ii >= 0) {
+          let ac = fn.instArgCount[ii] as i32;
+          let ast = fn.instArgStart[ii];
+          for (let k = 0; k < ac; k += 1) {
+            let av = fn.argPool[ast + k];
+            if (av >= 0 && av < vc) useCnt[av] += 1;
+          }
+          ii = fn.instNext[ii];
+        }
+        let top = fn.blkTermOp[bi];
+        if (top == TERM_BR || top == TERM_SWITCH) {
+          let cv = fn.blkCondVal[bi];
+          if (cv >= 0 && cv < vc) useCnt[cv] += 1;
+        } else if (top == TERM_RET) {
+          let rv = fn.blkRetVal[bi];
+          if (rv >= 0 && rv < vc) useCnt[rv] += 1;
+        }
+        let a0s = fn.blkArg0Start[bi];
+        for (let k = 0; k < fn.blkArg0Count[bi]; k += 1) {
+          let av = fn.argPool[a0s + k];
+          if (av >= 0 && av < vc) useCnt[av] += 1;
+        }
+        let a1s = fn.blkArg1Start[bi];
+        for (let k = 0; k < fn.blkArg1Count[bi]; k += 1) {
+          let av = fn.argPool[a1s + k];
+          if (av >= 0 && av < vc) useCnt[av] += 1;
+        }
+      }
+      let fnRetNonVoid =
+        fn.retTy >= 0 &&
+        fn.retTy < mod.tyCount &&
+        fn.retTy != TY_MIR_VOID &&
+        mod.tyKind[fn.retTy] != MIR_TY_VOID;
+      let fnRetWt = this.valTypeCode(fn.retTy) if fnRetNonVoid else -1;
+      for (let bi = 0; bi < fn.blkCount; bi += 1) {
+        let top = fn.blkTermOp[bi];
+        let tailIi = this.findTailCallInst(bi);
+        let ii = fn.blkFirstInst[bi];
+        while (ii >= 0) {
+          let nx = fn.instNext[ii];
+          let dst = fn.instDstVal[ii];
+          if (
+            ii != tailIi &&
+            dst >= 0 &&
+            dst < vc &&
+            useCnt[dst] == 1 &&
+            fn.valIsParam[dst] == 0u8 &&
+            slotState[dst] != 1 &&
+            this.valLocal[dst] < 0
+          ) {
+            let dTy = fn.valTy[dst];
+            let iTy = fn.instTy[ii];
+            let dOk =
+              dTy >= 0 &&
+              dTy < mod.tyCount &&
+              dTy != TY_MIR_VOID &&
+              mod.tyKind[dTy] != MIR_TY_VOID &&
+              iTy >= 0 &&
+              iTy < mod.tyCount &&
+              iTy != TY_MIR_VOID &&
+              mod.tyKind[iTy] != MIR_TY_VOID &&
+              !mirIsVec256(mod, dTy) &&
+              !mirIsVec256(mod, iTy) &&
+              this.valTypeCode(dTy) >= 0;
+            if (dOk && this.isStackableProducer(fn.instOp[ii] as i32, iTy)) {
+              if (nx >= 0) {
+                if (this.isStackableConsumerArg0(nx, dst)) {
+                  valStacked[dst] = 1u8;
+                }
+              } else if (
+                (top == TERM_RET &&
+                  !this.usesShadowStack &&
+                  fnRetNonVoid &&
+                  fn.blkRetVal[bi] == dst &&
+                  this.valTypeCode(dTy) == fnRetWt) ||
+                (top == TERM_BR && fn.blkCondVal[bi] == dst)
+              ) {
+                valStacked[dst] = 1u8;
+              }
+            }
+          }
+          ii = nx;
+        }
+      }
+      scratchReset(scStk);
+    }
+    this.valStacked = valStacked;
+
+    // Exact backward-dataflow bitset coalescing (falls back to safe 1-per-value on >4M-word CFGs).
     let bc = fn.blkCount;
     let words = (vc + 31) >> 5;
     let coalesced = false;
-    if (bc > 0 && vc > 0 && words > 0 && bc <= 8192 && vc <= 32768 && bc * words <= 1048576) {
+    if (bc > 0 && vc > 0 && words > 0 && bc <= 16384 && vc <= 65536 && bc * words <= 4194304) {
       let scCoal = scratchMark();
       let totalWords = (bc * words) as usize;
       let blkDef = scratchAlloc(totalWords * 4) as i32*;
@@ -1299,7 +1585,7 @@ class WasmMirFnCtx {
         let bpc = fn.blkParamCount[bi];
         for (let pi = 0; pi < bpc; pi += 1) {
           let pv = fn.argPool[bps + pi];
-          if (pv >= 0 && pv < vc && this.valLocal[pv] < 0) {
+          if (pv >= 0 && pv < vc && this.valLocal[pv] < 0 && valStacked[pv] == 0u8) {
             let wt = this.valTypeCode(fn.valTy[pv]);
             if (wt < 0) {
               this.valLocal[pv] = this.allocLoc(wt);
@@ -1320,7 +1606,7 @@ class WasmMirFnCtx {
               let pTy = fn.valTy[dst];
               let eTy = mod.tyElem[pTy] if (pTy >= 0 && pTy < mod.tyCount && mod.tyKind[pTy] == MIR_TY_PTR) else TY_MIR_I32;
               this.slotPromoted[dst] = this.allocLoc(this.valTypeCode(eTy));
-            } else if (fn.valTy[dst] != TY_MIR_VOID && this.valLocal[dst] < 0) {
+            } else if (fn.valTy[dst] != TY_MIR_VOID && this.valLocal[dst] < 0 && valStacked[dst] == 0u8) {
               let wt = this.valTypeCode(fn.valTy[dst]);
               if (wt < 0) {
                 this.valLocal[dst] = this.allocLoc(wt);
@@ -1509,82 +1795,19 @@ class WasmMirFnCtx {
       }
 
       // Linear-scan local reuse per WASM value-type bucket (0..4).
-      let order = scratchAlloc(((vc + 1) as usize) * 4) as i32*;
-      let orderCnt = 0;
-      for (let v = 0; v < vc; v += 1) {
-        if (isPoolCand[v] != 0u8) {
-          if (endPos[v] < 0) {
-            startPos[v] = 0;
-            endPos[v] = 1;
-          }
-          order[orderCnt] = v;
-          orderCnt += 1;
-        }
-      }
-      // Sort by startPos (simple O(n log n) shell sort — fast and Stage-0 safe).
-      let gap = orderCnt >> 1;
-      while (gap > 0) {
-        for (let i = gap; i < orderCnt; i += 1) {
-          let key = order[i];
-          let ks = startPos[key];
-          let j = i;
-          while (j >= gap && startPos[order[j - gap]] > ks) {
-            order[j] = order[j - gap];
-            j -= gap;
-          }
-          order[j] = key;
-        }
-        gap = gap >> 1;
-      }
-
-      let active = scratchAlloc(((orderCnt + 1) as usize) * 4) as i32*;
-      let activeCnt = 0;
-      let freeCap = orderCnt + 1;
-      let freeStk = scratchAlloc(((5 * freeCap) as usize) * 4) as i32*;
-      let freeTop = scratchAlloc(5 * 4) as i32*;
-      for (let bk = 0; bk < 5; bk += 1) freeTop[bk] = 0;
-
-      for (let oi = 0; oi < orderCnt; oi += 1) {
-        let v = order[oi];
-        let vs = startPos[v];
-        let na = 0;
-        for (let ai = 0; ai < activeCnt; ai += 1) {
-          let av = active[ai];
-          if (endPos[av] <= vs) {
-            let abk = this.wtBucket(valWt[av]);
-            let t = freeTop[abk];
-            freeStk[abk * freeCap + t] = this.valLocal[av];
-            freeTop[abk] = t + 1;
-          } else {
-            active[na] = av;
-            na += 1;
-          }
-        }
-        activeCnt = na;
-        let bk = this.wtBucket(valWt[v]);
-        let t = freeTop[bk];
-        if (t > 0) {
-          t -= 1;
-          freeTop[bk] = t;
-          this.valLocal[v] = freeStk[bk * freeCap + t];
-        } else {
-          this.valLocal[v] = this.allocLoc(valWt[v]);
-        }
-        active[activeCnt] = v;
-        activeCnt += 1;
-      }
+      this.assignPooledLocals(vc, isPoolCand, valWt, startPos, endPos);
       scratchReset(scCoal);
       coalesced = true;
     }
 
     if (!coalesced) {
-      // Fallback: 1 WASM local per SSA value.
-      for (let bi = 0; bi < fn.blkCount; bi += 1) {
+      // Safe fallback for extreme >4M-word CFGs: 1 WASM local per non-stacked SSA value.
+      for (let bi = 0; bi < bc; bi += 1) {
         let bps = fn.blkParamStart[bi];
         let bpc = fn.blkParamCount[bi];
         for (let pi = 0; pi < bpc; pi += 1) {
           let pv = fn.argPool[bps + pi];
-          if (pv >= 0 && pv < vc && this.valLocal[pv] < 0) {
+          if (pv >= 0 && pv < vc && this.valLocal[pv] < 0 && valStacked[pv] == 0u8) {
             this.valLocal[pv] = this.allocLoc(this.valTypeCode(fn.valTy[pv]));
             if (mirIsVec256(mod, fn.valTy[pv])) {
               this.valLocalHi[pv] = this.allocLoc(WT_V128);
@@ -1599,7 +1822,7 @@ class WasmMirFnCtx {
               let pTy = fn.valTy[dst];
               let eTy = mod.tyElem[pTy] if (pTy >= 0 && pTy < mod.tyCount && mod.tyKind[pTy] == MIR_TY_PTR) else TY_MIR_I32;
               this.slotPromoted[dst] = this.allocLoc(this.valTypeCode(eTy));
-            } else if (fn.valTy[dst] != TY_MIR_VOID && this.valLocal[dst] < 0) {
+            } else if (fn.valTy[dst] != TY_MIR_VOID && this.valLocal[dst] < 0 && valStacked[dst] == 0u8) {
               this.valLocal[dst] = this.allocLoc(this.valTypeCode(fn.valTy[dst]));
               if (mirIsVec256(mod, fn.valTy[dst])) {
                 this.valLocalHi[dst] = this.allocLoc(WT_V128);
@@ -4145,6 +4368,279 @@ export function isWasmRelaxedSimd(): bool {
   return gWasmRelaxedSimd;
 }
 
+// ─── Per-Function Encoded WASM Body Cache (WBC1) ─────────────────────────────
+const WBC_MAGIC: i32 = 0x31434257; // "WBC1" little-endian
+const WBC_VERSION: i32 = 1;
+const WBC_HEADER_BYTES: i32 = 24;
+const WBC_ENTRY_BYTES: i32 = 32;
+const WBC_FNV_OFF: u64 = 0xcbf29ce484222325 as u64;
+const WBC_FNV_PRIME: u64 = 0x100000001b3 as u64;
+const WBC_MIX2_OFF: u64 = 0x84222325cbf29ce4 as u64;
+const WBC_MIX2_PRIME: u64 = 0x517cc1b727220a95 as u64;
+
+let gWbcInPtr: usize = 0;
+let gWbcInLen: i32 = 0;
+let gWbcCompilerFp: u64 = 0 as u64;
+let gWbcRecordOut: bool = false;
+let gWbcForceOut: bool = false;
+let gWbcOutPtr: usize = 0;
+let gWbcOutLen: i32 = 0;
+let gWbcMisses: i32 = 0;
+
+export function setWasmBodyCacheConfig(
+  prevPtr: usize,
+  prevLen: i32,
+  compilerFp: u64,
+  recordOut: bool,
+  forceOut: bool
+): void {
+  gWbcInPtr = prevPtr;
+  gWbcInLen = prevLen;
+  gWbcCompilerFp = compilerFp;
+  gWbcRecordOut = recordOut;
+  gWbcForceOut = forceOut;
+  gWbcOutPtr = 0;
+  gWbcOutLen = 0;
+  gWbcMisses = 0;
+}
+
+export function clearWasmBodyCache(): void {
+  gWbcInPtr = 0;
+  gWbcInLen = 0;
+  gWbcCompilerFp = 0 as u64;
+  gWbcRecordOut = false;
+  gWbcForceOut = false;
+  gWbcOutPtr = 0;
+  gWbcOutLen = 0;
+  gWbcMisses = 0;
+}
+
+export function getWasmBodyCacheOutputPtr(): usize {
+  return gWbcOutPtr;
+}
+
+export function getWasmBodyCacheOutputLen(): i32 {
+  return gWbcOutLen;
+}
+
+export function getWasmBodyCacheMisses(): i32 {
+  return gWbcMisses;
+}
+
+function wbcReadLeU32(base: usize): u32 {
+  unsafe { let p = base as u8*;
+  return (p[0] as u32)
+    | ((p[1] as u32) << (8 as u32))
+    | ((p[2] as u32) << (16 as u32))
+    | ((p[3] as u32) << (24 as u32)); }
+}
+
+function wbcReadLeU64(base: usize): u64 {
+  let lo = wbcReadLeU32(base) as u64;
+  let hi = wbcReadLeU32(base + (4 as usize)) as u64;
+  return lo | (hi << (32 as u64));
+}
+
+function wbcWriteLeU32(base: usize, v: u32): void {
+  unsafe { let p = base as u8*;
+  p[0] = (v & (0xff as u32)) as u8;
+  p[1] = ((v >> (8 as u32)) & (0xff as u32)) as u8;
+  p[2] = ((v >> (16 as u32)) & (0xff as u32)) as u8;
+  p[3] = ((v >> (24 as u32)) & (0xff as u32)) as u8; }
+}
+
+function wbcWriteLeU64(base: usize, v: u64): void {
+  wbcWriteLeU32(base, (v & (0xffffffff as u64)) as u32);
+  wbcWriteLeU32(base + (4 as usize), ((v >> (32 as u64)) & (0xffffffff as u64)) as u32);
+}
+
+function wbcFnv32(data: usize, len: i32): u32 {
+  unsafe { let raw = data as u8*;
+  let h: u32 = 0x811c9dc5 as u32;
+  for (let i = 0; i < len; i += 1) {
+    h = h ^ (raw[i] as u32);
+    h = h * (0x01000193 as u32);
+  }
+  return h; }
+}
+
+function wbcMix1(h: u64, v: u64): u64 {
+  return (h ^ v) * WBC_FNV_PRIME;
+}
+
+function wbcMix2(h: u64, v: u64): u64 {
+  let x = (h ^ v) * WBC_MIX2_PRIME;
+  return x ^ (x >> (29 as u64));
+}
+
+function wbcHashI32Arr(hLo: u64*, hHi: u64*, arr: i32*, count: i32): void {
+  unsafe { let lo = hLo[0];
+  let hi = hHi[0];
+  lo = wbcMix1(lo, (count as u32) as u64);
+  hi = wbcMix2(hi, (count as u32) as u64);
+  for (let i = 0; i < count; i += 1) {
+    let v = (arr[i] as u32) as u64;
+    lo = wbcMix1(lo, v);
+    hi = wbcMix2(hi, v);
+  }
+  hLo[0] = lo;
+  hHi[0] = hi; }
+}
+
+function wbcHashU16Arr(hLo: u64*, hHi: u64*, arr: u16*, count: i32): void {
+  unsafe { let lo = hLo[0];
+  let hi = hHi[0];
+  lo = wbcMix1(lo, (count as u32) as u64);
+  hi = wbcMix2(hi, (count as u32) as u64);
+  for (let i = 0; i < count; i += 1) {
+    let v = (arr[i] as u32) as u64;
+    lo = wbcMix1(lo, v);
+    hi = wbcMix2(hi, v);
+  }
+  hLo[0] = lo;
+  hHi[0] = hi; }
+}
+
+function wbcHashU8Arr(hLo: u64*, hHi: u64*, arr: u8*, count: i32): void {
+  unsafe { let lo = hLo[0];
+  let hi = hHi[0];
+  lo = wbcMix1(lo, (count as u32) as u64);
+  hi = wbcMix2(hi, (count as u32) as u64);
+  for (let i = 0; i < count; i += 1) {
+    let v = (arr[i] as u32) as u64;
+    lo = wbcMix1(lo, v);
+    hi = wbcMix2(hi, v);
+  }
+  hLo[0] = lo;
+  hHi[0] = hi; }
+}
+
+function wbcHashI64Arr(hLo: u64*, hHi: u64*, arr: i64*, count: i32): void {
+  unsafe { let lo = hLo[0];
+  let hi = hHi[0];
+  lo = wbcMix1(lo, (count as u32) as u64);
+  hi = wbcMix2(hi, (count as u32) as u64);
+  for (let i = 0; i < count; i += 1) {
+    let v = arr[i] as u64;
+    lo = wbcMix1(lo, v);
+    hi = wbcMix2(hi, v);
+  }
+  hLo[0] = lo;
+  hHi[0] = hi; }
+}
+
+function wbcHashFuncKey(
+  mod: MirModule,
+  f: MirFunc,
+  modCtxLo: u64,
+  modCtxHi: u64,
+  fnMap: i32*,
+  fnHasRetSlot: u8*,
+  isPoolInt: bool,
+  slotBefore: i32,
+  outLo: u64*,
+  outHi: u64*
+): void {
+  unsafe { outLo[0] = modCtxLo;
+  outHi[0] = modCtxHi;
+  let isClosureBox = bytesStartsWith(f.namePtr, f.nameLen, "_lmb_" as usize, 5) ||
+    bytesStartsWith(f.namePtr, f.nameLen, "_fnw_" as usize, 5);
+  let lo = outLo[0];
+  let hi = outHi[0];
+  let flags = (1 if isPoolInt else 0) | ((2 if isClosureBox else 0));
+  lo = wbcMix1(lo, (flags as u32) as u64);
+  hi = wbcMix2(hi, (flags as u32) as u64);
+  lo = wbcMix1(lo, (slotBefore as u32) as u64);
+  hi = wbcMix2(hi, (slotBefore as u32) as u64);
+  lo = wbcMix1(lo, (f.paramCount as u32) as u64);
+  hi = wbcMix2(hi, (f.paramCount as u32) as u64);
+  lo = wbcMix1(lo, (f.paramValStart as u32) as u64);
+  hi = wbcMix2(hi, (f.paramValStart as u32) as u64);
+  lo = wbcMix1(lo, (f.retTy as u32) as u64);
+  hi = wbcMix2(hi, (f.retTy as u32) as u64);
+  lo = wbcMix1(lo, (f.blkCount as u32) as u64);
+  hi = wbcMix2(hi, (f.blkCount as u32) as u64);
+  lo = wbcMix1(lo, (f.instCount as u32) as u64);
+  hi = wbcMix2(hi, (f.instCount as u32) as u64);
+  lo = wbcMix1(lo, (f.valCount as u32) as u64);
+  hi = wbcMix2(hi, (f.valCount as u32) as u64);
+  lo = wbcMix1(lo, (f.argCount as u32) as u64);
+  hi = wbcMix2(hi, (f.argCount as u32) as u64);
+  lo = wbcMix1(lo, (f.switchCount as u32) as u64);
+  hi = wbcMix2(hi, (f.switchCount as u32) as u64);
+  outLo[0] = lo;
+  outHi[0] = hi;
+
+  let vc = f.valCount;
+  if (vc > 0) {
+    wbcHashI32Arr(outLo, outHi, f.valTy, vc);
+    wbcHashI32Arr(outLo, outHi, f.valDefInst, vc);
+    wbcHashU8Arr(outLo, outHi, f.valIsParam, vc);
+  }
+  let bc = f.blkCount;
+  if (bc > 0) {
+    wbcHashI32Arr(outLo, outHi, f.blkFirstInst, bc);
+    wbcHashI32Arr(outLo, outHi, f.blkParamStart, bc);
+    wbcHashI32Arr(outLo, outHi, f.blkParamCount, bc);
+    wbcHashI32Arr(outLo, outHi, f.blkTermOp, bc);
+    wbcHashI32Arr(outLo, outHi, f.blkCondVal, bc);
+    wbcHashI32Arr(outLo, outHi, f.blkRetVal, bc);
+    wbcHashI32Arr(outLo, outHi, f.blkSucc0, bc);
+    wbcHashI32Arr(outLo, outHi, f.blkSucc1, bc);
+    wbcHashI32Arr(outLo, outHi, f.blkArg0Start, bc);
+    wbcHashI32Arr(outLo, outHi, f.blkArg0Count, bc);
+    wbcHashI32Arr(outLo, outHi, f.blkArg1Start, bc);
+    wbcHashI32Arr(outLo, outHi, f.blkArg1Count, bc);
+    wbcHashI32Arr(outLo, outHi, f.blkSwitchStart, bc);
+    wbcHashI32Arr(outLo, outHi, f.blkSwitchCount, bc);
+  }
+  let ic = f.instCount;
+  if (ic > 0) {
+    wbcHashU16Arr(outLo, outHi, f.instOp, ic);
+    wbcHashU16Arr(outLo, outHi, f.instFlags, ic);
+    wbcHashI32Arr(outLo, outHi, f.instTy, ic);
+    wbcHashI32Arr(outLo, outHi, f.instDstVal, ic);
+    wbcHashI32Arr(outLo, outHi, f.instArgStart, ic);
+    wbcHashU16Arr(outLo, outHi, f.instArgCount, ic);
+    wbcHashI32Arr(outLo, outHi, f.instExtra, ic);
+    wbcHashI64Arr(outLo, outHi, f.instImm64, ic);
+    wbcHashI32Arr(outLo, outHi, f.instNext, ic);
+  }
+  if (f.argCount > 0) {
+    wbcHashI32Arr(outLo, outHi, f.argPool, f.argCount);
+  }
+  if (f.switchCount > 0) {
+    wbcHashI64Arr(outLo, outHi, f.switchVals, f.switchCount);
+    wbcHashI32Arr(outLo, outHi, f.switchTargets, f.switchCount);
+  }
+  // Mix exact resolved callee WASM indices / ret-slot / retTy for CALL and FN_ADDR.
+  lo = outLo[0];
+  hi = outHi[0];
+  for (let ii = 0; ii < ic; ii += 1) {
+    let op = f.instOp[ii] as i32;
+    if (op == MIR_OP_CALL) {
+      let callee = f.instExtra[ii];
+      if (callee >= 0 && callee < mod.fnCount) {
+        let cf = mod.getFunc(callee);
+        let mapped = (fnMap[callee] as u32) as u64;
+        let hrs = (fnHasRetSlot[callee] as u32) as u64;
+        let rty = (cf.retTy as u32) as u64;
+        lo = wbcMix1(lo, mapped); hi = wbcMix2(hi, mapped);
+        lo = wbcMix1(lo, hrs); hi = wbcMix2(hi, hrs);
+        lo = wbcMix1(lo, rty); hi = wbcMix2(hi, rty);
+      }
+    } else if (op == MIR_OP_FN_ADDR) {
+      let origIdx = f.instImm64[ii] as i32;
+      if (origIdx >= 0 && origIdx < mod.fnCount) {
+        let mapped = (fnMap[origIdx] as u32) as u64;
+        lo = wbcMix1(lo, mapped); hi = wbcMix2(hi, mapped);
+      }
+    }
+  }
+  outLo[0] = lo;
+  outHi[0] = hi; }
+}
+
 @alloc(ManualScratch)
 export function emitWasmMir(mod: MirModule): ByteBuffer {
   let out = new ByteBuffer(8192);
@@ -4554,6 +5050,121 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
     lineTableSecBuf = newScratchBufPool1(2048);
   }
   if (defCount > 0) {
+    let wbcActive = !emitNames && !sharedMem && !usesSharedThreads && (gWbcInPtr != 0 || gWbcRecordOut);
+    let modCtxLo: u64 = WBC_FNV_OFF;
+    let modCtxHi: u64 = WBC_MIX2_OFF;
+    let wbcInValid = false;
+    let wbcInEntries: usize = 0;
+    let wbcInPayload: usize = 0;
+    let wbcInBodyLen: i32 = 0;
+    let wbcHtMask: i32 = 0;
+    let wbcHtKeyLo: u64* = 0 as u64*;
+    let wbcHtKeyHi: u64* = 0 as u64*;
+    let wbcHtIdx: i32* = 0 as i32*;
+    let wbcKeyLoBox: u64* = 0 as u64*;
+    let wbcKeyHiBox: u64* = 0 as u64*;
+    let wbcRecCount: i32 = 0;
+    let wbcRecKeyLo: u64* = 0 as u64*;
+    let wbcRecKeyHi: u64* = 0 as u64*;
+    let wbcRecSecOff: i32* = 0 as i32*;
+    let wbcRecLen: i32* = 0 as i32*;
+    let wbcRecSlotDelta: i32* = 0 as i32*;
+    let wbcRecPayTotal: i32 = 0;
+    let wbcMissCount: i32 = 0;
+
+    if (wbcActive) {
+      let cLoBox = scratchAllocPool(1, 8) as u64*;
+      let cHiBox = scratchAllocPool(1, 8) as u64*;
+      cLoBox[0] = WBC_FNV_OFF;
+      cHiBox[0] = WBC_MIX2_OFF;
+      let ctxVals = scratchAllocPool(1, 20 * 4) as i32*;
+      ctxVals[0] = WBC_VERSION;
+      ctxVals[1] = 1 if sharedMem else 0;
+      ctxVals[2] = 1 if importMem else 0;
+      ctxVals[3] = 1 if needTable else 0;
+      ctxVals[4] = bumpGlobalIdx;
+      ctxVals[5] = spGlobalIdx;
+      ctxVals[6] = spLimitGlobalIdx;
+      ctxVals[7] = stackBase;
+      ctxVals[8] = stackLimit;
+      ctxVals[9] = bumpStart;
+      ctxVals[10] = bumpMemAddr;
+      ctxVals[11] = allocFnWasmIdx;
+      ctxVals[12] = scratchAllocWasmIdx;
+      ctxVals[13] = wgMemBase;
+      ctxVals[14] = typeCall1Idx;
+      ctxVals[15] = typeCallRangeIdx;
+      ctxVals[16] = gcStructCount;
+      ctxVals[17] = 1 if gWasmRelaxedSimd else 0;
+      ctxVals[18] = 1 if getWasmTailCall() else 0;
+      ctxVals[19] = getStackAlignment();
+      wbcHashI32Arr(cLoBox, cHiBox, ctxVals, 20);
+      cLoBox[0] = wbcMix1(cLoBox[0], gWbcCompilerFp);
+      cHiBox[0] = wbcMix2(cHiBox[0], gWbcCompilerFp);
+      if (mod.tyCount > 0) {
+        wbcHashI32Arr(cLoBox, cHiBox, mod.tyKind, mod.tyCount);
+        wbcHashI32Arr(cLoBox, cHiBox, mod.tyBits, mod.tyCount);
+        wbcHashI32Arr(cLoBox, cHiBox, mod.tyElem, mod.tyCount);
+        wbcHashI32Arr(cLoBox, cHiBox, mod.tyLenOrRank, mod.tyCount);
+        wbcHashI32Arr(cLoBox, cHiBox, mod.tyExtraStart, mod.tyCount);
+      }
+      if (mod.structCount > 0) {
+        wbcHashI32Arr(cLoBox, cHiBox, structToGcTypeIdx, mod.structCount);
+      }
+      modCtxLo = cLoBox[0];
+      modCtxHi = cHiBox[0];
+      wbcKeyLoBox = scratchAllocPool(1, 8) as u64*;
+      wbcKeyHiBox = scratchAllocPool(1, 8) as u64*;
+
+      if (gWbcInPtr != 0 && gWbcInLen >= WBC_HEADER_BYTES + 4) {
+        let magic = wbcReadLeU32(gWbcInPtr) as i32;
+        let ver = wbcReadLeU32(gWbcInPtr + (4 as usize)) as i32;
+        let eCnt = wbcReadLeU32(gWbcInPtr + (8 as usize)) as i32;
+        let bLen = wbcReadLeU32(gWbcInPtr + (12 as usize)) as i32;
+        let hdrFp = wbcReadLeU64(gWbcInPtr + (16 as usize));
+        let bodyEnd = gWbcInLen - 4;
+        if (
+          magic == WBC_MAGIC &&
+          ver == WBC_VERSION &&
+          hdrFp == gWbcCompilerFp &&
+          eCnt >= 0 &&
+          bLen >= 0 &&
+          eCnt <= (bodyEnd - WBC_HEADER_BYTES) / WBC_ENTRY_BYTES &&
+          WBC_HEADER_BYTES + eCnt * WBC_ENTRY_BYTES + bLen == bodyEnd &&
+          wbcFnv32(gWbcInPtr, bodyEnd) == wbcReadLeU32(gWbcInPtr + (bodyEnd as usize))
+        ) {
+          wbcInEntries = gWbcInPtr + (WBC_HEADER_BYTES as usize);
+          wbcInPayload = wbcInEntries + ((eCnt * WBC_ENTRY_BYTES) as usize);
+          wbcInBodyLen = bLen;
+          let htCap = 16;
+          while (htCap < eCnt * 2) htCap = htCap * 2;
+          wbcHtMask = htCap - 1;
+          wbcHtKeyLo = scratchAllocPool(1, (htCap as usize) * 8) as u64*;
+          wbcHtKeyHi = scratchAllocPool(1, (htCap as usize) * 8) as u64*;
+          wbcHtIdx = scratchAllocPool(1, (htCap as usize) * 4) as i32*;
+          for (let h = 0; h < htCap; h += 1) wbcHtIdx[h] = -1;
+          for (let e = 0; e < eCnt; e += 1) {
+            let ep = wbcInEntries + ((e * WBC_ENTRY_BYTES) as usize);
+            let kLo = wbcReadLeU64(ep);
+            let kHi = wbcReadLeU64(ep + (8 as usize));
+            let slot = ((kLo ^ (kLo >> (32 as u64)) ^ kHi ^ (kHi >> (32 as u64))) as i32) & wbcHtMask;
+            while (wbcHtIdx[slot] >= 0) slot = (slot + 1) & wbcHtMask;
+            wbcHtKeyLo[slot] = kLo;
+            wbcHtKeyHi[slot] = kHi;
+            wbcHtIdx[slot] = e;
+          }
+          wbcInValid = true;
+        }
+      }
+      if (gWbcRecordOut) {
+        wbcRecKeyLo = scratchAllocPool(1, ((defCount + 1) as usize) * 8) as u64*;
+        wbcRecKeyHi = scratchAllocPool(1, ((defCount + 1) as usize) * 8) as u64*;
+        wbcRecSecOff = scratchAllocPool(1, ((defCount + 1) as usize) * 4) as i32*;
+        wbcRecLen = scratchAllocPool(1, ((defCount + 1) as usize) * 4) as i32*;
+        wbcRecSlotDelta = scratchAllocPool(1, ((defCount + 1) as usize) * 4) as i32*;
+      }
+    }
+
     let codeSec = newScratchBufPool1(16384);
     let sharedVb = newScratchBufPool1(64);
     let sharedBodyBuf = new ByteBuffer(4096);
@@ -4585,6 +5196,47 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
         continue;
       }
       let isPoolInt = isMirPoolInternalFn(f, i, allocMirIdx);
+      let slotBefore = staticSlotCursor[0];
+      let secOffBefore = codeSec.len as i32;
+      if (wbcActive) {
+        wbcHashFuncKey(mod, f, modCtxLo, modCtxHi, fnMap, fnHasRetSlot, isPoolInt, slotBefore, wbcKeyLoBox, wbcKeyHiBox);
+        let kLo = wbcKeyLoBox[0];
+        let kHi = wbcKeyHiBox[0];
+        if (wbcInValid) {
+          let slot = ((kLo ^ (kLo >> (32 as u64)) ^ kHi ^ (kHi >> (32 as u64))) as i32) & wbcHtMask;
+          let hitIdx = -1;
+          while (true) {
+            let ei = wbcHtIdx[slot];
+            if (ei < 0) break;
+            if (wbcHtKeyLo[slot] == kLo && wbcHtKeyHi[slot] == kHi) {
+              hitIdx = ei;
+              break;
+            }
+            slot = (slot + 1) & wbcHtMask;
+          }
+          if (hitIdx >= 0) {
+            let ep = wbcInEntries + ((hitIdx * WBC_ENTRY_BYTES) as usize);
+            let bOff = wbcReadLeU32(ep + (16 as usize)) as i32;
+            let bLen = wbcReadLeU32(ep + (20 as usize)) as i32;
+            let sDelta = wbcReadLeU32(ep + (24 as usize)) as i32;
+            if (bOff >= 0 && bLen > 0 && bOff <= wbcInBodyLen && bLen <= wbcInBodyLen - bOff) {
+              codeSec.writeBytes((wbcInPayload + (bOff as usize)) as u8*, bLen);
+              staticSlotCursor[0] = slotBefore + sDelta;
+              if (gWbcRecordOut) {
+                wbcRecKeyLo[wbcRecCount] = kLo;
+                wbcRecKeyHi[wbcRecCount] = kHi;
+                wbcRecSecOff[wbcRecCount] = secOffBefore;
+                wbcRecLen[wbcRecCount] = bLen;
+                wbcRecSlotDelta[wbcRecCount] = sDelta;
+                wbcRecPayTotal += bLen;
+                wbcRecCount += 1;
+              }
+              continue;
+            }
+          }
+        }
+        wbcMissCount += 1;
+      }
       let fnAllocIdx = -1 if isPoolInt else allocFnWasmIdx;
       let fnSpillAllocIdx = -1 if isPoolInt else (scratchAllocWasmIdx if scratchAllocWasmIdx >= 0 else allocFnWasmIdx);
       let fnScMark = scratchMark();
@@ -4620,6 +5272,16 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
       let body = ctx.emitFunctionBody();
       emitU32(codeSec, body.len);
       codeSec.writeBytes(body.data, body.len);
+      if (wbcActive && gWbcRecordOut) {
+        let totalEntLen = (codeSec.len as i32) - secOffBefore;
+        wbcRecKeyLo[wbcRecCount] = wbcKeyLoBox[0];
+        wbcRecKeyHi[wbcRecCount] = wbcKeyHiBox[0];
+        wbcRecSecOff[wbcRecCount] = secOffBefore;
+        wbcRecLen[wbcRecCount] = totalEntLen;
+        wbcRecSlotDelta[wbcRecCount] = staticSlotCursor[0] - slotBefore;
+        wbcRecPayTotal += totalEntLen;
+        wbcRecCount += 1;
+      }
       if (emitNames && localNamesSub != null && ctx.totalLocals > 0) {
         emitU32(localNamesSub, fnMap[i]);
         emitU32(localNamesSub, ctx.totalLocals);
@@ -4646,6 +5308,38 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
         lineTableFnCount += 1;
       }
       scratchReset(fnScMark);
+    }
+    if (wbcActive) {
+      gWbcMisses = wbcMissCount;
+      if (gWbcRecordOut && wbcRecCount > 0 && (wbcMissCount > 0 || gWbcForceOut || !wbcInValid)) {
+        let bodyEnd = WBC_HEADER_BYTES + wbcRecCount * WBC_ENTRY_BYTES + wbcRecPayTotal;
+        let totalLen = bodyEnd + 4;
+        let outWbc = alloc(totalLen as usize);
+        wbcWriteLeU32(outWbc, WBC_MAGIC as u32);
+        wbcWriteLeU32(outWbc + (4 as usize), WBC_VERSION as u32);
+        wbcWriteLeU32(outWbc + (8 as usize), wbcRecCount as u32);
+        wbcWriteLeU32(outWbc + (12 as usize), wbcRecPayTotal as u32);
+        wbcWriteLeU64(outWbc + (16 as usize), gWbcCompilerFp);
+        let entBase = outWbc + (WBC_HEADER_BYTES as usize);
+        let payBase = entBase + ((wbcRecCount * WBC_ENTRY_BYTES) as usize);
+        let payCursor = 0;
+        let codeBase = codeSec.data as usize;
+        for (let r = 0; r < wbcRecCount; r += 1) {
+          let ep = entBase + ((r * WBC_ENTRY_BYTES) as usize);
+          let rl = wbcRecLen[r];
+          wbcWriteLeU64(ep, wbcRecKeyLo[r]);
+          wbcWriteLeU64(ep + (8 as usize), wbcRecKeyHi[r]);
+          wbcWriteLeU32(ep + (16 as usize), payCursor as u32);
+          wbcWriteLeU32(ep + (20 as usize), rl as u32);
+          wbcWriteLeU32(ep + (24 as usize), wbcRecSlotDelta[r] as u32);
+          wbcWriteLeU32(ep + (28 as usize), 0 as u32);
+          copyBytes(payBase + (payCursor as usize), codeBase + (wbcRecSecOff[r] as usize), rl as usize);
+          payCursor += rl;
+        }
+        wbcWriteLeU32(outWbc + (bodyEnd as usize), wbcFnv32(outWbc, bodyEnd));
+        gWbcOutPtr = outWbc;
+        gWbcOutLen = totalLen;
+      }
     }
     out.ensure(codeSec.len + mod.dataLen + 65536);
     emitSection(out, 10, codeSec);

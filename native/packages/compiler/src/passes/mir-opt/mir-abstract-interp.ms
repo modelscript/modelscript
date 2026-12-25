@@ -21,6 +21,7 @@ import {
   CAST_UITOFP,
   CAST_ZEXT,
   instOvfMode,
+  LINK_IMPORT,
   LINK_INTERNAL,
   MIR_OP_ADD,
   MIR_OP_AND,
@@ -64,6 +65,7 @@ import {
   MIR_TY_F64,
   MIR_TY_INT,
   TERM_BR,
+  TERM_RET,
   VF_FINITE,
   VF_NOALIAS,
   VF_NONZERO,
@@ -244,12 +246,24 @@ let gIpaIntvLo: i64* = 0 as i64*;
 let gIpaIntvHi: i64* = 0 as i64*;
 let gIpaIntvValid: u8* = 0 as u8*;
 
+// Module-level interprocedural return-value interval & non-zero cache (indexed by fn.id).
+let gIpaRetLen: i32 = 0;
+let gIpaRetLo: i64* = 0 as i64*;
+let gIpaRetHi: i64* = 0 as i64*;
+let gIpaRetValid: u8* = 0 as u8*;
+let gIpaRetNonZero: u8* = 0 as u8*;
+
 export function mirClearInterprocIntervals(): void {
   gIpaIntvOff = 0 as i32*;
   gIpaIntvOffLen = 0;
   gIpaIntvLo = 0 as i64*;
   gIpaIntvHi = 0 as i64*;
   gIpaIntvValid = 0 as u8*;
+  gIpaRetLen = 0;
+  gIpaRetLo = 0 as i64*;
+  gIpaRetHi = 0 as i64*;
+  gIpaRetValid = 0 as u8*;
+  gIpaRetNonZero = 0 as u8*;
 }
 
 function normalizeConstForIntType(raw: i64, width: i32, isSigned: bool): i64 {
@@ -575,6 +589,13 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
                 if (annotateFlags) fn.orValFlags(cv, VF_NONZERO);
               }
             }
+          } else if (op == MIR_OP_CALL && dst >= 0 && dst < vc && isIntOrBoolTy(mod, ty)) {
+            let calleeId = fn.instExtra[ii];
+            if (calleeId >= 0 && calleeId < gIpaRetLen && (gIpaRetValid as usize) != 0 && gIpaRetValid[calleeId] != 0u8) {
+              rpStore(curRp, dst, rpRange(gIpaRetLo[calleeId], gIpaRetHi[calleeId], intTypeWidth(mod, ty), intTypeSigned(mod, ty)));
+            } else {
+              rpStore(curRp, dst, rpTop(intTypeWidth(mod, ty), intTypeSigned(mod, ty)));
+            }
           } else if (dst >= 0 && dst < vc) {
             // Conservative fallback for loads, calls, atomics, etc.
             if (isIntOrBoolTy(mod, ty)) {
@@ -781,15 +802,22 @@ export function mirRunInterprocAttrProp(mod: MirModule, skipMask: u8*, skipCount
   let fnCount = mod.fnCount;
   if (fnCount <= 0) return 0;
 
-  // Fast skip: if no unskipped internal function has parameters (e.g. incremental edit-body), return immediately.
+  // Fast skip: if no unskipped internal function has parameters or integer return values, return immediately.
   let hasTarget = false;
   unsafe {
     for (let fi = 0; fi < fnCount; fi += 1) {
-      if ((skipMask as usize) != 0 && fi < skipCount && skipMask[fi] != 0u8) continue;
       let f = mod.getFunc(fi);
-      if (f.linkage == LINK_INTERNAL && f.blkCount > 0 && f.paramCount > 0) {
-        hasTarget = true;
-        break;
+      if (f.linkage == LINK_INTERNAL && f.blkCount > 0) {
+        if (isIntOrBoolTy(mod, f.retTy)) {
+          hasTarget = true;
+          break;
+        }
+        if ((skipMask as usize) == 0 || fi >= skipCount || skipMask[fi] == 0u8) {
+          if (f.paramCount > 0) {
+            hasTarget = true;
+            break;
+          }
+        }
       }
     }
   }
@@ -1034,8 +1062,399 @@ export function mirRunInterprocAttrProp(mod: MirModule, skipMask: u8*, skipCount
         }
       }
     }
+
+    // Pass 3: compute return-value interval & VF_NONZERO summaries for LINK_INTERNAL functions
+    // whose TERM_RET operands are all constants (following MIR_OP_COPY, normalized to fn.retTy)
+    // or known VF_NONZERO values, then annotate direct MIR_OP_CALL dst values.
+    let retLen = maxFnId + 1;
+    let retLoArr = alloc((retLen as usize) * 8) as i64*;
+    let retHiArr = alloc((retLen as usize) * 8) as i64*;
+    let retValArr = alloc(retLen as usize) as u8*;
+    let retNzArr = alloc(retLen as usize) as u8*;
+    let anyRetSummary = false;
+    for (let k = 0; k < retLen; k += 1) {
+      retLoArr[k] = 0 as i64;
+      retHiArr[k] = 0 as i64;
+      retValArr[k] = 0u8;
+      retNzArr[k] = 0u8;
+    }
+
+    for (let fi = 0; fi < fnCount; fi += 1) {
+      let fn = mod.getFunc(fi);
+      if (fn.linkage != LINK_INTERNAL || fn.blkCount <= 0 || fn.id < 0 || fn.id >= retLen) continue;
+      if (!isIntOrBoolTy(mod, fn.retTy)) continue;
+      let rW = intTypeWidth(mod, fn.retTy);
+      let rS = intTypeSigned(mod, fn.retTy);
+      let retState: i32 = 0; // 0=unseen, 1=bounded, 2=top
+      let rLo: i64 = 0 as i64;
+      let rHi: i64 = 0 as i64;
+      let rNz = true;
+      let sawRet = false;
+      let vc = fn.valCount;
+      for (let bi = 0; bi < fn.blkCount; bi += 1) {
+        if (fn.blkTermOp[bi] != TERM_RET) continue;
+        sawRet = true;
+        let rv = fn.blkRetVal[bi];
+        if (rv < 0 || rv >= vc) {
+          retState = 2;
+          rNz = false;
+          break;
+        }
+        let cur = rv;
+        let steps = 0;
+        let origNz = (fn.getValFlags(rv) & VF_NONZERO) != 0;
+        let foundConst = false;
+        let cRaw: i64 = 0 as i64;
+        while (steps < 8 && cur >= 0 && cur < vc) {
+          if ((fn.getValFlags(cur) & VF_NONZERO) != 0) origNz = true;
+          let di = fn.valDefInst[cur];
+          if (di < 0) break;
+          let dop = fn.instOp[di] as i32;
+          if (dop == MIR_OP_COPY && (fn.instArgCount[di] as i32) >= 1) {
+            let nxt = fn.argPool[fn.instArgStart[di]];
+            if (nxt == cur) break;
+            cur = nxt;
+            steps += 1;
+            continue;
+          }
+          if (dop == MIR_OP_CONST_INT) {
+            foundConst = true;
+            cRaw = fn.instImm64[di];
+          }
+          break;
+        }
+        if (foundConst) {
+          let norm = normalizeConstForIntType(cRaw, rW, rS);
+          if (retState == 0) {
+            rLo = norm;
+            rHi = norm;
+            retState = 1;
+          } else if (retState == 1) {
+            if (norm < rLo) rLo = norm;
+            if (norm > rHi) rHi = norm;
+          }
+          if (norm == (0 as i64)) rNz = false;
+        } else {
+          retState = 2;
+          if (!origNz) rNz = false;
+        }
+      }
+      if (!sawRet) continue;
+      if (retState == 1) {
+        retLoArr[fn.id] = rLo;
+        retHiArr[fn.id] = rHi;
+        retValArr[fn.id] = 1u8;
+        if (rLo > (0 as i64) || rHi < (0 as i64)) rNz = true;
+        anyRetSummary = true;
+      }
+      if (rNz) {
+        retNzArr[fn.id] = 1u8;
+        anyRetSummary = true;
+      }
+    }
+
+    if (anyRetSummary) {
+      gIpaRetLen = retLen;
+      gIpaRetLo = retLoArr;
+      gIpaRetHi = retHiArr;
+      gIpaRetValid = retValArr;
+      gIpaRetNonZero = retNzArr;
+
+      for (let ci = 0; ci < fnCount; ci += 1) {
+        if ((skipMask as usize) != 0 && ci < skipCount && skipMask[ci] != 0u8) continue;
+        let caller = mod.getFunc(ci);
+        let vc = caller.valCount;
+        for (let bi = 0; bi < caller.blkCount; bi += 1) {
+          let ii = caller.blkFirstInst[bi];
+          while (ii >= 0) {
+            if ((caller.instOp[ii] as i32) == MIR_OP_CALL) {
+              let calleeId = caller.instExtra[ii];
+              let dst = caller.instDstVal[ii];
+              if (calleeId >= 0 && calleeId < retLen && dst >= 0 && dst < vc) {
+                let nz = retNzArr[calleeId] != 0u8;
+                if (!nz && retValArr[calleeId] != 0u8 && (retLoArr[calleeId] > (0 as i64) || retHiArr[calleeId] < (0 as i64))) {
+                  nz = true;
+                }
+                if (nz) {
+                  let oldF = caller.getValFlags(dst);
+                  if ((oldF & VF_NONZERO) == 0) {
+                    caller.orValFlags(dst, VF_NONZERO);
+                    annotated += 1;
+                  }
+                }
+              }
+            }
+            ii = caller.instNext[ii];
+          }
+        }
+      }
+    }
   }
 
   scratchReset(scMark);
   return annotated;
+}
+
+function findBytesSubstr(hay: usize, hLen: i32, needle: usize, nLen: i32): i32 {
+  if (nLen <= 0 || hLen < nLen) return -1;
+  unsafe {
+    let hp = hay as u8*;
+    let np = needle as u8*;
+    let lim = hLen - nLen;
+    for (let i = 0; i <= lim; i += 1) {
+      let ok = true;
+      for (let j = 0; j < nLen; j += 1) {
+        if (hp[i + j] != np[j]) { ok = false; break; }
+      }
+      if (ok) return i;
+    }
+  }
+  return -1;
+}
+
+function bytesHasPrefixAt(hay: usize, hLen: i32, pfx: usize, pLen: i32): bool {
+  if (hLen < pLen) return false;
+  unsafe {
+    let hp = hay as u8*;
+    let pp = pfx as u8*;
+    for (let i = 0; i < pLen; i += 1) {
+      if (hp[i] != pp[i]) return false;
+    }
+  }
+  return true;
+}
+
+function bytesHasSuffixAt(hay: usize, hLen: i32, sfx: usize, sLen: i32): bool {
+  if (hLen < sLen) return false;
+  let off = hLen - sLen;
+  unsafe {
+    let hp = hay as u8*;
+    let sp = sfx as u8*;
+    for (let i = 0; i < sLen; i += 1) {
+      if (hp[off + i] != sp[i]) return false;
+    }
+  }
+  return true;
+}
+
+// Checks whether `candName` matches `<traitPrefix>__vfn_<Impl>_<methodSuffix>` (with non-empty `<Impl>`).
+function matchesTraitVfn(
+  candPtr: usize,
+  candLen: i32,
+  traitPtr: usize,
+  traitLen: i32,
+  methodPtr: usize,
+  methodLen: i32
+): bool {
+  // Minimum length: traitLen + 6 ("__vfn_") + 1 (Impl) + 1 ("_") + methodLen
+  if (candLen < traitLen + 8 + methodLen) return false;
+  if (!bytesHasPrefixAt(candPtr, candLen, traitPtr, traitLen)) return false;
+  unsafe {
+    let cp = candPtr as u8*;
+    let vfnTag = "__vfn_" as u8*;
+    for (let i = 0; i < 6; i += 1) {
+      if (cp[traitLen + i] != vfnTag[i]) return false;
+    }
+    let mOff = candLen - methodLen;
+    if (cp[mOff - 1] != (95 as u8)) return false; // '_'
+    let mp = methodPtr as u8*;
+    for (let j = 0; j < methodLen; j += 1) {
+      if (cp[mOff + j] != mp[j]) return false;
+    }
+  }
+  return true;
+}
+
+// Checks whether `candName` starts with `<traitPrefix>__vtab_`.
+function matchesTraitVtab(candPtr: usize, candLen: i32, traitPtr: usize, traitLen: i32): bool {
+  if (candLen < traitLen + 8) return false;
+  if (!bytesHasPrefixAt(candPtr, candLen, traitPtr, traitLen)) return false;
+  unsafe {
+    let cp = candPtr as u8*;
+    let vtTag = "__vtab_" as u8*;
+    for (let i = 0; i < 7; i += 1) {
+      if (cp[traitLen + i] != vtTag[i]) return false;
+    }
+  }
+  return true;
+}
+
+// Whole-program monomorphic interface devirtualization.
+// For each dispatcher `T__vdisp_<m>(__fp, __data, args...)`:
+//   - Requires strictly one concrete `T__vfn_<Impl>_<m>` in `mod` (non-import, blkCount > 0)
+//   - Requires at most one `T__vtab_*` function in `mod`
+//   - Requires NO `MIR_OP_FN_ADDR` referencing any other `T__vfn_*_<m>` function
+//   - Requires exact signature match (`vfn.paramCount == disp.paramCount - 1`, matching retTy and param types)
+// Rewrites direct `call T__vdisp_<m>(slot, self, args...)` -> `call T__vfn_<Impl>_<m>(self, args...)`.
+@alloc(ManualScratch)
+export function mirRunDevirt(mod: MirModule): i32 {
+  let fnCount = mod.fnCount;
+  if (fnCount <= 0) return 0;
+
+  // Quick check for any `__vdisp_` function before allocating scratch tables.
+  let hasDisp = false;
+  let vdispTag = "__vdisp_" as usize;
+  for (let fi = 0; fi < fnCount; fi += 1) {
+    let fn = mod.getFunc(fi);
+    if (findBytesSubstr(fn.namePtr, fn.nameLen, vdispTag, 8) >= 0) {
+      hasDisp = true;
+      break;
+    }
+  }
+  if (!hasDisp) return 0;
+
+  let scMark = scratchMark();
+  let rewritten = 0;
+  unsafe {
+    let maxFnId = -1;
+    for (let fi = 0; fi < fnCount; fi += 1) {
+      let f = mod.getFunc(fi);
+      if (f.id > maxFnId) maxFnId = f.id;
+    }
+    if (maxFnId < 0 || maxFnId > 65536) {
+      scratchReset(scMark);
+      return 0;
+    }
+    let idToIdx = scratchAlloc(((maxFnId + 1) as usize) * 4) as i32*;
+    let dispTarget = scratchAlloc(((maxFnId + 1) as usize) * 4) as i32*;
+    let fnAddrTaken = scratchAlloc(fnCount as usize) as u8*;
+    for (let k = 0; k <= maxFnId; k += 1) {
+      idToIdx[k] = -1;
+      dispTarget[k] = -1;
+    }
+    for (let fi = 0; fi < fnCount; fi += 1) {
+      let f = mod.getFunc(fi);
+      if (f.id >= 0 && f.id <= maxFnId) idToIdx[f.id] = fi;
+      fnAddrTaken[fi] = 0u8;
+    }
+
+    // Collect all functions whose address is taken via MIR_OP_FN_ADDR.
+    for (let ci = 0; ci < fnCount; ci += 1) {
+      let f = mod.getFunc(ci);
+      for (let bi = 0; bi < f.blkCount; bi += 1) {
+        let ii = f.blkFirstInst[bi];
+        while (ii >= 0) {
+          if ((f.instOp[ii] as i32) == MIR_OP_FN_ADDR) {
+            let tgtId = f.instImm64[ii] as i32;
+            if (tgtId >= 0 && tgtId <= maxFnId) {
+              let tgtIdx = idToIdx[tgtId];
+              if (tgtIdx >= 0 && tgtIdx < fnCount) fnAddrTaken[tgtIdx] = 1u8;
+            }
+          }
+          ii = f.instNext[ii];
+        }
+      }
+    }
+
+    // Identify monomorphic dispatchers.
+    let anyTarget = false;
+    for (let di = 0; di < fnCount; di += 1) {
+      let disp = mod.getFunc(di);
+      if (disp.id < 0 || disp.id > maxFnId) continue;
+      let pos = findBytesSubstr(disp.namePtr, disp.nameLen, vdispTag, 8);
+      if (pos <= 0) continue;
+      let traitPtr = disp.namePtr;
+      let traitLen = pos;
+      let methodOff = pos + 8;
+      let methodLen = disp.nameLen - methodOff;
+      if (methodLen <= 0 || disp.paramCount < 2) continue;
+      let methodPtr = disp.namePtr + (methodOff as usize);
+
+      // Must have at most one `T__vtab_*` function in the entire module.
+      let vtabCount = 0;
+      for (let vi = 0; vi < fnCount; vi += 1) {
+        let vf = mod.getFunc(vi);
+        if (matchesTraitVtab(vf.namePtr, vf.nameLen, traitPtr, traitLen)) {
+          vtabCount += 1;
+          if (vtabCount > 1) break;
+        }
+      }
+      if (vtabCount > 1) continue;
+
+      // Must have strictly one matching `T__vfn_<Impl>_<m>` in the entire module.
+      let matchIdx = -1;
+      let matchCount = 0;
+      for (let vi = 0; vi < fnCount; vi += 1) {
+        let vf = mod.getFunc(vi);
+        if (matchesTraitVfn(vf.namePtr, vf.nameLen, traitPtr, traitLen, methodPtr, methodLen)) {
+          matchIdx = vi;
+          matchCount += 1;
+          if (matchCount > 1) break;
+        }
+      }
+      if (matchCount != 1 || matchIdx < 0) continue;
+
+      let vfn = mod.getFunc(matchIdx);
+      if (vfn.blkCount <= 0 || vfn.linkage == LINK_IMPORT) continue;
+      if (vfn.paramCount != disp.paramCount - 1) continue;
+      if (!mod.typeEquals(vfn.retTy, disp.retTy)) continue;
+
+      // Verify parameter types match (vfn param p == disp param p+1).
+      let sigOk = true;
+      for (let p = 0; p < vfn.paramCount; p += 1) {
+        let vp = vfn.paramValStart + p;
+        let dp = disp.paramValStart + p + 1;
+        if (vp < 0 || vp >= vfn.valCount || dp < 0 || dp >= disp.valCount) {
+          sigOk = false;
+          break;
+        }
+        if (!mod.typeEquals(vfn.valTy[vp], disp.valTy[dp])) {
+          sigOk = false;
+          break;
+        }
+      }
+      if (!sigOk) continue;
+
+      // Double-check no OTHER address-taken function matches this trait+method.
+      let badAddr = false;
+      for (let vi = 0; vi < fnCount; vi += 1) {
+        if (vi == matchIdx || fnAddrTaken[vi] == 0u8) continue;
+        let vf = mod.getFunc(vi);
+        if (matchesTraitVfn(vf.namePtr, vf.nameLen, traitPtr, traitLen, methodPtr, methodLen)) {
+          badAddr = true;
+          break;
+        }
+      }
+      if (badAddr) continue;
+
+      dispTarget[disp.id] = matchIdx;
+      anyTarget = true;
+    }
+
+    if (anyTarget) {
+      for (let ci = 0; ci < fnCount; ci += 1) {
+        let caller = mod.getFunc(ci);
+        for (let bi = 0; bi < caller.blkCount; bi += 1) {
+          let ii = caller.blkFirstInst[bi];
+          while (ii >= 0) {
+            if ((caller.instOp[ii] as i32) == MIR_OP_CALL) {
+              let calleeId = caller.instExtra[ii];
+              if (calleeId >= 0 && calleeId <= maxFnId) {
+                let vfnIdx = dispTarget[calleeId];
+                if (vfnIdx >= 0) {
+                  let vfn = mod.getFunc(vfnIdx);
+                  let ac = caller.instArgCount[ii] as i32;
+                  if (ac == vfn.paramCount + 1 && (vfn.effectMask & ~caller.effectMask) == 0) {
+                    let as0 = caller.instArgStart[ii];
+                    let newArgStart = caller.argCount;
+                    for (let a = 1; a < ac; a += 1) {
+                      let av = caller.argPool[as0 + a];
+                      caller.pushArg(av);
+                    }
+                    caller.instExtra[ii] = vfn.id;
+                    caller.instArgStart[ii] = newArgStart;
+                    caller.instArgCount[ii] = (ac - 1) as u16;
+                    rewritten += 1;
+                  }
+                }
+              }
+            }
+            ii = caller.instNext[ii];
+          }
+        }
+      }
+    }
+  }
+  scratchReset(scMark);
+  return rewritten;
 }
