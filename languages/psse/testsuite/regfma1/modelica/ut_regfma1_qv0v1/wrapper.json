@@ -1,0 +1,339 @@
+{
+ "case": "ut_regfma1_qv0v1",
+ "base": "SMIB",
+ "package": "ut_regfma1_qv0v1",
+ "twin": "OpenIPSL.Tests.GFCs.GFMs.REGFMA1.Variants.PQLims.FlagsQV0V1",
+ "fn": 60.0,
+ "S_b": 100000000.0,
+ "points": {
+  "0": {
+   "buses": {
+    "GEN1": {
+     "v": 1.0,
+     "angle": 0.0706207995986839
+    },
+    "LOAD": {
+     "v": 0.991993544450413,
+     "angle": -0.0100577782786794
+    },
+    "GEN2": {
+     "v": 1.0,
+     "angle": 0.0
+    },
+    "FAULT": {
+     "v": 0.995984178212487,
+     "angle": -0.0050086762642095
+    },
+    "SHUNT": {
+     "v": 0.9959841782124872,
+     "angle": -0.005008676264209493
+    }
+   },
+   "machines": [
+    "GFC",
+    "gENCLS"
+   ],
+   "ref": "ReferenceResults/unit_tests/ut_regfma1_qv0v1: psse_*",
+   "meta": {
+    "machine": "desktop",
+    "psse": "36.2.1",
+    "model library": "the built-in models of PSS/E 36.2.1",
+    "test": "fault",
+    "delt": "0.00025",
+    "tend": "10.0",
+    "netfrq": "0",
+    "network tolerance": "PSS/E default",
+    "channel interval": "0.001 s = 4 step(s)",
+    "conl": "P 100 % constant current, 0 % constant admittance; Q 0 % constant current, 100 % constant admittance",
+    "raw": "OP_0.raw",
+    "dyr": "ut_regfma1_qv0v1.dyr",
+    "raw version": "36",
+    "fn": "60.0",
+    "solve": "{\"start\": \"case voltages\", \"tolerance\": 1e-09, \"max_iterations\": 50, \"status\": 0, \"max_bus_mismatch_mva\": 1.862645149230957e-07}",
+    "polished": "yes",
+    "psse_mismatch_pu": "1.6113102925541245e-07",
+    "polished_mismatch_pu": "3.774758283725532e-15",
+    "max_voltage_move_pu": "1.1065348664055348e-08",
+    "dyr check": "2 of 2 records as written",
+    "channel file": "classic format (set_chnfil_type 0)",
+    "events": "[{\"t\": 2.0, \"do\": \"branch_trip\", \"i\": 2, \"j\": 3, \"ckt\": \"1\"}, {\"t\": 5.0, \"do\": \"branch_close\", \"i\": 2, \"j\": 3, \"ckt\": \"1\"}, {\"t\": 8.0, \"do\": \"bus_fault\", \"bus\": 22, \"R\": 0.0001, \"X\": 0.001, \"admittance\": [9900.990099009901, -99009.900990099]}, {\"t\": 8.05, \"do\": \"clear_fault\"}]",
+    "channels": "22",
+    "angles": "rad (PSS/E writes degrees; converted in read_channels)",
+    "seconds": "6.87",
+    "stored grid": "0.001 s (10008 of 10012 rows of the run kept)",
+    "stored label": "the record reference (fault, nominal point)",
+    "reuse check": "reused (stored, every input unchanged)"
+   },
+   "buses_by_number": {
+    "1": "GEN1",
+    "2": "LOAD",
+    "3": "GEN2",
+    "22": "FAULT"
+   }
+  },
+  "1": {
+   "buses": {
+    "GEN1": {
+     "v": 1.0,
+     "angle": 0.0563747800198392
+    },
+    "LOAD": {
+     "v": 0.993786574037372,
+     "angle": -0.00802986323210834
+    },
+    "GEN2": {
+     "v": 1.0,
+     "angle": 0.0
+    },
+    "FAULT": {
+     "v": 0.996885252309175,
+     "angle": -0.00400241943711345
+    },
+    "SHUNT": {
+     "v": 0.996885252309175,
+     "angle": -0.004002419437113437
+    }
+   },
+   "machines": [
+    "GFC",
+    "gENCLS"
+   ],
+   "ref": "ReferenceResults/unit_tests/ut_regfma1_qv0v1: psse_low_*",
+   "meta": {
+    "machine": "desktop",
+    "psse": "36.2.1",
+    "model library": "the built-in models of PSS/E 36.2.1",
+    "test": "flat",
+    "delt": "0.00025",
+    "tend": "10.0",
+    "netfrq": "0",
+    "network tolerance": "PSS/E default",
+    "channel interval": "0.001 s = 4 step(s)",
+    "conl": "P 100 % constant current, 0 % constant admittance; Q 0 % constant current, 100 % constant admittance",
+    "raw": "OP_1.raw",
+    "dyr": "ut_regfma1_qv0v1.dyr",
+    "raw version": "36",
+    "fn": "60.0",
+    "solve": "{\"start\": \"case voltages\", \"tolerance\": 1e-09, \"max_iterations\": 50, \"status\": 0, \"max_bus_mismatch_mva\": 1.862645149230957e-07}",
+    "polished": "yes",
+    "psse_mismatch_pu": "4.310791821560134e-07",
+    "polished_mismatch_pu": "9.478529072737274e-15",
+    "max_voltage_move_pu": "2.9086568860913957e-08",
+    "dyr check": "2 of 2 records as written",
+    "channel file": "set_chnfil_type(0) refused (set_chnfil_type Error: ierr=1): the setting of an earlier run of this session",
+    "events": "none",
+    "channels": "22",
+    "angles": "rad (PSS/E writes degrees; converted in read_channels)",
+    "seconds": "6.67",
+    "stored grid": "no trajectory stored (the power flow serves the initialisation check)",
+    "stored label": "low",
+    "reuse check": "reused (stored, every input unchanged)"
+   },
+   "buses_by_number": {
+    "1": "GEN1",
+    "2": "LOAD",
+    "3": "GEN2",
+    "22": "FAULT"
+   }
+  },
+  "2": {
+   "buses": {
+    "GEN1": {
+     "v": 1.0,
+     "angle": 0.0849457295460969
+    },
+    "LOAD": {
+     "v": 0.990100992679702,
+     "angle": -0.0120952196916717
+    },
+    "GEN2": {
+     "v": 1.0,
+     "angle": 0.0
+    },
+    "FAULT": {
+     "v": 0.995032300563646,
+     "angle": -0.00601752792327162
+    },
+    "SHUNT": {
+     "v": 0.9950323005636451,
+     "angle": -0.006017527923271607
+    }
+   },
+   "machines": [
+    "GFC",
+    "gENCLS"
+   ],
+   "ref": "ReferenceResults/unit_tests/ut_regfma1_qv0v1: psse_high_*",
+   "meta": {
+    "machine": "desktop",
+    "psse": "36.2.1",
+    "model library": "the built-in models of PSS/E 36.2.1",
+    "test": "fault",
+    "delt": "0.00025",
+    "tend": "10.0",
+    "netfrq": "0",
+    "network tolerance": "PSS/E default",
+    "channel interval": "0.001 s = 4 step(s)",
+    "conl": "P 100 % constant current, 0 % constant admittance; Q 0 % constant current, 100 % constant admittance",
+    "raw": "OP_2.raw",
+    "dyr": "ut_regfma1_qv0v1.dyr",
+    "raw version": "36",
+    "fn": "60.0",
+    "solve": "{\"start\": \"case voltages\", \"tolerance\": 1e-09, \"max_iterations\": 50, \"status\": 0, \"max_bus_mismatch_mva\": 2.9802322387695312e-06}",
+    "polished": "yes",
+    "psse_mismatch_pu": "5.930420768567739e-07",
+    "polished_mismatch_pu": "1.413962952127934e-14",
+    "max_voltage_move_pu": "2.4648085097169387e-08",
+    "dyr check": "2 of 2 records as written",
+    "channel file": "set_chnfil_type(0) refused (set_chnfil_type Error: ierr=1): the setting of an earlier run of this session",
+    "events": "[{\"t\": 2.0, \"do\": \"branch_trip\", \"i\": 2, \"j\": 3, \"ckt\": \"1\"}, {\"t\": 5.0, \"do\": \"branch_close\", \"i\": 2, \"j\": 3, \"ckt\": \"1\"}, {\"t\": 8.0, \"do\": \"bus_fault\", \"bus\": 22, \"R\": 0.0001, \"X\": 0.001, \"admittance\": [9900.990099009901, -99009.900990099]}, {\"t\": 8.05, \"do\": \"clear_fault\"}]",
+    "channels": "22",
+    "angles": "rad (PSS/E writes degrees; converted in read_channels)",
+    "seconds": "6.57",
+    "stored grid": "0.01 s (1010 of 10012 rows of the run kept)",
+    "stored label": "high",
+    "reuse check": "reused (stored, every input unchanged)"
+   },
+   "buses_by_number": {
+    "1": "GEN1",
+    "2": "LOAD",
+    "3": "GEN2",
+    "22": "FAULT"
+   }
+  }
+ },
+ "machine_instances": {
+  "1": "GFC",
+  "3": "gENCLS"
+ },
+ "machine_classes": {
+  "1": "PQLims",
+  "3": "GENCLS"
+ },
+ "machine_ids": {
+  "1": "1",
+  "3": "1"
+ },
+ "machine_mbase": {
+  "1": 100.0,
+  "3": 100.0
+ },
+ "fault_bus": 22,
+ "fault": {
+  "t1": 8.0,
+  "t2": 8.05
+ },
+ "events": {
+  "requested": [
+   2.0,
+   5.0,
+   8.0,
+   8.05
+  ],
+  "step_times": [
+   2.00025,
+   5.0,
+   8.0015,
+   8.05175
+  ],
+  "delt": 0.00025,
+  "twin_modifiers": [
+   "Pstep(height=0)",
+   "Vstep(height=0)",
+   "pwLine1(t1=2.00025, t2=5)",
+   "pwFault(t1=8.0015, t2=8.05175, R=0.0001, X=0.001)"
+  ]
+ },
+ "pairs": [
+  [
+   "PELEC_1_1",
+   "GFC.P_meas",
+   1.0
+  ],
+  [
+   "QELEC_1_1",
+   "GFC.Q_meas",
+   1.0
+  ],
+  [
+   "SPEED_1_1",
+   "GFC.omega_dev",
+   1.0
+  ],
+  [
+   "ANGLE_1_1",
+   "GFC.Edelta",
+   1.0
+  ],
+  [
+   "ETERM_1_1",
+   "GEN1.v",
+   1.0
+  ],
+  [
+   "PELEC_3_1",
+   "gENCLS.P",
+   1.0
+  ],
+  [
+   "QELEC_3_1",
+   "gENCLS.Q",
+   1.0
+  ],
+  [
+   "SPEED_3_1",
+   "gENCLS.omega",
+   1.0
+  ],
+  [
+   "ANGLE_3_1",
+   "gENCLS.delta",
+   1.0
+  ],
+  [
+   "ETERM_3_1",
+   "GEN2.v",
+   1.0
+  ],
+  [
+   "V_1",
+   "GEN1.v",
+   1.0
+  ],
+  [
+   "A_1",
+   "GEN1.angle",
+   1.0
+  ],
+  [
+   "V_2",
+   "LOAD.v",
+   1.0
+  ],
+  [
+   "A_2",
+   "LOAD.angle",
+   1.0
+  ],
+  [
+   "V_3",
+   "GEN2.v",
+   1.0
+  ],
+  [
+   "A_3",
+   "GEN2.angle",
+   1.0
+  ],
+  [
+   "V_22",
+   "FAULT.v",
+   1.0
+  ],
+  [
+   "A_22",
+   "FAULT.angle",
+   1.0
+  ]
+ ]
+}

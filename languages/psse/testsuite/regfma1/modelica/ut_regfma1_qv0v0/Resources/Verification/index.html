@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ut_regfma1_qv0v0 - cross-validation</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,0.10);
+  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1a9b7c; --series-4: #9c27b0;
+  --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink-2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+    --series-1: #3987e5; --series-2: #d95926; --series-3: #35b597; --series-4: #ba68c8;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink-2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+  --series-1: #3987e5; --series-2: #d95926; --series-3: #35b597; --series-4: #ba68c8;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; }
+h2 { font-size: 17px; margin: 36px 0 6px; font-weight: 650; }
+h3 { font-size: 14px; margin: 22px 0 6px; font-weight: 650; }
+p { margin: 6px 0; color: var(--ink-2); max-width: 78ch; }
+code { font: 12.5px ui-monospace, Consolas, monospace; }
+a { color: inherit; }
+.sub { color: var(--ink-2); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+.verdict { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: flex-start; margin: 18px 0 8px; }
+.verdict .badge { white-space: normal; }
+.verdict > div { flex: 1 1 320px; min-width: 0; }
+.badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; white-space: nowrap; }
+.dot { width: 18px; height: 18px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.s-pass .dot { background: var(--good); } .s-expected .dot { background: var(--warning); color: #0b0b0b; }
+.s-fail .dot { background: var(--critical); } .s-error .dot { background: var(--critical); }
+.s-na .dot, .s-stored .dot { background: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 14px 0; }
+.tile .label { color: var(--ink-2); font-size: 12.5px; }
+.tile .value { font-size: 24px; font-weight: 650; margin-top: 2px; }
+.tile .note { color: var(--muted); font-size: 12px; }
+ul { margin: 6px 0 6px 18px; padding: 0; color: var(--ink-2); }
+li { margin: 2px 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 18px; color: var(--ink-2); font-size: 12.5px; margin: 8px 0 10px; }
+.key { display: inline-flex; align-items: center; gap: 6px; }
+.key svg { flex: none; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+.chart { position: relative; padding: 10px 12px 8px; }
+.chart .title { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 13px; }
+.chart .title .m { color: var(--ink-2); font-weight: 400; font-size: 12px; white-space: nowrap; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; user-select: none; -webkit-user-select: none; }
+.chart.wide { grid-column: 1 / -1; }
+.chart .title { flex-wrap: wrap; row-gap: 4px; }
+.chart .tools { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.chart .hit { cursor: crosshair; touch-action: pan-y; outline: none; }
+.chart .hit:focus-visible { outline: 2px solid var(--axis); outline-offset: -2px; }
+.chart .sel { fill: var(--axis); fill-opacity: 0.12; stroke: var(--axis); stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
+.zb { font: inherit; font-size: 11.5px; font-weight: 400; color: var(--ink-2); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 5px; padding: 1px 7px; cursor: pointer; white-space: nowrap; }
+.zb:hover { border-color: var(--axis); }
+.hint { color: var(--muted); font-size: 12px; margin: 4px 0 10px; }
+.chart .note { fill: var(--muted); font-size: 10.5px; }
+.axis text { fill: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.12);
+  white-space: nowrap; display: none; z-index: 2; }
+.tip .row { display: flex; align-items: center; gap: 6px; }
+.chart .tip svg { display: inline-block; width: 16px; height: 8px; flex: none; overflow: visible; }
+.tip b { font-variant-numeric: tabular-nums; }
+.tip .t { color: var(--muted); margin-bottom: 2px; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { text-align: right; padding: 5px 10px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; white-space: nowrap; }
+th { color: var(--ink-2); font-weight: 600; }
+th:first-child, td:first-child, td.l, th.l { text-align: left; }
+details { margin: 10px 0; }
+summary { cursor: pointer; color: var(--ink-2); }
+.small { font-size: 12.5px; color: var(--muted); }
+.hero { max-width: 860px; }
+.pairs { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0 4px; }
+.pairs label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.nav { margin: 0 0 10px; font-size: 13px; }
+td.wrap, th.wrap { white-space: normal; min-width: 220px; }
+.wrap .badge { white-space: normal; align-items: flex-start; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script id="data" type="application/json">{"case": {"name": "ut_regfma1_qv0v0", "file": "ut_regfma1_qv0v0.raw", "generated": "2026-11-26 22:55", "host": "psse2mo (Python 3.12.8, desktop)", "sb": 100.0, "fn": 60.0, "buses": 4, "lines": 4, "trafos": 0, "loads": 1, "shunts": 0, "gens": 2, "faults": 1, "breakers": 0, "notes": [], "notesTitle": "Notes", "notesEmpty": "The library twin took every value of the operating point; nothing was left out.", "test": "A, the events of the case and of its twin (events.json, requested at 2, 5, 8, 8.05 s, applied by PSS/E at 2.00025, 5, 8.0015, 8.05175 s); T0, the initialisation check at every operating point; T0', the flat run over the whole horizon (nothing moves before the first event).", "footer": "Generated by psse2mo (verify_case). Twin OpenIPSL.Tests.GFCs.GFMs.REGFMA1.Variants.PQLims.FlagsQV0V0 on SMIB; the wrapper package ut_regfma1_qv0v0."}, "ref": {"key": "psse", "label": "PSS/E 36.2.1", "info": "the built-in models of PSS/E 36.2.1", "origin": "reused (stored, every input unchanged)", "text": "Reference: PSS/E 36.2.1, the built-in models of PSS/E 36.2.1; DELT 0.00025 s; load conversion P 100 % constant current, 0 % constant admittance; Q 0 % constant current, 100 % constant admittance; netfrq 0; base frequency 60.0 Hz; made on the desktop. The power flow is polished to double precision (PSS/E mismatch 1.6e-07 pu, polished 3.8e-15 pu, voltages moved 1.1e-08 pu). PSS/E's own spread between DELT 0.00025 s and 0.001 s on this case: 0.0002 Hz and 0.0001 in damping ratio of the dominant mode (the modal tier's tolerance is never below it).", "toolsText": "PSS/E 36.2.1 solves the original RAW and DYR; the Modelica tools simulate the library twin on the same polished operating point."}, "verdict": {"status": "pass", "label": "Match", "reasons": [], "primary": "dymola"}, "tools": [{"key": "dymola", "label": "Dymola", "source": "run", "info": "Dymola 2026x Refresh 1 (35933272 bytes, 2026-04-10 17:39:02)", "status": "pass", "statusLabel": "Match", "message": "", "pfPoints": 3, "pfPass": 3, "pfMaxdV": 1.8450415861792635e-08, "pfMaxdA": 2.0241639475671036e-09, "tdOk": true, "origin": "reused (stored 2026-11-26 22:47:13, every input unchanged)", "diag": [{"name": "op_0", "model": "ut_regfma1_qv0v0.OP_0_quiet", "ok": true, "tEnd": 10.0, "stopTime": 10.0, "cpu": 0.203, "total": null, "steps": 21.0, "fEvals": 21.0, "jacEvals": 20.0, "stateEvents": 1.0, "timeEvents": 0.0, "states": 12.0, "minStep": 1.38e-07, "nonlinear": "{40}", "nonlinearSolves": "simulation.nonlinear[1]: 1244 calls, 2549 iterations, 1244 Jacobians", "dominate": "GFC.q_v_droop_scheme.Qfilt.lfp.x_scaled[1] (19), GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y (1), GFC.q_v_droop_scheme.Vfilt.lfp.x_scaled[1] (1)", "zeroStart": [], "method": "", "events": ["Expression GFC.q_v_droop_scheme.ElimsPID.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.ElimsPID.u < 0.0 became false", "Expression GFC.q_v_droop_scheme.Elims.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.Elims.u < 0.0 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y >= -INF.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.kivInt.y >= -0.00115 became true", "Expression GFC.q_v_droop_scheme.kivInt.y <= 1.15115 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y >= -INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmax_out.u > 0.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.5 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmax_out.u > 0.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.7 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y < 0.0 became true", "Expression (-0.1)*( -GFC.pfdroopcntrl.plimiter.error_Pmin_Pfilt.y) < 0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y > 0.0 became true", "Expression 0.1*GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.u > 0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y > 0.0 became true", "Expression 20.0*GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.u > 0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y < 0.0 became true", "Expression 20.0*GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.u < 0 became true"], "messages": []}, {"name": "lin_0", "model": "ut_regfma1_qv0v0.OP_0_quiet", "ok": true, "tEnd": null, "stopTime": 0.0, "cpu": null, "total": null, "steps": null, "fEvals": null, "jacEvals": null, "stateEvents": null, "timeEvents": null, "states": null, "minStep": null, "nonlinear": "", "nonlinearSolves": "", "dominate": "", "zeroStart": [], "method": "", "events": ["Expression GFC.q_v_droop_scheme.ElimsPID.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.ElimsPID.u < 0.0 became false", "Expression GFC.q_v_droop_scheme.Elims.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.Elims.u < 0.0 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y >= -INF.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.kivInt.y >= -0.00115 became true", "Expression GFC.q_v_droop_scheme.kivInt.y <= 1.15115 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y >= -INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmax_out.u > 0.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.5 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmax_out.u > 0.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.7 became false"], "messages": []}, {"name": "td_0", "model": "ut_regfma1_qv0v0.OP_0", "ok": true, "tEnd": 10.0, "stopTime": 10.0, "cpu": 0.839, "total": null, "steps": 458.0, "fEvals": 830.0, "jacEvals": 137.0, "stateEvents": 5.0, "timeEvents": 4.0, "states": 12.0, "minStep": 1.55e-08, "nonlinear": "{40}", "nonlinearSolves": "simulation.nonlinear[1]: 12598 calls, 34725 iterations, 12598 Jacobians", "dominate": "GFC.q_v_droop_scheme.Qfilt.lfp.x_scaled[1] (292), GFC.pfdroopcntrl.Pfilt.lfp.x_scaled[1] (82), GFC.pfdroopcntrl.pfdroop.integrator.y (41)", "zeroStart": [], "method": "", "events": ["Expression GFC.q_v_droop_scheme.ElimsPID.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.ElimsPID.u < 0.0 became false", "Expression GFC.q_v_droop_scheme.Elims.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.Elims.u < 0.0 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y >= -INF.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.kivInt.y >= -0.00115 became true", "Expression GFC.q_v_droop_scheme.kivInt.y <= 1.15115 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y >= -INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmax_out.u > 0.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.5 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmax_out.u > 0.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.7 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y < 0.0 became true", "Expression (-0.1)*( -GFC.pfdroopcntrl.plimiter.error_Pmin_Pfilt.y) < 0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y > 0.0 became true", "Expression 0.1*GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.u > 0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y > 0.0 became true", "Expression 20.0*GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.u > 0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y < 0.0 became true", "Expression 20.0*GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.u < 0 became true", "Time event at time: 2.00025", "Time event at time: 5", "Time event at time: 8.0015", "Expression constantLoad.v < 0.5 became true", "Variable discreteexpr_0. = 1 at time 8.0015", "Expression constantLoad.v < 0.7 became true", "Variable discreteexpr_0. = 1 at time 8.0015", "Expression 20.0*GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.u > 0 became false", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y > 0.0 became false", "Time event at time: 8.05175"], "messages": []}, {"name": "op_1", "model": "ut_regfma1_qv0v0.OP_1_quiet", "ok": true, "tEnd": 10.0, "stopTime": 10.0, "cpu": 0.119, "total": null, "steps": 21.0, "fEvals": 21.0, "jacEvals": 20.0, "stateEvents": 1.0, "timeEvents": 0.0, "states": 12.0, "minStep": 1.39e-07, "nonlinear": "{40}", "nonlinearSolves": "simulation.nonlinear[1]: 1244 calls, 2549 iterations, 1244 Jacobians", "dominate": "GFC.q_v_droop_scheme.Qfilt.lfp.x_scaled[1] (18), GFC.q_v_droop_scheme.Vfilt.lfp.x_scaled[1] (2), GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y (1)", "zeroStart": [], "method": "", "events": ["Expression GFC.q_v_droop_scheme.ElimsPID.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.ElimsPID.u < 0.0 became false", "Expression GFC.q_v_droop_scheme.Elims.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.Elims.u < 0.0 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y >= -INF.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.kivInt.y >= -0.00115 became true", "Expression GFC.q_v_droop_scheme.kivInt.y <= 1.15115 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y >= -INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmax_out.u > 0.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.5 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmax_out.u > 0.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.7 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y < 0.0 became true", "Expression (-0.1)*( -GFC.pfdroopcntrl.plimiter.error_Pmin_Pfilt.y) < 0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y > 0.0 became true", "Expression 0.1*GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.u > 0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y > 0.0 became true", "Expression 20.0*GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.u > 0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y < 0.0 became true", "Expression 20.0*GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.u < 0 became true"], "messages": []}, {"name": "lin_1", "model": "ut_regfma1_qv0v0.OP_1_quiet", "ok": true, "tEnd": null, "stopTime": 0.0, "cpu": null, "total": null, "steps": null, "fEvals": null, "jacEvals": null, "stateEvents": null, "timeEvents": null, "states": null, "minStep": null, "nonlinear": "", "nonlinearSolves": "", "dominate": "", "zeroStart": [], "method": "", "events": ["Expression GFC.q_v_droop_scheme.ElimsPID.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.ElimsPID.u < 0.0 became false", "Expression GFC.q_v_droop_scheme.Elims.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.Elims.u < 0.0 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y >= -INF.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.kivInt.y >= -0.00115 became true", "Expression GFC.q_v_droop_scheme.kivInt.y <= 1.15115 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y >= -INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmax_out.u > 0.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.5 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmax_out.u > 0.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.7 became false"], "messages": []}, {"name": "op_2", "model": "ut_regfma1_qv0v0.OP_2_quiet", "ok": true, "tEnd": 10.0, "stopTime": 10.0, "cpu": 0.301, "total": null, "steps": 21.0, "fEvals": 21.0, "jacEvals": 20.0, "stateEvents": 1.0, "timeEvents": 0.0, "states": 12.0, "minStep": 1.37e-07, "nonlinear": "{40}", "nonlinearSolves": "simulation.nonlinear[1]: 1238 calls, 2746 iterations, 1238 Jacobians", "dominate": "GFC.q_v_droop_scheme.Qfilt.lfp.x_scaled[1] (13), GFC.pfdroopcntrl.Pfilt.lfp.x_scaled[1] (6), GFC.pfdroopcntrl.pfdroop.integrator.y (2)", "zeroStart": [], "method": "", "events": ["Expression GFC.q_v_droop_scheme.ElimsPID.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.ElimsPID.u < 0.0 became false", "Expression GFC.q_v_droop_scheme.Elims.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.Elims.u < 0.0 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y >= -INF.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.kivInt.y >= -0.00115 became true", "Expression GFC.q_v_droop_scheme.kivInt.y <= 1.15115 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y >= -INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmax_out.u > 0.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.5 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmax_out.u > 0.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.7 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y < 0.0 became true", "Expression (-0.1)*( -GFC.pfdroopcntrl.plimiter.error_Pmin_Pfilt.y) < 0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y > 0.0 became true", "Expression 0.1*GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.u > 0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y > 0.0 became true", "Expression 20.0*GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.u > 0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y < 0.0 became true", "Expression 20.0*GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.u < 0 became true"], "messages": []}, {"name": "lin_2", "model": "ut_regfma1_qv0v0.OP_2_quiet", "ok": true, "tEnd": null, "stopTime": 0.0, "cpu": null, "total": null, "steps": null, "fEvals": null, "jacEvals": null, "stateEvents": null, "timeEvents": null, "states": null, "minStep": null, "nonlinear": "", "nonlinearSolves": "", "dominate": "", "zeroStart": [], "method": "", "events": ["Expression GFC.q_v_droop_scheme.ElimsPID.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.ElimsPID.u < 0.0 became false", "Expression GFC.q_v_droop_scheme.Elims.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.Elims.u < 0.0 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y >= -INF.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.kivInt.y >= -0.00115 became true", "Expression GFC.q_v_droop_scheme.kivInt.y <= 1.15115 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y >= -INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmax_out.u > 0.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.5 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmax_out.u > 0.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.7 became false"], "messages": []}, {"name": "td_2", "model": "ut_regfma1_qv0v0.OP_2", "ok": true, "tEnd": 10.0, "stopTime": 10.0, "cpu": 1.28, "total": null, "steps": 454.0, "fEvals": 828.0, "jacEvals": 137.0, "stateEvents": 5.0, "timeEvents": 4.0, "states": 12.0, "minStep": 1.58e-08, "nonlinear": "{40}", "nonlinearSolves": "simulation.nonlinear[1]: 12585 calls, 36003 iterations, 12585 Jacobians", "dominate": "GFC.q_v_droop_scheme.Qfilt.lfp.x_scaled[1] (295), GFC.pfdroopcntrl.Pfilt.lfp.x_scaled[1] (76), GFC.pfdroopcntrl.pfdroop.integrator.y (48)", "zeroStart": [], "method": "", "events": ["Expression GFC.q_v_droop_scheme.ElimsPID.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.ElimsPID.u < 0.0 became false", "Expression GFC.q_v_droop_scheme.Elims.u > 1.15 became false", "Expression GFC.q_v_droop_scheme.Elims.u < 0.0 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y >= -INF.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.kivInt.y >= -0.00115 became true", "Expression GFC.q_v_droop_scheme.kivInt.y <= 1.15115 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y >= -INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y <= 1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y >= -1.7976931348623156E+305 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y <= INF.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmax_out.u > 0.0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.q_v_droop_scheme.qlimiter.lim_Qmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.5 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmax_out.u > 0.0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u > 1.7976931348623157E+308 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_Pmin_out.u < 0.0 became true", "Expression constantLoad.v < 0.7 became false", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmin.y < 0.0 became true", "Expression (-0.1)*( -GFC.pfdroopcntrl.plimiter.error_Pmin_Pfilt.y) < 0 became true", "Expression GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.y > 0.0 became true", "Expression 0.1*GFC.pfdroopcntrl.plimiter.lim_kipmax_Pmax.u > 0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y > 0.0 became true", "Expression 20.0*GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.u > 0 became true", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.y < 0.0 became true", "Expression 20.0*GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmin.u < 0 became true", "Time event at time: 2.00025", "Time event at time: 5", "Time event at time: 8.0015", "Expression constantLoad.v < 0.5 became true", "Variable discreteexpr_0. = 1 at time 8.0015", "Expression constantLoad.v < 0.7 became true", "Variable discreteexpr_0. = 1 at time 8.0015", "Expression 20.0*GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.u > 0 became false", "Expression GFC.q_v_droop_scheme.qlimiter.lim_kiqmax_Qmax.y > 0.0 became false", "Time event at time: 8.05175"], "messages": []}]}, {"key": "openmodelica", "label": "OpenModelica", "source": "run", "info": "OpenModelica v1.27.1 (64-bit) (136901 bytes, 2026-09-10 05:37:20)", "status": "pass", "statusLabel": "Match", "message": "", "pfPoints": 3, "pfPass": 3, "pfMaxdV": 3.586975161340433e-11, "pfMaxdA": 5.925833157505167e-10, "tdOk": true, "origin": "reused (stored 2026-11-26 22:48:51, every input unchanged)", "diag": [{"name": "op_0", "model": "ut_regfma1_qv0v0.OP_0_quiet", "ok": true, "tEnd": 10.0, "stopTime": 10.0, "cpu": 1.2937786, "total": 7.7730734, "steps": 57.0, "fEvals": 57.0, "jacEvals": 54.0, "stateEvents": 3.0, "timeEvents": 0.0, "states": null, "minStep": null, "nonlinear": "", "nonlinearSolves": "", "dominate": "", "zeroStart": [], "method": "", "events": [], "messages": ["Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts."]}, {"name": "lin_0", "model": "ut_regfma1_qv0v0.OP_0_quiet", "ok": true, "tEnd": null, "stopTime": 0.0, "cpu": 0.3732941, "total": 12.5979511, "steps": null, "fEvals": null, "jacEvals": null, "stateEvents": null, "timeEvents": null, "states": null, "minStep": null, "nonlinear": "", "nonlinearSolves": "", "dominate": "", "zeroStart": [], "method": "", "events": [], "messages": ["Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts."]}, {"name": "td_0", "model": "ut_regfma1_qv0v0.OP_0", "ok": true, "tEnd": 10.0, "stopTime": 10.0, "cpu": 1.2989979, "total": 11.3450217, "steps": 465.0, "fEvals": 608.0, "jacEvals": 152.0, "stateEvents": 9.0, "timeEvents": 0.0, "states": null, "minStep": null, "nonlinear": "", "nonlinearSolves": "", "dominate": "", "zeroStart": [], "method": "", "events": [], "messages": ["Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts."]}, {"name": "op_1", "model": "ut_regfma1_qv0v0.OP_1_quiet", "ok": true, "tEnd": 10.0, "stopTime": 10.0, "cpu": 0.3806882, "total": 13.1961779, "steps": 57.0, "fEvals": 57.0, "jacEvals": 54.0, "stateEvents": 3.0, "timeEvents": 0.0, "states": null, "minStep": null, "nonlinear": "", "nonlinearSolves": "", "dominate": "", "zeroStart": [], "method": "", "events": [], "messages": ["Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts."]}, {"name": "lin_1", "model": "ut_regfma1_qv0v0.OP_1_quiet", "ok": true, "tEnd": null, "stopTime": 0.0, "cpu": 1.3647464, "total": 10.6017713, "steps": null, "fEvals": null, "jacEvals": null, "stateEvents": null, "timeEvents": null, "states": null, "minStep": null, "nonlinear": "", "nonlinearSolves": "", "dominate": "", "zeroStart": [], "method": "", "events": [], "messages": ["Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts."]}, {"name": "op_2", "model": "ut_regfma1_qv0v0.OP_2_quiet", "ok": true, "tEnd": 10.0, "stopTime": 10.0, "cpu": 0.2880911, "total": 11.3394683, "steps": 57.0, "fEvals": 57.0, "jacEvals": 54.0, "stateEvents": 3.0, "timeEvents": 0.0, "states": null, "minStep": null, "nonlinear": "", "nonlinearSolves": "", "dominate": "", "zeroStart": [], "method": "", "events": [], "messages": ["Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts."]}, {"name": "lin_2", "model": "ut_regfma1_qv0v0.OP_2_quiet", "ok": true, "tEnd": null, "stopTime": 0.0, "cpu": 1.028921, "total": 10.2544613, "steps": null, "fEvals": null, "jacEvals": null, "stateEvents": null, "timeEvents": null, "states": null, "minStep": null, "nonlinear": "", "nonlinearSolves": "", "dominate": "", "zeroStart": [], "method": "", "events": [], "messages": ["Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts."]}, {"name": "td_2", "model": "ut_regfma1_qv0v0.OP_2", "ok": true, "tEnd": 10.0, "stopTime": 10.0, "cpu": 2.2496773, "total": 13.5929108, "steps": 485.0, "fEvals": 634.0, "jacEvals": 153.0, "stateEvents": 9.0, "timeEvents": 0.0, "states": null, "minStep": null, "nonlinear": "", "nonlinearSolves": "", "dominate": "", "zeroStart": [], "method": "", "events": [], "messages": ["Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts."]}]}], "pairs": [{"key": "dymola_psse", "ref": "psse", "test": "dymola", "refLabel": "PSS/E 36.2.1", "testLabel": "Dymola", "nSig": 18, "nIn": 18, "status": "pass", "worstScore": 0.37290084851296396, "groups": [{"key": "V", "title": "Bus voltage magnitude", "unit": "pu", "nSig": 4, "nIn": 4, "worstMax": 0.0010444295178039242, "worstAt": 8.05, "worstSignal": "GEN1.v (V_1)", "worstRmse": 8.95825324165636e-05, "worstNrmse": 0.0001607387346573577}, {"key": "A", "title": "Bus angle", "unit": "rad", "nSig": 4, "nIn": 4, "worstMax": 0.00019638171105466895, "worstAt": 8.06, "worstSignal": "GEN1.angle (A_1)", "worstRmse": 1.7020973685689384e-05, "worstNrmse": 0.0004659433919347905}, {"key": "W", "title": "Rotor speed deviation", "unit": "pu", "nSig": 2, "nIn": 2, "worstMax": 1.8248904558797012e-06, "worstAt": 8.05, "worstSignal": "GFC.omega_dev (SPEED_1_1)", "worstRmse": 7.36885149299307e-08, "worstNrmse": 4.453302287399025e-05}, {"key": "D", "title": "Rotor angle", "unit": "rad", "nSig": 2, "nIn": 2, "worstMax": 0.00010011768776840846, "worstAt": 8.18, "worstSignal": "GFC.Edelta (ANGLE_1_1)", "worstRmse": 2.8685122496136824e-05, "worstNrmse": 0.0005696503447325436}, {"key": "P", "title": "Active power", "unit": "pu", "nSig": 2, "nIn": 2, "worstMax": 0.0007341856178206541, "worstAt": 8.06, "worstSignal": "gENCLS.P (PELEC_3_1)", "worstRmse": 3.13014996325059e-05, "worstNrmse": 0.0003179674319237615}, {"key": "Q", "title": "Reactive power", "unit": "pu", "nSig": 2, "nIn": 2, "worstMax": 0.0037891669365536715, "worstAt": 8.06, "worstSignal": "GFC.Q_meas (QELEC_1_1)", "worstRmse": 0.00019537135743285183, "worstNrmse": 0.0002608935228527578}, {"key": "VT", "title": "Terminal voltage", "unit": "pu", "nSig": 2, "nIn": 2, "worstMax": 0.0010444295178039242, "worstAt": 8.05, "worstSignal": "GEN1.v (ETERM_1_1)", "worstRmse": 8.95825324165636e-05, "worstNrmse": 0.0001607387346573577}]}, {"key": "openmodelica_psse", "ref": "psse", "test": "openmodelica", "refLabel": "PSS/E 36.2.1", "testLabel": "OpenModelica", "nSig": 18, "nIn": 18, "status": "pass", "worstScore": 0.3728415791156506, "groups": [{"key": "V", "title": "Bus voltage magnitude", "unit": "pu", "nSig": 4, "nIn": 4, "worstMax": 0.0010443297648528582, "worstAt": 8.05, "worstSignal": "GEN1.v (V_1)", "worstRmse": 8.958228928654994e-05, "worstNrmse": 0.0001607382984070118}, {"key": "A", "title": "Bus angle", "unit": "rad", "nSig": 4, "nIn": 4, "worstMax": 0.0001963256031268651, "worstAt": 8.06, "worstSignal": "GEN1.angle (A_1)", "worstRmse": 1.7044155835802282e-05, "worstNrmse": 0.0004661756931856043}, {"key": "W", "title": "Rotor speed deviation", "unit": "pu", "nSig": 2, "nIn": 2, "worstMax": 1.8308747225417692e-06, "worstAt": 8.05, "worstSignal": "GFC.omega_dev (SPEED_1_1)", "worstRmse": 7.33383162169339e-08, "worstNrmse": 4.432138328115603e-05}, {"key": "D", "title": "Rotor angle", "unit": "rad", "nSig": 2, "nIn": 2, "worstMax": 0.00010007242505571945, "worstAt": 8.18, "worstSignal": "GFC.Edelta (ANGLE_1_1)", "worstRmse": 2.8721392295586964e-05, "worstNrmse": 0.0005703706171930477}, {"key": "P", "title": "Active power", "unit": "pu", "nSig": 2, "nIn": 2, "worstMax": 0.0007340689253023669, "worstAt": 8.06, "worstSignal": "gENCLS.P (PELEC_3_1)", "worstRmse": 3.1323939756837694e-05, "worstNrmse": 0.00031819538358069814}, {"key": "Q", "title": "Reactive power", "unit": "pu", "nSig": 2, "nIn": 2, "worstMax": 0.00378903988605956, "worstAt": 8.06, "worstSignal": "GFC.Q_meas (QELEC_1_1)", "worstRmse": 0.00019536562732322922, "worstNrmse": 0.00026088587102239015}, {"key": "VT", "title": "Terminal voltage", "unit": "pu", "nSig": 2, "nIn": 2, "worstMax": 0.0010443297648528582, "worstAt": 8.05, "worstSignal": "GEN1.v (ETERM_1_1)", "worstRmse": 8.958228928654994e-05, "worstNrmse": 0.0001607382984070118}]}, {"key": "openmodelica_dymola", "ref": "dymola", "test": "openmodelica", "refLabel": "Dymola", "testLabel": "OpenModelica", "nSig": 18, "nIn": 18, "status": "pass", "worstScore": 0.000706113676469564, "groups": [{"key": "V", "title": "Bus voltage magnitude", "unit": "pu", "nSig": 4, "nIn": 4, "worstMax": 6.653552775404137e-08, "worstAt": 5.03, "worstSignal": "GEN1.v (V_1)", "worstRmse": 1.4570084948401401e-08, "worstNrmse": 2.085034166833363e-08}, {"key": "A", "title": "Bus angle", "unit": "rad", "nSig": 4, "nIn": 4, "worstMax": 5.311788625547709e-07, "worstAt": 3.36, "worstSignal": "GEN1.angle (A_1)", "worstRmse": 8.398963893503563e-08, "worstNrmse": 2.0817754742892443e-06}, {"key": "W", "title": "Rotor speed deviation", "unit": "pu", "nSig": 2, "nIn": 2, "worstMax": 3.375596322635984e-08, "worstAt": 2.84, "worstSignal": "GFC.omega_dev (SPEED_1_1)", "worstRmse": 2.304822729783443e-09, "worstNrmse": 1.3907381030005547e-06}, {"key": "D", "title": "Rotor angle", "unit": "rad", "nSig": 2, "nIn": 2, "worstMax": 7.115675350333195e-07, "worstAt": 3.36, "worstSignal": "GFC.Edelta (ANGLE_1_1)", "worstRmse": 1.1331266176705226e-07, "worstNrmse": 2.2488833807500477e-06}, {"key": "P", "title": "Active power", "unit": "pu", "nSig": 2, "nIn": 2, "worstMax": 8.820824259209159e-07, "worstAt": 3.36, "worstSignal": "gENCLS.P (PELEC_3_1)", "worstRmse": 1.490958019045834e-07, "worstNrmse": 1.51400506171933e-06}, {"key": "Q", "title": "Reactive power", "unit": "pu", "nSig": 2, "nIn": 2, "worstMax": 5.4735769958180747e-08, "worstAt": 3.36, "worstSignal": "gENCLS.Q (QELEC_3_1)", "worstRmse": 1.1593787399915862e-08, "worstNrmse": 1.1371127365427835e-08}, {"key": "VT", "title": "Terminal voltage", "unit": "pu", "nSig": 2, "nIn": 2, "worstMax": 6.653552775404137e-08, "worstAt": 5.03, "worstSignal": "GEN1.v (ETERM_1_1)", "worstRmse": 1.4570084948401401e-08, "worstNrmse": 2.085034166833363e-08}]}], "td": {"compared": true, "message": "", "tf": 10.0, "tstep": 0.01, "refStep": 0.00025, "tolerance": 1e-06, "model": "ut_regfma1_qv0v0.OP_0", "rtoly": 0.02, "atolx": 0.02, "text": "PSS/E 36.2.1: DELT 0.00025 s, channels every 0.001 s, loads P 100 % constant current, 0 % constant admittance; Q 0 % constant current, 100 % constant admittance, netfrq 0; Modelica tools: DASSL, tolerance 1e-06, output every 0.001 s; compared every 0.01 s. ", "excluded": "", "files": ["psse_td.csv", "dymola_td.csv", "openmodelica_td.csv", "metrics.csv", "init_check.csv", "diagnostics.csv"]}, "groups": [{"key": "V", "title": "Bus voltage magnitude", "unit": "pu"}, {"key": "A", "title": "Bus angle", "unit": "rad"}, {"key": "W", "title": "Rotor speed deviation", "unit": "pu"}, {"key": "D", "title": "Rotor angle", "unit": "rad"}, {"key": "P", "title": "Active power", "unit": "pu"}, {"key": "Q", "title": "Reactive power", "unit": "pu"}, {"key": "VT", "title": "Terminal voltage", "unit": "pu"}], "sources": [{"key": "psse", "label": "PSS/E 36.2.1"}, {"key": "dymola", "label": "Dymola"}, {"key": "openmodelica", "label": "OpenModelica"}], "t": [0.0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.17, 0.18, 0.19, 0.2, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.27, 0.28, 0.29, 0.3, 0.31, 0.32, 0.33, 0.34, 0.35, 0.36, 0.37, 0.38, 0.39, 0.4, 0.41, 0.42, 0.43, 0.44, 0.45, 0.46, 0.47, 0.48, 0.49, 0.5, 0.51, 0.52, 0.53, 0.54, 0.55, 0.56, 0.57, 0.58, 0.59, 0.6, 0.61, 0.62, 0.63, 0.64, 0.65, 0.66, 0.67, 0.68, 0.69, 0.7, 0.71, 0.72, 0.73, 0.74, 0.75, 0.76, 0.77, 0.78, 0.79, 0.8, 0.81, 0.82, 0.83, 0.84, 0.85, 0.86, 0.87, 0.88, 0.89, 0.9, 0.91, 0.92, 0.93, 0.94, 0.95, 0.96, 0.97, 0.98, 0.99, 1.0, 1.01, 1.02, 1.03, 1.04, 1.05, 1.06, 1.07, 1.08, 1.09, 1.1, 1.11, 1.12, 1.13, 1.14, 1.15, 1.16, 1.17, 1.18, 1.19, 1.2, 1.21, 1.22, 1.23, 1.24, 1.25, 1.26, 1.27, 1.28, 1.29, 1.3, 1.31, 1.32, 1.33, 1.34, 1.35, 1.36, 1.37, 1.38, 1.39, 1.4, 1.41, 1.42, 1.43, 1.44, 1.45, 1.46, 1.47, 1.48, 1.49, 1.5, 1.51, 1.52, 1.53, 1.54, 1.55, 1.56, 1.57, 1.58, 1.59, 1.6, 1.61, 1.62, 1.63, 1.64, 1.65, 1.66, 1.67, 1.68, 1.69, 1.7, 1.71, 1.72, 1.73, 1.74, 1.75, 1.76, 1.77, 1.78, 1.79, 1.8, 1.81, 1.82, 1.83, 1.84, 1.85, 1.86, 1.87, 1.88, 1.89, 1.9, 1.91, 1.92, 1.93, 1.94, 1.95, 1.96, 1.97, 1.98, 1.99, 2.0, 2.01, 2.02, 2.03, 2.04, 2.05, 2.06, 2.07, 2.08, 2.09, 2.1, 2.11, 2.12, 2.13, 2.14, 2.15, 2.16, 2.17, 2.18, 2.19, 2.2, 2.21, 2.22, 2.23, 2.24, 2.25, 2.26, 2.27, 2.28, 2.29, 2.3, 2.31, 2.32, 2.33, 2.34, 2.35, 2.36, 2.37, 2.38, 2.39, 2.4, 2.41, 2.42, 2.43, 2.44, 2.45, 2.46, 2.47, 2.48, 2.49, 2.5, 2.51, 2.52, 2.53, 2.54, 2.55, 2.56, 2.57, 2.58, 2.59, 2.6, 2.61, 2.62, 2.63, 2.64, 2.65, 2.66, 2.67, 2.68, 2.69, 2.7, 2.71, 2.72, 2.73, 2.74, 2.75, 2.76, 2.77, 2.78, 2.79, 2.8, 2.81, 2.82, 2.83, 2.84, 2.85, 2.86, 2.87, 2.88, 2.89, 2.9, 2.91, 2.92, 2.93, 2.94, 2.95, 2.96, 2.97, 2.98, 2.99, 3.0, 3.01, 3.02, 3.03, 3.04, 3.05, 3.06, 3.07, 3.08, 3.09, 3.1, 3.11, 3.12, 3.13, 3.14, 3.15, 3.16, 3.17, 3.18, 3.19, 3.2, 3.21, 3.22, 3.23, 3.24, 3.25, 3.26, 3.27, 3.28, 3.29, 3.3, 3.31, 3.32, 3.33, 3.34, 3.35, 3.36, 3.37, 3.38, 3.39, 3.4, 3.41, 3.42, 3.43, 3.44, 3.45, 3.46, 3.47, 3.48, 3.49, 3.5, 3.51, 3.52, 3.53, 3.54, 3.55, 3.56, 3.57, 3.58, 3.59, 3.6, 3.61, 3.62, 3.63, 3.64, 3.65, 3.66, 3.67, 3.68, 3.69, 3.7, 3.71, 3.72, 3.73, 3.74, 3.75, 3.76, 3.77, 3.78, 3.79, 3.8, 3.81, 3.82, 3.83, 3.84, 3.85, 3.86, 3.87, 3.88, 3.89, 3.9, 3.91, 3.92, 3.93, 3.94, 3.95, 3.96, 3.97, 3.98, 3.99, 4.0, 4.01, 4.02, 4.03, 4.04, 4.05, 4.06, 4.07, 4.08, 4.09, 4.1, 4.11, 4.12, 4.13, 4.14, 4.15, 4.16, 4.17, 4.18, 4.19, 4.2, 4.21, 4.22, 4.23, 4.24, 4.25, 4.26, 4.27, 4.28, 4.29, 4.3, 4.31, 4.32, 4.33, 4.34, 4.35, 4.36, 4.37, 4.38, 4.39, 4.4, 4.41, 4.42, 4.43, 4.44, 4.45, 4.46, 4.47, 4.48, 4.49, 4.5, 4.51, 4.52, 4.53, 4.54, 4.55, 4.56, 4.57, 4.58, 4.59, 4.6, 4.61, 4.62, 4.63, 4.64, 4.65, 4.66, 4.67, 4.68, 4.69, 4.7, 4.71, 4.72, 4.73, 4.74, 4.75, 4.76, 4.77, 4.78, 4.79, 4.8, 4.81, 4.82, 4.83, 4.84, 4.85, 4.86, 4.87, 4.88, 4.89, 4.9, 4.91, 4.92, 4.93, 4.94, 4.95, 4.96, 4.97, 4.98, 4.99, 5.0, 5.01, 5.02, 5.03, 5.04, 5.05, 5.06, 5.07, 5.08, 5.09, 5.1, 5.11, 5.12, 5.13, 5.14, 5.15, 5.16, 5.17, 5.18, 5.19, 5.2, 5.21, 5.22, 5.23, 5.24, 5.25, 5.26, 5.27, 5.28, 5.29, 5.3, 5.31, 5.32, 5.33, 5.34, 5.35, 5.36, 5.37, 5.38, 5.39, 5.4, 5.41, 5.42, 5.43, 5.44, 5.45, 5.46, 5.47, 5.48, 5.49, 5.5, 5.51, 5.52, 5.53, 5.54, 5.55, 5.56, 5.57, 5.58, 5.59, 5.6, 5.61, 5.62, 5.63, 5.64, 5.65, 5.66, 5.67, 5.68, 5.69, 5.7, 5.71, 5.72, 5.73, 5.74, 5.75, 5.76, 5.77, 5.78, 5.79, 5.8, 5.81, 5.82, 5.83, 5.84, 5.85, 5.86, 5.87, 5.88, 5.89, 5.9, 5.91, 5.92, 5.93, 5.94, 5.95, 5.96, 5.97, 5.98, 5.99, 6.0, 6.01, 6.02, 6.03, 6.04, 6.05, 6.06, 6.07, 6.08, 6.09, 6.1, 6.11, 6.12, 6.13, 6.14, 6.15, 6.16, 6.17, 6.18, 6.19, 6.2, 6.21, 6.22, 6.23, 6.24, 6.25, 6.26, 6.27, 6.28, 6.29, 6.3, 6.31, 6.32, 6.33, 6.34, 6.35, 6.36, 6.37, 6.38, 6.39, 6.4, 6.41, 6.42, 6.43, 6.44, 6.45, 6.46, 6.47, 6.48, 6.49, 6.5, 6.51, 6.52, 6.53, 6.54, 6.55, 6.56, 6.57, 6.58, 6.59, 6.6, 6.61, 6.62, 6.63, 6.64, 6.65, 6.66, 6.67, 6.68, 6.69, 6.7, 6.71, 6.72, 6.73, 6.74, 6.75, 6.76, 6.77, 6.78, 6.79, 6.8, 6.81, 6.82, 6.83, 6.84, 6.85, 6.86, 6.87, 6.88, 6.89, 6.9, 6.91, 6.92, 6.93, 6.94, 6.95, 6.96, 6.97, 6.98, 6.99, 7.0, 7.01, 7.02, 7.03, 7.04, 7.05, 7.06, 7.07, 7.08, 7.09, 7.1, 7.11, 7.12, 7.13, 7.14, 7.15, 7.16, 7.17, 7.18, 7.19, 7.2, 7.21, 7.22, 7.23, 7.24, 7.25, 7.26, 7.27, 7.28, 7.29, 7.3, 7.31, 7.32, 7.33, 7.34, 7.35, 7.36, 7.37, 7.38, 7.39, 7.4, 7.41, 7.42, 7.43, 7.44, 7.45, 7.46, 7.47, 7.48, 7.49, 7.5, 7.51, 7.52, 7.53, 7.54, 7.55, 7.56, 7.57, 7.58, 7.59, 7.6, 7.61, 7.62, 7.63, 7.64, 7.65, 7.66, 7.67, 7.68, 7.69, 7.7, 7.71, 7.72, 7.73, 7.74, 7.75, 7.76, 7.77, 7.78, 7.79, 7.8, 7.81, 7.82, 7.83, 7.84, 7.85, 7.86, 7.87, 7.88, 7.89, 7.9, 7.91, 7.92, 7.93, 7.94, 7.95, 7.96, 7.97, 7.98, 7.99, 8.0, 8.01, 8.02, 8.03, 8.04, 8.05, 8.06, 8.07, 8.08, 8.09, 8.1, 8.11, 8.12, 8.13, 8.14, 8.15, 8.16, 8.17, 8.18, 8.19, 8.2, 8.21, 8.22, 8.23, 8.24, 8.25, 8.26, 8.27, 8.28, 8.29, 8.3, 8.31, 8.32, 8.33, 8.34, 8.35, 8.36, 8.37, 8.38, 8.39, 8.4, 8.41, 8.42, 8.43, 8.44, 8.45, 8.46, 8.47, 8.48, 8.49, 8.5, 8.51, 8.52, 8.53, 8.54, 8.55, 8.56, 8.57, 8.58, 8.59, 8.6, 8.61, 8.62, 8.63, 8.64, 8.65, 8.66, 8.67, 8.68, 8.69, 8.7, 8.71, 8.72, 8.73, 8.74, 8.75, 8.76, 8.77, 8.78, 8.79, 8.8, 8.81, 8.82, 8.83, 8.84, 8.85, 8.86, 8.87, 8.88, 8.89, 8.9, 8.91, 8.92, 8.93, 8.94, 8.95, 8.96, 8.97, 8.98, 8.99, 9.0, 9.01, 9.02, 9.03, 9.04, 9.05, 9.06, 9.07, 9.08, 9.09, 9.1, 9.11, 9.12, 9.13, 9.14, 9.15, 9.16, 9.17, 9.18, 9.19, 9.2, 9.21, 9.22, 9.23, 9.24, 9.25, 9.26, 9.27, 9.28, 9.29, 9.3, 9.31, 9.32, 9.33, 9.34, 9.35, 9.36, 9.37, 9.38, 9.39, 9.4, 9.41, 9.42, 9.43, 9.44, 9.45, 9.46, 9.47, 9.48, 9.49, 9.5, 9.51, 9.52, 9.53, 9.54, 9.55, 9.56, 9.57, 9.58, 9.59, 9.6, 9.61, 9.62, 9.63, 9.64, 9.65, 9.66, 9.67, 9.68, 9.69, 9.7, 9.71, 9.72, 9.73, 9.74, 9.75, 9.76, 9.77, 9.78, 9.79, 9.8, 9.81, 9.82, 9.83, 9.84, 9.85, 9.86, 9.87, 9.88, 9.89, 9.9, 9.91, 9.92, 9.93, 9.94, 9.95, 9.96, 9.97, 9.98, 9.99, 10.0], "dtDisplay": 0.01, "worst": {"signal": 6, "pair": "dymola_psse"}, "modal": {"rows": [{"key": "psse", "label": "PSS/E 36.2.1 (DELT 0.00025 s)", "signal": "GFC.omega_dev (SPEED_1_1)", "f_hz": 0.8481201421624999, "zeta": 0.6844390759812048, "residual": 0.000425602338342318, "df": null, "dzeta": null, "status": null, "statusLabel": ""}, {"key": "psse_window", "label": "PSS/E 36.2.1 (DELT 0.00025 s, window from 1 s after the clearing)", "signal": "GFC.omega_dev (SPEED_1_1)", "f_hz": null, "zeta": null, "residual": null, "df": null, "dzeta": null, "status": null, "statusLabel": "no fit: 0.95 s of the run after the last event and the 1 s skip, 1 s needed"}, {"key": "psse_spread", "label": "PSS/E 36.2.1 (DELT 0.001 s)", "signal": "GFC.omega_dev (SPEED_1_1)", "f_hz": 0.8479072028898322, "zeta": 0.6843457331497254, "residual": 2.0422998230719522e-05, "df": -0.0002129392726676338, "dzeta": -9.334283147943712e-05, "status": null, "statusLabel": "the step spread"}, {"key": "dymola", "label": "Dymola", "signal": "GFC.omega_dev (SPEED_1_1)", "f_hz": 0.8504374270170215, "zeta": 0.6835208638268658, "residual": 9.81515832233228e-05, "df": 0.0023172848545216507, "dzeta": -0.0009182121543389599, "status": "pass", "statusLabel": "within PSS/E's spread over its steps (-0.1 % in damping), beyond the record's own two steps"}, {"key": "openmodelica", "label": "OpenModelica", "signal": "GFC.omega_dev (SPEED_1_1)", "f_hz": 0.846075952887062, "zeta": 0.6841311978608503, "residual": 0.00011621714536732847, "df": -0.0020441892754378133, "dzeta": -0.0003078781203544878, "status": "pass", "statusLabel": "within PSS/E's spread over its steps (-0.0 % in damping), beyond the record's own two steps"}, {"key": "dymola_lin", "label": "Dymola linearisation", "signal": "eigenvalue nearest 0.8481 Hz", "f_hz": 0.8473248100595414, "zeta": 0.684589749906533, "residual": null, "df": -0.000795332102958457, "dzeta": 0.00015067392532819301, "status": null, "statusLabel": "the linear leg (not a verdict)"}, {"key": "openmodelica_lin", "label": "OpenModelica linearisation", "signal": "eigenvalue nearest 0.8481 Hz", "f_hz": 0.847324777558633, "zeta": 0.6845897638936458, "residual": null, "df": -0.000795364603866866, "dzeta": 0.00015068791244099433, "status": null, "statusLabel": "the linear leg (not a verdict)"}], "text": "The dominant mode of GFC.omega_dev by a matrix-pencil fit over one window after the fault's clearing (from 0.5 s after it to the end of the run), in every source; until PSS/E has a linearisation leg the fit stands in for its eigenvalues, and each Modelica tool's linearisation at t = 0 is listed beside it. PSS/E 36.2.1's own two steps differ by 0.0002 Hz and 0.0001 in damping ratio; a tool is within the spread when its differences are at most 0.0076 Hz and 0.0274: the larger of those spreads and of PSS/E's spread over its whole range of steps (0.009 of the frequency, 0.04 of the damping ratio: 0.25 to 0.025 ms on the SMIB templates with GENTPJ1 and GENROU, PR #7, 2026-10-18; never below 0.0001 in damping ratio, an undamped mode having no relative spread). A difference inside that floor but beyond the record's own two steps is reported in the table, not judged.", "note": "A difference beyond the spread makes the tool's verdict a mismatch (or \"expected\" where the library has a known open issue)."}, "pf": {"text": "Each operating point is simulated with the fault pushed out of the horizon, and its bus voltages and angles at the first and the last instant are compared with the polished PSS/E power flow of that point, the machines' speed deviation with zero (pass: |dV| <= 1e-6 pu, |dA| <= 1e-6 rad, |w| <= 1e-6; the thresholds of measurement M4 of PR #7b, fifty times above what either side shows). A model that starts on the power flow and sits still is initialised as PSS/E is (tests T0 and T0').", "busHeaders": ["V PSS/E 36.2.1 printed", "V polished", "V Dymola", "V OpenModelica", "A PSS/E 36.2.1 printed", "A polished", "A Dymola", "A OpenModelica"], "buses": [{"name": "bus 1", "label": "GEN1", "values": [1.0, 1.0, 1.0, 0.9999999999999994, 0.070620805, 0.0706207995986839, 0.07062079757452011, 0.07062079959868399]}, {"name": "bus 2", "label": "LOAD", "values": [0.991993533, 0.991993544450413, 0.9919935464859009, 0.9919935444504125, -0.0100577773, -0.0100577782786794, -0.010057778097689152, -0.010057778278679371]}, {"name": "bus 3", "label": "GEN2", "values": [1.0, 1.0, 1.0, 0.9999999999999997, 0.0, 0.0, 6.938893903907228e-17, 6.751587253400365e-17]}, {"name": "bus 22", "label": "FAULT", "values": [0.995984173, 0.995984178212487, 0.9959841966629028, 0.9959841782124867, -0.00500867573, -0.0050086762642095, -0.005008676089346409, -0.005008676264209444]}], "tools": [{"key": "dymola", "label": "Dymola", "source": "run", "points": [{"tag": "0", "label": "nominal (load factor 1)", "simulated": true, "maxdV": 1.8450415861792635e-08, "maxdA": 2.0241639475671036e-09, "maxdW": 1.1102229998097382e-18, "pass": true}, {"tag": "1", "label": "low (load factor 0.8)", "simulated": true, "maxdV": 1.2231202606294289e-08, "maxdA": 8.138818508029999e-10, "maxdW": 5.551114999048691e-19, "pass": true}, {"tag": "2", "label": "high (load factor 1.2)", "simulated": true, "maxdV": 1.2874709298671405e-08, "maxdA": 1.3189049852257995e-09, "maxdW": 2.5535130029599743e-17, "pass": true}]}, {"key": "openmodelica", "label": "OpenModelica", "source": "run", "points": [{"tag": "0", "label": "nominal (load factor 1)", "simulated": true, "maxdV": 1.6653345369377348e-15, "maxdA": 2.531308496145357e-14, "maxdW": 3.3861802251067274e-17, "pass": true}, {"tag": "1", "label": "low (load factor 0.8)", "simulated": true, "maxdV": 6.5503158452884236e-15, "maxdA": 3.2862601528904634e-14, "maxdW": 4.163336342344337e-17, "pass": true}, {"tag": "2", "label": "high (load factor 1.2)", "simulated": true, "maxdV": 3.586975161340433e-11, "maxdA": 5.925833157505167e-10, "maxdW": 1.0547118733938987e-17, "pass": true}]}]}, "view": "summary", "signals": [{"id": 6, "group": "P", "name": "gENCLS.P", "label": "gENCLS.P (PELEC_3_1)", "unit": "pu", "atoly": 0.001, "traces": {"psse": [0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.087385, 0.087449, 0.087556, 0.087701, 0.087878, 0.088084, 0.088315, 0.088567, 0.088838, 0.089123, 0.089422, 0.089731, 0.090047, 0.090369, 0.090695, 0.091022, 0.09135, 0.091677, 0.092001, 0.092322, 0.092637, 0.092947, 0.093251, 0.093547, 0.093835, 0.094115, 0.094386, 0.094647, 0.0949, 0.095142, 0.095375, 0.095598, 0.095811, 0.096013, 0.096206, 0.096389, 0.096563, 0.096727, 0.096881, 0.097026, 0.097163, 0.09729, 0.09741, 0.097521, 0.097624, 0.09772, 0.097808, 0.09789, 0.097965, 0.098033, 0.098095, 0.098152, 0.098203, 0.098249, 0.09829, 0.098327, 0.098359, 0.098387, 0.098411, 0.098432, 0.098449, 0.098464, 0.098475, 0.098484, 0.098491, 0.098495, 0.098498, 0.098498, 0.098497, 0.098494, 0.09849, 0.098485, 0.098479, 0.098472, 0.098464, 0.098455, 0.098446, 0.098436, 0.098426, 0.098416, 0.098405, 0.098394, 0.098383, 0.098371, 0.09836, 0.098349, 0.098338, 0.098327, 0.098317, 0.098306, 0.098296, 0.098286, 0.098277, 0.098267, 0.098258, 0.098249, 0.098241, 0.098233, 0.098225, 0.098218, 0.098211, 0.098204, 0.098198, 0.098192, 0.098186, 0.098181, 0.098175, 0.098171, 0.098166, 0.098162, 0.098158, 0.098154, 0.098151, 0.098148, 0.098145, 0.098142, 0.09814, 0.098137, 0.098135, 0.098133, 0.098132, 0.09813, 0.098129, 0.098127, 0.098126, 0.098126, 0.098125, 0.098124, 0.098123, 0.098123, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.098122, 0.112503, 0.112484, 0.112398, 0.112255, 0.112063, 0.111829, 0.111558, 0.111255, 0.110924, 0.11057, 0.110197, 0.109808, 0.109408, 0.108999, 0.108583, 0.108165, 0.107746, 0.107328, 0.106914, 0.106505, 0.106102, 0.105708, 0.105323, 0.104949, 0.104586, 0.104235, 0.103897, 0.103572, 0.103261, 0.102964, 0.102681, 0.102412, 0.102157, 0.101916, 0.10169, 0.101477, 0.101278, 0.101092, 0.10092, 0.100759, 0.100612, 0.100476, 0.100351, 0.100237, 0.100134, 0.100041, 0.099957, 0.099883, 0.099817, 0.099759, 0.099708, 0.099665, 0.099629, 0.099598, 0.099574, 0.099555, 0.099541, 0.099531, 0.099525, 0.099524, 0.099526, 0.09953, 0.099538, 0.099548, 0.099561, 0.099575, 0.099591, 0.099608, 0.099627, 0.099646, 0.099667, 0.099688, 0.099709, 0.099731, 0.099753, 0.099775, 0.099797, 0.099819, 0.09984, 0.099861, 0.099882, 0.099902, 0.099922, 0.099941, 0.099959, 0.099977, 0.099994, 0.10001, 0.100025, 0.10004, 0.100054, 0.100068, 0.10008, 0.100092, 0.100103, 0.100114, 0.100123, 0.100132, 0.100141, 0.100148, 0.100156, 0.100162, 0.100168, 0.100173, 0.100178, 0.100183, 0.100187, 0.10019, 0.100193, 0.100196, 0.100198, 0.1002, 0.100201, 0.100203, 0.100204, 0.100204, 0.100205, 0.100205, 0.100205, 0.100205, 0.100205, 0.100205, 0.100204, 0.100203, 0.100202, 0.100201, 0.100201, 0.1002, 0.100199, 0.100198, 0.100197, 0.100196, 0.100195, 0.100195, 0.100194, 0.100193, 0.100192, 0.100191, 0.10019, 0.10019, 0.100189, 0.100188, 0.100187, 0.100186, 0.100185, 0.100184, 0.100184, 0.100183, 0.100182, 0.100181, 0.10018, 0.100179, 0.100178, 0.100178, 0.100177, 0.100176, 0.100175, 0.100174, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.100173, 0.014182, 0.014994, 0.014853, 0.014512, 0.014042, 0.075017, 0.069033, 0.063656, 0.05893, 0.054846, 0.051373, 0.048476, 0.046114, 0.044251, 0.042847, 0.041865, 0.041271, 0.041031, 0.041112, 0.041483, 0.042115, 0.042979, 0.04405, 0.045302, 0.046712, 0.048258, 0.049919, 0.051676, 0.053511, 0.055407, 0.057349, 0.059324, 0.061317, 0.063317, 0.065313, 0.067297, 0.069258, 0.071189, 0.073083, 0.074935, 0.076738, 0.078489, 0.080183, 0.081817, 0.083389, 0.084897, 0.086338, 0.087713, 0.08902, 0.09026, 0.091432, 0.092536, 0.093575, 0.094548, 0.095457, 0.096304, 0.09709, 0.097816, 0.098486, 0.0991, 0.099661, 0.100172, 0.100634, 0.10105, 0.101421, 0.101751, 0.102042, 0.102295, 0.102513, 0.102699, 0.102855, 0.102982, 0.103082, 0.103158, 0.103212, 0.103245, 0.10326, 0.103257, 0.103239, 0.103207, 0.103163, 0.103108, 0.103043, 0.10297, 0.102889, 0.102802, 0.102711, 0.102615, 0.102515, 0.102414, 0.10231, 0.102206, 0.102101, 0.101996, 0.101892, 0.101789, 0.101688, 0.101589, 0.101492, 0.101397, 0.101306, 0.101217, 0.101131, 0.101049, 0.10097, 0.100894, 0.100822, 0.100754, 0.100689, 0.100628, 0.10057, 0.100515, 0.100464, 0.100417, 0.100372, 0.100331, 0.100293, 0.100258, 0.100226, 0.100197, 0.10017, 0.100146, 0.100124, 0.100105, 0.100088, 0.100072, 0.100059, 0.100048, 0.100038, 0.10003, 0.100023, 0.100018, 0.100014, 0.100011, 0.10001, 0.100009, 0.100009, 0.10001, 0.100012, 0.100014, 0.100017, 0.100021, 0.100024, 0.100029, 0.100033, 0.100038, 0.100043, 0.100048, 0.100053, 0.100059, 0.100064, 0.100069, 0.100074, 0.100079, 0.100084, 0.100089, 0.100094, 0.1001, 0.100105, 0.10011, 0.100115, 0.100119, 0.100123, 0.100127, 0.100132, 0.100135, 0.100139, 0.100142, 0.100145, 0.100149, 0.100151, 0.100154, 0.100156, 0.100159, 0.100161, 0.100163, 0.100165, 0.100166, 0.100168, 0.10017, 0.100172, 0.100173, 0.100174, 0.100175, 0.100175, 0.100176, 0.100177, 0.100178, 0.100179, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018], "dymola": [0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.087407, 0.087479, 0.087589, 0.087734, 0.08791, 0.088115, 0.088344, 0.088594, 0.088862, 0.089146, 0.089442, 0.089748, 0.090062, 0.090382, 0.090705, 0.09103, 0.091355, 0.091679, 0.092001, 0.092319, 0.092632, 0.092939, 0.09324, 0.093533, 0.093819, 0.094096, 0.094364, 0.094624, 0.094874, 0.095114, 0.095345, 0.095565, 0.095776, 0.095977, 0.096168, 0.09635, 0.096521, 0.096684, 0.096837, 0.096981, 0.097116, 0.097242, 0.097361, 0.097471, 0.097573, 0.097668, 0.097756, 0.097836, 0.097911, 0.097979, 0.098041, 0.098097, 0.098148, 0.098193, 0.098234, 0.098271, 0.098303, 0.098331, 0.098355, 0.098376, 0.098393, 0.098408, 0.098419, 0.098428, 0.098435, 0.09844, 0.098442, 0.098443, 0.098442, 0.098439, 0.098435, 0.09843, 0.098424, 0.098417, 0.098409, 0.098401, 0.098392, 0.098382, 0.098372, 0.098362, 0.098352, 0.098341, 0.09833, 0.098319, 0.098308, 0.098298, 0.098287, 0.098276, 0.098266, 0.098256, 0.098245, 0.098236, 0.098226, 0.098217, 0.098208, 0.098199, 0.098191, 0.098183, 0.098175, 0.098168, 0.098161, 0.098154, 0.098147, 0.098141, 0.098136, 0.09813, 0.098125, 0.09812, 0.098115, 0.098111, 0.098107, 0.098103, 0.0981, 0.098097, 0.098094, 0.098091, 0.098088, 0.098086, 0.098084, 0.098082, 0.09808, 0.098078, 0.098077, 0.098075, 0.098074, 0.098073, 0.098072, 0.098071, 0.098071, 0.09807, 0.09807, 0.09807, 0.098069, 0.098069, 0.098069, 0.098069, 0.098069, 0.098069, 0.098069, 0.098069, 0.09807, 0.09807, 0.09807, 0.098071, 0.098071, 0.098071, 0.098072, 0.098072, 0.098073, 0.098073, 0.098074, 0.098074, 0.098074, 0.098075, 0.098075, 0.098076, 0.098076, 0.098077, 0.098077, 0.098077, 0.098078, 0.098078, 0.098078, 0.098079, 0.098079, 0.098079, 0.09808, 0.09808, 0.09808, 0.09808, 0.098081, 0.098081, 0.098081, 0.098081, 0.098081, 0.098081, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.112458, 0.112414, 0.112319, 0.112173, 0.111981, 0.111748, 0.111478, 0.111177, 0.110848, 0.110496, 0.110126, 0.10974, 0.109342, 0.108936, 0.108523, 0.108108, 0.107692, 0.107277, 0.106866, 0.106459, 0.10606, 0.105669, 0.105287, 0.104915, 0.104555, 0.104207, 0.103871, 0.103549, 0.10324, 0.102945, 0.102664, 0.102398, 0.102145, 0.101906, 0.101681, 0.10147, 0.101273, 0.101088, 0.100917, 0.100758, 0.100611, 0.100476, 0.100352, 0.100239, 0.100137, 0.100044, 0.099961, 0.099887, 0.099821, 0.099763, 0.099713, 0.09967, 0.099634, 0.099604, 0.099579, 0.09956, 0.099546, 0.099536, 0.099531, 0.099529, 0.09953, 0.099535, 0.099542, 0.099552, 0.099564, 0.099578, 0.099594, 0.099611, 0.099629, 0.099649, 0.099669, 0.099689, 0.099711, 0.099732, 0.099754, 0.099776, 0.099798, 0.099819, 0.09984, 0.099861, 0.099882, 0.099902, 0.099922, 0.099941, 0.099959, 0.099977, 0.099994, 0.10001, 0.100026, 0.100041, 0.100055, 0.100068, 0.100081, 0.100092, 0.100104, 0.100114, 0.100124, 0.100133, 0.100141, 0.100149, 0.100156, 0.100162, 0.100168, 0.100174, 0.100179, 0.100183, 0.100187, 0.10019, 0.100193, 0.100196, 0.100198, 0.1002, 0.100202, 0.100203, 0.100204, 0.100205, 0.100205, 0.100206, 0.100206, 0.100206, 0.100205, 0.100205, 0.100204, 0.100204, 0.100203, 0.100202, 0.100201, 0.1002, 0.100199, 0.100198, 0.100197, 0.100196, 0.100194, 0.100193, 0.100192, 0.100191, 0.10019, 0.100189, 0.100188, 0.100186, 0.100185, 0.100184, 0.100183, 0.100182, 0.100181, 0.10018, 0.10018, 0.100179, 0.100178, 0.100177, 0.100177, 0.100176, 0.100175, 0.100175, 0.100174, 0.100174, 0.100173, 0.100173, 0.100172, 0.100172, 0.100171, 0.100171, 0.100171, 0.100171, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.014171, 0.014924, 0.014766, 0.014416, 0.013937, 0.075751, 0.069279, 0.06371, 0.058904, 0.054783, 0.051291, 0.048382, 0.046012, 0.044142, 0.042732, 0.041746, 0.041149, 0.040906, 0.040985, 0.041355, 0.041986, 0.04285, 0.043921, 0.045174, 0.046585, 0.048132, 0.049795, 0.051554, 0.053391, 0.055289, 0.057234, 0.059212, 0.061208, 0.063211, 0.065211, 0.067198, 0.069162, 0.071097, 0.072995, 0.07485, 0.076657, 0.078412, 0.080109, 0.081748, 0.083323, 0.084834, 0.08628, 0.087658, 0.088969, 0.090212, 0.091387, 0.092495, 0.093536, 0.094513, 0.095425, 0.096274, 0.097062, 0.097791, 0.098463, 0.09908, 0.099643, 0.100156, 0.10062, 0.101037, 0.101411, 0.101742, 0.102034, 0.102289, 0.102509, 0.102696, 0.102852, 0.10298, 0.103082, 0.103159, 0.103213, 0.103247, 0.103262, 0.10326, 0.103243, 0.103211, 0.103168, 0.103113, 0.103048, 0.102975, 0.102895, 0.102808, 0.102716, 0.10262, 0.102521, 0.10242, 0.102316, 0.102212, 0.102107, 0.102002, 0.101898, 0.101795, 0.101694, 0.101595, 0.101497, 0.101403, 0.101311, 0.101222, 0.101136, 0.101053, 0.100974, 0.100898, 0.100826, 0.100758, 0.100692, 0.100631, 0.100573, 0.100518, 0.100467, 0.100419, 0.100374, 0.100333, 0.100295, 0.100259, 0.100227, 0.100197, 0.100171, 0.100146, 0.100124, 0.100105, 0.100087, 0.100072, 0.100059, 0.100047, 0.100037, 0.100029, 0.100023, 0.100017, 0.100013, 0.10001, 0.100009, 0.100008, 0.100008, 0.100009, 0.100011, 0.100013, 0.100016, 0.100019, 0.100023, 0.100028, 0.100032, 0.100037, 0.100042, 0.100047, 0.100053, 0.100058, 0.100064, 0.100069, 0.100075, 0.10008, 0.100086, 0.100091, 0.100096, 0.100101, 0.100106, 0.100111, 0.100116, 0.100121, 0.100125, 0.100129, 0.100133, 0.100137, 0.10014, 0.100144, 0.100147, 0.10015, 0.100153, 0.100156, 0.100158, 0.100161, 0.100163, 0.100165, 0.100167, 0.100168, 0.10017, 0.100171, 0.100173, 0.100174, 0.100175, 0.100176, 0.100177, 0.100177, 0.100178, 0.100179, 0.100179, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018, 0.100181, 0.100181, 0.100181, 0.10018, 0.10018, 0.10018], "openmodelica": [0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.087407, 0.087479, 0.087589, 0.087734, 0.08791, 0.088115, 0.088344, 0.088594, 0.088862, 0.089146, 0.089442, 0.089748, 0.090062, 0.090381, 0.090704, 0.09103, 0.091355, 0.091679, 0.092, 0.092318, 0.092631, 0.092939, 0.093239, 0.093533, 0.093818, 0.094095, 0.094364, 0.094623, 0.094873, 0.095113, 0.095343, 0.095564, 0.095775, 0.095976, 0.096167, 0.096348, 0.09652, 0.096682, 0.096835, 0.09698, 0.097115, 0.097241, 0.09736, 0.09747, 0.097573, 0.097668, 0.097755, 0.097836, 0.097911, 0.097979, 0.098041, 0.098097, 0.098148, 0.098194, 0.098235, 0.098271, 0.098303, 0.098331, 0.098355, 0.098376, 0.098394, 0.098408, 0.09842, 0.098429, 0.098435, 0.09844, 0.098442, 0.098443, 0.098442, 0.09844, 0.098436, 0.098431, 0.098425, 0.098418, 0.09841, 0.098402, 0.098393, 0.098383, 0.098373, 0.098363, 0.098352, 0.098341, 0.09833, 0.098319, 0.098308, 0.098297, 0.098287, 0.098276, 0.098265, 0.098255, 0.098245, 0.098235, 0.098225, 0.098216, 0.098207, 0.098198, 0.098189, 0.098181, 0.098173, 0.098166, 0.098159, 0.098152, 0.098145, 0.098139, 0.098134, 0.098128, 0.098123, 0.098118, 0.098114, 0.098109, 0.098105, 0.098102, 0.098098, 0.098095, 0.098092, 0.098089, 0.098087, 0.098085, 0.098083, 0.098081, 0.098079, 0.098078, 0.098076, 0.098075, 0.098074, 0.098073, 0.098073, 0.098072, 0.098071, 0.098071, 0.098071, 0.09807, 0.09807, 0.09807, 0.09807, 0.09807, 0.09807, 0.09807, 0.09807, 0.09807, 0.098071, 0.098071, 0.098071, 0.098072, 0.098072, 0.098072, 0.098073, 0.098073, 0.098073, 0.098074, 0.098074, 0.098075, 0.098075, 0.098075, 0.098076, 0.098076, 0.098077, 0.098077, 0.098077, 0.098078, 0.098078, 0.098078, 0.098078, 0.098079, 0.098079, 0.098079, 0.098079, 0.09808, 0.09808, 0.09808, 0.09808, 0.09808, 0.098081, 0.098081, 0.098081, 0.098081, 0.098081, 0.098081, 0.098081, 0.098081, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098082, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.098083, 0.112414, 0.112319, 0.112173, 0.111981, 0.111748, 0.111478, 0.111177, 0.110848, 0.110496, 0.110126, 0.10974, 0.109342, 0.108935, 0.108523, 0.108107, 0.10769, 0.107275, 0.106864, 0.106457, 0.106058, 0.105666, 0.105284, 0.104913, 0.104553, 0.104205, 0.10387, 0.103548, 0.103239, 0.102944, 0.102664, 0.102397, 0.102145, 0.101906, 0.101682, 0.101471, 0.101274, 0.101089, 0.100918, 0.100759, 0.100613, 0.100478, 0.100354, 0.100241, 0.100139, 0.100046, 0.099963, 0.099888, 0.099823, 0.099765, 0.099715, 0.099672, 0.099635, 0.099605, 0.09958, 0.099561, 0.099547, 0.099537, 0.099531, 0.099529, 0.099531, 0.099536, 0.099543, 0.099553, 0.099565, 0.099579, 0.099595, 0.099612, 0.099631, 0.09965, 0.09967, 0.099691, 0.099712, 0.099734, 0.099755, 0.099777, 0.099799, 0.09982, 0.099842, 0.099863, 0.099883, 0.099903, 0.099923, 0.099941, 0.09996, 0.099977, 0.099994, 0.10001, 0.100026, 0.10004, 0.100054, 0.100068, 0.10008, 0.100092, 0.100103, 0.100114, 0.100123, 0.100132, 0.100141, 0.100148, 0.100156, 0.100162, 0.100168, 0.100174, 0.100178, 0.100183, 0.100187, 0.10019, 0.100193, 0.100196, 0.100198, 0.1002, 0.100202, 0.100203, 0.100204, 0.100205, 0.100206, 0.100206, 0.100206, 0.100206, 0.100206, 0.100205, 0.100205, 0.100204, 0.100203, 0.100202, 0.100202, 0.100201, 0.100199, 0.100198, 0.100197, 0.100196, 0.100195, 0.100194, 0.100192, 0.100191, 0.10019, 0.100189, 0.100188, 0.100187, 0.100186, 0.100185, 0.100184, 0.100183, 0.100182, 0.100181, 0.10018, 0.100179, 0.100178, 0.100177, 0.100177, 0.100176, 0.100175, 0.100175, 0.100174, 0.100174, 0.100173, 0.100173, 0.100172, 0.100172, 0.100172, 0.100171, 0.100171, 0.100171, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.100169, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.10017, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.100171, 0.014171, 0.014924, 0.014766, 0.014416, 0.013937, 0.075751, 0.06928, 0.06371, 0.058904, 0.054783, 0.051291, 0.048382, 0.046012, 0.044142, 0.042732, 0.041747, 0.041149, 0.040906, 0.040985, 0.041355, 0.041986, 0.04285, 0.043921, 0.045174, 0.046585, 0.048132, 0.049795, 0.051553, 0.05339, 0.055289, 0.057234, 0.059211, 0.061207, 0.063211, 0.06521, 0.067197, 0.069162, 0.071096, 0.072994, 0.074849, 0.076656, 0.07841, 0.080107, 0.081745, 0.083321, 0.084833, 0.086278, 0.087656, 0.088967, 0.09021, 0.091385, 0.092493, 0.093534, 0.094509, 0.09542, 0.096269, 0.097056, 0.097785, 0.098457, 0.099073, 0.099637, 0.100151, 0.100615, 0.101033, 0.101407, 0.101738, 0.10203, 0.102284, 0.102503, 0.102688, 0.102844, 0.102971, 0.103072, 0.103149, 0.103205, 0.103241, 0.103258, 0.103258, 0.103242, 0.103212, 0.103169, 0.103115, 0.10305, 0.102977, 0.102897, 0.102811, 0.102719, 0.102623, 0.102524, 0.102422, 0.102319, 0.102214, 0.10211, 0.102005, 0.101901, 0.101798, 0.101697, 0.101598, 0.1015, 0.101406, 0.101314, 0.101225, 0.101139, 0.101056, 0.100977, 0.100901, 0.100829, 0.10076, 0.100695, 0.100633, 0.100575, 0.10052, 0.100469, 0.100421, 0.100377, 0.100335, 0.100297, 0.100262, 0.100229, 0.1002, 0.100173, 0.100148, 0.100126, 0.100107, 0.100089, 0.100074, 0.10006, 0.100049, 0.100039, 0.10003, 0.100023, 0.100018, 0.100014, 0.100011, 0.100009, 0.100008, 0.100008, 0.100009, 0.10001, 0.100013, 0.100016, 0.100019, 0.100023, 0.100027, 0.100032, 0.100036, 0.100041, 0.100047, 0.100052, 0.100058, 0.100063, 0.100069, 0.100074, 0.10008, 0.100085, 0.100091, 0.100096, 0.100101, 0.100106, 0.100111, 0.100116, 0.10012, 0.100125, 0.100129, 0.100133, 0.100137, 0.10014, 0.100144, 0.100147, 0.10015, 0.100153, 0.100156, 0.100158, 0.100161, 0.100163, 0.100165, 0.100167, 0.100168, 0.10017, 0.100171, 0.100173, 0.100174, 0.100175, 0.100176, 0.100177, 0.100177, 0.100178, 0.100178, 0.100179, 0.100179, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018, 0.10018]}, "metrics": {"dymola_psse": {"rmse": 3.13014996325059e-05, "mae": 1.1279363254456213e-05, "maxAbs": 0.0007341856178206541, "tMax": 8.06, "nrmse": 0.0003179674319237615, "inTube": 1.0, "pass": true, "tolY": 0.0019688494160000013, "score": 0.37290084851296396, "tEnd": 10.0}, "openmodelica_psse": {"rmse": 3.1323939756837694e-05, "mae": 1.1267822803328256e-05, "maxAbs": 0.0007340689253023669, "tMax": 8.06, "nrmse": 0.00031819538358069814, "inTube": 1.0, "pass": true, "tolY": 0.0019688494160000013, "score": 0.3728415791156506, "tEnd": 10.0}, "openmodelica_dymola": {"rmse": 1.490958019045834e-07, "mae": 5.947449624088918e-08, "maxAbs": 8.820824259209159e-07, "tMax": 3.36, "nrmse": 1.51400506171933e-06, "inTube": 1.0, "pass": true, "tolY": 0.001969554867079079, "score": 0.00044785877289576397, "tEnd": 10.0}}}], "nSignals": 18}</script>
+<script>
+(function () {
+  "use strict";
+  var D = JSON.parse(document.getElementById("data").textContent);
+  var app = document.getElementById("app");
+  var NS = "http://www.w3.org/2000/svg";
+
+  var ZOOM_HINT = "Drag over a plot to zoom into the selected area - sideways for a time window (the value axis refits), " +
+    "up-down for a value range; double-click, or Esc, to go back. With the keyboard: arrows move the read-out, + and - zoom in time.";
+  var chartCount = 0;
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+  function svg(tag, attrs) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+  function arr(x) { return Array.isArray(x) ? x : (x === undefined || x === null ? [] : [x]); }
+  function fmt(x, d) {
+    if (x === null || x === undefined || !isFinite(x)) return "–";
+    var a = Math.abs(x);
+    if (a !== 0 && (a < 1e-3 || a >= 1e5)) return x.toExponential(2);
+    return x.toFixed(d === undefined ? 4 : d);
+  }
+  function pct(x) { return (x === null || x === undefined || !isFinite(x)) ? "–" : (100 * x).toFixed(1) + " %"; }
+  var STATUS = {
+    pass:     { icon: "√", label: "Match" },
+    expected: { icon: "!", label: "Differences expected" },
+    fail:     { icon: "×", label: "Mismatch" },
+    error:    { icon: "×", label: "Error" },
+    stored:   { icon: "▪", label: "Stored results" },
+    na:       { icon: "–", label: "Not available" }
+  };
+  function badge(status, text) {
+    var s = STATUS[status] || STATUS.na;
+    var b = el("span", "badge s-" + status);
+    b.appendChild(el("span", "dot", s.icon));
+    b.appendChild(el("span", null, text || s.label));
+    return b;
+  }
+  function table(headers, wrapCols) {
+    var w = el("div", "card tablewrap"), t = el("table"), hr = el("tr");
+    headers.forEach(function (h, i) {
+      hr.appendChild(el("th", (i === 0 ? "l" : "") + (wrapCols && wrapCols.indexOf(i) >= 0 ? " l wrap" : ""), h));
+    });
+    t.appendChild(hr); w.appendChild(t);
+    return { wrap: w, table: t };
+  }
+
+  // Trace styling: colour plus dash pattern, so colour is never the only cue.
+  // The reference tool (PSAT, PSS/E, ...) is named by the data: D.ref.key is its source key, D.ref.label its name.
+  var REF = D.ref || { key: "reference", label: "Reference" };
+  var STYLE = {
+    dymola:       { color: "var(--series-2)", dash: "6 4",    label: "Dymola" },
+    openmodelica: { color: "var(--series-3)", dash: "2 3",    label: "OpenModelica" },
+    systemmodeler:{ color: "var(--series-4)", dash: "4 2 1 2",label: "System Modeler" }
+  };
+  STYLE[REF.key] = { color: "var(--series-1)", dash: null, label: REF.label };
+  var sources = arr(D.sources), pairs = arr(D.pairs), signals = arr(D.signals), groups = arr(D.groups);
+  var c = D.case, td = D.td;
+  function pairByKey(k) { for (var i = 0; i < pairs.length; i++) if (pairs[i].key === k) return pairs[i]; return null; }
+
+  // ------------------------------------------------------------------ header
+  if (D.view === "signals") {
+    var nav = el("div", "nav"); var back = el("a", null, "← Back to the summary of " + c.name); back.href = "../index.html";
+    nav.appendChild(back); app.appendChild(nav);
+    app.appendChild(el("h1", null, c.name + " — all compared signals"));
+  } else {
+    app.appendChild(el("h1", null, c.name + " — cross-validation"));
+  }
+  app.appendChild(el("div", "sub", REF.label + " file " + c.file + " · generated " + c.generated + " from " + c.host));
+
+  if (D.view === "signals") { signalsView(); return; }
+
+  var v = el("div", "card verdict");
+  v.appendChild(badge(D.verdict.status, D.verdict.label));
+  var why = el("div");
+  arr(D.verdict.reasons).forEach(function (r) { why.appendChild(el("div", "sub", r)); });
+  v.appendChild(why);
+  app.appendChild(v);
+  app.appendChild(el("p", null,
+    c.buses + " buses, " + c.lines + " lines, " + c.trafos + " transformers, " + c.loads + " loads, " +
+    c.shunts + " shunts, " + c.gens + " generating units, " + c.faults + " faults, " + c.breakers +
+    " breakers · system base " + c.sb + " MVA, " + c.fn + " Hz."));
+  if (c.test) app.appendChild(el("p", null, "Verification test: " + c.test));
+  if (REF.text) app.appendChild(el("p", null, REF.text));
+
+  // ------------------------------------------------------------------- tools
+  app.appendChild(el("h2", null, "Tools"));
+  app.appendChild(el("p", null, (REF.toolsText || (REF.label + " solves the original data file; the Modelica tools simulate the translated package.")) + " " +
+    "Dymola is the reference Modelica tool: when it is not installed, its stored results are used so that OpenModelica can still be compared with it."));
+  var tt = table(["Tool", "Results", "Initialisation vs power flow", "max |ΔV| (pu)", "max |Δθ| (rad)", "Time domain", "Verdict against " + REF.label], [6]);
+  var r0 = el("tr");
+  r0.appendChild(el("td", "l", REF.label + (REF.info ? " (" + REF.info + ")" : ""))); r0.appendChild(el("td", "l wrap", REF.origin || "run now"));
+  r0.appendChild(el("td", null, "reference")); r0.appendChild(el("td", null, "–")); r0.appendChild(el("td", null, "–"));
+  r0.appendChild(el("td", null, td.message ? "failed" : "simulated")); r0.appendChild(el("td", "l wrap", td.message || "reference"));
+  tt.table.appendChild(r0);
+  arr(D.tools).forEach(function (t) {
+    var r = el("tr");
+    r.appendChild(el("td", "l", t.label + (t.info ? " (" + t.info + ")" : "")));
+    r.appendChild(el("td", "l wrap", t.origin ? t.origin : (t.source === "run" ? "run now" : t.source === "stored" ? "stored" : "not available")));
+    r.appendChild(el("td", null, t.pfPoints ? t.pfPass + " / " + t.pfPoints + " points" : "–"));
+    r.appendChild(el("td", null, fmt(t.pfMaxdV))); r.appendChild(el("td", null, fmt(t.pfMaxdA)));
+    r.appendChild(el("td", null, t.source === "missing" ? "–" : (t.tdOk ? "simulated" : "failed")));
+    var cell = el("td", "l wrap"); cell.appendChild(badge(t.status, t.statusLabel));
+    if (t.message) cell.appendChild(el("div", "small", t.message));
+    r.appendChild(cell); tt.table.appendChild(r);
+  });
+  app.appendChild(tt.wrap);
+
+  // ------------------------------------------------------- tool diagnostics
+  // What each Modelica tool said about each run (the tool diagnostics collector; also diagnostics.csv).
+  var withDiag = arr(D.tools).filter(function (t) { return arr(t.diag).length; });
+  if (withDiag.length) {
+    app.appendChild(el("h2", null, "Tool diagnostics"));
+    app.appendChild(el("p", null, "One row per simulation: op_NN checks the initialisation of operating point NN " +
+      "(no events), td_NN is the time-domain run. Time: Dymola, CPU time of the integration; OpenModelica, the " +
+      "simulation executable (total with translation and compilation in brackets); System Modeler, wall time " +
+      "of SystemModelSimulate, translation included. Events: state / time (System Modeler counts all events together)."));
+    var dt = table(["Tool", "Run", "Ended at (s)", "Time (s)", "Steps", "f / Jacobian evaluations", "Events",
+      "States", "Smallest step (s)", "Messages"], [9]);
+    withDiag.forEach(function (t) {
+      arr(t.diag).forEach(function (d) {
+        var r = el("tr");
+        r.appendChild(el("td", "l", t.label));
+        r.appendChild(el("td", "l", d.name));
+        var ended = el("td", null, fmt(d.tEnd));
+        if (!d.ok) ended.appendChild(badge("fail", "stopped before " + d.stopTime + " s"));
+        r.appendChild(ended);
+        r.appendChild(el("td", null, fmt(d.cpu) + (d.total !== null && d.total !== undefined ? " (" + fmt(d.total) + ")" : "")));
+        r.appendChild(el("td", null, fmt(d.steps, 0)));
+        r.appendChild(el("td", null, fmt(d.fEvals, 0) + " / " + fmt(d.jacEvals, 0)));
+        r.appendChild(el("td", null, fmt(d.stateEvents, 0) + " / " + fmt(d.timeEvents, 0)));
+        r.appendChild(el("td", null, fmt(d.states, 0)));
+        r.appendChild(el("td", null, fmt(d.minStep)));
+        var m = el("td", "l wrap");
+        var lines = [];
+        if (d.nonlinear) lines.push("Nonlinear systems: " + d.nonlinear);
+        if (d.nonlinearSolves) lines.push("Nonlinear solver: " + d.nonlinearSolves);
+        if (d.dominate) lines.push("States dominating the error: " + d.dominate);
+        if (arr(d.zeroStart).length) lines.push("Iteration variables starting at zero (no start value): " + arr(d.zeroStart).join(", "));
+        if (d.method) lines.push("Method: " + d.method);
+        lines = lines.concat(arr(d.messages));
+        if (!lines.length) m.appendChild(el("span", "small", "–"));
+        lines.forEach(function (s) { m.appendChild(el("div", "small", s)); });
+        if (arr(d.events).length) {
+          var det = el("details");
+          det.appendChild(el("summary", null, arr(d.events).length + " logged events"));
+          arr(d.events).forEach(function (s) { det.appendChild(el("div", "small", s)); });
+          m.appendChild(det);
+        }
+        r.appendChild(m);
+        dt.table.appendChild(r);
+      });
+    });
+    app.appendChild(dt.wrap);
+  }
+
+  // ------------------------------------------------------------- comparisons
+  app.appendChild(el("h2", null, "Time-domain comparisons"));
+  if (!pairs.length) {
+    app.appendChild(el("p", null, td.message || "No time-domain comparison was made."));
+  } else {
+    app.appendChild(el("p", null,
+      "Base operating point (" + td.model + "), 0 to " + td.tf + " s, events included. " +
+      (td.text || (REF.label + ": fixed step " + td.refStep + " s; Modelica tools: DASSL, tolerance " + td.tolerance + "; compared every " + td.tstep + " s. ")) +
+      "A signal passes when it stays inside the tolerance tube around the reference curve: ± max(atol, " + (100 * td.rtoly) +
+      " % of the curve's range) in y and ± " + td.atolx + " s in time, as in LBNL funnel / csv-compare." +
+      (td.excluded ? " " + td.excluded : "")));
+    var pt = table(["Comparison (test vs reference)", "Signals", "Inside tube", "Largest error", "at t (s)", "on signal", "worst RMSE", "worst NRMSE", "Result"], [5]);
+    pairs.forEach(function (p) {
+      arr(p.groups).forEach(function (g, i) {
+        var r = el("tr");
+        r.appendChild(el("td", "l", i === 0 ? p.testLabel + " vs " + p.refLabel : ""));
+        r.appendChild(el("td", null, g.title + " (" + g.unit + ")"));
+        r.appendChild(el("td", null, g.nIn + " / " + g.nSig));
+        r.appendChild(el("td", null, fmt(g.worstMax)));
+        r.appendChild(el("td", null, fmt(g.worstAt, 2)));
+        r.appendChild(el("td", "l wrap", g.worstSignal));
+        r.appendChild(el("td", null, fmt(g.worstRmse)));
+        r.appendChild(el("td", null, fmt(g.worstNrmse, 3)));
+        var cell = el("td"); var ok = g.nIn === g.nSig;
+        cell.appendChild(badge(ok ? "pass" : "fail", ok ? "inside" : "outside")); r.appendChild(cell);
+        pt.table.appendChild(r);
+      });
+    });
+    app.appendChild(pt.wrap);
+
+    // the most different signal
+    var ws = signals[0];
+    if (ws) {
+      var wp = pairByKey(D.worst.pair) || pairs[0];
+      app.appendChild(el("h3", null, "Largest difference: " + ws.label));
+      app.appendChild(el("p", null, "Of all " + D.nSignals + " compared signals and " + pairs.length + " comparison(s), this one has the largest error relative to its tolerance (" +
+        wp.testLabel + " vs " + wp.refLabel + ": max error " + fmt(ws.metrics[wp.key].maxAbs) + " " + ws.unit + " at t = " +
+        fmt(ws.metrics[wp.key].tMax, 2) + " s, " + fmt(ws.metrics[wp.key].score, 2) + " × the tolerance). Every other signal differs less."));
+      app.appendChild(legend(wp, ws));
+      var hero = el("div", "hero"); hero.appendChild(chart(ws, wp, 760, 320)); app.appendChild(hero);
+      app.appendChild(el("p", "hint", ZOOM_HINT));
+    }
+    var more = el("p"); var a = el("a", null, "Browse all " + D.nSignals + " signals, with plots and error metrics →"); a.href = "signals/index.html";
+    more.appendChild(a); app.appendChild(more);
+    var files = el("p", "small");
+    files.appendChild(document.createTextNode("Raw trajectories and metrics: "));
+    arr(td.files).forEach(function (f, i) {
+      if (i) files.appendChild(document.createTextNode(" · "));
+      var l = el("a", null, f); l.href = f; files.appendChild(l);
+    });
+    app.appendChild(files);
+  }
+
+  // --------------------------------------------------------------- modal tier
+  // The dominant mode of the response in every source (a matrix-pencil fit over one window), and the
+  // reference's own spread between two integration steps: a difference inside that spread is not a finding.
+  if (D.modal && arr(D.modal.rows).length) {
+    app.appendChild(el("h2", null, "Modal tier"));
+    app.appendChild(el("p", null, D.modal.text));
+    var mt = table(["Source", "Signal", "Frequency (Hz)", "Damping ratio", "Δ frequency", "Δ damping", "Residual", "Result"], [1]);
+    arr(D.modal.rows).forEach(function (m) {
+      var r = el("tr");
+      r.appendChild(el("td", "l", m.label)); r.appendChild(el("td", "l wrap", m.signal));
+      r.appendChild(el("td", null, fmt(m.f_hz, 5))); r.appendChild(el("td", null, fmt(m.zeta, 5)));
+      r.appendChild(el("td", null, m.df === null || m.df === undefined ? "–" : fmt(m.df, 5)));
+      r.appendChild(el("td", null, m.dzeta === null || m.dzeta === undefined ? "–" : fmt(m.dzeta, 5)));
+      r.appendChild(el("td", null, fmt(m.residual)));
+      var cell = el("td", "l wrap");
+      if (m.status) cell.appendChild(badge(m.status, m.statusLabel)); else cell.appendChild(el("span", "small", m.statusLabel || "–"));
+      r.appendChild(cell); mt.table.appendChild(r);
+    });
+    app.appendChild(mt.wrap);
+    if (D.modal.note) app.appendChild(el("p", "small", D.modal.note));
+  }
+
+  // ------------------------------------------------------------- power flow
+  app.appendChild(el("h2", null, "Power flow initialisation"));
+  var pf = D.pf;
+  app.appendChild(el("p", null, pf.text));
+  arr(pf.tools).forEach(function (tool) {
+    app.appendChild(el("h3", null, tool.label + (tool.source === "stored" ? " (stored results)" : "")));
+    var t = table(["Operating point", "Simulated", "max |ΔV| (pu)", "max |Δθ| (rad)", "max |ω−1|", "Result"]);
+    arr(tool.points).forEach(function (p) {
+      var r = el("tr");
+      r.appendChild(el("td", "l", "OP " + p.tag + (p.label ? " — " + p.label : "")));
+      r.appendChild(el("td", null, p.simulated ? "yes" : "no"));
+      r.appendChild(el("td", null, fmt(p.maxdV))); r.appendChild(el("td", null, fmt(p.maxdA))); r.appendChild(el("td", null, fmt(p.maxdW)));
+      var cell = el("td"); cell.appendChild(badge(p.pass ? "pass" : "fail", p.pass ? "pass" : (p.simulated ? "fail" : "simulation failed")));
+      r.appendChild(cell); t.table.appendChild(r);
+    });
+    app.appendChild(t.wrap);
+  });
+  if (arr(pf.buses).length) {
+    var det2 = el("details");
+    det2.appendChild(el("summary", null, "Bus voltages of the base case in every tool (table view)"));
+    var t2 = table(["Bus"].concat(arr(pf.busHeaders)));
+    arr(pf.buses).forEach(function (b) {
+      var r = el("tr");
+      r.appendChild(el("td", "l", b.name + (b.label ? " — " + b.label : "")));
+      arr(b.values).forEach(function (x) { r.appendChild(el("td", null, fmt(x, 7))); });
+      t2.table.appendChild(r);
+    });
+    det2.appendChild(t2.wrap);
+    app.appendChild(det2);
+  }
+
+  // ------------------------------------------------------------------ notes
+  app.appendChild(el("h2", null, c.notesTitle || "Translation notes"));
+  if (arr(c.notes).length) {
+    var ul = el("ul");
+    arr(c.notes).forEach(function (n) { ul.appendChild(el("li", null, n)); });
+    app.appendChild(ul);
+  } else {
+    app.appendChild(el("p", null, c.notesEmpty || "No notes."));
+  }
+  app.appendChild(el("p", "small", c.footer || ""));
+
+  // =========================================================== signals view
+  function signalsView() {
+    if (!pairs.length) { app.appendChild(el("p", null, "No time-domain comparison was made.")); return; }
+    app.appendChild(el("p", null, "Every compared signal of the base operating point, 0 to " + td.tf + " s. Choose the comparison whose tolerance tube and error metrics are shown; " +
+      "the plots are sorted by error relative to tolerance, largest first."));
+    app.appendChild(el("p", "hint", ZOOM_HINT + " \"Enlarge\" gives a plot the full width."));
+    var chooser = el("div", "card pairs");
+    var body = el("div");
+    pairs.forEach(function (p, i) {
+      var l = el("label"); var rb = el("input"); rb.type = "radio"; rb.name = "pair"; rb.value = p.key; rb.checked = i === 0;
+      rb.addEventListener("change", function () { draw(p); });
+      l.appendChild(rb); l.appendChild(el("span", null, p.testLabel + " vs " + p.refLabel + " — " + p.nIn + " / " + p.nSig + " inside"));
+      chooser.appendChild(l);
+    });
+    app.appendChild(chooser); app.appendChild(body);
+    function draw(p) {
+      body.textContent = "";
+      groups.forEach(function (g) {
+        var sigs = signals.filter(function (s) { return s.group === g.key && s.metrics[p.key]; })
+          .sort(function (a, b) { return (b.metrics[p.key].score || 0) - (a.metrics[p.key].score || 0); });
+        if (!sigs.length) return;
+        body.appendChild(el("h2", null, g.title + " (" + g.unit + ")"));
+        body.appendChild(legend(p, sigs[0]));
+        var grid = el("div", "grid");
+        sigs.forEach(function (s) { grid.appendChild(chart(s, p, 340, 190)); });
+        body.appendChild(grid);
+        var det = el("details");
+        det.appendChild(el("summary", null, "Error metrics of every " + g.title.toLowerCase() + " signal (table view)"));
+        var t = table(["Signal", "RMSE", "MAE", "max |err|", "at t (s)", "NRMSE", "inside tube", "Result"]);
+        sigs.forEach(function (s) {
+          var m = s.metrics[p.key], r = el("tr");
+          r.appendChild(el("td", "l", s.label));
+          [fmt(m.rmse), fmt(m.mae), fmt(m.maxAbs), fmt(m.tMax, 2), fmt(m.nrmse, 3), pct(m.inTube)].forEach(function (x) { r.appendChild(el("td", null, x)); });
+          var cell = el("td"); cell.appendChild(badge(m.pass ? "pass" : "fail", m.pass ? "inside" : "outside")); r.appendChild(cell);
+          t.table.appendChild(r);
+        });
+        det.appendChild(t.wrap); body.appendChild(det);
+      });
+    }
+    draw(pairs[0]);
+  }
+
+  // ================================================================ helpers
+  function key(kind, color, dash, text) {
+    var k = el("span", "key");
+    var s = svg("svg", { width: 26, height: 12, viewBox: "0 0 26 12" });
+    if (kind === "band") {
+      s.appendChild(svg("rect", { x: 0, y: 1, width: 26, height: 10, fill: color, "fill-opacity": 0.14 }));
+    } else {
+      var l = svg("line", { x1: 1, y1: 6, x2: 25, y2: 6, stroke: color, "stroke-width": 2, "stroke-linecap": "round" });
+      if (dash) l.setAttribute("stroke-dasharray", dash);
+      s.appendChild(l);
+    }
+    k.appendChild(s);
+    k.appendChild(el("span", null, text));
+    return k;
+  }
+  function legend(p, s) {
+    var lg = el("div", "legend");
+    sources.forEach(function (src) {
+      var st = STYLE[src.key];
+      lg.appendChild(key("line", st.color, st.dash, st.label + (src.key === p.ref ? " (reference)" : "")));
+    });
+    lg.appendChild(key("band", STYLE[p.ref].color, null, "tolerance tube around " + p.refLabel + " (atol " + s.atoly + " " + s.unit + ")"));
+    return lg;
+  }
+
+  function niceTicks(lo, hi, n) {
+    if (hi - lo < 1e-12) { lo -= 0.5e-3; hi += 0.5e-3; }
+    var raw = (hi - lo) / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+    var step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+    var t0 = Math.ceil(lo / step) * step, out = [];
+    for (var x = t0; x <= hi + step * 1e-9; x += step) out.push(Math.abs(x) < step * 1e-9 ? 0 : x);
+    return { ticks: out, step: step };
+  }
+  function tickLabel(x, step) {
+    var d = Math.max(0, Math.min(6, -Math.floor(Math.log10(step)) + (String(step / Math.pow(10, Math.floor(Math.log10(step)))).length > 1 ? 1 : 0)));
+    return x.toFixed(d);
+  }
+  function ok(x) { return x !== null && x !== undefined && isFinite(x); }
+
+  // Tolerance tube of comparison p around its reference trace: the trace
+  // widened by +-atolx in time, then by the signal's y tolerance.
+  function tube(ref, tolY) {
+    var n = ref.length, k = Math.max(1, Math.ceil(td.atolx / (D.dtDisplay || td.tstep))), lo = [], hi = [];
+    for (var i = 0; i < n; i++) {
+      var a = Infinity, b = -Infinity;
+      for (var j = Math.max(0, i - k); j <= Math.min(n - 1, i + k); j++) { if (ok(ref[j])) { if (ref[j] < a) a = ref[j]; if (ref[j] > b) b = ref[j]; } }
+      lo.push(a === Infinity ? null : a - tolY); hi.push(b === -Infinity ? null : b + tolY);
+    }
+    return { lo: lo, hi: hi };
+  }
+
+  function chart(s, p, W0, H0) {
+    var m = { l: 56, r: 10, t: 8, b: 22 };
+    var t = arr(D.t), n = t.length, met = s.metrics[p.key];
+    var W = W0, H = H0, view = null, cur = 0, drag = null;
+    var id = "c" + (++chartCount);
+
+    var card = el("div", "card chart");
+    var title = el("div", "title");
+    title.appendChild(el("span", null, s.label));
+    var right = el("span", "tools");
+    right.appendChild(el("span", "m", "max |err| " + fmt(met.maxAbs) + " · in tube " + pct(met.inTube)));
+    var reset = el("button", "zb", "Reset zoom"); reset.type = "button"; reset.style.display = "none";
+    reset.addEventListener("click", function () { view = null; render(); });
+    right.appendChild(reset);
+    var big = null;
+    if (W0 < 700) {
+      big = el("button", "zb", "Enlarge"); big.type = "button";
+      big.addEventListener("click", function () {
+        var on = !card.classList.contains("wide");
+        card.classList.toggle("wide", on);
+        W = on ? 1040 : W0; H = on ? 380 : H0; big.textContent = on ? "Shrink" : "Enlarge";
+        render();
+        if (on && card.scrollIntoView) card.scrollIntoView({ block: "nearest" });
+      });
+      right.appendChild(big);
+    }
+    title.appendChild(right);
+    card.appendChild(title);
+
+    var traces = sources.filter(function (src) { return s.traces[src.key]; })
+      .map(function (src) { return { key: src.key, y: arr(s.traces[src.key]), st: STYLE[src.key] }; });
+    var tb = tube(arr(s.traces[p.ref]), ok(met.tolY) ? met.tolY : s.atoly);
+    var series = traces.map(function (x) { return x.y; }).concat([tb.lo, tb.hi]);
+    var tCmp = ok(met.tEnd) ? met.tEnd : t[n - 1];                    // end of the compared window of this signal
+
+    var root = svg("svg", { role: "img" });
+    card.appendChild(root);
+    var tip = el("div", "tip");
+    card.appendChild(tip);
+
+    // what is drawn now: X, Y, the visible index range, and the parts that move
+    var X, Y, i0, i1, cross, dots, sel, hit, x0, x1, y0, y1;
+
+    function firstIndexAtOrAfter(x) { var a = 0, b = n - 1; while (a < b) { var c = (a + b) >> 1; if (t[c] < x) a = c + 1; else b = c; } return a; }
+    function nearest(x) {
+      var k = firstIndexAtOrAfter(x);
+      if (k > 0 && Math.abs(t[k - 1] - x) <= Math.abs(t[k] - x)) k--;
+      return Math.max(i0, Math.min(i1, k));
+    }
+    function fitY(a, b) {
+      var lo = Infinity, hi = -Infinity;
+      series.forEach(function (v) {
+        for (var i = a; i <= b; i++) { if (ok(v[i])) { if (v[i] < lo) lo = v[i]; if (v[i] > hi) hi = v[i]; } }
+      });
+      if (lo === Infinity) { lo = 0; hi = 1; }
+      var pad = (hi - lo) * 0.06 || 1e-3;
+      return [lo - pad, hi + pad];
+    }
+
+    function render() {
+      x0 = view ? view.x0 : t[0]; x1 = view ? view.x1 : t[n - 1];
+      i0 = firstIndexAtOrAfter(x0); i1 = firstIndexAtOrAfter(x1); if (t[i1] > x1 && i1 > i0) i1--;
+      if (i1 < i0) i1 = i0;
+      var yy = (view && view.y0 !== null) ? [view.y0, view.y1] : fitY(i0, i1);
+      y0 = yy[0]; y1 = yy[1];
+      X = function (x) { return m.l + (x - x0) / (x1 - x0 || 1) * (W - m.l - m.r); };
+      Y = function (y) { return H - m.b - (y - y0) / (y1 - y0 || 1) * (H - m.t - m.b); };
+      var a = Math.max(0, i0 - 1), b = Math.min(n - 1, i1 + 1);        // one sample beyond the edges: lines reach them
+
+      root.textContent = "";
+      root.setAttribute("viewBox", "0 0 " + W + " " + H);
+      root.setAttribute("aria-label", s.label + ": " + traces.map(function (x) { return x.st.label; }).join(", ") +
+        " over time" + (view ? ", zoomed to " + x0.toFixed(3) + " - " + x1.toFixed(3) + " s" : "") + "; " +
+        p.testLabel + " vs " + p.refLabel + " max abs error " + fmt(met.maxAbs));
+      var defs = svg("defs"), cp = svg("clipPath", { id: id });
+      cp.appendChild(svg("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b }));
+      defs.appendChild(cp); root.appendChild(defs);
+
+      var ax = svg("g", { "class": "axis" });
+      var yt = niceTicks(y0, y1, H > 300 ? 6 : 4);
+      yt.ticks.forEach(function (v) {
+        ax.appendChild(svg("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: "var(--grid)", "stroke-width": 1 }));
+        var tx = svg("text", { x: m.l - 6, y: Y(v) + 3.5, "text-anchor": "end" }); tx.textContent = tickLabel(v, yt.step); ax.appendChild(tx);
+      });
+      var xt = niceTicks(x0, x1, W > 700 ? 10 : 5);
+      xt.ticks.forEach(function (v) {
+        var tx = svg("text", { x: X(v), y: H - 6, "text-anchor": "middle" });
+        tx.textContent = tickLabel(v, xt.step) + (v === xt.ticks[xt.ticks.length - 1] ? " s" : ""); ax.appendChild(tx);
+      });
+      ax.appendChild(svg("line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, stroke: "var(--axis)", "stroke-width": 1 }));
+      root.appendChild(ax);
+
+      var plot = svg("g", { "clip-path": "url(#" + id + ")" });
+      var band = "", first = true, idx = [];
+      for (var i = a; i <= b; i++) if (ok(tb.hi[i]) && ok(tb.lo[i]) && t[i] <= tCmp + 1e-9) idx.push(i);
+      idx.forEach(function (i) { band += (first ? "M" : "L") + X(t[i]).toFixed(1) + "," + Y(tb.hi[i]).toFixed(1); first = false; });
+      idx.slice().reverse().forEach(function (i) { band += "L" + X(t[i]).toFixed(1) + "," + Y(tb.lo[i]).toFixed(1); });
+      if (band) plot.appendChild(svg("path", { d: band + "Z", fill: STYLE[p.ref].color, "fill-opacity": 0.14, stroke: "none" }));
+      traces.forEach(function (tr) {
+        var d = "", pen = false;
+        for (var i = a; i <= b; i++) {
+          if (!ok(tr.y[i])) { pen = false; continue; }
+          d += (pen ? "L" : "M") + X(t[i]).toFixed(1) + "," + Y(tr.y[i]).toFixed(1); pen = true;
+        }
+        var pa = svg("path", { d: d, fill: "none", stroke: tr.st.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
+        if (tr.st.dash) pa.setAttribute("stroke-dasharray", tr.st.dash);
+        plot.appendChild(pa);
+      });
+      root.appendChild(plot);
+      if (tCmp < t[n - 1] - 1e-6 && tCmp < x1) {                      // compared up to tCmp only: say so on the plot
+        var xc = X(Math.max(x0, tCmp));
+        root.appendChild(svg("rect", { x: xc, y: m.t, width: W - m.r - xc, height: H - m.t - m.b, fill: "var(--muted)", "fill-opacity": 0.10 }));
+        if (tCmp >= x0) root.appendChild(svg("line", { x1: xc, x2: xc, y1: m.t, y2: H - m.b, stroke: "var(--muted)", "stroke-width": 1, "stroke-dasharray": "3 3" }));
+        var nc = svg("text", { x: Math.min(W - m.r - 4, xc + 5), y: m.t + 11, "class": "note", "text-anchor": xc + 150 > W - m.r ? "end" : "start" });
+        if (xc + 150 > W - m.r) nc.setAttribute("x", W - m.r - 4);
+        nc.textContent = "not compared after " + tCmp.toFixed(2) + " s";
+        root.appendChild(nc);
+      }
+
+      cross = svg("line", { y1: m.t, y2: H - m.b, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" });
+      root.appendChild(cross);
+      dots = traces.map(function (tr) {
+        var d = svg("circle", { r: 4, fill: tr.st.color, stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" });
+        root.appendChild(d); return d;
+      });
+      sel = svg("rect", { "class": "sel", visibility: "hidden" });
+      root.appendChild(sel);
+      hit = svg("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent", tabindex: 0, "class": "hit" });
+      root.appendChild(hit);
+      wire();
+      reset.style.display = view ? "" : "none";
+      cur = Math.max(i0, Math.min(i1, cur));
+    }
+
+    function show(i) {
+      var x = X(t[i]);
+      cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+      tip.textContent = "";
+      tip.appendChild(el("div", "t", "t = " + t[i].toFixed(view ? 3 : 2) + " s"));
+      traces.forEach(function (tr, j) {
+        var inside = ok(tr.y[i]) && tr.y[i] >= y0 && tr.y[i] <= y1;
+        if (inside) { dots[j].setAttribute("cx", x); dots[j].setAttribute("cy", Y(tr.y[i])); dots[j].setAttribute("visibility", "visible"); }
+        else dots[j].setAttribute("visibility", "hidden");
+        var row = el("div", "row");
+        var k = svg("svg", { width: 16, height: 8 });
+        var l = svg("line", { x1: 1, y1: 4, x2: 15, y2: 4, stroke: tr.st.color, "stroke-width": 2 });
+        if (tr.st.dash) l.setAttribute("stroke-dasharray", tr.st.dash);
+        k.appendChild(l); row.appendChild(k);
+        row.appendChild(el("b", null, fmt(tr.y[i], view ? 7 : 5)));
+        row.appendChild(el("span", "sub", tr.st.label));
+        tip.appendChild(row);
+      });
+      var a = s.traces[p.test], b = s.traces[p.ref];
+      if (a && b && ok(a[i]) && ok(b[i])) {
+        var e = el("div", "row"); e.appendChild(el("b", null, fmt(a[i] - b[i], 5)));
+        e.appendChild(el("span", "sub", p.testLabel + " − " + p.refLabel + " (" + s.unit + ")"));
+        tip.appendChild(e);
+      }
+      tip.style.display = "block";
+      var box = root.getBoundingClientRect(), left = x / W * box.width;
+      tip.style.left = Math.min(Math.max(8, left + 14), Math.max(8, box.width - 210)) + "px";
+      tip.style.top = "34px";
+    }
+    function hide() { cross.setAttribute("visibility", "hidden"); dots.forEach(function (d) { d.setAttribute("visibility", "hidden"); }); tip.style.display = "none"; }
+
+    function at(ev) {                                   // pointer position in chart units, kept inside the plot area
+      var box = root.getBoundingClientRect();
+      return { x: Math.max(m.l, Math.min(W - m.r, (ev.clientX - box.left) / box.width * W)),
+               y: Math.max(m.t, Math.min(H - m.b, (ev.clientY - box.top) / box.height * H)) };
+    }
+    function selection(q) {                             // the dragged area; a thin drag selects along one axis only
+      var dx = Math.abs(q.x - drag.x), dy = Math.abs(q.y - drag.y), lim = 6 * W / Math.max(1, root.getBoundingClientRect().width);
+      var useX = dx >= lim, useY = dy >= lim;
+      if (useX && useY && dy < 0.25 * dx && dy < 3 * lim) useY = false;
+      if (useX && useY && dx < 0.25 * dy && dx < 3 * lim) useX = false;
+      return { useX: useX, useY: useY,
+        xa: useX ? Math.min(q.x, drag.x) : m.l, xb: useX ? Math.max(q.x, drag.x) : W - m.r,
+        ya: useY ? Math.min(q.y, drag.y) : m.t, yb: useY ? Math.max(q.y, drag.y) : H - m.b };
+    }
+    function zoomTime(factor) {
+      var c = t[cur], half = (x1 - x0) * factor / 2, a = c - half, b = c + half, full = t[n - 1] - t[0];
+      if (b - a >= full) { view = null; render(); show(cur); return; }
+      if (b - a < 4 * (D.dtDisplay || td.tstep)) return;
+      if (a < t[0]) { b += t[0] - a; a = t[0]; }
+      if (b > t[n - 1]) { a -= b - t[n - 1]; b = t[n - 1]; }
+      view = { x0: a, x1: b, y0: null, y1: null }; render(); show(cur);
+    }
+
+    function wire() {
+      hit.addEventListener("pointerdown", function (ev) {
+        if (ev.button !== 0) return;
+        drag = at(ev); hide();
+        try { hit.setPointerCapture(ev.pointerId); } catch (e) {}
+        ev.preventDefault();
+      });
+      hit.addEventListener("pointermove", function (ev) {
+        var q = at(ev);
+        if (drag) {
+          var r = selection(q);
+          if (r.useX || r.useY) {
+            sel.setAttribute("x", r.xa); sel.setAttribute("y", r.ya);
+            sel.setAttribute("width", r.xb - r.xa); sel.setAttribute("height", r.yb - r.ya);
+            sel.setAttribute("visibility", "visible");
+          } else sel.setAttribute("visibility", "hidden");
+          return;
+        }
+        cur = nearest(x0 + (q.x - m.l) / (W - m.l - m.r) * (x1 - x0)); show(cur);
+      });
+      hit.addEventListener("pointerup", function (ev) {
+        if (!drag) return;
+        var r = selection(at(ev)); drag = null;
+        sel.setAttribute("visibility", "hidden");
+        if (!r.useX && !r.useY) return;                                  // a click, not a drag
+        var nx0 = x0 + (r.xa - m.l) / (W - m.l - m.r) * (x1 - x0), nx1 = x0 + (r.xb - m.l) / (W - m.l - m.r) * (x1 - x0);
+        var ny1 = y0 + (H - m.b - r.ya) / (H - m.t - m.b) * (y1 - y0), ny0 = y0 + (H - m.b - r.yb) / (H - m.t - m.b) * (y1 - y0);
+        if (r.useX && nx1 - nx0 < 2 * (D.dtDisplay || td.tstep)) return; // narrower than two samples: nothing to see
+        view = { x0: r.useX ? nx0 : x0, x1: r.useX ? nx1 : x1,
+                 y0: r.useY ? ny0 : null, y1: r.useY ? ny1 : null };      // time only: the value axis refits
+        render();
+      });
+      hit.addEventListener("pointercancel", function () { drag = null; sel.setAttribute("visibility", "hidden"); });
+      hit.addEventListener("dblclick", function () { if (view) { view = null; render(); } });
+      hit.addEventListener("pointerleave", function () { if (!drag) hide(); });
+      hit.addEventListener("focus", function () { show(cur); });
+      hit.addEventListener("blur", hide);
+      hit.addEventListener("keydown", function (ev) {
+        var again = function () { hit.focus(); };                        // render() replaces the focused element
+        if (ev.key === "ArrowRight") { cur = Math.min(i1, cur + 1); show(cur); ev.preventDefault(); }
+        else if (ev.key === "ArrowLeft") { cur = Math.max(i0, cur - 1); show(cur); ev.preventDefault(); }
+        else if (ev.key === "+" || ev.key === "=") { zoomTime(0.5); again(); ev.preventDefault(); }
+        else if (ev.key === "-" || ev.key === "_") { zoomTime(2); again(); ev.preventDefault(); }
+        else if ((ev.key === "Escape" || ev.key === "0") && view) { view = null; render(); again(); show(cur); ev.preventDefault(); }
+      });
+    }
+
+    render();
+    return card;
+  }
+})();
+</script>
+</body>
+</html>
