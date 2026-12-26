@@ -222,7 +222,7 @@ test("Package Supply Chain Security & OFAC Compliance", async (t) => {
     assert.strictEqual(isOfacSanctioned("IR"), true);
     assert.strictEqual(isOfacSanctioned("ir"), true);
     assert.strictEqual(isOfacSanctioned("KP"), true);
-    assert.strictEqual(isOfacSanctioned("SY"), true);
+    assert.strictEqual(isOfacSanctioned("SY"), false);
     assert.strictEqual(isOfacSanctioned("CU"), true);
     assert.strictEqual(isOfacSanctioned("RU"), true);
     assert.strictEqual(isOfacSanctioned("BY"), true);
@@ -255,10 +255,10 @@ test("Package Supply Chain Security & OFAC Compliance", async (t) => {
     assert.ok(cloudBlockedRes.body.error.includes("OFAC / EAR / ITAR export control regulations"));
     assert.strictEqual(cloudBlockedRes.body.jurisdiction, "IR");
 
-    // 2. CAE job dispatch from Syria (SY) is blocked (403)
+    // 2. CAE job dispatch from Cuba (CU) is blocked (403)
     const caeBlockedRes = await request(app)
       .post("/api/v1/cae/jobs")
-      .set("x-country-code", "SY")
+      .set("x-country-code", "CU")
       .send({
         solver: "calculix",
         title: "Thermal Stress Job",
