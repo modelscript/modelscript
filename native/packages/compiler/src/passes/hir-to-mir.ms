@@ -1383,6 +1383,210 @@ class HirToMirLowerer {
     return false;
   }
 
+  private extractSwitchConstInt(node: AstNode?, bits: i32, isUnsigned: bool, outVal: i64*): bool {
+    if (node == null) return false;
+    let k = node.kind;
+    if (k == NodeKind.Cast) {
+      let t = this.mapHirType(node.resolvedType);
+      unsafe {
+        if (t == TY_MIR_VOID || this.mod.tyKind[t] != MIR_TY_INT) return false;
+      }
+      return this.extractSwitchConstInt(node.left, bits, isUnsigned, outVal);
+    }
+    let neg = false;
+    let lit: AstNode? = node;
+    if (k == NodeKind.Unary && node.op == TK_MINUS) {
+      neg = true;
+      lit = node.left;
+      if (lit == null || lit.kind != NodeKind.Int) return false;
+    }
+    if (lit == null || lit.kind != NodeKind.Int) return false;
+    let lt = this.mapHirType(lit.resolvedType);
+    let raw: i64 = lit.intVal64 if (lt == TY_MIR_I64 || lt == TY_MIR_U64) else (lit.intVal as i64);
+    let v: i64 = ((0 as i64) - raw) if neg else raw;
+    unsafe {
+      if (bits == 64) outVal[0] = v;
+      else if (bits == 8) outVal[0] = ((v as u8) as i64) if isUnsigned else ((v as i8) as i64);
+      else if (bits == 16) outVal[0] = ((v as u16) as i64) if isUnsigned else ((v as i16) as i64);
+      else outVal[0] = (v as i32) as i64;
+    }
+    return true;
+  }
+
+  private extractSwitchCaseCond(
+    cond: AstNode?,
+    bits: i32,
+    isUnsigned: bool,
+    swLocalPtr: i32*,
+    caseVals: i64*,
+    caseArms: i32*,
+    caseCntPtr: i32*,
+    valBuf: i64*,
+    maxCases: i32,
+    armIdx: i32
+  ): bool {
+    if (cond == null || cond.kind != NodeKind.Binary) return false;
+    if (cond.op == TK_OROR) {
+      if (!this.extractSwitchCaseCond(cond.left, bits, isUnsigned, swLocalPtr, caseVals, caseArms, caseCntPtr, valBuf, maxCases, armIdx)) {
+        return false;
+      }
+      return this.extractSwitchCaseCond(cond.right, bits, isUnsigned, swLocalPtr, caseVals, caseArms, caseCntPtr, valBuf, maxCases, armIdx);
+    }
+    if (cond.op != TK_EQEQ) return false;
+    let lhs = cond.left;
+    let rhs = cond.right;
+    if (lhs == null || rhs == null) return false;
+    let ident: AstNode? = null;
+    let cNode: AstNode? = null;
+    if (lhs.kind == NodeKind.Ident) {
+      ident = lhs;
+      cNode = rhs;
+    } else if (rhs.kind == NodeKind.Ident) {
+      ident = rhs;
+      cNode = lhs;
+    } else {
+      return false;
+    }
+    if (ident == null || ident.resolvedIdx < 0 || ident.resolvedIdx > this.maxLocal) return false;
+    // Only match compiler-synthesized switch temporaries `_sw_N` emitted by stmts.ms.
+    if (ident.nameLen < 5) return false;
+    unsafe {
+      let np = ident.namePtr as u8*;
+      if (np[0] != 95u8 || np[1] != 115u8 || np[2] != 119u8 || np[3] != 95u8) return false;
+      if (swLocalPtr[0] < 0) swLocalPtr[0] = ident.resolvedIdx;
+      else if (swLocalPtr[0] != ident.resolvedIdx) return false;
+      if (caseCntPtr[0] >= maxCases) return false;
+      if (!this.extractSwitchConstInt(cNode, bits, isUnsigned, valBuf)) return false;
+      let cv = valBuf[0];
+      let cur = caseCntPtr[0];
+      // Deduplicate: first matching case wins.
+      for (let k = 0; k < cur; k += 1) {
+        if (caseVals[k] == cv) return true;
+      }
+      caseVals[cur] = cv;
+      caseArms[cur] = armIdx;
+      caseCntPtr[0] = cur + 1;
+    }
+    return true;
+  }
+
+  @alloc(ManualScratch)
+  private tryLowerSwitchToTermSwitch(stmt: AstNode, locId: i32): bool {
+    let bodyBlk = stmt.right;
+    if (bodyBlk == null || bodyBlk.kind != NodeKind.Block) return false;
+    let rootIf = bodyBlk.firstChild;
+    if (rootIf == null || rootIf.kind != NodeKind.If || rootIf.next != null) return false;
+
+    // Peek the scrutinee local from the leftmost condition leaf so we know its MIR type/width.
+    let probe = rootIf.left;
+    while (probe != null && probe.kind == NodeKind.Binary && probe.op == TK_OROR) {
+      probe = probe.left;
+    }
+    if (probe == null || probe.kind != NodeKind.Binary || probe.op != TK_EQEQ) return false;
+    let pIdent: AstNode? = null;
+    if (probe.left != null && probe.left.kind == NodeKind.Ident) pIdent = probe.left;
+    else if (probe.right != null && probe.right.kind == NodeKind.Ident) pIdent = probe.right;
+    if (pIdent == null || pIdent.resolvedIdx < 0 || pIdent.resolvedIdx > this.maxLocal) return false;
+    if (pIdent.nameLen < 5) return false;
+    let swLocalIdx = pIdent.resolvedIdx;
+    let scrutTy = TY_MIR_VOID;
+    let bits = 0;
+    let isUnsigned = false;
+    unsafe {
+      let np = pIdent.namePtr as u8*;
+      if (np[0] != 95u8 || np[1] != 115u8 || np[2] != 119u8 || np[3] != 95u8) return false;
+      scrutTy = this.localMirTys[swLocalIdx];
+      if (scrutTy < 0 || scrutTy >= this.mod.tyCount || this.mod.tyKind[scrutTy] != MIR_TY_INT) return false;
+      bits = this.mod.tyBits[scrutTy];
+      if (bits != 8 && bits != 16 && bits != 32 && bits != 64) return false;
+      isUnsigned = (
+        scrutTy == TY_MIR_U8 || scrutTy == TY_MIR_U16 ||
+        scrutTy == TY_MIR_U32 || scrutTy == TY_MIR_U64
+      );
+    }
+
+    let maxCases = 1024;
+    let maxArms = 512;
+    let scMark = scratchMark();
+    unsafe {
+      let swLocalBuf = scratchAlloc(4) as i32*;
+      let caseCntBuf = scratchAlloc(4) as i32*;
+      let valBuf = scratchAlloc(8) as i64*;
+      let caseVals = scratchAlloc((maxCases as usize) * 8) as i64*;
+      let caseArms = scratchAlloc((maxCases as usize) * 4) as i32*;
+      let armBlks = scratchAlloc((maxArms as usize) * 4) as i32*;
+      swLocalBuf[0] = swLocalIdx;
+      caseCntBuf[0] = 0;
+
+      let armStmts = scratchAlloc((maxArms as usize) * sizeof(usize)) as usize*;
+      let armCnt = 0;
+      let defStmt: AstNode? = null;
+      let curIf: AstNode? = rootIf;
+      let ok = true;
+      while (curIf != null && curIf.kind == NodeKind.If) {
+        if (armCnt >= maxArms) { ok = false; break; }
+        if (!this.extractSwitchCaseCond(curIf.left, bits, isUnsigned, swLocalBuf, caseVals, caseArms, caseCntBuf, valBuf, maxCases, armCnt)) {
+          ok = false;
+          break;
+        }
+        if (curIf.right == null) { ok = false; break; }
+        armStmts[armCnt] = curIf.right as usize;
+        armCnt += 1;
+        let nxt = curIf.extra;
+        if (nxt != null && nxt.kind != NodeKind.If) {
+          defStmt = nxt;
+          curIf = null;
+        } else {
+          curIf = nxt;
+        }
+      }
+
+      let caseCnt = caseCntBuf[0];
+      if (!ok || caseCnt < 4 || armCnt <= 0) {
+        scratchReset(scMark);
+        return false;
+      }
+
+      let bld = this.bld;
+      let hdrBlk = bld.curBlock;
+      let scrutRaw = bld.appendInst1(MIR_OP_STACK_LOAD, scrutTy, 0, 0, 0 as i64, locId, this.localSlotVals[swLocalIdx]);
+      let scrutVal = this.emitCoerce(scrutRaw, scrutTy, TY_MIR_I32, locId) if bits < 32 else scrutRaw;
+      let exitBlk = bld.addBlock(this.fn.rootRegion);
+      let defBlk = bld.addBlock(this.fn.rootRegion) if defStmt != null else exitBlk;
+      for (let ai = 0; ai < armCnt; ai += 1) {
+        armBlks[ai] = bld.addBlock(this.fn.rootRegion);
+      }
+
+      let parentCont = this.findLoopTarget(0, 0, true);
+      this.pushLoop(0, 0, exitBlk, parentCont);
+      for (let ai = 0; ai < armCnt; ai += 1) {
+        bld.positionAtBlock(armBlks[ai]);
+        this.lowerStmt(armStmts[ai] as AstNode);
+        if (!bld.blockIsTerminated(bld.curBlock)) {
+          bld.setTermJmp(bld.curBlock, exitBlk, 0, 0);
+        }
+      }
+      if (defStmt != null) {
+        bld.positionAtBlock(defBlk);
+        this.lowerStmt(defStmt);
+        if (!bld.blockIsTerminated(bld.curBlock)) {
+          bld.setTermJmp(bld.curBlock, exitBlk, 0, 0);
+        }
+      }
+      this.popLoop();
+
+      // Push cases AFTER lowering all arm/default bodies so nested switches stay contiguous.
+      let swStart = this.fn.switchCount;
+      for (let ci = 0; ci < caseCnt; ci += 1) {
+        this.fn.pushSwitchCase(caseVals[ci], armBlks[caseArms[ci]]);
+      }
+      bld.setTermSwitch(hdrBlk, scrutVal, defBlk, swStart, caseCnt);
+      bld.positionAtBlock(exitBlk);
+    }
+    scratchReset(scMark);
+    return true;
+  }
+
   private lowerStmt(stmt: AstNode?): void {
     if (stmt == null) return;
     let k = stmt.kind;
@@ -1519,6 +1723,7 @@ class HirToMirLowerer {
         let preBlk = bld.curBlock;
         if (stmt.op == 1) {
           // Synthetic single-pass switch break-block: `break` exits, `continue` targets enclosing loop.
+          if (this.tryLowerSwitchToTermSwitch(stmt, locId)) return;
           let exitBlk = bld.addBlock(this.fn.rootRegion);
           bld.positionAtBlock(preBlk);
           let parentCont = this.findLoopTarget(0, 0, true);

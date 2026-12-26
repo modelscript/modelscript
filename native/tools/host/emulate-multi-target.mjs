@@ -15,6 +15,9 @@ import { fileURLToPath } from "node:url";
 const EM_AARCH64 = 183;
 const EM_RISCV = 243;
 const PT_LOAD = 1;
+const PF_X = 1;
+const PF_W = 2;
+const PF_R = 4;
 const PAGE_SIZE = 4096n;
 const PAGE_MASK = PAGE_SIZE - 1n;
 const DEFAULT_MAX_STEPS = 5_000_000;
@@ -85,11 +88,71 @@ function unimplError(arch, pc, word, steps, extra = "") {
 
 // ─── Sparse Paged Little-Endian Virtual Memory ───────────────────────────────
 class VirtMem {
-  constructor() {
+  constructor(strict = true) {
     this.pages = new Map();
     this.maxLoadEnd = 0x10000n;
+    this.strict = strict;
+    this.mappings = [];
     this.textRanges = [];
     this.textWrites = 0;
+  }
+
+  addMapping(start, end, flags, name = "seg") {
+    const lo = mask64(start) & ~PAGE_MASK;
+    const hi = (mask64(end) + PAGE_MASK) & ~PAGE_MASK;
+    if (hi <= lo) return null;
+    const entry = { start: lo, end: hi, flags: flags & (PF_R | PF_W | PF_X), name };
+    this.mappings.push(entry);
+    return entry;
+  }
+
+  _findMappingFlags(pageAddr) {
+    let flags = 0;
+    let matched = false;
+    let name = "";
+    for (let i = 0; i < this.mappings.length; i += 1) {
+      const m = this.mappings[i];
+      if (pageAddr >= m.start && pageAddr < m.end) {
+        matched = true;
+        flags |= m.flags;
+        name = m.name;
+      }
+    }
+    return { matched, flags, name };
+  }
+
+  _formatPerm(flags) {
+    return `${flags & PF_R ? "R" : "-"}${flags & PF_W ? "W" : "-"}${flags & PF_X ? "X" : "-"}`;
+  }
+
+  _checkPerm(addr, size, reqFlag, accessKind) {
+    if (!this.strict || size <= 0) return;
+    const start = mask64(addr);
+    const end = mask64(start + BigInt(size) - 1n);
+    const firstPage = start & ~PAGE_MASK;
+    const lastPage = end & ~PAGE_MASK;
+    for (let p = firstPage; ; p = mask64(p + PAGE_SIZE)) {
+      const info = this._findMappingFlags(p);
+      if (!info.matched) {
+        const err = new Error(`SIGSEGV: ${accessKind} of unmapped memory at ${hex(start, 16)} (size=${size})`);
+        err.signal = "SIGSEGV";
+        err.addr = start;
+        err.access = accessKind;
+        throw err;
+      }
+      if ((info.flags & reqFlag) === 0) {
+        const err = new Error(
+          `SIGSEGV: ${accessKind} permission denied at ${hex(start, 16)} ` +
+            `(size=${size}, segment=${info.name}, prot=${this._formatPerm(info.flags)}, need=${this._formatPerm(reqFlag)})`,
+        );
+        err.signal = "SIGSEGV";
+        err.addr = start;
+        err.access = accessKind;
+        err.flags = info.flags;
+        throw err;
+      }
+      if (p === lastPage) break;
+    }
   }
 
   _page(pageAddr) {
@@ -140,32 +203,69 @@ class VirtMem {
     }
   }
 
-  readU8(addr) {
+  _readU8Raw(addr) {
     const a = mask64(addr);
     const p = this.pages.get(a & ~PAGE_MASK);
     return p ? p[Number(a & PAGE_MASK)] : 0;
   }
 
-  writeU8(addr, val) {
+  _writeU8Raw(addr, val) {
     const a = mask64(addr);
     this._trackWrite(a);
     const p = this._page(a & ~PAGE_MASK);
     p[Number(a & PAGE_MASK)] = Number(val) & 0xff;
   }
 
+  _readU32Raw(addr) {
+    const a = mask64(addr);
+    const pageOff = Number(a & PAGE_MASK);
+    if (pageOff <= 4092) {
+      const p = this.pages.get(a & ~PAGE_MASK);
+      if (!p) return 0;
+      return (p[pageOff] | (p[pageOff + 1] << 8) | (p[pageOff + 2] << 16) | (p[pageOff + 3] << 24)) >>> 0;
+    }
+    return (
+      (this._readU8Raw(a) |
+        (this._readU8Raw(a + 1n) << 8) |
+        (this._readU8Raw(a + 2n) << 16) |
+        (this._readU8Raw(a + 3n) << 24)) >>>
+      0
+    );
+  }
+
+  fetchU32(addr) {
+    const a = mask64(addr);
+    this._checkPerm(a, 4, PF_X, "exec");
+    return this._readU32Raw(a);
+  }
+
+  readU8(addr) {
+    const a = mask64(addr);
+    this._checkPerm(a, 1, PF_R, "read");
+    return this._readU8Raw(a);
+  }
+
+  writeU8(addr, val) {
+    const a = mask64(addr);
+    this._checkPerm(a, 1, PF_W, "write");
+    this._writeU8Raw(a, val);
+  }
+
   readU16(addr) {
     const a = mask64(addr);
+    this._checkPerm(a, 2, PF_R, "read");
     const pageOff = Number(a & PAGE_MASK);
     if (pageOff <= 4094) {
       const p = this.pages.get(a & ~PAGE_MASK);
       if (!p) return 0;
       return p[pageOff] | (p[pageOff + 1] << 8);
     }
-    return this.readU8(a) | (this.readU8(a + 1n) << 8);
+    return this._readU8Raw(a) | (this._readU8Raw(a + 1n) << 8);
   }
 
   writeU16(addr, val) {
     const a = mask64(addr);
+    this._checkPerm(a, 2, PF_W, "write");
     const v = Number(val) & 0xffff;
     const pageOff = Number(a & PAGE_MASK);
     if (pageOff <= 4094) {
@@ -175,25 +275,19 @@ class VirtMem {
       p[pageOff + 1] = (v >>> 8) & 0xff;
       return;
     }
-    this.writeU8(a, v & 0xff);
-    this.writeU8(a + 1n, (v >>> 8) & 0xff);
+    this._writeU8Raw(a, v & 0xff);
+    this._writeU8Raw(a + 1n, (v >>> 8) & 0xff);
   }
 
   readU32(addr) {
     const a = mask64(addr);
-    const pageOff = Number(a & PAGE_MASK);
-    if (pageOff <= 4092) {
-      const p = this.pages.get(a & ~PAGE_MASK);
-      if (!p) return 0;
-      return (p[pageOff] | (p[pageOff + 1] << 8) | (p[pageOff + 2] << 16) | (p[pageOff + 3] << 24)) >>> 0;
-    }
-    return (
-      (this.readU8(a) | (this.readU8(a + 1n) << 8) | (this.readU8(a + 2n) << 16) | (this.readU8(a + 3n) << 24)) >>> 0
-    );
+    this._checkPerm(a, 4, PF_R, "read");
+    return this._readU32Raw(a);
   }
 
   writeU32(addr, val) {
     const a = mask64(addr);
+    this._checkPerm(a, 4, PF_W, "write");
     const v = Number(typeof val === "bigint" ? val & U32_MASK : val) >>> 0;
     const pageOff = Number(a & PAGE_MASK);
     if (pageOff <= 4092) {
@@ -205,35 +299,41 @@ class VirtMem {
       p[pageOff + 3] = (v >>> 24) & 0xff;
       return;
     }
-    this.writeU8(a, v & 0xff);
-    this.writeU8(a + 1n, (v >>> 8) & 0xff);
-    this.writeU8(a + 2n, (v >>> 16) & 0xff);
-    this.writeU8(a + 3n, (v >>> 24) & 0xff);
+    this._writeU8Raw(a, v & 0xff);
+    this._writeU8Raw(a + 1n, (v >>> 8) & 0xff);
+    this._writeU8Raw(a + 2n, (v >>> 16) & 0xff);
+    this._writeU8Raw(a + 3n, (v >>> 24) & 0xff);
   }
 
   readU64(addr) {
-    const lo = BigInt(this.readU32(addr));
-    const hi = BigInt(this.readU32(addr + 4n));
+    const a = mask64(addr);
+    this._checkPerm(a, 8, PF_R, "read");
+    const lo = BigInt(this._readU32Raw(a));
+    const hi = BigInt(this._readU32Raw(a + 4n));
     return lo | (hi << 32n);
   }
 
   writeU64(addr, val) {
+    const a = mask64(addr);
+    this._checkPerm(a, 8, PF_W, "write");
     const v = mask64(val);
-    this.writeU32(addr, Number(v & U32_MASK));
-    this.writeU32(addr + 4n, Number((v >> 32n) & U32_MASK));
+    this.writeU32(a, Number(v & U32_MASK));
+    this.writeU32(a + 4n, Number((v >> 32n) & U32_MASK));
   }
 
   readBytes(addr, len) {
+    const a = mask64(addr);
+    if (len > 0) this._checkPerm(a, len, PF_R, "read");
     const out = Buffer.alloc(len);
     for (let i = 0; i < len; i += 1) {
-      out[i] = this.readU8(addr + BigInt(i));
+      out[i] = this._readU8Raw(a + BigInt(i));
     }
     return out;
   }
 }
 
 // ─── ELF64 Loader ────────────────────────────────────────────────────────────
-function loadElf64(buf) {
+function loadElf64(buf, options = {}) {
   if (!Buffer.isBuffer(buf)) buf = Buffer.from(buf);
   if (buf.length < 64) throw new Error(`ELF64 too short (${buf.length} bytes)`);
   if (buf[0] !== 0x7f || buf[1] !== 0x45 || buf[2] !== 0x4c || buf[3] !== 0x46) {
@@ -250,7 +350,7 @@ function loadElf64(buf) {
   const ePhNum = buf.readUInt16LE(56);
   if (eType !== 2) throw new Error(`Expected ET_EXEC (2), got ${eType}`);
 
-  const mem = new VirtMem();
+  const mem = new VirtMem(options.strict !== false);
   let maxEnd = 0x10000n;
   for (let i = 0; i < ePhNum; i += 1) {
     const off = ePhOff + i * ePhEntSize;
@@ -262,7 +362,7 @@ function loadElf64(buf) {
     const pVaddr = buf.readBigUInt64LE(off + 16);
     const pFileSz = Number(buf.readBigUInt64LE(off + 32));
     const pMemSz = buf.readBigUInt64LE(off + 40);
-    if (pOffset + pFileSz > buf.length) {
+    if (pFileSz > 0 && pOffset + pFileSz > buf.length) {
       throw new Error(`PT_LOAD[${i}] file range [${pOffset}, ${pOffset + pFileSz}) past EOF (${buf.length})`);
     }
     if (pFileSz > 0) {
@@ -273,7 +373,11 @@ function loadElf64(buf) {
     }
     const segEnd = pVaddr + pMemSz;
     if (segEnd > maxEnd) maxEnd = segEnd;
-    if ((pFlags & 2) === 0) {
+    const segFlags = pFlags & (PF_R | PF_W | PF_X);
+    const segName =
+      segFlags & PF_X ? `PT_LOAD[${i}](text)` : segFlags & PF_W ? `PT_LOAD[${i}](data)` : `PT_LOAD[${i}](rodata)`;
+    mem.addMapping(pVaddr, segEnd, segFlags, segName);
+    if ((pFlags & PF_W) === 0) {
       mem.textRanges.push([pVaddr, segEnd]);
     }
   }
@@ -284,6 +388,7 @@ function loadElf64(buf) {
 function makeSyscallState(mem) {
   return {
     brk: mem.maxLoadEnd,
+    brkMapping: null,
     mmapNext: 0x10000000n,
     stdout: [],
     stderr: [],
@@ -311,14 +416,25 @@ function handleLinuxSyscall(sys, mem, num, a0, a1, a2) {
     // brk(addr)
     if (a0 !== 0n && a0 >= mem.maxLoadEnd) {
       sys.brk = a0;
+      const brkEnd = (a0 + PAGE_MASK) & ~PAGE_MASK;
+      if (sys.brkMapping) {
+        sys.brkMapping.end = brkEnd;
+      } else {
+        sys.brkMapping = mem.addMapping(mem.maxLoadEnd, brkEnd, PF_R | PF_W, "brk");
+      }
     }
     return { exited: false, ret: sys.brk };
   }
   if (nr === 222) {
     // mmap(addr, len, prot, flags, fd, offset) — anonymous bump allocator
     const len = (a1 + PAGE_MASK) & ~PAGE_MASK;
+    const mapLen = len > 0n ? len : PAGE_SIZE;
     const base = a0 !== 0n && a0 >= sys.mmapNext ? (a0 + PAGE_MASK) & ~PAGE_MASK : sys.mmapNext;
-    sys.mmapNext = base + (len > 0n ? len : PAGE_SIZE);
+    sys.mmapNext = base + mapLen;
+    // Translate Linux PROT_READ(1)/PROT_WRITE(2)/PROT_EXEC(4) -> ELF PF_R(4)/PF_W(2)/PF_X(1)
+    const prot = Number(a2);
+    const pf = (prot & 1 ? PF_R : 0) | (prot & 2 ? PF_W : 0) | (prot & 4 ? PF_X : 0);
+    mem.addMapping(base, base + mapLen, pf, "mmap");
     return { exited: false, ret: base };
   }
   // Unhandled benign syscall (e.g. mprotect=226, munmap=215) returns 0
@@ -354,7 +470,7 @@ function decodeA64Bitmask(N, imms, immr, sf) {
 
 // ─── AArch64 (A64) Emulator ──────────────────────────────────────────────────
 export function emulateAArch64(elfBufOrLoaded, options = {}) {
-  const loaded = elfBufOrLoaded.mem ? elfBufOrLoaded : loadElf64(elfBufOrLoaded);
+  const loaded = elfBufOrLoaded.mem ? elfBufOrLoaded : loadElf64(elfBufOrLoaded, options);
   const { eMachine, eEntry, mem } = loaded;
   if (eMachine !== EM_AARCH64) {
     throw new Error(`Expected EM_AARCH64 (${EM_AARCH64}), got ${eMachine}`);
@@ -375,8 +491,8 @@ export function emulateAArch64(elfBufOrLoaded, options = {}) {
 
   const sys = makeSyscallState(mem);
 
-  // Guard stack region is mapped above load segments
-  void stackSize;
+  // Map writable stack region [sp - stackSize, sp) (non-executable)
+  mem.addMapping(sp - stackSize, sp, PF_R | PF_W, "stack");
 
   const getX = (r) => (r === 31 ? 0n : x[r]);
   const setX = (r, val) => {
@@ -503,7 +619,7 @@ export function emulateAArch64(elfBufOrLoaded, options = {}) {
 
   let steps = 0;
   while (steps < maxSteps) {
-    const word = mem.readU32(pc);
+    const word = mem.fetchU32(pc);
     if (trace) {
       console.error(`[A64 #${steps}] pc=${hex(pc, 12)} insn=${hex(word, 8)} x0=${hex(x[0], 16)} sp=${hex(sp, 12)}`);
     }
@@ -1208,7 +1324,9 @@ export function emulateAArch64(elfBufOrLoaded, options = {}) {
     throw unimplError("aarch64", pc, word, steps);
   }
 
-  throw new Error(`[aarch64] Step limit exceeded (${maxSteps}) at pc=${hex(pc, 16)} insn=${hex(mem.readU32(pc), 8)}`);
+  throw new Error(
+    `[aarch64] Step limit exceeded (${maxSteps}) at pc=${hex(pc, 16)} insn=${hex(mem._readU32Raw(pc), 8)}`,
+  );
 }
 
 // ─── RISC-V 64 (RV64IMAFD) Emulator ──────────────────────────────────────────
@@ -1243,12 +1361,13 @@ function mulHighSU64(a, b) {
 }
 
 export function emulateRiscv64(elfBufOrLoaded, options = {}) {
-  const loaded = elfBufOrLoaded.mem ? elfBufOrLoaded : loadElf64(elfBufOrLoaded);
+  const loaded = elfBufOrLoaded.mem ? elfBufOrLoaded : loadElf64(elfBufOrLoaded, options);
   const { eMachine, eEntry, mem } = loaded;
   if (eMachine !== EM_RISCV) {
     throw new Error(`Expected EM_RISCV (${EM_RISCV}), got ${eMachine}`);
   }
   const maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
+  const stackSize = BigInt(options.stackSize ?? DEFAULT_STACK_SIZE);
   const trace = Boolean(options.trace);
 
   const x = new BigUint64Array(32);
@@ -1257,6 +1376,9 @@ export function emulateRiscv64(elfBufOrLoaded, options = {}) {
   let pc = eEntry;
   const sys = makeSyscallState(mem);
 
+  // Map writable stack region [sp - stackSize, sp) (non-executable)
+  mem.addMapping(x[2] - stackSize, x[2], PF_R | PF_W, "stack");
+
   const getX = (r) => (r === 0 ? 0n : x[r]);
   const setX = (r, val) => {
     if (r !== 0) x[r] = mask64(val);
@@ -1264,7 +1386,7 @@ export function emulateRiscv64(elfBufOrLoaded, options = {}) {
 
   let steps = 0;
   while (steps < maxSteps) {
-    const word = mem.readU32(pc);
+    const word = mem.fetchU32(pc);
     if (trace) {
       console.error(`[RV64 #${steps}] pc=${hex(pc, 12)} insn=${hex(word, 8)} a0=${hex(x[10], 16)} sp=${hex(x[2], 12)}`);
     }
@@ -1612,7 +1734,9 @@ export function emulateRiscv64(elfBufOrLoaded, options = {}) {
     pc = nextPc;
   }
 
-  throw new Error(`[riscv64] Step limit exceeded (${maxSteps}) at pc=${hex(pc, 16)} insn=${hex(mem.readU32(pc), 8)}`);
+  throw new Error(
+    `[riscv64] Step limit exceeded (${maxSteps}) at pc=${hex(pc, 16)} insn=${hex(mem._readU32Raw(pc), 8)}`,
+  );
 }
 
 // ─── Unified ELF64 Entrypoint ────────────────────────────────────────────────
@@ -1623,7 +1747,7 @@ export function emulateElf64(elfBufferOrPath, options = {}) {
       : Buffer.isBuffer(elfBufferOrPath)
         ? elfBufferOrPath
         : Buffer.from(elfBufferOrPath);
-  const loaded = loadElf64(buf);
+  const loaded = loadElf64(buf, options);
   if (loaded.eMachine === EM_AARCH64) return emulateAArch64(loaded, options);
   if (loaded.eMachine === EM_RISCV) return emulateRiscv64(loaded, options);
   throw new Error(`Unsupported ELF64 e_machine=${loaded.eMachine} (expected 183=AArch64 or 243=RISC-V)`);

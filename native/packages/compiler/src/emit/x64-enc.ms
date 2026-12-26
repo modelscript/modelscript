@@ -833,6 +833,25 @@ export class X64Encoder {
   cmpRM64(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_CMP, true, dst, base, disp); }
   cmpRM32(dst: i32, base: i32, disp: i32): void { this.aluRM(ALU_CMP, false, dst, base, disp); }
 
+  private aluRMSIB(grp: i32, w64: bool, dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void {
+    this.rex(w64, dst, idx, base, false);
+    this.b1(grp * 8 + 3);
+    this.emitMemSIB(dst, base, idx, scaleLog2, disp);
+  }
+
+  addRM64SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.aluRMSIB(ALU_ADD, true, dst, base, idx, scaleLog2, disp); }
+  addRM32SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.aluRMSIB(ALU_ADD, false, dst, base, idx, scaleLog2, disp); }
+  subRM64SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.aluRMSIB(ALU_SUB, true, dst, base, idx, scaleLog2, disp); }
+  subRM32SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.aluRMSIB(ALU_SUB, false, dst, base, idx, scaleLog2, disp); }
+  andRM64SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.aluRMSIB(ALU_AND, true, dst, base, idx, scaleLog2, disp); }
+  andRM32SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.aluRMSIB(ALU_AND, false, dst, base, idx, scaleLog2, disp); }
+  orRM64SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.aluRMSIB(ALU_OR, true, dst, base, idx, scaleLog2, disp); }
+  orRM32SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.aluRMSIB(ALU_OR, false, dst, base, idx, scaleLog2, disp); }
+  xorRM64SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.aluRMSIB(ALU_XOR, true, dst, base, idx, scaleLog2, disp); }
+  xorRM32SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.aluRMSIB(ALU_XOR, false, dst, base, idx, scaleLog2, disp); }
+  cmpRM64SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.aluRMSIB(ALU_CMP, true, dst, base, idx, scaleLog2, disp); }
+  cmpRM32SIB(dst: i32, base: i32, idx: i32, scaleLog2: i32, disp: i32): void { this.aluRMSIB(ALU_CMP, false, dst, base, idx, scaleLog2, disp); }
+
   cmpRR64(a: i32, b: i32): void { this.aluRR(ALU_CMP, true, a, b); }
   cmpRR32(a: i32, b: i32): void { this.aluRR(ALU_CMP, false, a, b); }
   cmpRI64(a: i32, imm: i32): void { this.aluRI(ALU_CMP, true, a, imm); }
@@ -1758,6 +1777,8 @@ export class X64Encoder {
   vpcmpeqdXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 0, a, dst, b, 0x76); }
   vpcmpgtdXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 0, a, dst, b, 0x66); }
   vpxorXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 0, a, dst, b, 0xef); }
+  vpandXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 0, a, dst, b, 0xdb); }
+  vporXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 1, 0, 0, a, dst, b, 0xeb); }
   vpcmpeqqXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 0, a, dst, b, 0x29); }
   vpcmpgtqXXX(dst: i32, a: i32, b: i32): void { this.vex3RR(1, 2, 0, 0, a, dst, b, 0x37); }
 

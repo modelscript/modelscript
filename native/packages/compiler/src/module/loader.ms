@@ -788,12 +788,17 @@ class ModuleLoader {
         if ((targetLp as usize) == 0) {
           let probeBuf = this.probeBuf;
           let msPath = buildImportPath(path, importSpec, '.', 'm', 's');
-          let probe = readFile(msPath.data as usize, msPath.len, probeBuf, 16);
-          if (probe >= 0 || probe == -2) {
-            targetLp = this.loadModule(msPath, mergedProg);
+          let alreadyMs = this.findLoaded(msPath);
+          if ((alreadyMs as usize) != 0) {
+            targetLp = alreadyMs;
           } else {
-            let tsPath = buildImportPath(path, importSpec, '.', 't', 's');
-            targetLp = this.loadModule(tsPath, mergedProg);
+            let probe = readFile(msPath.data as usize, msPath.len, probeBuf, 16);
+            if (probe >= 0 || probe == -2) {
+              targetLp = this.loadModule(msPath, mergedProg);
+            } else {
+              let tsPath = buildImportPath(path, importSpec, '.', 't', 's');
+              targetLp = this.loadModule(tsPath, mergedProg);
+            }
           }
         }
         if ((targetLp as usize) != 0 && targetLp.modId >= 0 && gLoaderQueryDb != 0) {
@@ -1033,6 +1038,67 @@ class ModuleLoader {
     }
   }
 
+  private scanPreludeFlags(node: AstNode?, flagsBox: i32*, checkStdSyms: bool, depth: i32): void {
+    if (node == null || depth > 128) return;
+    unsafe {
+      let cur: AstNode? = node;
+      while (cur != null) {
+        let n = cur;
+        let k = n.kind;
+        if (k == NodeKind.Template) {
+          flagsBox[0] = flagsBox[0] | 4096;
+        } else if (k == NodeKind.Annotation && n.nameLen == 5 && n.nameView() == "alloc") {
+          let arg = n.firstChild;
+          if (arg != null && (arg.kind == NodeKind.Ident || arg.kind == NodeKind.Member) && arg.nameLen == 4 && arg.nameView() == "Heap") {
+            flagsBox[0] = flagsBox[0] | 8192;
+          }
+        } else if (checkStdSyms) {
+          if (k == NodeKind.TypeNamed || k == NodeKind.Ident) {
+            let nl = n.nameLen;
+            if (nl >= 5 && nl <= 7) {
+              let nm = n.nameView();
+              if (nm == "String") flagsBox[0] = flagsBox[0] | 1;
+              else if (nm == "Vector") flagsBox[0] = flagsBox[0] | 2;
+              else if (nm == "HashMap") flagsBox[0] = flagsBox[0] | 4;
+              else if (nm == "HashSet") flagsBox[0] = flagsBox[0] | 8;
+              else if (nm == "Display") flagsBox[0] = flagsBox[0] | 16;
+              else if (nm == "Error") flagsBox[0] = flagsBox[0] | 32;
+            }
+          } else if (k == NodeKind.Call) {
+            let callee = n.left;
+            if (callee != null && callee.kind == NodeKind.Ident) {
+              let cl = callee.nameLen;
+              if (cl >= 6 && cl <= 14) {
+                let cnm = callee.nameView();
+                if (cnm == "printLine") flagsBox[0] = flagsBox[0] | 64;
+                else if (cnm == "printErrorView") flagsBox[0] = flagsBox[0] | 128;
+                else if (cnm == "println") flagsBox[0] = flagsBox[0] | 256;
+                else if (cnm == "eprintln") flagsBox[0] = flagsBox[0] | 512;
+                else if (cnm == "format") flagsBox[0] = flagsBox[0] | 1024;
+                else if (cnm == "assertTrue") flagsBox[0] = flagsBox[0] | 2048;
+              }
+            }
+          }
+        }
+        if (n.typeNode != null) this.scanPreludeFlags(n.typeNode, flagsBox, checkStdSyms, depth + 1);
+        if (n.extra != null) this.scanPreludeFlags(n.extra, flagsBox, checkStdSyms, depth + 1);
+        if (n.left != null) this.scanPreludeFlags(n.left, flagsBox, checkStdSyms, depth + 1);
+        if (n.right != null) this.scanPreludeFlags(n.right, flagsBox, checkStdSyms, depth + 1);
+        if (n.firstChild != null) this.scanPreludeFlags(n.firstChild, flagsBox, checkStdSyms, depth + 1);
+        cur = n.next;
+      }
+    }
+  }
+
+  private loadPreludeIfFlag(entryPath: String, mergedProg: AstNode, flags: i32, bit: i32, sym: String, pkgSpec: String): void {
+    if ((flags & bit) == 0) return;
+    if (this.progDeclaresTopName(mergedProg, sym)) return;
+    let resolved = resolvePackageImport(entryPath, pkgSpec);
+    if (resolved.isValid() && resolved.len > 0) {
+      this.loadModule(canonicalizePath(resolved), mergedProg);
+    }
+  }
+
   // Compiler-generated code (`Type.new(...)` constructors, closures) calls the arena `alloc`, so the arena
   // module is always part of the program; user modules no longer have to import it. A missing std package is
   // not an error here (programs that never allocate still compile).
@@ -1042,27 +1108,50 @@ class ModuleLoader {
     if (resolved.isValid() && resolved.len > 0) {
       this.loadModule(canonicalizePath(resolved), mergedProg);
     }
+    let checkStd = !entryPath.contains("/packages/std/");
+    unsafe { let flagsBox = alloc(4) as i32*;
+    flagsBox[0] = 0;
+    this.scanPreludeFlags(mergedProg.firstChild, flagsBox, checkStd, 0);
+    let flags: i32 = flagsBox[0];
     // Implicitly load commonly used stdlib types and helpers when referenced and not locally declared.
-    if (!entryPath.contains("/packages/std/")) {
-      if (!this.progDeclaresTopName(mergedProg, "String") && this.astUsesIdent(mergedProg.firstChild, "String", 0)) {
-        let svRes = resolvePackageImport(entryPath, "@modelscript/std/text/string");
-        if (svRes.isValid() && svRes.len > 0) {
-          this.loadModule(canonicalizePath(svRes), mergedProg);
+    if (checkStd) {
+      let prevTail = this.mergedTail;
+      this.loadPreludeIfFlag(entryPath, mergedProg, flags, 1, "String", "@modelscript/std/text/string");
+      this.loadPreludeIfFlag(entryPath, mergedProg, flags, 2, "Vector", "@modelscript/std/coll/vector");
+      this.loadPreludeIfFlag(entryPath, mergedProg, flags, 4, "HashMap", "@modelscript/std/coll/hash-map");
+      this.loadPreludeIfFlag(entryPath, mergedProg, flags, 8, "HashSet", "@modelscript/std/coll/hash-set");
+      this.loadPreludeIfFlag(entryPath, mergedProg, flags, 16, "Display", "@modelscript/std/core/ops");
+      this.loadPreludeIfFlag(entryPath, mergedProg, flags, 32, "Error", "@modelscript/std/core/error");
+      this.loadPreludeIfFlag(entryPath, mergedProg, flags, 64, "printLine", "@modelscript/std/sys/bootstrap/io");
+      this.loadPreludeIfFlag(entryPath, mergedProg, flags, 128, "printErrorView", "@modelscript/std/sys/bootstrap/io");
+      this.loadPreludeIfFlag(entryPath, mergedProg, flags, 256, "println", "@modelscript/std/io/print");
+      this.loadPreludeIfFlag(entryPath, mergedProg, flags, 512, "eprintln", "@modelscript/std/io/print");
+      this.loadPreludeIfFlag(entryPath, mergedProg, flags, 1024, "format", "@modelscript/std/fmt/format");
+      this.loadPreludeIfFlag(entryPath, mergedProg, flags, 2048, "assertTrue", "@modelscript/std/test/assert");
+      // Scan only newly appended prelude nodes for Template / @alloc(Heap) flags and transitive std helpers.
+      let newlyAdded: AstNode? = prevTail.next if prevTail != null else null;
+      if (newlyAdded != null) {
+        let prevFlags = flags;
+        this.scanPreludeFlags(newlyAdded, flagsBox, true, 0);
+        flags = flagsBox[0];
+        let addedFlags = flags & (~prevFlags);
+        if ((addedFlags & 4095) != 0) {
+          this.loadPreludeIfFlag(entryPath, mergedProg, addedFlags, 1, "String", "@modelscript/std/text/string");
+          this.loadPreludeIfFlag(entryPath, mergedProg, addedFlags, 2, "Vector", "@modelscript/std/coll/vector");
+          this.loadPreludeIfFlag(entryPath, mergedProg, addedFlags, 4, "HashMap", "@modelscript/std/coll/hash-map");
+          this.loadPreludeIfFlag(entryPath, mergedProg, addedFlags, 8, "HashSet", "@modelscript/std/coll/hash-set");
+          this.loadPreludeIfFlag(entryPath, mergedProg, addedFlags, 16, "Display", "@modelscript/std/core/ops");
+          this.loadPreludeIfFlag(entryPath, mergedProg, addedFlags, 32, "Error", "@modelscript/std/core/error");
+          this.loadPreludeIfFlag(entryPath, mergedProg, addedFlags, 64, "printLine", "@modelscript/std/sys/bootstrap/io");
+          this.loadPreludeIfFlag(entryPath, mergedProg, addedFlags, 128, "printErrorView", "@modelscript/std/sys/bootstrap/io");
+          this.loadPreludeIfFlag(entryPath, mergedProg, addedFlags, 256, "println", "@modelscript/std/io/print");
+          this.loadPreludeIfFlag(entryPath, mergedProg, addedFlags, 512, "eprintln", "@modelscript/std/io/print");
+          this.loadPreludeIfFlag(entryPath, mergedProg, addedFlags, 1024, "format", "@modelscript/std/fmt/format");
+          this.loadPreludeIfFlag(entryPath, mergedProg, addedFlags, 2048, "assertTrue", "@modelscript/std/test/assert");
         }
       }
-      this.tryLoadPreludeSymbol(entryPath, mergedProg, "Vector", "@modelscript/std/coll/vector");
-      this.tryLoadPreludeSymbol(entryPath, mergedProg, "HashMap", "@modelscript/std/coll/hash-map");
-      this.tryLoadPreludeSymbol(entryPath, mergedProg, "HashSet", "@modelscript/std/coll/hash-set");
-      this.tryLoadPreludeSymbol(entryPath, mergedProg, "Display", "@modelscript/std/core/ops");
-      this.tryLoadPreludeSymbol(entryPath, mergedProg, "Error", "@modelscript/std/core/error");
-      this.tryLoadPreludeCall(entryPath, mergedProg, "printLine", "@modelscript/std/sys/bootstrap/io");
-      this.tryLoadPreludeCall(entryPath, mergedProg, "printErrorView", "@modelscript/std/sys/bootstrap/io");
-      this.tryLoadPreludeCall(entryPath, mergedProg, "println", "@modelscript/std/io/print");
-      this.tryLoadPreludeCall(entryPath, mergedProg, "eprintln", "@modelscript/std/io/print");
-      this.tryLoadPreludeCall(entryPath, mergedProg, "format", "@modelscript/std/fmt/format");
-      this.tryLoadPreludeCall(entryPath, mergedProg, "assertTrue", "@modelscript/std/test/assert");
     }
-    if (this.astHasTemplate(mergedProg.firstChild, 0)) {
+    if ((flags & 4096) != 0) {
       let bbSpec: String = "@modelscript/std/text/byte-buffer";
       let bbRes = resolvePackageImport(entryPath, bbSpec);
       if (bbRes.isValid() && bbRes.len > 0) {
@@ -1070,7 +1159,7 @@ class ModuleLoader {
       }
     }
     let fb = getAllocFallback();
-    if (fb == ALLOC_FALLBACK_HEAP || fb == ALLOC_FALLBACK_RC || this.astHasHeapAllocAnn(mergedProg.firstChild, 0)) {
+    if (fb == ALLOC_FALLBACK_HEAP || fb == ALLOC_FALLBACK_RC || (flags & 8192) != 0) {
       let heapSpec: String = "@modelscript/std/mem/heap";
       let heapRes = resolvePackageImport(entryPath, heapSpec);
       if (heapRes.isValid() && heapRes.len > 0) {
@@ -1083,7 +1172,7 @@ class ModuleLoader {
       if (rcRes.isValid() && rcRes.len > 0) {
         this.loadModule(canonicalizePath(rcRes), mergedProg);
       }
-    }
+    } }
   }
 
   public loadEntry(inPath: String): AstNode? {
@@ -1093,6 +1182,39 @@ class ModuleLoader {
     this.loadPrelude(entryPath, mergedProg);
     return mergedProg;
   }
+}
+
+export function canonicalizeLoaderPath(raw: String): String {
+  return canonicalizePath(raw);
+}
+
+// Parses and lowers a single source file into an unmangled AST without touching
+// the module graph, returning `null` on any parse/CST/lowering error so callers
+// can safely fall back to full `loadEntryProgram` with rich diagnostics.
+@alloc(ManualScratch)
+export function parseSingleFileAstForDelta(src: String, fid: i32): AstNode? {
+  if (!src.isValid()) return null;
+  ensureAotTablesLoaded();
+  let cstMark = scratchMarkPool(1);
+  let root = parseWithAotPool1(src);
+  let cstArena = aotGlrLastArena();
+  if (root < 0) {
+    releaseAotGlrArena(cstArena);
+    scratchResetPool(1, cstMark);
+    return null;
+  }
+  if (hasCstErrorNode(cstArena, root, 0)) {
+    releaseAotGlrArena(cstArena);
+    scratchResetPool(1, cstMark);
+    return null;
+  }
+  setLowerFileId(fid);
+  let lowered = lowerGlrCstToAst(cstArena, root, src.data as usize);
+  releaseAotGlrArena(cstArena);
+  scratchResetPool(1, cstMark);
+  if (glrLowerErrorCount() > 0 || lowered == null) return null;
+  if (hasTopExecStmts(lowered)) return null;
+  return lowered;
 }
 
 export function loadEntryProgram(inPath: String): AstNode? {

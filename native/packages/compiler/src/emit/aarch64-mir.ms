@@ -8,6 +8,7 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { MirFunc, MirModule } from "../ir/mir";
+import { bitsToF64 } from "../ir/mir-builder";
 import {
   BUILTIN_CLZ32,
   BUILTIN_CLZ64,
@@ -211,7 +212,7 @@ class A64Enc {
   lblCap: i32;
   fixOff: i32*;
   fixLbl: i32*;
-  fixKind: i32*; // 0=B(26), 1=B.cond(19), 2=BL(26), 3=ADR(21)
+  fixKind: i32*; // 0=B(26), 1=B.cond(19), 2=BL(26), 3=ADR(21), 4=ADRP+ADD
   fixCount: i32;
   fixCap: i32;
   jtOff: i32*;
@@ -314,9 +315,11 @@ class A64Enc {
   resolve(): void {
     for (let i = 0; i < this.fixCount; i += 1) {
       unsafe {
+        let kind = this.fixKind[i];
+        if (kind == 4) continue;
         let lbl = this.fixLbl[i];
         let tgt = this.lblOff[lbl];
-        if (tgt >= 0) this.patchBranch(this.fixOff[i], tgt, this.fixKind[i]);
+        if (tgt >= 0) this.patchBranch(this.fixOff[i], tgt, kind);
       }
     }
     for (let i = 0; i < this.jtCount; i += 1) {
@@ -324,6 +327,32 @@ class A64Enc {
         let baseOff = this.lblOff[this.jtBaseLbl[i]];
         let tgtOff = this.lblOff[this.jtTgtLbl[i]];
         if (baseOff >= 0 && tgtOff >= 0) a64Patch32(this.code, this.jtOff[i], tgtOff - baseOff);
+      }
+    }
+  }
+
+  patchAdrpAdd(off: i32, dst: i32, pcVa: i64, targetVa: i64): void {
+    let pageMask = (0 as i64) - (4096 as i64);
+    let pcPage = pcVa & pageMask;
+    let tgtPage = targetVa & pageMask;
+    let pageDelta = ((tgtPage - pcPage) >> (12 as i64)) as i32;
+    let immlo = (pageDelta & 3) << 29;
+    let immhi = ((pageDelta >> 2) & 0x7ffff) << 5;
+    let lo12 = (targetVa & (0xfff as i64)) as i32;
+    let r = dst & 31;
+    a64Patch32(this.code, off, (0x90000000 as i32) | immlo | immhi | r);
+    a64Patch32(this.code, off + 4, (0x91000000 as i32) | (lo12 << 10) | (r << 5) | r);
+  }
+
+  patchMemLbl(lbl: i32, textVa: i64, targetVa: i64): void {
+    for (let i = 0; i < this.fixCount; i += 1) {
+      unsafe {
+        if (this.fixKind[i] == 4 && this.fixLbl[i] == lbl) {
+          let off = this.fixOff[i];
+          let p = ((this.code.data as usize) + (off as usize)) as u8*;
+          let dst = (p[0] as i32) & 31;
+          this.patchAdrpAdd(off, dst, textVa + (off as i64), targetVa);
+        }
       }
     }
   }
@@ -352,6 +381,12 @@ class A64Enc {
   adrLbl(dst: i32, lbl: i32): void {
     this.addFixup(this.pos(), lbl, 3);
     this.insn(0x10000000 | (dst & 31));
+  }
+  adrpAddLbl(dst: i32, lbl: i32): void {
+    this.addFixup(this.pos(), lbl, 4);
+    let r = dst & 31;
+    this.insn((0x90000000 as i32) | r);
+    this.insn((0x91000000 as i32) | (r << 5) | r);
   }
 
   // Integer ALU
@@ -1058,6 +1093,14 @@ function a64StoreVal(enc: A64Enc, ra: A64RegAlloc, savedBytes: i32, valId: i32, 
   enc.str64(reg, A64_FP, -a64SlotOff(valId, savedBytes));
 }
 
+function a64F64BitsToF32Bits(ib: i64): i64 {
+  unsafe {
+    let p = alloc(4);
+    (p as f32*)[0] = bitsToF64(ib) as f32;
+    return ((p as u32*)[0]) as i64;
+  }
+}
+
 function a64LoadFVal(enc: A64Enc, mod: MirModule, fn: MirFunc, ra: A64RegAlloc, savedBytes: i32, valId: i32, vreg: i32): void {
   a64LoadVal(enc, ra, savedBytes, valId, A64_TMP0);
   unsafe { enc.fmovFromGpr(vreg, A64_TMP0, a64TyIsF64(mod, fn.valTy[valId])); }
@@ -1111,14 +1154,14 @@ function a64EmitFunc(
 
     // Prologue: save FP/LR, establish FP, save x19 + used x20..x28, allocate frame
     enc.stpPre(A64_FP, A64_LR, A64_SP, -16);
-    enc.movRR(A64_FP, A64_SP);
+    enc.addImm(A64_FP, A64_SP, 0); // mov x29, sp (ORR reads XZR, not SP!)
     for (let pi = 0; pi < savedPairs; pi += 1) {
       let r1 = saveList[pi * 2];
       let r2 = saveList[pi * 2 + 1] if (pi * 2 + 1 < totalSaved) else A64_XZR;
       enc.stpPre(r1, r2, A64_SP, -16);
     }
     enc.addSpImm(-stackBytes);
-    enc.adrLbl(A64_MEM_BASE, memLbl);
+    enc.adrpAddLbl(A64_MEM_BASE, memLbl);
 
     // Spill / move incoming AAPCS64 parameters
     let gprIdx = 0;
@@ -1142,7 +1185,7 @@ function a64EmitFunc(
 
     let blkLabels = alloc(((fn.blkCount + 1) as usize) * 4) as i32*;
     for (let bi = 0; bi < fn.blkCount; bi += 1) blkLabels[bi] = enc.newLabel();
-    let localStackOff = 0;
+    let localStackOff = ((mod.globalCount * 8 + 15) & (-16));
 
     // Deferred per-function dense jump tables (emitted 4-byte aligned after blocks)
     let jtCap = 8;
@@ -1173,6 +1216,7 @@ function a64EmitFunc(
           // nothing
         } else if (op == MIR_OP_CONST_INT || op == MIR_OP_CONST_BOOL || op == MIR_OP_CONST_NULL || op == MIR_OP_CONST_FLOAT || op == MIR_OP_FN_ADDR) {
           let v = imm if op != MIR_OP_CONST_NULL else (0 as i64);
+          if (op == MIR_OP_CONST_FLOAT && !a64TyIsF64(mod, ty)) v = a64F64BitsToF32Bits(imm);
           if (op == MIR_OP_FN_ADDR) v = extra as i64;
           enc.movImm64(A64_TMP0, v);
           if (dst >= 0) a64StoreVal(enc, ra, savedBytes, dst, A64_TMP0);
@@ -1820,7 +1864,7 @@ export function emitAArch64Mir(mod: MirModule): ByteBuffer {
 
     // _start stub
     let memLbl = enc.newLabel();
-    enc.adrLbl(A64_MEM_BASE, memLbl);
+    enc.adrpAddLbl(A64_MEM_BASE, memLbl);
     if (entryFn >= 0) enc.blLbl(fnLabels[entryFn]);
     else enc.movz(0, 0, 0);
     enc.movz(8, 93, 0); // Linux AArch64 __NR_exit = 93
@@ -1839,16 +1883,13 @@ export function emitAArch64Mir(mod: MirModule): ByteBuffer {
       fnSizes[fi] = enc.pos() - fnOffs[fi];
     }
 
-    // Inline zero-page linear memory anchor right after code (aligned 16)
-    while ((enc.pos() & 15) != 0) enc.insn(0xd503201f as i32); // nop
-    enc.bindLabel(memLbl);
-    for (let i = 0; i < 4; i += 1) enc.insn(0);
-
     enc.resolve();
 
     let text = enc.code;
     let bssSize = (64 * 1024) as i64;
     let layout = new Elf64ExeLayout(text.len as i64, rodata.len as i64, data.len as i64, bssSize);
+    // Point x19 (__ms_mem) at the page-aligned RW PT_LOAD segment (.data + .bss, >= 64 KiB writable).
+    enc.patchMemLbl(memLbl, layout.textVaddr, layout.dataVaddr);
 
     // Build .shstrtab
     let shstr = new ByteBuffer(128);
@@ -1867,7 +1908,7 @@ export function emitAArch64Mir(mod: MirModule): ByteBuffer {
     let symtab = new ByteBuffer(256);
     a64WriteSym(symtab, 0, 0, 0, 0 as i64, 0 as i64);
     let nmStart = strtab.len as i32; strtab.writeString("_start" as u8*); strtab.writeByte(0);
-    a64WriteSym(symtab, nmStart, 0x12, 1, layout.textVaddr, 16 as i64); // STB_GLOBAL | STT_FUNC
+    a64WriteSym(symtab, nmStart, 0x12, 1, layout.textVaddr, 20 as i64); // STB_GLOBAL | STT_FUNC
     for (let fi = 0; fi < mod.fnCount; fi += 1) {
       let fn = mod.getFunc(fi);
       if (fn.linkage == LINK_IMPORT) continue;

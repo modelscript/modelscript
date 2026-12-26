@@ -69,6 +69,24 @@ import {
 import { MirFunc, MirModule } from "../ir/mir";
 import { MIR_OP_CALL } from "../ir/mir-types";
 import {
+  TK_AMP,
+  TK_ANDAND,
+  TK_BANG,
+  TK_CARET,
+  TK_EQEQ,
+  TK_GT,
+  TK_GTE,
+  TK_LT,
+  TK_LTE,
+  TK_MINUS,
+  TK_NEQ,
+  TK_OROR,
+  TK_PIPE,
+  TK_PLUS,
+  TK_STAR,
+  TK_TILDE,
+} from "../parse/tokens";
+import {
   MIRB_FLAG_HAS_FN_INDEX,
   MIRB_FN_MAGIC,
   MIRB_HEADER_BYTES,
@@ -2597,4 +2615,576 @@ export function saveCachedAst(
   nameBuf.writeString(".astc" as u8*);
   let astPath = joinCachePath(astDir, nameBuf.toView());
   return writeFile(astPath.data as usize, astPath.len as usize, encoded, lenBox[0] as usize) == 0; }
+}
+
+// ─── Incremental Entry-Module Delta Fast Path Helpers ────────────────────────
+
+export const DEPS_DELTA_MISS: i32 = 0;
+export const DEPS_DELTA_WARM_HIT: i32 = 1;
+export const DEPS_DELTA_ENTRY_CHANGED: i32 = 2;
+
+export class DepsManifestDelta {
+  status: i32;
+  mirKeyHex: String;
+  sigHashHex: String;
+  prevEntryRawHex: String;
+  prevEntryRawHash: u64;
+  entryIndex: i32;
+  modCount: i32;
+  modPathPtrs: usize*;
+  modPathLens: i32*;
+  modRawHashes: u64*;
+  modNormHashes: u64*;
+
+  constructor() {
+    this.status = DEPS_DELTA_MISS;
+    this.mirKeyHex = String.new(0, 0);
+    this.sigHashHex = String.new(0, 0);
+    this.prevEntryRawHex = String.new(0, 0);
+    this.prevEntryRawHash = 0 as u64;
+    this.entryIndex = -1;
+    this.modCount = 0;
+    this.modPathPtrs = 0 as usize*;
+    this.modPathLens = 0 as i32*;
+    this.modRawHashes = 0 as u64*;
+    this.modNormHashes = 0 as u64*;
+  }
+}
+
+function parseHex16U64(data: u8*, start: i32): u64 {
+  let acc: u64 = 0 as u64;
+  unsafe { for (let i: i32 = 0; i < 16; i += 1) {
+    let c = data[start + i] as i32;
+    let nib: u64 = ((c - 48) if (c >= 48 && c <= 57) else (c - 87)) as u64;
+    acc = (acc << (4 as u64)) | nib;
+  } }
+  return acc;
+}
+
+// Verifies `<entryKeyHex>.deps` in a single pass over all dependencies.
+// Returns:
+// - `status == DEPS_DELTA_WARM_HIT` when every file (including `entryPath`) matched.
+// - `status == DEPS_DELTA_ENTRY_CHANGED` when every non-entry file matched and only
+//   `entryPath` changed (requires 3-column manifest format with normalized hashes).
+// - `status == DEPS_DELTA_MISS` otherwise.
+@alloc(ManualScratch)
+export function verifyDepsForEntryDelta(
+  cacheDir: String,
+  entryKeyHex: String,
+  entryPath: String,
+  useNormalized: bool
+): DepsManifestDelta {
+  let res = new DepsManifestDelta();
+  if (!cacheDir.isValid() || cacheDir.len <= 0 || entryKeyHex.len <= 0) return res;
+  let depsDir = joinCachePath(cacheDir, "deps");
+  let nameBuf = new ByteBuffer(entryKeyHex.len + 8);
+  nameBuf.writeView(entryKeyHex);
+  nameBuf.writeString(".deps" as u8*);
+  let depsPath = joinCachePath(depsDir, nameBuf.toView());
+  let scMark = scratchMark();
+  unsafe { let lenBox = scratchAlloc(4) as i32*;
+  let ptr = readWholeFileBytesOptScratch(depsPath, lenBox, true);
+  if (ptr == 0 || lenBox[0] <= 0) {
+    scratchReset(scMark);
+    return res;
+  }
+  let data = ptr as u8*;
+  let total = lenBox[0];
+  let pos: i32 = 0;
+
+  let l0Start = pos;
+  while (pos < total && (data[pos] as i32) != 10) pos += 1;
+  if (pos - l0Start != 16 || pos >= total) {
+    scratchReset(scMark);
+    return res;
+  }
+  let mirKeyBuf = alloc(17) as u8*;
+  copyBytes(mirKeyBuf as usize, ptr + (l0Start as usize), 16);
+  mirKeyBuf[16] = 0 as u8;
+  res.mirKeyHex = String.fromBytes(mirKeyBuf, 16);
+  pos += 1;
+
+  let l1Start = pos;
+  while (pos < total && (data[pos] as i32) != 10) pos += 1;
+  if (pos - l1Start != 16 || pos >= total) {
+    scratchReset(scMark);
+    return res;
+  }
+  let sigKeyBuf = alloc(17) as u8*;
+  copyBytes(sigKeyBuf as usize, ptr + (l1Start as usize), 16);
+  sigKeyBuf[16] = 0 as u8;
+  res.sigHashHex = String.fromBytes(sigKeyBuf, 16);
+  pos += 1;
+
+  // Count non-empty entries first so arrays are allocated once at exact size.
+  let entryCount: i32 = 0;
+  let scanPos: i32 = pos;
+  while (scanPos < total) {
+    let ls = scanPos;
+    while (scanPos < total && (data[scanPos] as i32) != 10) scanPos += 1;
+    if (scanPos > ls) entryCount += 1;
+    scanPos += 1;
+  }
+  if (entryCount <= 0) {
+    scratchReset(scMark);
+    return res;
+  }
+
+  let pathPtrs = alloc((entryCount as usize) * sizeof(usize)) as usize*;
+  let pathLens = alloc((entryCount as usize) * 4) as i32*;
+  let rawHashes = alloc((entryCount as usize) * 8) as u64*;
+  let normHashes = alloc((entryCount as usize) * 8) as u64*;
+
+  let idx: i32 = 0;
+  let entryChanged = false;
+  let allHaveNorm = true;
+  let fileLenBox = scratchAlloc(4) as i32*;
+  let fScMark = scratchMark();
+  while (pos < total) {
+    let lineStart = pos;
+    while (pos < total && (data[pos] as i32) != 10) pos += 1;
+    let lineLen = pos - lineStart;
+    pos += 1;
+    if (lineLen <= 0) continue;
+    if (lineLen < 18 || (data[lineStart + 16] as i32) != 32 || !isLowerHex16(data, lineStart)) {
+      scratchReset(scMark);
+      return res;
+    }
+    let expectedRawHash = parseHex16U64(data, lineStart);
+    let hasNorm = lineLen >= 35 && (data[lineStart + 33] as i32) == 32 && isLowerHex16(data, lineStart + 17);
+    if (!hasNorm) allHaveNorm = false;
+    let expectedNormHash: u64 = 0 as u64;
+    let pathRel: i32 = 17;
+    if (hasNorm) {
+      expectedNormHash = parseHex16U64(data, lineStart + 17);
+      pathRel = 34;
+    }
+    let pathLen = lineLen - pathRel;
+    let pBuf = alloc((pathLen + 1) as usize) as u8*;
+    copyBytes(pBuf as usize, ptr + ((lineStart + pathRel) as usize), pathLen as usize);
+    pBuf[pathLen] = 0 as u8;
+    let modPath = String.fromBytes(pBuf, pathLen as isize);
+
+    pathPtrs[idx] = pBuf as usize;
+    pathLens[idx] = pathLen;
+    rawHashes[idx] = expectedRawHash;
+    normHashes[idx] = expectedNormHash;
+
+    let isEntry = entryPath.len > 0 && pathLen == (entryPath.len as i32) &&
+      bytesSliceEqual(pBuf as usize, pathLen as usize, entryPath.data as usize, entryPath.len as usize);
+    if (isEntry) {
+      if (res.entryIndex >= 0) {
+        scratchReset(scMark);
+        return res;
+      }
+      res.entryIndex = idx;
+      let prevRawBuf = alloc(17) as u8*;
+      copyBytes(prevRawBuf as usize, ptr + (lineStart as usize), 16);
+      prevRawBuf[16] = 0 as u8;
+      res.prevEntryRawHex = String.fromBytes(prevRawBuf, 16);
+      res.prevEntryRawHash = expectedRawHash;
+    }
+
+    let fPtr = readWholeFileBytesOptScratch(modPath, fileLenBox, true);
+    if (fPtr == 0 && fileLenBox[0] == 0) {
+      if (pathKind(modPath.data as usize, modPath.len as usize) != FileKind.Regular) {
+        scratchReset(scMark);
+        return res;
+      }
+    }
+    let actualRawHash = computeContentHash64(fPtr, fileLenBox[0]);
+    let matched = actualRawHash == expectedRawHash;
+    if (!matched && useNormalized && hasNorm) {
+      let actualNormHash = computeNormalizedContentHash64(fPtr, fileLenBox[0]);
+      matched = actualNormHash == expectedNormHash;
+    }
+    scratchReset(fScMark);
+    if (!matched) {
+      if (isEntry && allHaveNorm) {
+        entryChanged = true;
+      } else {
+        scratchReset(scMark);
+        return res;
+      }
+    }
+    idx += 1;
+  }
+
+  scratchReset(scMark);
+  res.modCount = idx;
+  res.modPathPtrs = pathPtrs;
+  res.modPathLens = pathLens;
+  res.modRawHashes = rawHashes;
+  res.modNormHashes = normHashes;
+  if (!entryChanged) {
+    res.status = DEPS_DELTA_WARM_HIT;
+    return res;
+  }
+  if (allHaveNorm && res.entryIndex >= 0) {
+    res.status = DEPS_DELTA_ENTRY_CHANGED;
+  }
+  return res; }
+}
+
+// Loads a cached `.astc` file for a previous version of an entry file when the new
+// source buffer is a pure append (`curSrcLen >= prevSrcLen` and bytes `[0..prevSrcLen)`
+// match `prevSrcHash`). Reads the `.astc` buffer into scratch memory.
+@alloc(ManualScratch)
+export function tryLoadCachedAstForAppend(
+  cacheDir: String,
+  prevSrcHashHex: String,
+  prevSrcHash: u64,
+  curSrcPtr: usize,
+  curSrcLen: i32,
+  outSigHash: u64*
+): AstNode? {
+  if (!cacheDir.isValid() || cacheDir.len <= 0 || prevSrcHashHex.len != 16 || curSrcPtr == 0 || curSrcLen < 0) {
+    return null;
+  }
+  let astDir = joinCachePath(cacheDir, "ast");
+  let nameBuf = new ByteBuffer(prevSrcHashHex.len + 8);
+  nameBuf.writeView(prevSrcHashHex);
+  nameBuf.writeString(".astc" as u8*);
+  let astPath = joinCachePath(astDir, nameBuf.toView());
+  unsafe { let lenBox = scratchAlloc(4) as i32*;
+  let ptr = readWholeFileBytesOptScratch(astPath, lenBox, true);
+  if (ptr == 0 || lenBox[0] < ASTC_HEADER_BYTES + 4) return null;
+  let magic = readLeU32(ptr) as i32;
+  let version = readLeU32(ptr + (4 as usize)) as i32;
+  if (magic != ASTC_MAGIC || version != ASTC_VERSION) return null;
+  let hdrSrcHash = readLeU64(ptr + (16 as usize));
+  let hdrSrcLen = readLeU32(ptr + (32 as usize)) as i32;
+  let hdrFp = readLeU64(ptr + (40 as usize));
+  if (hdrSrcHash != prevSrcHash || hdrFp != getCompilerCacheFingerprint()) return null;
+  if (hdrSrcLen < 0 || hdrSrcLen > curSrcLen) return null;
+  if (computeContentHash64(curSrcPtr, hdrSrcLen) != prevSrcHash) return null;
+  return decodeAstModule(ptr, lenBox[0], prevSrcHash, curSrcPtr, hdrSrcLen, 0, outSigHash); }
+}
+
+function astSubtreeStructEqual(a: AstNode?, b: AstNode?, includeSiblings: bool, depth: i32): bool {
+  if (depth > 256) return false;
+  let ca: AstNode? = a;
+  let cb: AstNode? = b;
+  while (ca != null && cb != null) {
+    let na = ca;
+    let nb = cb;
+    if (
+      na.kind != nb.kind ||
+      na.op != nb.op ||
+      na.intVal != nb.intVal ||
+      na.intVal64 != nb.intVal64 ||
+      na.nameLen != nb.nameLen ||
+      na.extLen != nb.extLen
+    ) {
+      return false;
+    }
+    if (na.nameLen > 0 && !bytesSliceEqual(na.namePtr, na.nameLen as usize, nb.namePtr, nb.nameLen as usize)) {
+      return false;
+    }
+    if (na.extLen > 0 && !bytesSliceEqual(na.extPtr, na.extLen as usize, nb.extPtr, nb.extLen as usize)) {
+      return false;
+    }
+    if (!astSubtreeStructEqual(na.typeNode, nb.typeNode, true, depth + 1)) return false;
+    if (!astSubtreeStructEqual(na.left, nb.left, true, depth + 1)) return false;
+    if (!astSubtreeStructEqual(na.right, nb.right, true, depth + 1)) return false;
+    if (!astSubtreeStructEqual(na.extra, nb.extra, true, depth + 1)) return false;
+    if (!astSubtreeStructEqual(na.throwsType, nb.throwsType, true, depth + 1)) return false;
+    if (!astSubtreeStructEqual(na.firstChild, nb.firstChild, true, depth + 1)) return false;
+    if (!includeSiblings) return true;
+    ca = na.next;
+    cb = nb.next;
+  }
+  if (!includeSiblings) return (ca == null) == (cb == null);
+  return ca == null && cb == null;
+}
+
+// Scalar primitive type IDs for strict delta type-checking.
+const DELTA_TY_VOID: i32 = 0;
+const DELTA_TY_BOOL: i32 = 1;
+const DELTA_TY_I8: i32 = 2;
+const DELTA_TY_U8: i32 = 3;
+const DELTA_TY_I16: i32 = 4;
+const DELTA_TY_U16: i32 = 5;
+const DELTA_TY_I32: i32 = 6;
+const DELTA_TY_U32: i32 = 7;
+const DELTA_TY_I64: i32 = 8;
+const DELTA_TY_U64: i32 = 9;
+const DELTA_TY_ISIZE: i32 = 10;
+const DELTA_TY_USIZE: i32 = 11;
+
+function deltaPrimTypeId(tyNode: AstNode?): i32 {
+  if (tyNode == null) return -1;
+  if (tyNode.kind != NodeKind.TypeNamed || tyNode.firstChild != null || tyNode.extLen != 0 || tyNode.op != 0) {
+    return -1;
+  }
+  let nm = tyNode.nameView();
+  if (nm == "void") return DELTA_TY_VOID;
+  if (nm == "bool") return DELTA_TY_BOOL;
+  if (nm == "i8") return DELTA_TY_I8;
+  if (nm == "u8") return DELTA_TY_U8;
+  if (nm == "i16") return DELTA_TY_I16;
+  if (nm == "u16") return DELTA_TY_U16;
+  if (nm == "i32") return DELTA_TY_I32;
+  if (nm == "u32") return DELTA_TY_U32;
+  if (nm == "i64") return DELTA_TY_I64;
+  if (nm == "u64") return DELTA_TY_U64;
+  if (nm == "isize") return DELTA_TY_ISIZE;
+  if (nm == "usize") return DELTA_TY_USIZE;
+  return -1;
+}
+
+function deltaIsIntType(ty: i32): bool {
+  return ty >= DELTA_TY_I8 && ty <= DELTA_TY_USIZE;
+}
+
+function deltaIsSignedIntType(ty: i32): bool {
+  return ty == DELTA_TY_I8 || ty == DELTA_TY_I16 || ty == DELTA_TY_I32 || ty == DELTA_TY_I64 || ty == DELTA_TY_ISIZE;
+}
+
+function deltaIntFitsType(v: i64, ty: i32): bool {
+  switch (ty) {
+    case DELTA_TY_I8: return v >= (-128 as i64) && v <= (127 as i64);
+    case DELTA_TY_U8: return v >= (0 as i64) && v <= (255 as i64);
+    case DELTA_TY_I16: return v >= (-32768 as i64) && v <= (32767 as i64);
+    case DELTA_TY_U16: return v >= (0 as i64) && v <= (65535 as i64);
+    case DELTA_TY_I32: return v >= (-2147483648 as i64) && v <= (2147483647 as i64);
+    case DELTA_TY_U32: return v >= (0 as i64) && v <= (4294967295 as i64);
+    case DELTA_TY_I64: return true;
+    case DELTA_TY_U64: return v >= (0 as i64);
+    case DELTA_TY_ISIZE: return v >= (-2147483648 as i64) && v <= (2147483647 as i64);
+    case DELTA_TY_USIZE: return v >= (0 as i64) && v <= (4294967295 as i64);
+    default: return false;
+  }
+}
+
+function deltaLookupVar(
+  namePtr: usize,
+  nameLen: i32,
+  varPtrs: usize*,
+  varLens: i32*,
+  varTys: i32*,
+  varCount: i32
+): i32 {
+  for (let i: i32 = 0; i < varCount; i += 1) {
+    unsafe { if (varLens[i] == nameLen && bytesSliceEqual(varPtrs[i], nameLen as usize, namePtr, nameLen as usize)) {
+      return varTys[i];
+    } }
+  }
+  return -1;
+}
+
+function deltaCheckExpr(
+  expr: AstNode?,
+  expectedTy: i32,
+  varPtrs: usize*,
+  varLens: i32*,
+  varTys: i32*,
+  varCount: i32,
+  depth: i32
+): bool {
+  if (expr == null || depth > 32) return false;
+  let k = expr.kind;
+  if (k == NodeKind.Int) {
+    return deltaIsIntType(expectedTy) && deltaIntFitsType(expr.intVal64, expectedTy);
+  }
+  if (k == NodeKind.Bool) {
+    return expectedTy == DELTA_TY_BOOL;
+  }
+  if (k == NodeKind.Ident) {
+    if (expr.nameLen <= 0 || expr.extLen != 0) return false;
+    let vty = deltaLookupVar(expr.namePtr, expr.nameLen, varPtrs, varLens, varTys, varCount);
+    return vty == expectedTy;
+  }
+  if (k == NodeKind.Unary) {
+    if (expr.op == TK_MINUS) {
+      if (!deltaIsSignedIntType(expectedTy)) return false;
+      return deltaCheckExpr(expr.left, expectedTy, varPtrs, varLens, varTys, varCount, depth + 1);
+    }
+    if (expr.op == TK_TILDE) {
+      if (!deltaIsIntType(expectedTy)) return false;
+      return deltaCheckExpr(expr.left, expectedTy, varPtrs, varLens, varTys, varCount, depth + 1);
+    }
+    if (expr.op == TK_BANG) {
+      if (expectedTy != DELTA_TY_BOOL) return false;
+      return deltaCheckExpr(expr.left, DELTA_TY_BOOL, varPtrs, varLens, varTys, varCount, depth + 1);
+    }
+    return false;
+  }
+  if (k == NodeKind.Binary) {
+    let op = expr.op;
+    if (op == TK_PLUS || op == TK_MINUS || op == TK_STAR || op == TK_AMP || op == TK_PIPE || op == TK_CARET) {
+      if (!deltaIsIntType(expectedTy)) return false;
+      return deltaCheckExpr(expr.left, expectedTy, varPtrs, varLens, varTys, varCount, depth + 1) &&
+        deltaCheckExpr(expr.right, expectedTy, varPtrs, varLens, varTys, varCount, depth + 1);
+    }
+    if (op == TK_ANDAND || op == TK_OROR) {
+      if (expectedTy != DELTA_TY_BOOL) return false;
+      return deltaCheckExpr(expr.left, DELTA_TY_BOOL, varPtrs, varLens, varTys, varCount, depth + 1) &&
+        deltaCheckExpr(expr.right, DELTA_TY_BOOL, varPtrs, varLens, varTys, varCount, depth + 1);
+    }
+    if (op == TK_EQEQ || op == TK_NEQ || op == TK_LT || op == TK_LTE || op == TK_GT || op == TK_GTE) {
+      if (expectedTy != DELTA_TY_BOOL) return false;
+      // Only allow same-type comparisons against i32/i64/bool for simplicity and exactness.
+      if (deltaCheckExpr(expr.left, DELTA_TY_I32, varPtrs, varLens, varTys, varCount, depth + 1) &&
+          deltaCheckExpr(expr.right, DELTA_TY_I32, varPtrs, varLens, varTys, varCount, depth + 1)) {
+        return true;
+      }
+      if (deltaCheckExpr(expr.left, DELTA_TY_I64, varPtrs, varLens, varTys, varCount, depth + 1) &&
+          deltaCheckExpr(expr.right, DELTA_TY_I64, varPtrs, varLens, varTys, varCount, depth + 1)) {
+        return true;
+      }
+      if ((op == TK_EQEQ || op == TK_NEQ) &&
+          deltaCheckExpr(expr.left, DELTA_TY_BOOL, varPtrs, varLens, varTys, varCount, depth + 1) &&
+          deltaCheckExpr(expr.right, DELTA_TY_BOOL, varPtrs, varLens, varTys, varCount, depth + 1)) {
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
+  return false;
+}
+
+@alloc(ManualScratch)
+function deltaCheckBlock(
+  blk: AstNode?,
+  retTy: i32,
+  varPtrs: usize*,
+  varLens: i32*,
+  varTys: i32*,
+  varCount: i32,
+  maxVars: i32,
+  outReturned: bool*,
+  depth: i32
+): bool {
+  if (blk == null || blk.kind != NodeKind.Block || depth > 16) return false;
+  let vc = varCount;
+  let returned = false;
+  let stmt = blk.firstChild;
+  while (stmt != null) {
+    let sk = stmt.kind;
+    if (sk == NodeKind.Return) {
+      if (retTy == DELTA_TY_VOID) {
+        if (stmt.left != null || stmt.right != null) return false;
+      } else {
+        if (stmt.left == null || stmt.right != null) return false;
+        if (!deltaCheckExpr(stmt.left, retTy, varPtrs, varLens, varTys, vc, 0)) return false;
+      }
+      returned = true;
+    } else if (sk == NodeKind.Let) {
+      if (stmt.op != 0 || stmt.nameLen <= 0 || stmt.firstChild != null || stmt.extra != null || vc >= maxVars) return false;
+      let lty = deltaPrimTypeId(stmt.typeNode);
+      if (lty <= DELTA_TY_VOID || stmt.right == null) return false;
+      if (deltaLookupVar(stmt.namePtr, stmt.nameLen, varPtrs, varLens, varTys, vc) >= 0) return false;
+      if (!deltaCheckExpr(stmt.right, lty, varPtrs, varLens, varTys, vc, 0)) return false;
+      unsafe { varPtrs[vc] = stmt.namePtr;
+      varLens[vc] = stmt.nameLen;
+      varTys[vc] = lty; }
+      vc += 1;
+    } else if (sk == NodeKind.If) {
+      if (stmt.left == null || stmt.right == null) return false;
+      if (!deltaCheckExpr(stmt.left, DELTA_TY_BOOL, varPtrs, varLens, varTys, vc, 0)) return false;
+      unsafe { let thenRetBox = scratchAlloc(1) as bool*;
+      let elseRetBox = scratchAlloc(1) as bool*;
+      thenRetBox[0] = false;
+      elseRetBox[0] = false;
+      if (!deltaCheckBlock(stmt.right, retTy, varPtrs, varLens, varTys, vc, maxVars, thenRetBox, depth + 1)) {
+        return false;
+      }
+      if (stmt.extra != null) {
+        if (!deltaCheckBlock(stmt.extra, retTy, varPtrs, varLens, varTys, vc, maxVars, elseRetBox, depth + 1)) {
+          return false;
+        }
+        if (thenRetBox[0] && elseRetBox[0]) returned = true;
+      } }
+    } else {
+      return false;
+    }
+    stmt = stmt.next;
+  }
+  unsafe { outReturned[0] = returned; }
+  return true;
+}
+
+@alloc(ManualScratch)
+function isSafeAppendedPrivatePureFn(fn: AstNode, curProg: AstNode, prevCount: i32, myIdx: i32): bool {
+  if (fn.kind != NodeKind.Fn || fn.op != 0) return false;
+  if (fn.left != null || fn.throwsType != null || fn.typeNode != null) return false;
+  if (fn.nameLen <= 0 || fn.extLen != 0) return false;
+  let nm = fn.nameView();
+  if (nm == "main" || nm == "__ms_sym_ptr" || nm == "__ms_sym_count") return false;
+  // Reject if name duplicates any earlier top-level declaration in the entry module.
+  let d = curProg.firstChild;
+  let di: i32 = 0;
+  while (d != null && di < myIdx) {
+    if (d.nameLen == fn.nameLen && bytesSliceEqual(d.namePtr, d.nameLen as usize, fn.namePtr, fn.nameLen as usize)) {
+      return false;
+    }
+    d = d.next;
+    di += 1;
+  }
+  let _ = prevCount;
+  let retTy = deltaPrimTypeId(fn.extra);
+  if (retTy < 0) return false;
+  let maxVars: i32 = 32;
+  let scMark = scratchMark();
+  unsafe { let varPtrs = scratchAlloc((maxVars as usize) * sizeof(usize)) as usize*;
+  let varLens = scratchAlloc((maxVars as usize) * 4) as i32*;
+  let varTys = scratchAlloc((maxVars as usize) * 4) as i32*;
+  let vc: i32 = 0;
+  let p = fn.firstChild;
+  while (p != null) {
+    if (p.kind != NodeKind.Param || p.op != 0 || p.right != null || p.nameLen <= 0 || vc >= maxVars) {
+      scratchReset(scMark);
+      return false;
+    }
+    let pty = deltaPrimTypeId(p.typeNode);
+    if (pty <= DELTA_TY_VOID) {
+      scratchReset(scMark);
+      return false;
+    }
+    if (deltaLookupVar(p.namePtr, p.nameLen, varPtrs, varLens, varTys, vc) >= 0) {
+      scratchReset(scMark);
+      return false;
+    }
+    varPtrs[vc] = p.namePtr;
+    varLens[vc] = p.nameLen;
+    varTys[vc] = pty;
+    vc += 1;
+    p = p.next;
+  }
+  let retBox = scratchAlloc(1) as bool*;
+  retBox[0] = false;
+  let ok = deltaCheckBlock(fn.right, retTy, varPtrs, varLens, varTys, vc, maxVars, retBox, 0);
+  let mustReturn = retTy != DELTA_TY_VOID;
+  let valid = ok && (!mustReturn || retBox[0]);
+  scratchReset(scMark);
+  return valid; }
+}
+
+// Returns true iff `curProg` is structurally identical to `prevProg` for all `K`
+// existing top-level declarations, followed solely by 1+ strictly validated, private,
+// pure scalar functions that cannot affect any existing symbol, type, global, import,
+// counter, diagnostic, or emitted WASM byte.
+export function isAppendedPrivatePureFnDelta(prevProg: AstNode?, curProg: AstNode?): bool {
+  if (prevProg == null || curProg == null) return false;
+  let pd = prevProg.firstChild;
+  let cd = curProg.firstChild;
+  let k: i32 = 0;
+  while (pd != null && cd != null) {
+    if (!astSubtreeStructEqual(pd, cd, false, 0)) return false;
+    pd = pd.next;
+    cd = cd.next;
+    k += 1;
+  }
+  if (pd != null || cd == null || k <= 0) return false;
+  let appended: i32 = 0;
+  let idx = k;
+  while (cd != null) {
+    if (!isSafeAppendedPrivatePureFn(cd, curProg, k, idx)) return false;
+    cd = cd.next;
+    idx += 1;
+    appended += 1;
+  }
+  return appended > 0;
 }

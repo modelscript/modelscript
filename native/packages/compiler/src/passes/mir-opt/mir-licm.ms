@@ -992,7 +992,21 @@ function tryUnrollStrideStoreLoop(mod: MirModule, fn: MirFunc, h: i32): bool {
     if (pre < 0 || latch < 0 || pre == latch || pre == h) return false;
     let regId = fn.blkRegionId[h];
     if (fn.blkRegionId[pre] != regId || fn.blkRegionId[latch] != regId) return false;
-    if (fn.blkTermOp[pre] != TERM_JMP || fn.blkSucc0[pre] != h || fn.blkArg0Count[pre] != 1) return false;
+    let preIsSucc0 = true;
+    let preTop = fn.blkTermOp[pre];
+    if (preTop == TERM_JMP) {
+      if (fn.blkSucc0[pre] != h || fn.blkArg0Count[pre] != 1) return false;
+      preIsSucc0 = true;
+    } else if (preTop == TERM_BR) {
+      let s0 = fn.blkSucc0[pre];
+      let s1 = fn.blkSucc1[pre];
+      if (s0 == s1) return false;
+      if (s0 == h && fn.blkArg0Count[pre] == 1) preIsSucc0 = true;
+      else if (s1 == h && fn.blkArg1Count[pre] == 1) preIsSucc0 = false;
+      else return false;
+    } else {
+      return false;
+    }
     if (fn.blkTermOp[latch] != TERM_JMP || fn.blkSucc0[latch] != h || fn.blkArg0Count[latch] != 1) return false;
     if (fn.blkTermOp[h] != TERM_BR || fn.blkArg0Count[h] != 0 || fn.blkArg1Count[h] != 0) return false;
 
@@ -1034,7 +1048,7 @@ function tryUnrollStrideStoreLoop(mod: MirModule, fn: MirFunc, h: i32): bool {
         valUseCountInBlk(fn, latch, cmpDst) != 0) return false;
 
     let ivParam = fn.argPool[fn.blkParamStart[h]];
-    let ivInit = fn.argPool[fn.blkArg0Start[pre]];
+    let ivInit = fn.argPool[fn.blkArg0Start[pre] if preIsSucc0 else fn.blkArg1Start[pre]];
     let ivNext = fn.argPool[fn.blkArg0Start[latch]];
     let bound = fn.argPool[fn.instArgStart[cmpInst] + 1];
     if (fn.argPool[fn.instArgStart[cmpInst]] != ivParam) return false;
@@ -1136,7 +1150,15 @@ function tryUnrollStrideStoreLoop(mod: MirModule, fn: MirFunc, h: i32): bool {
     let gtCc = MIR_CC_UGT if isUnsigned else MIR_CC_SGT;
     let leCc = MIR_CC_ULE if isUnsigned else MIR_CC_SLE;
 
-    bld.setTermJmp(pre, preUnr, fn.argCount, 0);
+    if (preTop == TERM_JMP) {
+      bld.setTermJmp(pre, preUnr, fn.argCount, 0);
+    } else if (preIsSucc0) {
+      fn.blkSucc0[pre] = preUnr;
+      fn.blkArg0Count[pre] = 0;
+    } else {
+      fn.blkSucc1[pre] = preUnr;
+      fn.blkArg1Count[pre] = 0;
+    }
 
     bld.positionAtBlock(preUnr);
     if (headerSpRestoreVal >= 0) {
@@ -1160,28 +1182,34 @@ function tryUnrollStrideStoreLoop(mod: MirModule, fn: MirFunc, h: i32): bool {
     let ok1 = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, noUnder, noOver);
     let ok2 = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, ok0, ok1);
     let okAll = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, ok2, has4);
-    let initArgStart = fn.argCount;
+    let initPtr = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy, 0, elemSz, 0 as i64, ptrLoc, baseVal, ivInit);
+    let uInitStart = fn.argCount;
     fn.pushArg(ivInit);
-    bld.setTermBr(preUnr, okAll, uBody, initArgStart, 1, h, initArgStart, 1);
+    fn.pushArg(initPtr);
+    let hInitStart = fn.argCount;
+    fn.pushArg(ivInit);
+    bld.setTermBr(preUnr, okAll, uBody, uInitStart, 2, h, hInitStart, 1);
 
+    // Pointer-stepped 4x unrolled body: avoids recomputing `base + (m + k*stride)*elemSz` per store.
     let uM = bld.addBlockParam(uBody, ivTy);
+    let curPtr = bld.addBlockParam(uBody, ptrTy);
     bld.positionAtBlock(uBody);
-    let p0 = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy, 0, elemSz, 0 as i64, ptrLoc, baseVal, uM);
-    bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, stLoc, p0, vUse);
-    let m1 = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, uM, sUse);
-    let p1 = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy, 0, elemSz, 0 as i64, ptrLoc, baseVal, m1);
+    bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, stLoc, curPtr, vUse);
+    let p1 = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy, 0, elemSz, 0 as i64, ptrLoc, curPtr, sUse);
     bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, stLoc, p1, vUse);
-    let m2 = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, uM, s2);
-    let p2 = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy, 0, elemSz, 0 as i64, ptrLoc, baseVal, m2);
+    let p2 = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy, 0, elemSz, 0 as i64, ptrLoc, curPtr, s2);
     bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, stLoc, p2, vUse);
-    let m3 = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, uM, s3);
-    let p3 = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy, 0, elemSz, 0 as i64, ptrLoc, baseVal, m3);
+    let p3 = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy, 0, elemSz, 0 as i64, ptrLoc, curPtr, s3);
     bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, stLoc, p3, vUse);
+    let nextPtr = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy, 0, elemSz, 0 as i64, ptrLoc, curPtr, s4);
     let m4 = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, uM, s4);
     let uCond = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, cmpCc, 0 as i64, 0, m4, u4Lim);
-    let m4ArgStart = fn.argCount;
+    let backStart = fn.argCount;
     fn.pushArg(m4);
-    bld.setTermBr(uBody, uCond, uBody, m4ArgStart, 1, h, m4ArgStart, 1);
+    fn.pushArg(nextPtr);
+    let exitStart = fn.argCount;
+    fn.pushArg(m4);
+    bld.setTermBr(uBody, uCond, uBody, backStart, 2, h, exitStart, 1);
 
     fn.cfgDirty = 1;
     return true;

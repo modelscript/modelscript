@@ -57,6 +57,7 @@ import {
   TERM_JMP,
   TERM_RET,
   TERM_SWITCH,
+  TERM_UNREACHABLE,
   TY_MIR_VOID,
   VF_LINEAR,
 } from "../../ir/mir-types";
@@ -1018,7 +1019,7 @@ function canInlineCallee(caller: MirFunc, callee: MirFunc, mod: MirModule): bool
   if (callee.blkCount != 1 || callee.regCount != 1) return false;
   unsafe { if (callee.blkParamCount[0] != 0) return false;
   if (callee.blkTermOp[0] != TERM_RET) return false;
-  if (callee.blkInstCount[0] > 16) return false; }
+  if (callee.blkInstCount[0] > 24) return false; }
   if ((callee.effectMask & ~caller.effectMask) != 0) return false;
   unsafe { if (caller.regCount > 0 && (callee.effectMask & ~caller.regEffectMask[0]) != 0) return false; }
   // Bail on linear or secret values inside callee for simplicity/safety.
@@ -1026,11 +1027,16 @@ function canInlineCallee(caller: MirFunc, callee: MirFunc, mod: MirModule): bool
     unsafe { if ((callee.getValFlags(v) & VF_LINEAR) != 0 || mod.tyKind[callee.valTy[v]] == MIR_TY_LINEAR) return false; }
     if (((callee.getValSecLabel(v) as i32) & SEC_SECRET) != 0) return false;
   }
+  let nonNop = 0;
+  let calls = 0;
   unsafe { let ii = callee.blkFirstInst[0];
   while (ii >= 0) {
     let op = callee.instOp[ii] as i32;
+    if (op != MIR_OP_NOP) nonNop += 1;
     if (op == MIR_OP_STACK_SLOT || op == MIR_OP_LINEAR_MAKE || op == MIR_OP_LINEAR_CONSUME) return false;
+    if (op == MIR_OP_CALL_INDIRECT) calls += 1;
     if (op == MIR_OP_CALL) {
+      calls += 1;
       let targetIdx = callee.instExtra[ii];
       if (targetIdx >= 0 && targetIdx < mod.fnCount && mirFuncHasRetSlot(mod.getFunc(targetIdx))) {
         return false; // Preserve callee shadow-stack reclamation boundary for callers with loops.
@@ -1038,7 +1044,282 @@ function canInlineCallee(caller: MirFunc, callee: MirFunc, mod: MirModule): bool
     }
     ii = callee.instNext[ii];
   } }
-  return true;
+  if (calls == 0) return nonNop <= 20;
+  return nonNop <= 14;
+}
+
+function singleBlockFitsBudget(callee: MirFunc, origCallerInsts: i32, curCallerInsts: i32): bool {
+  let cCnt = 0;
+  let calls = 0;
+  unsafe {
+    let ii = callee.blkFirstInst[0];
+    while (ii >= 0) {
+      let op = callee.instOp[ii] as i32;
+      if (op != MIR_OP_NOP) {
+        cCnt += 1;
+        if (op == MIR_OP_CALL || op == MIR_OP_CALL_INDIRECT) calls += 1;
+      }
+      ii = callee.instNext[ii];
+    }
+  }
+  if (calls == 0 && cCnt <= 6) {
+    return origCallerInsts <= 1600 && curCallerInsts + cCnt <= 2000;
+  }
+  if (calls == 0) {
+    return origCallerInsts <= 900 && curCallerInsts + cCnt <= 1200;
+  }
+  return origCallerInsts <= 600 && curCallerInsts + cCnt <= 800;
+}
+
+// Checks eligibility for tiny 2-3 block acyclic leaf helpers (e.g. ByteBuffer.writeByte
+// with its bounds-check unreachable trap block, or small `if (c) return a; return b;`).
+function canInlineMultiBlockCallee(caller: MirFunc, callee: MirFunc, mod: MirModule): i32 {
+  if (caller.cc == CC_KERNEL) return -1;
+  if (callee.id == caller.id) return -1;
+  if (
+    bytesContains(callee.namePtr, callee.nameLen, "__vdisp_" as usize, 8) ||
+    bytesContains(callee.namePtr, callee.nameLen, "__vtab_" as usize, 7)
+  ) {
+    return -1;
+  }
+  let bc = callee.blkCount;
+  if (bc < 2 || bc > 3 || callee.regCount != 1) return -1;
+  unsafe {
+    if (callee.blkParamCount[0] != 0) return -1;
+  }
+  if ((callee.effectMask & ~caller.effectMask) != 0) return -1;
+  unsafe {
+    if (caller.regCount > 0 && (callee.effectMask & ~caller.regEffectMask[0]) != 0) return -1;
+  }
+  for (let v = 0; v < callee.valCount; v += 1) {
+    unsafe {
+      if ((callee.getValFlags(v) & VF_LINEAR) != 0 || mod.tyKind[callee.valTy[v]] == MIR_TY_LINEAR) return -1;
+      if (((callee.getValSecLabel(v) as i32) & SEC_SECRET) != 0) return -1;
+    }
+  }
+  let totalInsts = 0;
+  let retCnt = 0;
+  unsafe {
+    for (let cb = 0; cb < bc; cb += 1) {
+      let term = callee.blkTermOp[cb];
+      if (term == TERM_JMP) {
+        let s0 = callee.blkSucc0[cb];
+        if (s0 <= cb || s0 >= bc) return -1;
+      } else if (term == TERM_BR) {
+        let s0 = callee.blkSucc0[cb];
+        let s1 = callee.blkSucc1[cb];
+        if (s0 <= cb || s0 >= bc || s1 <= cb || s1 >= bc) return -1;
+      } else if (term == TERM_RET) {
+        retCnt += 1;
+        if (retCnt > 2) return -1;
+      } else if (term != TERM_UNREACHABLE) {
+        return -1;
+      }
+      let ii = callee.blkFirstInst[cb];
+      while (ii >= 0) {
+        let op = callee.instOp[ii] as i32;
+        if (op != MIR_OP_NOP) totalInsts += 1;
+        if (totalInsts > 24) return -1;
+        if (op == MIR_OP_STACK_SLOT || op == MIR_OP_LINEAR_MAKE || op == MIR_OP_LINEAR_CONSUME) return -1;
+        if (op == MIR_OP_CALL) {
+          let targetIdx = callee.instExtra[ii];
+          if (targetIdx >= 0 && targetIdx < mod.fnCount && mirFuncHasRetSlot(mod.getFunc(targetIdx))) {
+            return -1;
+          }
+        }
+        ii = callee.instNext[ii];
+      }
+    }
+  }
+  if (retCnt <= 0) return -1;
+  return totalInsts;
+}
+
+@alloc(ManualScratch)
+function tryInlineMultiBlockCall(mod: MirModule, fn: MirFunc, callBlk: i32, callInst: i32, callee: MirFunc): i32 {
+  let sc = scratchMark();
+  unsafe {
+    let bc = callee.blkCount;
+    let regId = fn.blkRegionId[callBlk];
+    let callLoc = fn.getInstLocId(callInst);
+    let callDst = fn.instDstVal[callInst];
+    let callAs0 = fn.instArgStart[callInst];
+    let origValCount = fn.valCount;
+    let cValMap = scratchAlloc(((callee.valCount + 1) as usize) * 4) as i32*;
+    for (let v = 0; v <= callee.valCount; v += 1) cValMap[v] = -1;
+    for (let p = 0; p < callee.paramCount; p += 1) {
+      cValMap[callee.paramValStart + p] = fn.argPool[callAs0 + p];
+    }
+
+    let bld = new MirBuilder(mod, fn);
+    let newBlks = scratchAlloc(((bc + 1) as usize) * 4) as i32*;
+    for (let cb = 0; cb < bc; cb += 1) {
+      newBlks[cb] = bld.addBlock(regId);
+      if (cb > 0) {
+        let pc = callee.blkParamCount[cb];
+        let ps = callee.blkParamStart[cb];
+        for (let pi = 0; pi < pc; pi += 1) {
+          let oldP = callee.argPool[ps + pi];
+          let np = bld.addBlockParam(newBlks[cb], callee.valTy[oldP]);
+          if (oldP >= 0 && oldP < callee.valCount) cValMap[oldP] = np;
+        }
+      }
+    }
+
+    // Split `callBlk` right after `callInst`: move trailing instructions & terminator to `contBlk`.
+    let contBlk = bld.addBlock(regId);
+    let tailHead = fn.instNext[callInst];
+    if (tailHead >= 0) {
+      fn.instPrev[tailHead] = -1;
+      let tailLast = fn.blkLastInst[callBlk];
+      let movedCnt = 0;
+      let cur = tailHead;
+      while (cur >= 0) {
+        fn.instBlockId[cur] = contBlk;
+        let dv = fn.instDstVal[cur];
+        if (dv >= 0 && dv < fn.valCount) fn.valDefBlock[dv] = contBlk;
+        movedCnt += 1;
+        cur = fn.instNext[cur];
+      }
+      fn.blkFirstInst[contBlk] = tailHead;
+      fn.blkLastInst[contBlk] = tailLast;
+      fn.blkInstCount[contBlk] = movedCnt;
+      let prevCall = fn.instPrev[callInst];
+      fn.blkLastInst[callBlk] = prevCall;
+      if (prevCall >= 0) fn.instNext[prevCall] = -1;
+      else fn.blkFirstInst[callBlk] = -1;
+      fn.blkInstCount[callBlk] -= (movedCnt + 1);
+      fn.instBlockId[callInst] = -1;
+      fn.instPrev[callInst] = -1;
+      fn.instNext[callInst] = -1;
+    } else {
+      mirUnlinkInst(fn, callInst);
+    }
+
+    // Move terminator from `callBlk` to `contBlk`.
+    fn.blkTermOp[contBlk] = fn.blkTermOp[callBlk];
+    fn.blkCondVal[contBlk] = fn.blkCondVal[callBlk];
+    fn.blkRetVal[contBlk] = fn.blkRetVal[callBlk];
+    fn.blkSucc0[contBlk] = fn.blkSucc0[callBlk];
+    fn.blkSucc1[contBlk] = fn.blkSucc1[callBlk];
+    fn.blkArg0Start[contBlk] = fn.blkArg0Start[callBlk];
+    fn.blkArg0Count[contBlk] = fn.blkArg0Count[callBlk];
+    fn.blkArg1Start[contBlk] = fn.blkArg1Start[callBlk];
+    fn.blkArg1Count[contBlk] = fn.blkArg1Count[callBlk];
+    fn.blkSwitchStart[contBlk] = fn.blkSwitchStart[callBlk];
+    fn.blkSwitchCount[contBlk] = fn.blkSwitchCount[callBlk];
+    bld.setTermJmp(callBlk, newBlks[0], 0, 0);
+
+    // Count callee ret blocks to decide direct replacement vs contBlk block param.
+    let retBlkCnt = 0;
+    for (let cb = 0; cb < bc; cb += 1) {
+      if (callee.blkTermOp[cb] == TERM_RET) retBlkCnt += 1;
+    }
+    let needRetParam = callDst >= 0 && callee.retTy != TY_MIR_VOID && retBlkCnt >= 2;
+    let contRetParam = bld.addBlockParam(contBlk, fn.valTy[callDst]) if needRetParam else -1;
+    let singleRetVal = -1;
+
+    let tmpArgs = scratchAlloc(64 * 4) as i32*;
+    for (let cb = 0; cb < bc; cb += 1) {
+      bld.positionAtBlock(newBlks[cb]);
+      let ci = callee.blkFirstInst[cb];
+      while (ci >= 0) {
+        let cop = callee.instOp[ci] as i32;
+        if (cop != MIR_OP_NOP) {
+          let cty = callee.instTy[ci];
+          let cflags = callee.instFlags[ci] as i32;
+          let cextra = callee.instExtra[ci];
+          let cimm = callee.instImm64[ci];
+          let cloc = callee.getInstLocId(ci);
+          let newLoc = mod.addLoc(mod.locFileId[cloc], mod.locLine[cloc], mod.locCol[cloc], callLoc) if cloc > 0 else callLoc;
+          let cac = callee.instArgCount[ci] as i32;
+          let cas0 = callee.instArgStart[ci];
+          let nArgs = cac if cac <= 64 else 64;
+          for (let ai = 0; ai < nArgs; ai += 1) {
+            let ov = callee.argPool[cas0 + ai];
+            tmpArgs[ai] = cValMap[ov] if (ov >= 0 && ov < callee.valCount && cValMap[ov] >= 0) else ov;
+          }
+          let nDst = -1;
+          if (nArgs == 0) nDst = bld.appendInst0(cop, cty, cflags, cextra, cimm, newLoc);
+          else if (nArgs == 1) nDst = bld.appendInst1(cop, cty, cflags, cextra, cimm, newLoc, tmpArgs[0]);
+          else if (nArgs == 2) nDst = bld.appendInst2(cop, cty, cflags, cextra, cimm, newLoc, tmpArgs[0], tmpArgs[1]);
+          else nDst = bld.appendInstN(cop, cty, cflags, cextra, cimm, newLoc, tmpArgs, nArgs);
+          let oldDst = callee.instDstVal[ci];
+          if (oldDst >= 0 && oldDst < callee.valCount && nDst >= 0) {
+            cValMap[oldDst] = nDst;
+            if (callee.hasValMeta != 0 && fn.hasValMeta != 0) {
+              fn.setValMetaAll(
+                nDst,
+                callee.getValAliasRegion(oldDst),
+                callee.getValAddrSpace(oldDst),
+                callee.getValUniformity(oldDst),
+                callee.getValSecLabel(oldDst),
+                callee.getValFlags(oldDst)
+              );
+            }
+          }
+        }
+        ci = callee.instNext[ci];
+      }
+
+      let term = callee.blkTermOp[cb];
+      if (term == TERM_JMP) {
+        let s0 = callee.blkSucc0[cb];
+        let a0c = callee.blkArg0Count[cb];
+        let a0s = callee.blkArg0Start[cb];
+        let ns = fn.argCount;
+        for (let ai = 0; ai < a0c; ai += 1) {
+          let ov = callee.argPool[a0s + ai];
+          fn.pushArg(cValMap[ov] if (ov >= 0 && ov < callee.valCount && cValMap[ov] >= 0) else ov);
+        }
+        bld.setTermJmp(newBlks[cb], newBlks[s0], ns, a0c);
+      } else if (term == TERM_BR) {
+        let cv = callee.blkCondVal[cb];
+        let mcv = cValMap[cv] if (cv >= 0 && cv < callee.valCount && cValMap[cv] >= 0) else cv;
+        let s0 = callee.blkSucc0[cb];
+        let s1 = callee.blkSucc1[cb];
+        let a0c = callee.blkArg0Count[cb];
+        let a0s = callee.blkArg0Start[cb];
+        let a1c = callee.blkArg1Count[cb];
+        let a1s = callee.blkArg1Start[cb];
+        let ns0 = fn.argCount;
+        for (let ai = 0; ai < a0c; ai += 1) {
+          let ov = callee.argPool[a0s + ai];
+          fn.pushArg(cValMap[ov] if (ov >= 0 && ov < callee.valCount && cValMap[ov] >= 0) else ov);
+        }
+        let ns1 = fn.argCount;
+        for (let ai = 0; ai < a1c; ai += 1) {
+          let ov = callee.argPool[a1s + ai];
+          fn.pushArg(cValMap[ov] if (ov >= 0 && ov < callee.valCount && cValMap[ov] >= 0) else ov);
+        }
+        bld.setTermBr(newBlks[cb], mcv, newBlks[s0], ns0, a0c, newBlks[s1], ns1, a1c);
+      } else if (term == TERM_RET) {
+        let rv = callee.blkRetVal[cb];
+        let mrv = cValMap[rv] if (rv >= 0 && rv < callee.valCount && cValMap[rv] >= 0) else rv;
+        if (needRetParam) {
+          let rs = fn.argCount;
+          fn.pushArg(mrv);
+          bld.setTermJmp(newBlks[cb], contBlk, rs, 1);
+        } else {
+          if (callDst >= 0 && callee.retTy != TY_MIR_VOID && mrv >= 0) singleRetVal = mrv;
+          bld.setTermJmp(newBlks[cb], contBlk, 0, 0);
+        }
+      } else {
+        bld.setTermUnreachable(newBlks[cb]);
+      }
+    }
+
+    if (callDst >= 0 && callDst < origValCount) {
+      let rep = contRetParam if needRetParam else singleRetVal;
+      if (rep >= 0) {
+        let fullMap = mirInitValMap(fn.valCount);
+        fullMap[callDst] = rep;
+        mirReplaceAllUses(fn, fullMap);
+      }
+    }
+    scratchReset(sc);
+    return contBlk;
+  }
 }
 
 // O(1) bucketed free-arg-span allocator over dead unlinked instructions' argPool slices.
@@ -1143,6 +1424,12 @@ function tryAllocFreeArgSpan(
 export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0) return 0;
 
+  let origCallerInsts = 0;
+  for (let bi = 0; bi < fn.blkCount; bi += 1) {
+    unsafe { origCallerInsts += fn.blkInstCount[bi]; }
+  }
+  let curCallerInsts = origCallerInsts;
+
   // Pre-count exact instructions, values, and args to append across all inlineable call sites
   // so we can recycle dead unlinked slots from earlier passes and grow SoA tables at most once.
   let addInsts = 0;
@@ -1160,13 +1447,15 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
           if (
             canInlineCallee(fn, callee, mod) &&
             (callee.effectMask & ~regEff) == 0 &&
-            (fn.instArgCount[ii] as i32) == callee.paramCount
+            (fn.instArgCount[ii] as i32) == callee.paramCount &&
+            singleBlockFitsBudget(callee, origCallerInsts, curCallerInsts)
           ) {
             anyInlineable = true;
             let ci = callee.blkFirstInst[0];
             while (ci >= 0) {
               if ((callee.instOp[ci] as i32) != MIR_OP_NOP) {
                 addInsts += 1;
+                curCallerInsts += 1;
                 addArgs += callee.instArgCount[ci] as i32;
                 if (callee.instTy[ci] != TY_MIR_VOID) addVals += 1;
               }
@@ -1178,8 +1467,8 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
       ii = fn.instNext[ii];
     } }
   }
-  if (!anyInlineable) return 0;
-
+  let inlined = 0;
+  if (anyInlineable) {
   let scMark = scratchMark();
   let origInstCount = fn.instCount;
   let maxValOrig = fn.valCount;
@@ -1266,6 +1555,7 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
       simTops[0] = tops[0];
       simTops[1] = tops[1];
       simTops[2] = tops[2];
+      let simCurInsts = origCallerInsts;
       for (let bi = 0; bi < fn.blkCount; bi += 1) {
         let regEff = fn.regEffectMask[fn.blkRegionId[bi]] if fn.blkRegionId[bi] >= 0 else fn.effectMask;
         let ii = fn.blkFirstInst[bi];
@@ -1277,11 +1567,13 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
               if (
                 canInlineCallee(fn, callee, mod) &&
                 (callee.effectMask & ~regEff) == 0 &&
-                (fn.instArgCount[ii] as i32) == callee.paramCount
+                (fn.instArgCount[ii] as i32) == callee.paramCount &&
+                singleBlockFitsBudget(callee, origCallerInsts, simCurInsts)
               ) {
                 let ci = callee.blkFirstInst[0];
                 while (ci >= 0) {
                   if ((callee.instOp[ci] as i32) != MIR_OP_NOP) {
+                    simCurInsts += 1;
                     let cac = callee.instArgCount[ci] as i32;
                     if (cac > 0 && tryAllocFreeArgSpan(cac, simStart, simLen, simB1, simB2, simB3, simTops) < 0) {
                       needExtraArgs += cac;
@@ -1307,7 +1599,7 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
 
   let freeInstPos = 0;
   let freeValPos = 0;
-  let inlined = 0;
+  let emitCurInsts = origCallerInsts;
   let valMap = mirInitValMap(maxValOrig);
   let replacedAny = false;
 
@@ -1326,7 +1618,11 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
         continue;
       }
       let callee = mod.getFunc(calleeIdx);
-      if (!canInlineCallee(fn, callee, mod) || (callee.effectMask & ~regEff) != 0) {
+      if (
+        !canInlineCallee(fn, callee, mod) ||
+        (callee.effectMask & ~regEff) != 0 ||
+        !singleBlockFitsBudget(callee, origCallerInsts, emitCurInsts)
+      ) {
         ii = nxt;
         continue;
       }
@@ -1441,6 +1737,7 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
           else fn.blkFirstInst[bi] = nIdx;
           fn.instPrev[ii] = nIdx;
           fn.blkInstCount[bi] += 1;
+          emitCurInsts += 1;
         }
         ci = callee.instNext[ci];
       }
@@ -1466,6 +1763,58 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
     mirReplaceAllUses(fn, fullMap);
   }
   scratchReset(scMark);
+  } // end unsafe
+  } // end if (anyInlineable)
+
+  // Phase 2: inline tiny 2-3 block acyclic leaf helpers (e.g. bounds-checked ByteBuffer.writeByte)
+  // under strict caller-size and block-count caps.
+  let mbInlined = 0;
+  let mbCurInsts = curCallerInsts;
+  if (fn.cc != CC_KERNEL && origCallerInsts <= 500 && fn.blkCount <= 100) {
+    let origBlkCnt = fn.blkCount;
+    for (let bi = 0; bi < origBlkCnt && mbInlined < 12; bi += 1) {
+      let curBlk = bi;
+      let keepScanning = true;
+      while (keepScanning && mbInlined < 12) {
+        keepScanning = false;
+        unsafe {
+          let regEff = fn.regEffectMask[fn.blkRegionId[curBlk]] if fn.blkRegionId[curBlk] >= 0 else fn.effectMask;
+          let ii = fn.blkFirstInst[curBlk];
+          while (ii >= 0) {
+            let nxt = fn.instNext[ii];
+            if ((fn.instOp[ii] as i32) == MIR_OP_CALL) {
+              let calleeIdx = fn.instExtra[ii];
+              if (calleeIdx >= 0 && calleeIdx < mod.fnCount) {
+                let callee = mod.getFunc(calleeIdx);
+                let cTotalInsts = canInlineMultiBlockCallee(fn, callee, mod);
+                if (
+                  cTotalInsts >= 0 &&
+                  (callee.effectMask & ~regEff) == 0 &&
+                  (fn.instArgCount[ii] as i32) == callee.paramCount &&
+                  mbCurInsts + cTotalInsts <= 650 &&
+                  fn.blkCount + callee.blkCount + 1 <= 120
+                ) {
+                  let contBlk = tryInlineMultiBlockCall(mod, fn, curBlk, ii, callee);
+                  mbInlined += 1;
+                  mbCurInsts += cTotalInsts;
+                  curBlk = contBlk;
+                  keepScanning = true;
+                  break;
+                }
+              }
+            }
+            ii = nxt;
+          }
+        }
+      }
+    }
+    if (mbInlined > 0) {
+      fn.cfgDirty = 1;
+      mirAnalyzeFunc(fn);
+      inlined += mbInlined;
+    }
+  }
+
   if (inlined > 0 && fn.cc == CC_KERNEL) {
     let unifErr = new ByteBuffer(256);
     if (mirVerifyUniformityPostInline(mod, fn, unifErr) > 0) {
@@ -1475,5 +1824,5 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
       exit(2);
     }
   }
-  return inlined; }
+  return inlined;
 }

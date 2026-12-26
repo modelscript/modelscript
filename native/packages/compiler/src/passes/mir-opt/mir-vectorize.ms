@@ -157,6 +157,7 @@ let gVecAddrOnly: u8* = 0 as u8*;
 let gVecInstToAcc: i32* = 0 as i32*;
 let gVecOrigInstCount: i32 = 0;
 let gVecShiftedBases: i32* = 0 as i32*;
+let gVecIterPtrs: i32* = 0 as i32*;
 
 function resetVecState(): void {
   gVecIvNextVal = -1;
@@ -173,6 +174,7 @@ function resetVecState(): void {
   gVecInstToAcc = 0 as i32*;
   gVecOrigInstCount = 0;
   gVecShiftedBases = 0 as i32*;
+  gVecIterPtrs = 0 as i32*;
 }
 
 export function setVecFastMath(enabled: bool): void {
@@ -1156,10 +1158,14 @@ function emitVecBlockInsts(
       if (gVecHasAnyShift && ii < gVecOrigInstCount) {
         let accIdx = gVecInstToAcc[ii];
         if (accIdx >= 0) {
-          let sBase = gVecShiftedBases[accIdx];
-          if (sBase >= 0) {
-            let mIv = valVecMap[ivVal] if (ivVal >= 0 && ivVal < origValCount && valVecMap[ivVal] >= 0) else ivVal;
-            mPtr = bld.appendInst2(MIR_OP_INDEX_ADDR, fn.valTy[sBase], 0, elemSz, 0 as i64, locId, sBase, mIv);
+          if (gVecIterPtrs != (0 as i32*) && gVecIterPtrs[accIdx] >= 0) {
+            mPtr = gVecIterPtrs[accIdx];
+          } else {
+            let sBase = gVecShiftedBases[accIdx];
+            if (sBase >= 0) {
+              let mIv = valVecMap[ivVal] if (ivVal >= 0 && ivVal < origValCount && valVecMap[ivVal] >= 0) else ivVal;
+              mPtr = bld.appendInst2(MIR_OP_INDEX_ADDR, fn.valTy[sBase], 0, elemSz, 0 as i64, locId, sBase, mIv);
+            }
           }
         }
       }
@@ -1175,10 +1181,14 @@ function emitVecBlockInsts(
       if (gVecHasAnyShift && ii < gVecOrigInstCount) {
         let accIdx = gVecInstToAcc[ii];
         if (accIdx >= 0) {
-          let sBase = gVecShiftedBases[accIdx];
-          if (sBase >= 0) {
-            let mIv = valVecMap[ivVal] if (ivVal >= 0 && ivVal < origValCount && valVecMap[ivVal] >= 0) else ivVal;
-            mPtr = bld.appendInst2(MIR_OP_INDEX_ADDR, fn.valTy[sBase], 0, elemSz, 0 as i64, locId, sBase, mIv);
+          if (gVecIterPtrs != (0 as i32*) && gVecIterPtrs[accIdx] >= 0) {
+            mPtr = gVecIterPtrs[accIdx];
+          } else {
+            let sBase = gVecShiftedBases[accIdx];
+            if (sBase >= 0) {
+              let mIv = valVecMap[ivVal] if (ivVal >= 0 && ivVal < origValCount && valVecMap[ivVal] >= 0) else ivVal;
+              mPtr = bld.appendInst2(MIR_OP_INDEX_ADDR, fn.valTy[sBase], 0, elemSz, 0 as i64, locId, sBase, mIv);
+            }
           }
         }
       }
@@ -1878,7 +1888,8 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
     !isDiamond && !hasSepLatch &&
     (
       (gVecIsWidening && gVecCondAddCondV >= 0 && !hasVecStore && hasReduce && nonAddrInstCount <= 16) ||
-      (isSimpleElemStore && gSimdWidth == 256)
+      (isSimpleElemStore && gSimdWidth == 256) ||
+      (hasVecStore && hasAnyShift && !hasReduce && nonAddrInstCount <= 12 && dep.accessCount <= 6 && gSimdWidth == 128)
     )
   );
   let useUnroll2 = (
@@ -2190,12 +2201,50 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
     let negVf2 = bld.appendInst0(MIR_OP_CONST_INT, fn.valTy[ivVal], 0, 0, (0 - (vf * unrollFactor)) as i64, 0);
     let aligned2 = bld.appendInst2(MIR_OP_AND, fn.valTy[ivVal], 0, 0, 0 as i64, 0, rem2, negVf2);
     let vecEnd2 = bld.appendInst2(MIR_OP_ADD, fn.valTy[ivVal], 0, 0, 0 as i64, 0, ivStart, aligned2);
+    let uniqShiftCnt = 0;
+    let uniqShiftBase = scratchAlloc(8 * 4) as i32*;
+    let accToUniqShift = scratchAlloc(((dep.accessCount + 1) as usize) * 4) as i32*;
+    let uniqShiftInit = scratchAlloc(8 * 4) as i32*;
+    let uniqShiftParam = scratchAlloc(8 * 4) as i32*;
+    let uniqShiftCur = scratchAlloc(8 * 4) as i32*;
+    let iterPtrBuf = scratchAlloc(((dep.accessCount + 1) as usize) * 4) as i32*;
+    let useShiftPtrIvs = false;
+    if (hasAnyShift && !hasReduce && hasVecStore && dep.accessCount > 0) {
+      let okPtrIvs = true;
+      for (let ai = 0; ai < dep.accessCount; ai += 1) {
+        let sb = shiftedBases[ai];
+        if (sb < 0) { okPtrIvs = false; break; }
+        let found = -1;
+        for (let uj = 0; uj < uniqShiftCnt; uj += 1) {
+          if (uniqShiftBase[uj] == sb) { found = uj; break; }
+        }
+        if (found < 0) {
+          if (uniqShiftCnt >= 6) { okPtrIvs = false; break; }
+          found = uniqShiftCnt;
+          uniqShiftBase[uniqShiftCnt] = sb;
+          uniqShiftCnt += 1;
+        }
+        accToUniqShift[ai] = found;
+      }
+      if (okPtrIvs && uniqShiftCnt > 0) useShiftPtrIvs = true;
+    }
+    if (useShiftPtrIvs) {
+      for (let uj = 0; uj < uniqShiftCnt; uj += 1) {
+        let sb = uniqShiftBase[uj];
+        uniqShiftInit[uj] = bld.appendInst2(MIR_OP_INDEX_ADDR, fn.valTy[sb], 0, elemSz, 0 as i64, 0, sb, ivStart);
+      }
+    }
+    let vf2Step = bld.appendInst0(MIR_OP_CONST_INT, fn.valTy[ivVal], 0, 0, (vf * 2) as i64, 0) if (useShiftPtrIvs && useUnroll4) else -1;
+    let vf3Step = bld.appendInst0(MIR_OP_CONST_INT, fn.valTy[ivVal], 0, 0, (vf * 3) as i64, 0) if (useShiftPtrIvs && useUnroll4) else -1;
+
     let t2Args = fn.argCount;
     fn.pushArg(ivStart);
     if (hasReduce) {
       for (let ui = 0; ui < unrollFactor; ui += 1) fn.pushArg(initAccVec);
+    } else if (useShiftPtrIvs) {
+      for (let uj = 0; uj < uniqShiftCnt; uj += 1) fn.pushArg(uniqShiftInit[uj]);
     }
-    let t2ArgCnt = (1 + unrollFactor) if hasReduce else 1;
+    let t2ArgCnt = (1 + unrollFactor) if hasReduce else (1 + uniqShiftCnt if useShiftPtrIvs else 1);
     let f2Args = fn.argCount;
     fn.pushArg(ivStart);
     if (hasReduce) fn.pushArg(initAccVec);
@@ -2207,6 +2256,11 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
     let accVec1 = bld.addBlockParam(vecBody2, vecTy) if hasReduce else -1;
     let accVec2 = bld.addBlockParam(vecBody2, vecTy) if (hasReduce && useUnroll4) else -1;
     let accVec3 = bld.addBlockParam(vecBody2, vecTy) if (hasReduce && useUnroll4) else -1;
+    if (useShiftPtrIvs) {
+      for (let uj = 0; uj < uniqShiftCnt; uj += 1) {
+        uniqShiftParam[uj] = bld.addBlockParam(vecBody2, fn.valTy[uniqShiftBase[uj]]);
+      }
+    }
 
     let map1 = scratchAlloc(((origValCount + 1) as usize) * 4) as i32*;
     let map2 = scratchAlloc(((origValCount + 1) as usize) * 4) as i32*;
@@ -2224,14 +2278,33 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
     bld.positionAtBlock(vecBody2);
     map1[ivVal] = ivVec2;
     if (hasReduce) map1[accVal] = accVec0;
+    if (useShiftPtrIvs) {
+      for (let ai = 0; ai < dep.accessCount; ai += 1) {
+        iterPtrBuf[ai] = uniqShiftParam[accToUniqShift[ai]];
+      }
+      gVecIterPtrs = iterPtrBuf;
+    }
     let acc0Next = emitVecBlockInsts(
       bld, fn, bodyBlk, -1, false,
       elemTy, elemSz, vecTy, ivVal, ivIncInst, ivStoreInst,
       accLoadInst, accStoreInst, accUpdInst, accVec0, accOtherArg, redKind,
       map1, origValCount
     );
-    let ivVec2Mid = bld.appendInst2(MIR_OP_ADD, fn.valTy[ivVal], 0, 0, 0 as i64, 0, ivVec2, vfConst);
-    map2[ivVal] = ivVec2Mid;
+    let ivVec2Mid = -1;
+    if (useShiftPtrIvs) {
+      for (let uj = 0; uj < uniqShiftCnt; uj += 1) {
+        let p = uniqShiftParam[uj];
+        uniqShiftCur[uj] = bld.appendInst2(MIR_OP_INDEX_ADDR, fn.valTy[p], 0, elemSz, 0 as i64, 0, p, vfConst);
+      }
+      for (let ai = 0; ai < dep.accessCount; ai += 1) {
+        iterPtrBuf[ai] = uniqShiftCur[accToUniqShift[ai]];
+      }
+      gVecIterPtrs = iterPtrBuf;
+      map2[ivVal] = ivVec2;
+    } else {
+      ivVec2Mid = bld.appendInst2(MIR_OP_ADD, fn.valTy[ivVal], 0, 0, 0 as i64, 0, ivVec2, vfConst);
+      map2[ivVal] = ivVec2Mid;
+    }
     if (hasReduce) map2[accVal] = accVec1;
     let acc1Next = emitVecBlockInsts(
       bld, fn, bodyBlk, -1, false,
@@ -2242,8 +2315,21 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
     let acc2Next = -1;
     let acc3Next = -1;
     if (useUnroll4) {
-      let ivVec2Mid2 = bld.appendInst2(MIR_OP_ADD, fn.valTy[ivVal], 0, 0, 0 as i64, 0, ivVec2Mid, vfConst);
-      map3[ivVal] = ivVec2Mid2;
+      let ivVec2Mid2 = -1;
+      if (useShiftPtrIvs) {
+        for (let uj = 0; uj < uniqShiftCnt; uj += 1) {
+          let p = uniqShiftParam[uj];
+          uniqShiftCur[uj] = bld.appendInst2(MIR_OP_INDEX_ADDR, fn.valTy[p], 0, elemSz, 0 as i64, 0, p, vf2Step);
+        }
+        for (let ai = 0; ai < dep.accessCount; ai += 1) {
+          iterPtrBuf[ai] = uniqShiftCur[accToUniqShift[ai]];
+        }
+        gVecIterPtrs = iterPtrBuf;
+        map3[ivVal] = ivVec2;
+      } else {
+        ivVec2Mid2 = bld.appendInst2(MIR_OP_ADD, fn.valTy[ivVal], 0, 0, 0 as i64, 0, ivVec2Mid, vfConst);
+        map3[ivVal] = ivVec2Mid2;
+      }
       if (hasReduce) map3[accVal] = accVec2;
       acc2Next = emitVecBlockInsts(
         bld, fn, bodyBlk, -1, false,
@@ -2251,8 +2337,20 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
         accLoadInst, accStoreInst, accUpdInst, accVec2, accOtherArg, redKind,
         map3, origValCount
       );
-      let ivVec2Mid3 = bld.appendInst2(MIR_OP_ADD, fn.valTy[ivVal], 0, 0, 0 as i64, 0, ivVec2Mid2, vfConst);
-      map4[ivVal] = ivVec2Mid3;
+      if (useShiftPtrIvs) {
+        for (let uj = 0; uj < uniqShiftCnt; uj += 1) {
+          let p = uniqShiftParam[uj];
+          uniqShiftCur[uj] = bld.appendInst2(MIR_OP_INDEX_ADDR, fn.valTy[p], 0, elemSz, 0 as i64, 0, p, vf3Step);
+        }
+        for (let ai = 0; ai < dep.accessCount; ai += 1) {
+          iterPtrBuf[ai] = uniqShiftCur[accToUniqShift[ai]];
+        }
+        gVecIterPtrs = iterPtrBuf;
+        map4[ivVal] = ivVec2;
+      } else {
+        let ivVec2Mid3 = bld.appendInst2(MIR_OP_ADD, fn.valTy[ivVal], 0, 0, 0 as i64, 0, ivVec2Mid2, vfConst);
+        map4[ivVal] = ivVec2Mid3;
+      }
       if (hasReduce) map4[accVal] = accVec3;
       acc3Next = emitVecBlockInsts(
         bld, fn, bodyBlk, -1, false,
@@ -2261,7 +2359,14 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
         map4, origValCount
       );
     }
+    gVecIterPtrs = 0 as i32*;
     let ivVec2Next = bld.appendInst2(MIR_OP_ADD, fn.valTy[ivVal], 0, 0, 0 as i64, 0, ivVec2, vf2Const);
+    if (useShiftPtrIvs) {
+      for (let uj = 0; uj < uniqShiftCnt; uj += 1) {
+        let p = uniqShiftParam[uj];
+        uniqShiftCur[uj] = bld.appendInst2(MIR_OP_INDEX_ADDR, fn.valTy[p], 0, elemSz, 0 as i64, 0, p, vf2Const);
+      }
+    }
     let vCond2 = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, cmpCc, 0 as i64, 0, ivVec2Next, vecEnd2);
     let vb2Args = fn.argCount;
     fn.pushArg(ivVec2Next);
@@ -2286,9 +2391,13 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
       fn.pushArg(accMerged);
       bld.setTermJmp(vecJoin, vecHdr, vjArgs, 2);
     } else {
+      if (useShiftPtrIvs) {
+        for (let uj = 0; uj < uniqShiftCnt; uj += 1) fn.pushArg(uniqShiftCur[uj]);
+      }
       let jArgs = fn.argCount;
       fn.pushArg(ivVec2Next);
-      bld.setTermBr(vecBody2, vCond2, vecBody2, vb2Args, 1, vecHdr, jArgs, 1);
+      let vb2Cnt = (1 + uniqShiftCnt) if useShiftPtrIvs else 1;
+      bld.setTermBr(vecBody2, vCond2, vecBody2, vb2Args, vb2Cnt, vecHdr, jArgs, 1);
     }
   }
 

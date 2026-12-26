@@ -105,6 +105,56 @@ export function main(): i32 {
 `,
 );
 
+const fpMemSrc = path.join(tmpDir, "fp_mem.ms");
+fs.writeFileSync(
+  fpMemSrc,
+  `// SPDX-License-Identifier: AGPL-3.0-or-later
+export function fpCalc(a: i32, b: i32): i32 {
+  let x32: f32 = (a as f32) * 1.5f32 + (b as f32) * 0.5f32;
+  let y32: f32 = (x32 - 2.0f32) / 2.0f32;
+  let x64: f64 = (y32 as f64) * 3.0f64 + (b as f64) * 0.25f64;
+  let z64: f64 = (-x64) + 100.5f64;
+  let z32: f32 = z64 as f32;
+  return (z64 as i32) + (z32 as i32);
+}
+
+export function memOpsTest(seed: i32): i32 {
+  let src: i32[16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  let dst: i32[16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  // Fill loop
+  for (let i: i32 = 0; i < 16; i = i + 1) {
+    src[i] = (seed + i * 3) & 0x3f;
+  }
+  // Copy loop
+  for (let i: i32 = 0; i < 16; i = i + 1) {
+    dst[i] = src[i];
+  }
+  // Overlap-style forward/backward shifts within dst
+  for (let i: i32 = 7; i >= 2; i = i - 1) {
+    dst[i] = dst[i - 2];
+  }
+  for (let i: i32 = 0; i < 5; i = i + 1) {
+    dst[i] = dst[i + 1];
+  }
+  // Zeroize middle slice of src
+  for (let i: i32 = 4; i < 12; i = i + 1) {
+    src[i] = 0;
+  }
+  let sum: i32 = 0;
+  for (let i: i32 = 0; i < 16; i = i + 1) {
+    sum = sum + dst[i] + src[i];
+  }
+  return sum & 0x7f;
+}
+
+export function main(): i32 {
+  let f: i32 = fpCalc(7, 4) + fpCalc(11, 2);
+  let m: i32 = memOpsTest(5);
+  return (f + m) & 0x7f;
+}
+`,
+);
+
 async function runWasmMainExitCode(wasmPath) {
   const bytes = fs.readFileSync(wasmPath);
   const mod = await WebAssembly.compile(bytes);
@@ -122,12 +172,13 @@ async function runWasmMainExitCode(wasmPath) {
   return Number(inst.exports.main()) & 0xff;
 }
 
-function buildMinimalElf64(machine, entry, codeWords) {
+function buildMinimalElf64(machine, entry, codeWords, rwSize = 0) {
   const textOff = 0x1000;
   const baseVa = machine === 183 ? 0x400000n : 0x10000n;
   const textVa = baseVa + BigInt(textOff);
   const codeBytes = codeWords.length * 4;
   const rxSize = textOff + codeBytes;
+  const phnum = rwSize > 0 ? 2 : 1;
   const buf = Buffer.alloc(rxSize);
   // ELF64 header
   buf[0] = 0x7f;
@@ -144,7 +195,7 @@ function buildMinimalElf64(machine, entry, codeWords) {
   buf.writeBigUInt64LE(64n, 32); // e_phoff
   buf.writeUInt16LE(64, 52);
   buf.writeUInt16LE(56, 54);
-  buf.writeUInt16LE(1, 56);
+  buf.writeUInt16LE(phnum, 56);
   // PT_LOAD (RX)
   buf.writeUInt32LE(1, 64);
   buf.writeUInt32LE(5, 68);
@@ -154,10 +205,110 @@ function buildMinimalElf64(machine, entry, codeWords) {
   buf.writeBigUInt64LE(BigInt(rxSize), 96);
   buf.writeBigUInt64LE(BigInt(rxSize), 104);
   buf.writeBigUInt64LE(0x1000n, 112);
+  if (rwSize > 0) {
+    const dataOff = (rxSize + 0xfff) & ~0xfff;
+    const dataVa = baseVa + BigInt(dataOff);
+    buf.writeUInt32LE(1, 120);
+    buf.writeUInt32LE(6, 124); // PF_R | PF_W
+    buf.writeBigUInt64LE(0n, 128); // p_filesz == 0 (NOBITS .bss)
+    buf.writeBigUInt64LE(dataVa, 136);
+    buf.writeBigUInt64LE(dataVa, 144);
+    buf.writeBigUInt64LE(0n, 152);
+    buf.writeBigUInt64LE(BigInt(rwSize), 160);
+    buf.writeBigUInt64LE(0x1000n, 168);
+  }
   for (let i = 0; i < codeWords.length; i += 1) {
     buf.writeUInt32LE(codeWords[i] >>> 0, textOff + i * 4);
   }
   return buf;
+}
+
+function expectSigsegv(label, elfBuf, pattern) {
+  let got = null;
+  try {
+    emulateElf64(elfBuf);
+  } catch (err) {
+    got = err;
+  }
+  if (!got || got.signal !== "SIGSEGV" || !pattern.test(got.message)) {
+    throw new Error(`${label}: expected SIGSEGV matching ${pattern}, got ${got ? got.message : "clean exit"}`);
+  }
+}
+
+function verifyStrictElfPermissions() {
+  // AArch64: dataVa = 0x402000 (page delta from 0x401000 is +1 page), textVa = 0x401000
+  const a64RwOk = [
+    0xb0000013, // adrp x19, #0x1000 -> 0x402000
+    0xd28009a0, // movz x0, #77
+    0xf9002260, // str x0, [x19, #64]
+    0xf9402260, // ldr x0, [x19, #64]
+    0xd2800ba8, // movz x8, #93
+    0xd4000001, // svc #0
+  ];
+  const rA64 = emulateElf64(buildMinimalElf64(183, 0, a64RwOk, 65536));
+  if (rA64.exitCode !== 77) {
+    throw new Error(`AArch64 RW .bss test: got ${rA64.exitCode}, expected 77`);
+  }
+
+  const a64RxWrite = [
+    0x90000013, // adrp x19, #0 -> 0x401000 (RX)
+    0xd2800020, // movz x0, #1
+    0xf9000260, // str x0, [x19, #0] -> SIGSEGV
+    0xd2800ba8, // movz x8, #93
+    0xd4000001, // svc #0
+  ];
+  expectSigsegv("AArch64 RX write", buildMinimalElf64(183, 0, a64RxWrite, 65536), /write permission denied/i);
+
+  const a64ExecData = [
+    0xb0000013, // adrp x19, #0x1000 -> 0x402000 (RW, non-X)
+    0xd61f0260, // br x19 -> SIGSEGV
+  ];
+  expectSigsegv("AArch64 exec RW", buildMinimalElf64(183, 0, a64ExecData, 65536), /exec permission denied/i);
+
+  const a64UnmappedRead = [
+    0xd2800013, // movz x19, #0
+    0xf2b5d5a0 | 19, // movk x19, #0xaead, lsl #16 -> 0xaead0000 (unmapped)
+    0xf9400260, // ldr x0, [x19, #0] -> SIGSEGV
+  ];
+  expectSigsegv("AArch64 unmapped read", buildMinimalElf64(183, 0, a64UnmappedRead, 65536), /read of unmapped/i);
+
+  // RISC-V 64: dataVa = 0x12000 (delta from 0x11000 is +0x1000), textVa = 0x11000
+  const rvI = (opc, rd, f3, rs1, imm) => ((imm & 0xfff) << 20) | (rs1 << 15) | (f3 << 12) | (rd << 7) | opc;
+  const rvS = (f3, rs1, rs2, imm) =>
+    (((imm >> 5) & 0x7f) << 25) | (rs2 << 20) | (rs1 << 15) | (f3 << 12) | ((imm & 0x1f) << 7) | 0x23;
+  const rvRwOk = [
+    (1 << 12) | (9 << 7) | 0x17, // auipc s1(9), 1 -> 0x12000
+    rvI(0x13, 10, 0, 0, 77), // addi a0, x0, 77
+    rvS(3, 9, 10, 64), // sd a0, 64(s1)
+    rvI(0x03, 10, 3, 9, 64), // ld a0, 64(s1)
+    rvI(0x13, 17, 0, 0, 93), // addi a7, x0, 93
+    0x00000073, // ecall
+  ];
+  const rRv = emulateElf64(buildMinimalElf64(243, 0, rvRwOk, 65536));
+  if (rRv.exitCode !== 77) {
+    throw new Error(`RISC-V 64 RW .bss test: got ${rRv.exitCode}, expected 77`);
+  }
+
+  const rvRxWrite = [
+    (0 << 12) | (9 << 7) | 0x17, // auipc s1, 0 -> 0x11000 (RX)
+    rvI(0x13, 10, 0, 0, 1), // addi a0, x0, 1
+    rvS(3, 9, 10, 0), // sd a0, 0(s1) -> SIGSEGV
+    rvI(0x13, 17, 0, 0, 93),
+    0x00000073,
+  ];
+  expectSigsegv("RISC-V 64 RX write", buildMinimalElf64(243, 0, rvRxWrite, 65536), /write permission denied/i);
+
+  const rvExecData = [
+    (1 << 12) | (9 << 7) | 0x17, // auipc s1, 1 -> 0x12000 (RW, non-X)
+    rvI(0x67, 0, 0, 9, 0), // jalr zero, s1, 0 -> SIGSEGV
+  ];
+  expectSigsegv("RISC-V 64 exec RW", buildMinimalElf64(243, 0, rvExecData, 65536), /exec permission denied/i);
+
+  const rvUnmappedRead = [
+    (0x55555 << 12) | (9 << 7) | 0x37, // lui s1, 0x55555000 (unmapped)
+    rvI(0x03, 10, 3, 9, 0), // ld a0, 0(s1) -> SIGSEGV
+  ];
+  expectSigsegv("RISC-V 64 unmapped read", buildMinimalElf64(243, 0, rvUnmappedRead, 65536), /read of unmapped/i);
 }
 
 function verifyJumpTableEmulation() {
@@ -364,6 +515,42 @@ function hasWord32(buf, start, end, word) {
   return false;
 }
 
+function checkElf64LoadSegments(buf) {
+  const phoff = Number(u64(buf, 32));
+  const phentsize = u16(buf, 54);
+  const phnum = u16(buf, 56);
+  if (phoff === 0 || phnum === 0 || phentsize < 56 || phoff + phnum * phentsize > buf.length) {
+    return { err: "invalid ELF64 program headers" };
+  }
+  let rx = null;
+  let rw = null;
+  for (let i = 0; i < phnum; i += 1) {
+    const o = phoff + i * phentsize;
+    if (u32(buf, o) !== 1) continue; // PT_LOAD
+    const seg = {
+      flags: u32(buf, o + 4),
+      offset: u64(buf, o + 8),
+      vaddr: u64(buf, o + 16),
+      filesz: u64(buf, o + 32),
+      memsz: u64(buf, o + 40),
+      align: u64(buf, o + 48),
+    };
+    if (seg.flags === 5) rx = seg;
+    else if (seg.flags === 6) rw = seg;
+  }
+  if (!rx) return { err: "missing RX PT_LOAD segment (PF_R|PF_X)" };
+  if (!rw) return { err: "missing RW PT_LOAD segment (PF_R|PF_W)" };
+  if ((rw.vaddr & 0xfffn) !== 0n) return { err: `RW PT_LOAD vaddr 0x${rw.vaddr.toString(16)} not page-aligned` };
+  const rxPageEnd = (rx.vaddr + rx.memsz + 0xfffn) & ~0xfffn;
+  if (rw.vaddr < rxPageEnd) {
+    return { err: `RW PT_LOAD vaddr 0x${rw.vaddr.toString(16)} overlaps RX segment end 0x${rxPageEnd.toString(16)}` };
+  }
+  if (rw.memsz < 65536n) {
+    return { err: `RW PT_LOAD memsz ${rw.memsz} < 65536` };
+  }
+  return { rx, rw };
+}
+
 function checkAarch64(buf) {
   const err = checkElf(buf, 2, 183);
   if (err) return { err };
@@ -371,6 +558,8 @@ function checkAarch64(buf) {
   if (eType !== 2) return { err: `expected ET_EXEC (2), got ${eType}` };
   const entry = u64(buf, 24);
   if ((entry & 3n) !== 0n) return { err: `A64 e_entry 0x${entry.toString(16)} is not 4-byte aligned` };
+  const segs = checkElf64LoadSegments(buf);
+  if (segs.err) return segs;
   const secs = parseElf64Sections(buf);
   if (!secs || !secs.has(".text")) return { err: "missing .text section" };
   const text = secs.get(".text");
@@ -383,7 +572,9 @@ function checkAarch64(buf) {
   const hasSvc = hasWord32(buf, text.offset, text.offset + text.size, 0xd4000001);
   if (!hasRet) return { err: "missing A64 ret (0xd65f03c0) opcode in .text" };
   if (!hasSvc) return { err: "missing A64 svc #0 (0xd4000001) opcode in .text" };
-  return { detail: `ET_EXEC entry=0x${entry.toString(16)} .text=${text.size}B ret+svc=ok` };
+  return {
+    detail: `ET_EXEC entry=0x${entry.toString(16)} .text=${text.size}B rw=0x${segs.rw.vaddr.toString(16)}(${segs.rw.memsz}B) ret+svc=ok`,
+  };
 }
 
 function checkRiscv(buf) {
@@ -393,6 +584,8 @@ function checkRiscv(buf) {
   if (eType !== 2) return { err: `expected ET_EXEC (2), got ${eType}` };
   const entry = u64(buf, 24);
   if ((entry & 3n) !== 0n) return { err: `RV64 e_entry 0x${entry.toString(16)} is not 4-byte aligned` };
+  const segs = checkElf64LoadSegments(buf);
+  if (segs.err) return segs;
   const secs = parseElf64Sections(buf);
   if (!secs || !secs.has(".text")) return { err: "missing .text section" };
   const text = secs.get(".text");
@@ -405,7 +598,9 @@ function checkRiscv(buf) {
   const hasRet = hasWord32(buf, text.offset, text.offset + text.size, 0x00008067);
   if (!hasEcall) return { err: "missing RV64 ecall (0x00000073) opcode in .text" };
   if (!hasRet) return { err: "missing RV64 ret/jalr (0x00008067) opcode in .text" };
-  return { detail: `ET_EXEC entry=0x${entry.toString(16)} .text=${text.size}B ecall+ret=ok` };
+  return {
+    detail: `ET_EXEC entry=0x${entry.toString(16)} .text=${text.size}B rw=0x${segs.rw.vaddr.toString(16)}(${segs.rw.memsz}B) ecall+ret=ok`,
+  };
 }
 
 function checkThumb(buf) {
@@ -627,13 +822,16 @@ try {
     }
   }
 
-  // Compile sample & multi-feature parity programs to WASM-MIR for reference exit codes
+  // Compile sample, parity, and fp_mem programs to WASM-MIR for reference exit codes
   const sampleWasm = path.join(tmpDir, "sample.wasm");
   const parityWasm = path.join(tmpDir, "parity.wasm");
+  const fpMemWasm = path.join(tmpDir, "fp_mem.wasm");
   const swr = spawnSync(nativeBin, [sampleSrc, "--emit=wasm-mir", "-o", sampleWasm], { encoding: "utf8" });
   const pwr = spawnSync(nativeBin, [paritySrc, "--emit=wasm-mir", "-o", parityWasm], { encoding: "utf8" });
+  const fwr = spawnSync(nativeBin, [fpMemSrc, "--emit=wasm-mir", "-o", fpMemWasm], { encoding: "utf8" });
   let sampleExpected = EXPECTED_EXIT;
   let parityExpected = null;
+  let fpMemExpected = null;
   if (swr.status === 0 && fs.existsSync(sampleWasm)) {
     sampleExpected = await runWasmMainExitCode(sampleWasm);
     if (sampleExpected !== EXPECTED_EXIT) {
@@ -653,6 +851,13 @@ try {
     console.error(`FAIL compile parity --emit=wasm-mir: exit=${pwr.status} ${(pwr.stderr || "").trim()}`);
     failed += 1;
   }
+  if (fwr.status === 0 && fs.existsSync(fpMemWasm)) {
+    fpMemExpected = await runWasmMainExitCode(fpMemWasm);
+    console.log(`PASS ref wasm-mir fp_mem: exited ${fpMemExpected}`);
+  } else {
+    console.error(`FAIL compile fp_mem --emit=wasm-mir: exit=${fwr.status} ${(fwr.stderr || "").trim()}`);
+    failed += 1;
+  }
 
   const qemuAarch = findTool("qemu-aarch64");
   const qemuRv = findTool("qemu-riscv64");
@@ -664,17 +869,21 @@ try {
     if (!runElf64("sample", outputs.get("riscv"), qemuRv, sampleExpected)) failed += 1;
   }
 
-  if (parityExpected !== null) {
+  for (const [label, srcPath, expected] of [
+    ["parity", paritySrc, parityExpected],
+    ["fp_mem", fpMemSrc, fpMemExpected],
+  ]) {
+    if (expected === null) continue;
     for (const [mode, checker, qemuTool] of [
       ["aarch64", checkAarch64, qemuAarch],
       ["riscv", checkRiscv, qemuRv],
     ]) {
-      const pOut1 = path.join(tmpDir, `parity-${mode}-1.elf`);
-      const pOut2 = path.join(tmpDir, `parity-${mode}-2.elf`);
-      const r1 = spawnSync(nativeBin, [paritySrc, `--emit=${mode}`, "-o", pOut1], { encoding: "utf8" });
-      const r2 = spawnSync(nativeBin, [paritySrc, `--emit=${mode}`, "-o", pOut2], { encoding: "utf8" });
+      const pOut1 = path.join(tmpDir, `${label}-${mode}-1.elf`);
+      const pOut2 = path.join(tmpDir, `${label}-${mode}-2.elf`);
+      const r1 = spawnSync(nativeBin, [srcPath, `--emit=${mode}`, "-o", pOut1], { encoding: "utf8" });
+      const r2 = spawnSync(nativeBin, [srcPath, `--emit=${mode}`, "-o", pOut2], { encoding: "utf8" });
       if (r1.status !== 0 || r2.status !== 0 || !fs.existsSync(pOut1) || !fs.existsSync(pOut2)) {
-        console.error(`FAIL parity --emit=${mode}: exit=${r1.status}/${r2.status} ${(r1.stderr || "").trim()}`);
+        console.error(`FAIL ${label} --emit=${mode}: exit=${r1.status}/${r2.status} ${(r1.stderr || "").trim()}`);
         failed += 1;
         continue;
       }
@@ -682,13 +891,13 @@ try {
       const b2 = fs.readFileSync(pOut2);
       const res = checker(b1);
       if (res.err) {
-        console.error(`FAIL parity --emit=${mode}: ${res.err}`);
+        console.error(`FAIL ${label} --emit=${mode}: ${res.err}`);
         failed += 1;
       } else if (!b1.equals(b2)) {
-        console.error(`FAIL parity --emit=${mode}: non-deterministic output`);
+        console.error(`FAIL ${label} --emit=${mode}: non-deterministic output`);
         failed += 1;
       } else {
-        if (!runElf64("parity", pOut1, qemuTool, parityExpected)) failed += 1;
+        if (!runElf64(label, pOut1, qemuTool, expected)) failed += 1;
       }
     }
   }
@@ -698,6 +907,16 @@ try {
     console.log("PASS synthetic jump-table emulation (aarch64 + riscv64, 5 cases + default)");
   } catch (err) {
     console.error(`FAIL synthetic jump-table emulation: ${err.message}`);
+    failed += 1;
+  }
+
+  try {
+    verifyStrictElfPermissions();
+    console.log(
+      "PASS strict ELF64 permission checks (aarch64 + riscv64: RW ok, RX write/exec RW/unmapped read SIGSEGV)",
+    );
+  } catch (err) {
+    console.error(`FAIL strict ELF64 permission checks: ${err.message}`);
     failed += 1;
   }
 

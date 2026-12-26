@@ -8,6 +8,7 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { MirFunc, MirModule } from "../ir/mir";
+import { bitsToF64 } from "../ir/mir-builder";
 import {
   BUILTIN_CLZ32,
   BUILTIN_CLZ64,
@@ -332,6 +333,22 @@ class RvEnc {
         let baseOff = this.lblOff[this.jtBaseLbl[i]];
         let tgtOff = this.lblOff[this.jtTgtLbl[i]];
         if (baseOff >= 0 && tgtOff >= 0) rvPatch32(this.code, this.jtOff[i], tgtOff - baseOff);
+      }
+    }
+  }
+
+  patchAuipcAddiLbl(lbl: i32, textVa: i64, targetVa: i64): void {
+    for (let i = 0; i < this.fixCount; i += 1) {
+      unsafe {
+        if (this.fixKind[i] == 2 && this.fixLbl[i] == lbl) {
+          let off = this.fixOff[i];
+          let rd = this.fixArg[i] & 31;
+          let delta = (targetVa - (textVa + (off as i64))) as i32;
+          let hi = (delta + 0x800) & (0xfffff000 as i32);
+          let lo = delta - hi;
+          rvPatch32(this.code, off, encU(0x17, rd, hi));
+          rvPatch32(this.code, off + 4, encI(0x13, rd, 0, rd, lo));
+        }
       }
     }
   }
@@ -927,6 +944,14 @@ function rvStoreF(enc: RvEnc, savedBytes: i32, valId: i32, fs: i32, is64: bool):
   else { enc.li32(RV_T3, off); enc.insn(encR(0x33, RV_T3, 0, RV_S0, RV_T3, 0)); enc.insn(encS(0x27, f3, RV_T3, fs, 0)); }
 }
 
+function rvF64BitsToF32Bits(ib: i64): i64 {
+  unsafe {
+    let p = alloc(4);
+    (p as f32*)[0] = bitsToF64(ib) as f32;
+    return ((p as u32*)[0]) as i64;
+  }
+}
+
 function rvEmitEdgeArgs(enc: RvEnc, fn: MirFunc, ra: RvRegAlloc, savedBytes: i32, argStart: i32, argCnt: i32, targetBlk: i32): void {
   if (argCnt <= 0 || targetBlk < 0 || targetBlk >= fn.blkCount) return;
   unsafe {
@@ -984,7 +1009,7 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
 
     let blkLabels = alloc(((fn.blkCount + 1) as usize) * 4) as i32*;
     for (let bi = 0; bi < fn.blkCount; bi += 1) blkLabels[bi] = enc.newLabel();
-    let localOff = 0;
+    let localOff = ((mod.globalCount * 8 + 15) & (-16));
 
     // Deferred per-function dense jump tables (emitted 4-byte aligned after blocks)
     let jtCap = 8;
@@ -1014,6 +1039,7 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
         if (op == MIR_OP_NOP) {
         } else if (op == MIR_OP_CONST_INT || op == MIR_OP_CONST_BOOL || op == MIR_OP_CONST_NULL || op == MIR_OP_CONST_FLOAT || op == MIR_OP_FN_ADDR) {
           let v = imm if op != MIR_OP_CONST_NULL else (0 as i64);
+          if (op == MIR_OP_CONST_FLOAT && !rvTyIsF64(mod, ty)) v = rvF64BitsToF32Bits(imm);
           if (op == MIR_OP_FN_ADDR) v = extra as i64;
           enc.li64(RV_T0, v);
           if (dst >= 0) rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
@@ -1705,9 +1731,11 @@ function rvEmitCore(mod: MirModule, is64: bool): ByteBuffer {
       fnSizes[fi] = enc.pos() - fnOffs[fi];
     }
 
-    while ((enc.pos() & 7) != 0) enc.insn(0x00000013); // nop
-    enc.bindLabel(memLbl);
-    for (let i = 0; i < 4; i += 1) enc.insn(0);
+    if (!is64) {
+      while ((enc.pos() & 7) != 0) enc.insn(0x00000013); // nop
+      enc.bindLabel(memLbl);
+      for (let i = 0; i < 4; i += 1) enc.insn(0);
+    }
     enc.resolve();
 
     let text = enc.code;
@@ -1735,11 +1763,13 @@ function rvEmitCore(mod: MirModule, is64: bool): ByteBuffer {
       let dataOff = alignUpI64(rxSize, ELF64_PAGE_SIZE);
       let dataVa = RV64_BASE_VADDR + dataOff;
       let bssVa = dataVa + alignUpI64(data.len as i64, 16 as i64);
+      // Point s1 (__ms_mem) at the page-aligned RW PT_LOAD segment (.data + .bss, >= 64 KiB writable).
+      enc.patchAuipcAddiLbl(memLbl, textVa, dataVa);
 
       let symtab = new ByteBuffer(256);
       // STN_UNDEF
       rvW32(symtab, 0); symtab.writeByte(0); symtab.writeByte(0); rvW16(symtab, 0); rvW64(symtab, 0 as i64); rvW64(symtab, 0 as i64);
-      rvW32(symtab, nmStart); symtab.writeByte(0x12); symtab.writeByte(0); rvW16(symtab, 1); rvW64(symtab, textVa); rvW64(symtab, 16 as i64);
+      rvW32(symtab, nmStart); symtab.writeByte(0x12); symtab.writeByte(0); rvW16(symtab, 1); rvW64(symtab, textVa); rvW64(symtab, 20 as i64);
       for (let fi = 0; fi < mod.fnCount; fi += 1) {
         let fn = mod.getFunc(fi);
         if (fn.linkage == LINK_IMPORT) continue;

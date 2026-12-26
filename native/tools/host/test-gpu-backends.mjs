@@ -854,7 +854,11 @@ function big_helper(x: f32): f32 {
   let h = g * (8.0 as f32);
   let i = h + (9.0 as f32);
   let j = i * (10.0 as f32);
-  return j;
+  let k = j + (11.0 as f32);
+  let l = k * (12.0 as f32);
+  let m = l + (13.0 as f32);
+  let n = m * (14.0 as f32);
+  return n;
 }
 
 @kernel

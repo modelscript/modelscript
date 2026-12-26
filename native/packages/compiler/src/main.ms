@@ -4,7 +4,7 @@
 //   msc <input.ms> [-o <out.wasm>]   Compile to WebAssembly
 //   msc check <input.ms>             Parse, elaborate, and typecheck without codegen
 import { alloc, arenaAllocatedBytes, arenaInit, scratchAllocatedBytes, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
-import { writeFile } from "@modelscript/std/sys/bootstrap/fs";
+import { readFileToStringView, writeFile } from "@modelscript/std/sys/bootstrap/fs";
 import { print, printError } from "@modelscript/std/sys/bootstrap/io";
 import { argumentCount, getArgument } from "@modelscript/std/sys/bootstrap/sys";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
@@ -67,6 +67,7 @@ import {
 } from "./diag";
 import { setPkgTarget } from "./module/package";
 import {
+  canonicalizeLoaderPath,
   computeModuleGraphHash,
   getLoadedModuleCount,
   getLoadedModuleHashes,
@@ -74,22 +75,30 @@ import {
   getLoadedModulePathLens,
   getLoadedModulePathPtrs,
   loadEntryProgram,
+  parseSingleFileAstForDelta,
   setLoaderQueryDb,
 } from "./module/loader";
 import {
+  DEPS_DELTA_ENTRY_CHANGED,
+  DEPS_DELTA_WARM_HIT,
+  DepsManifestDelta,
   cleanCacheDir,
   compilerDbClassifyDirtyModules,
   compilerDbLoadSnapshot,
   compilerDbNew,
   compilerDbRecordSignature,
   compilerDbSaveSnapshot,
+  computeContentHash64,
   computeExportedSignatureHash,
+  computeNormalizedContentHash64,
   formatHash64Hex,
   getCompilerCacheFingerprint,
   hashMixBytes,
   hashMixI32,
   hashMixU64,
+  isAppendedPrivatePureFnDelta,
   readDepsManifestMirKey,
+  saveCachedAst,
   saveCachedMir,
   saveCachedMirIncremental,
   saveCachedMirWithHashes,
@@ -97,11 +106,13 @@ import {
   saveDepsManifest,
   saveDepsManifestWithNorm,
   setDepsUseNormalized,
+  tryLoadCachedAstForAppend,
   tryLoadCachedMir,
   tryLoadCachedMirIndex,
   tryLoadCachedMirIndexScratch,
   tryLoadCachedWasmBodies,
   tryLoadCachedWasmBodiesScratch,
+  verifyDepsForEntryDelta,
   verifyDepsManifest,
 } from "./module/query-driver";
 import { LANG_AR, LANG_EN } from "./parse/lexer";
@@ -442,6 +453,109 @@ function writeMirBackendOutput(
   diagFlushStructured();
   if (getAllocStats()) printAllocStatsSummary();
   return 0;
+}
+
+@alloc(ManualScratch)
+function verifyMirSkippingSpliced(
+  mirMod: MirModule,
+  errBuf: ByteBuffer,
+  splicedMask: u8*,
+  splicedCount: i32
+): i32 {
+  let scMark = scratchMark();
+  let vLim = mirMod.fnCount if mirMod.fnCount < splicedCount else splicedCount;
+  unsafe { let savedBlkCounts = scratchAlloc((vLim as usize) * 4) as i32*;
+  let savedCount = 0;
+  for (let vi = 0; vi < vLim; vi += 1) {
+    if (splicedMask[vi] != 0u8) {
+      let sfn = mirMod.getFunc(vi);
+      savedBlkCounts[vi] = sfn.blkCount;
+      sfn.blkCount = 0;
+      savedCount += 1;
+    } else {
+      savedBlkCounts[vi] = -1;
+    }
+  }
+  let errs = verifyMir(mirMod, errBuf);
+  if (savedCount > 0) {
+    for (let vi = 0; vi < vLim; vi += 1) {
+      let origBc = savedBlkCounts[vi];
+      if (origBc >= 0) {
+        mirMod.getFunc(vi).blkCount = origBc;
+      }
+    }
+  }
+  scratchReset(scMark);
+  return errs; }
+}
+
+@alloc(ManualScratch)
+function tryEntryDeltaFastPath(
+  cacheDir: String,
+  entryKeyHex: String,
+  canonEntryPath: String,
+  delta: DepsManifestDelta
+): MirModule? {
+  if (delta.status != DEPS_DELTA_ENTRY_CHANGED || delta.mirKeyHex.len != 16 || delta.entryIndex < 0) {
+    return null;
+  }
+  let deltaScMark = scratchMark();
+  let entrySrc = readFileToStringView(canonEntryPath);
+  if (!entrySrc.isValid() || entrySrc.len < 0) {
+    scratchReset(deltaScMark);
+    return null;
+  }
+  let curSrcHash = computeContentHash64(entrySrc.data as usize, entrySrc.len as i32);
+  let curSrcNormHash = computeNormalizedContentHash64(entrySrc.data as usize, entrySrc.len as i32);
+  astPoolInit();
+  let result: MirModule? = null;
+  unsafe {
+    let sigBox = alloc(8) as u64*;
+    sigBox[0] = 0 as u64;
+    let prevEntryProg = tryLoadCachedAstForAppend(
+      cacheDir,
+      delta.prevEntryRawHex,
+      delta.prevEntryRawHash,
+      entrySrc.data as usize,
+      entrySrc.len as i32,
+      sigBox
+    );
+    if (prevEntryProg != null) {
+      let curEntryProg = parseSingleFileAstForDelta(entrySrc, 0);
+      if (curEntryProg != null && isAppendedPrivatePureFnDelta(prevEntryProg, curEntryProg)) {
+        let cachedMod = tryLoadCachedMir(cacheDir, delta.mirKeyHex);
+        if (cachedMod != null) {
+          let curRawHex = formatHash64Hex(curSrcHash);
+          saveCachedAst(
+            cacheDir,
+            curRawHex,
+            curSrcHash,
+            sigBox[0],
+            curEntryProg,
+            entrySrc.data as usize,
+            entrySrc.len as i32
+          );
+          delta.modRawHashes[delta.entryIndex] = curSrcHash;
+          delta.modNormHashes[delta.entryIndex] = curSrcNormHash;
+          saveDepsManifestWithNorm(
+            cacheDir,
+            entryKeyHex,
+            delta.mirKeyHex,
+            delta.sigHashHex,
+            delta.modCount,
+            delta.modPathPtrs,
+            delta.modPathLens,
+            delta.modRawHashes,
+            delta.modNormHashes
+          );
+          result = cachedMod;
+        }
+      }
+    }
+  }
+  astPoolReset();
+  scratchReset(deltaScMark);
+  return result;
 }
 
 export function main(): i32 {
@@ -1223,17 +1337,45 @@ export function main(): i32 {
   gLastPhaseScratch = (scratchAllocatedBytes() as u32) as u64;
 
   // Fast path: warm incremental cache hit skips parsing, lowering, checking, and optimization.
+  // Entry-only appended pure private function delta also reuses the cached MIR & WBC verbatim.
   if (cacheReadEligible) {
     setDepsUseNormalized(!emitNamesFlag);
-    let hitMirKey = verifyDepsManifest(cacheDir, entryKeyHex);
-    if (hitMirKey.len == 16) {
-      let cachedMod = tryLoadCachedMir(cacheDir, hitMirKey);
-      if (cachedMod != null) {
-        recordAllocPhase("cacheHit" as u8*);
-        if (emitC23Mode || emitWgslMode || emitSpirvMode || emitElfX64Mode || emitObjX64Mode || emitExtraTarget != 0) {
-          setWasmGcNative(false);
+    let canTryEntryDelta =
+      !emitC23Mode &&
+      !emitWgslMode &&
+      !emitSpirvMode &&
+      !emitElfX64Mode &&
+      !emitObjX64Mode &&
+      emitExtraTarget == 0 &&
+      !getEmitWasmNames() &&
+      getEmitSharedMemory() == 0;
+    if (canTryEntryDelta) {
+      let canonEntryPath = canonicalizeLoaderPath(inPath);
+      let delta = verifyDepsForEntryDelta(cacheDir, entryKeyHex, canonEntryPath, !emitNamesFlag);
+      if (delta.status == DEPS_DELTA_WARM_HIT && delta.mirKeyHex.len == 16) {
+        let cachedMod = tryLoadCachedMir(cacheDir, delta.mirKeyHex);
+        if (cachedMod != null) {
+          recordAllocPhase("cacheHit" as u8*);
+          return writeMirBackendOutput(cachedMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode, emitExtraTarget, verifyCodegenMode, cacheDir, delta.mirKeyHex, delta.mirKeyHex, cacheEnabled);
         }
-        return writeMirBackendOutput(cachedMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode, emitExtraTarget, verifyCodegenMode, cacheDir, hitMirKey, hitMirKey, cacheEnabled);
+      } else if (delta.status == DEPS_DELTA_ENTRY_CHANGED && delta.mirKeyHex.len == 16 && delta.entryIndex >= 0) {
+        let deltaMod = tryEntryDeltaFastPath(cacheDir, entryKeyHex, canonEntryPath, delta);
+        if (deltaMod != null) {
+          recordAllocPhase("entryDeltaHit" as u8*);
+          return writeMirBackendOutput(deltaMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode, emitExtraTarget, verifyCodegenMode, cacheDir, delta.mirKeyHex, delta.mirKeyHex, cacheEnabled);
+        }
+      }
+    } else {
+      let hitMirKey = verifyDepsManifest(cacheDir, entryKeyHex);
+      if (hitMirKey.len == 16) {
+        let cachedMod = tryLoadCachedMir(cacheDir, hitMirKey);
+        if (cachedMod != null) {
+          recordAllocPhase("cacheHit" as u8*);
+          if (emitC23Mode || emitWgslMode || emitSpirvMode || emitElfX64Mode || emitObjX64Mode || emitExtraTarget != 0) {
+            setWasmGcNative(false);
+          }
+          return writeMirBackendOutput(cachedMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode, emitExtraTarget, verifyCodegenMode, cacheDir, hitMirKey, hitMirKey, cacheEnabled);
+        }
       }
     }
     recordAllocPhase("cacheMiss" as u8*);
@@ -1411,8 +1553,14 @@ export function main(): i32 {
       astPoolReset();
       recordAllocPhase("astPoolReset" as u8*);
     }
+    // Skip re-verifying unchanged spliced functions (already verified under the same compiler fingerprint).
+    // `MIR_OP_CALL` checks only read callee signature/effectMask, never `blkCount`.
+    let verifySplicedMask = getSplicedMirFuncMask();
+    let verifySplicedCount = getSplicedMirFuncCount();
     let mirErrBuf = new ByteBuffer(256);
-    let mirErrs = verifyMir(mirMod, mirErrBuf);
+    let mirErrs = verifyMirSkippingSpliced(mirMod, mirErrBuf, verifySplicedMask, verifySplicedCount)
+      if (!verifyMirMode && prevMirIdx != null && (verifySplicedMask as usize) != 0 && verifySplicedCount > 0)
+      else verifyMir(mirMod, mirErrBuf);
     recordAllocPhase("verifyMir" as u8*);
     if (mirErrs > 0) {
       if (mirErrBuf.len > 0) {
