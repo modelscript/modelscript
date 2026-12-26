@@ -33,8 +33,12 @@ import {
   CC_KERNEL,
   instIsVolatile,
   instOvfMode,
+  MIR_CC_SGT,
+  MIR_CC_SLE,
   MIR_CC_SLT,
   MIR_CC_UGE,
+  MIR_CC_UGT,
+  MIR_CC_ULE,
   MIR_CC_ULT,
   MIR_OP_ADD,
   MIR_OP_AND,
@@ -53,6 +57,7 @@ import {
   MIR_OP_STACK_LOAD,
   MIR_OP_STACK_SLOT,
   MIR_OP_STACK_STORE,
+  MIR_OP_STORE,
   MIR_OP_SUB,
   MIR_OP_XOR,
   MIR_TY_INT,
@@ -966,6 +971,223 @@ function isUnrollAllowedOp(op: i32, flags: i32, extra: i32): bool {
   return false;
 }
 
+// 4x scalar unrolling for simple loop-invariant-stride single-store inner loops:
+//   while (m < lim) / while (m <= lim) { base[m] = invVal; m += stride; }
+// Handles u8/i16/i32/i64/f32/f64 element stores with overflow-safe signed/unsigned entry
+// guards (`stride > 0`, `stride <= MAX/4`, `lim - 3*stride` no underflow, `lim + stride`
+// no overflow) and falls back into the original scalar header `h` for cleanup tails.
+@alloc(ManualScratch)
+function tryUnrollStrideStoreLoop(mod: MirModule, fn: MirFunc, h: i32): bool {
+  unsafe {
+    let depth = fn.blkLoopDepth[h];
+    if (depth <= 0 || fn.blkPredCount[h] != 2 || fn.blkParamCount[h] != 1) return false;
+    let ps = fn.blkPredStart[h];
+    let pre = -1;
+    let latch = -1;
+    for (let pi = 0; pi < 2; pi += 1) {
+      let p = fn.preds[ps + pi];
+      if (mirDominates(fn, h, p)) latch = p;
+      else pre = p;
+    }
+    if (pre < 0 || latch < 0 || pre == latch || pre == h) return false;
+    let regId = fn.blkRegionId[h];
+    if (fn.blkRegionId[pre] != regId || fn.blkRegionId[latch] != regId) return false;
+    if (fn.blkTermOp[pre] != TERM_JMP || fn.blkSucc0[pre] != h || fn.blkArg0Count[pre] != 1) return false;
+    if (fn.blkTermOp[latch] != TERM_JMP || fn.blkSucc0[latch] != h || fn.blkArg0Count[latch] != 1) return false;
+    if (fn.blkTermOp[h] != TERM_BR || fn.blkArg0Count[h] != 0 || fn.blkArg1Count[h] != 0) return false;
+
+    let body = fn.blkSucc0[h];
+    let exitBlk = fn.blkSucc1[h];
+    if (body == h || body == pre || body == exitBlk) return false;
+    if (exitBlk == h || exitBlk == body || exitBlk == latch || exitBlk == pre) return false;
+    if (fn.blkPredCount[body] != 1 || fn.blkRegionId[body] != regId) return false;
+    if (fn.blkLoopDepth[body] != depth || fn.blkLoopDepth[exitBlk] >= depth) return false;
+    if (body != latch) {
+      if (fn.blkTermOp[body] != TERM_JMP || fn.blkSucc0[body] != latch || fn.blkArg0Count[body] != 0) return false;
+      if (fn.blkFirstInst[latch] >= 0 || fn.blkPredCount[latch] != 1 || fn.blkLoopDepth[latch] != depth) return false;
+    }
+
+    // Header must contain `icmp slt/sle/ult/ule (ivParam, bound)`, optionally preceded by SP_RESTORE.
+    let cmpInst = fn.blkFirstInst[h];
+    if (cmpInst < 0) return false;
+    let headerSpRestoreVal = -1;
+    if ((fn.instOp[cmpInst] as i32) == MIR_OP_BUILTIN && fn.instExtra[cmpInst] == BUILTIN_MIR_SP_RESTORE) {
+      if ((fn.instArgCount[cmpInst] as i32) >= 1) {
+        let spv = fn.argPool[fn.instArgStart[cmpInst]];
+        if (spv < 0 || spv >= fn.valCount || fn.valDefBlock[spv] < 0 || !mirDominates(fn, fn.valDefBlock[spv], pre)) {
+          return false;
+        }
+        headerSpRestoreVal = spv;
+      }
+      cmpInst = fn.instNext[cmpInst];
+      if (cmpInst < 0) return false;
+    }
+    if (fn.instNext[cmpInst] >= 0 || (fn.instOp[cmpInst] as i32) != MIR_OP_ICMP) return false;
+    let cmpCc = fn.instExtra[cmpInst];
+    if (cmpCc != MIR_CC_SLT && cmpCc != MIR_CC_SLE && cmpCc != MIR_CC_ULT && cmpCc != MIR_CC_ULE) return false;
+    let isUnsigned = cmpCc == MIR_CC_ULT || cmpCc == MIR_CC_ULE;
+    let cmpDst = fn.instDstVal[cmpInst];
+    if (cmpDst != fn.blkCondVal[h]) return false;
+    if (valUsedOutside3(fn, h, body, latch, cmpDst) ||
+        valUseCountInBlk(fn, h, cmpDst) != 1 ||
+        valUseCountInBlk(fn, body, cmpDst) != 0 ||
+        valUseCountInBlk(fn, latch, cmpDst) != 0) return false;
+
+    let ivParam = fn.argPool[fn.blkParamStart[h]];
+    let ivInit = fn.argPool[fn.blkArg0Start[pre]];
+    let ivNext = fn.argPool[fn.blkArg0Start[latch]];
+    let bound = fn.argPool[fn.instArgStart[cmpInst] + 1];
+    if (fn.argPool[fn.instArgStart[cmpInst]] != ivParam) return false;
+    if (ivParam < 0 || ivParam >= fn.valCount || ivInit < 0 || ivInit >= fn.valCount ||
+        ivNext < 0 || ivNext >= fn.valCount || bound < 0 || bound >= fn.valCount) return false;
+    let ivTy = fn.valTy[ivParam];
+    if (!isInt32Or64(mod, ivTy) || fn.valTy[bound] != ivTy || fn.valTy[ivInit] != ivTy) return false;
+    if (fn.valDefBlock[ivInit] < 0 || !mirDominates(fn, fn.valDefBlock[ivInit], pre)) return false;
+    if (fn.valDefBlock[bound] < 0 || !mirDominates(fn, fn.valDefBlock[bound], pre)) return false;
+
+    // Match single non-volatile `store(index.addr(base, ivParam), stVal)` and `ivNext = add(ivParam, stride)`.
+    let storeInst = -1;
+    let ptrInst = -1;
+    let addInst = fn.valDefInst[ivNext];
+    if (addInst < 0 || fn.instBlockId[addInst] != body) return false;
+    if ((fn.instOp[addInst] as i32) != MIR_OP_ADD || instOvfMode(fn.instFlags[addInst] as i32) == OVF_TRAP ||
+        (fn.instArgCount[addInst] as i32) != 2 || fn.instTy[addInst] != ivTy) return false;
+
+    let aa0 = fn.argPool[fn.instArgStart[addInst]];
+    let aa1 = fn.argPool[fn.instArgStart[addInst] + 1];
+    let strideVal = -1;
+    if (aa0 == ivParam) strideVal = aa1;
+    else if (aa1 == ivParam) strideVal = aa0;
+    else return false;
+    if (strideVal < 0 || strideVal >= fn.valCount || fn.valTy[strideVal] != ivTy) return false;
+    let strideDef = fn.valDefInst[strideVal];
+    let strideIsBodyConst = strideDef >= 0 && fn.instBlockId[strideDef] == body && (fn.instOp[strideDef] as i32) == MIR_OP_CONST_INT;
+    if (!strideIsBodyConst && (fn.valDefBlock[strideVal] < 0 || !mirDominates(fn, fn.valDefBlock[strideVal], pre))) {
+      return false;
+    }
+
+    let baseVal = -1;
+    let ptrTy = -1;
+    let elemSz = 0;
+    let stVal = -1;
+    let stLoc = 0;
+    let ptrLoc = 0;
+    let bi = fn.blkFirstInst[body];
+    while (bi >= 0) {
+      let op = fn.instOp[bi] as i32;
+      if (op == MIR_OP_NOP || bi == addInst) {
+        bi = fn.instNext[bi];
+        continue;
+      }
+      if (op == MIR_OP_CONST_INT && fn.instDstVal[bi] >= 0) {
+        // Only allow body-local constants that feed store value or stride.
+        bi = fn.instNext[bi];
+        continue;
+      }
+      if (op == MIR_OP_INDEX_ADDR) {
+        if (ptrInst >= 0 || (fn.instArgCount[bi] as i32) != 2 || fn.instExtra[bi] <= 0) return false;
+        let b0 = fn.argPool[fn.instArgStart[bi]];
+        let ix = fn.argPool[fn.instArgStart[bi] + 1];
+        if (ix != ivParam || b0 < 0 || b0 >= fn.valCount) return false;
+        if (fn.valDefBlock[b0] < 0 || !mirDominates(fn, fn.valDefBlock[b0], pre)) return false;
+        let dPtr = fn.instDstVal[bi];
+        if (dPtr < 0 || valUsedOutside3(fn, h, body, latch, dPtr)) return false;
+        ptrInst = bi;
+        baseVal = b0;
+        ptrTy = fn.instTy[bi];
+        elemSz = fn.instExtra[bi];
+        ptrLoc = fn.getInstLocId(bi);
+        bi = fn.instNext[bi];
+        continue;
+      }
+      if (op == MIR_OP_STORE) {
+        if (storeInst >= 0 || instIsVolatile(fn.instFlags[bi] as i32) || (fn.instArgCount[bi] as i32) != 2) return false;
+        storeInst = bi;
+        stVal = fn.argPool[fn.instArgStart[bi] + 1];
+        stLoc = fn.getInstLocId(bi);
+        bi = fn.instNext[bi];
+        continue;
+      }
+      return false;
+    }
+    if (storeInst < 0 || ptrInst < 0) return false;
+    if (fn.argPool[fn.instArgStart[storeInst]] != fn.instDstVal[ptrInst]) return false;
+    if (stVal < 0 || stVal >= fn.valCount) return false;
+    let stDef = fn.valDefInst[stVal];
+    let stIsBodyConst = stDef >= 0 && fn.instBlockId[stDef] == body && (fn.instOp[stDef] as i32) == MIR_OP_CONST_INT;
+    if (!stIsBodyConst && (fn.valDefBlock[stVal] < 0 || !mirDominates(fn, fn.valDefBlock[stVal], pre))) {
+      return false;
+    }
+    if (valUsedOutside3(fn, h, body, latch, ivParam) || valUsedOutside3(fn, h, body, latch, ivNext)) return false;
+    if (valUseCountInBlk(fn, body, ivNext) != (1 if body == latch else 0)) return false;
+    if (valUseCountInBlk(fn, body, ivParam) != 2) return false;
+
+    // Emit overflow-safe guard `preUnr` and bottom-tested 4x unrolled loop `uBody`,
+    // falling back to original scalar `h` for tiny trips or remaining 0..3 elements.
+    let bld = new MirBuilder(mod, fn);
+    let preUnr = bld.addBlock(regId);
+    let uBody = bld.addBlock(regId);
+    let is64 = mod.tyBits[ivTy] == 64;
+    let maxDiv4: i64 = (
+      (0x3fffffffffffffff as i64) if (is64 && isUnsigned) else
+      ((0x1fffffffffffffff as i64) if is64 else
+      ((0x3fffffff as i64) if isUnsigned else (0x1fffffff as i64)))
+    );
+    let gtCc = MIR_CC_UGT if isUnsigned else MIR_CC_SGT;
+    let leCc = MIR_CC_ULE if isUnsigned else MIR_CC_SLE;
+
+    bld.setTermJmp(pre, preUnr, fn.argCount, 0);
+
+    bld.positionAtBlock(preUnr);
+    if (headerSpRestoreVal >= 0) {
+      bld.appendInst1(MIR_OP_BUILTIN, TY_MIR_VOID, 0, BUILTIN_MIR_SP_RESTORE, 0 as i64, 0, headerSpRestoreVal);
+    }
+    let sUse = bld.appendInst0(MIR_OP_CONST_INT, ivTy, 0, 0, fn.instImm64[strideDef], 0) if strideIsBodyConst else strideVal;
+    let vUse = bld.appendInst0(MIR_OP_CONST_INT, fn.instTy[stDef], 0, 0, fn.instImm64[stDef], 0) if stIsBodyConst else stVal;
+    let c0 = bld.appendInst0(MIR_OP_CONST_INT, ivTy, 0, 0, 0 as i64, 0);
+    let cMaxDiv4 = bld.appendInst0(MIR_OP_CONST_INT, ivTy, 0, 0, maxDiv4, 0);
+    let sPos = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, gtCc, 0 as i64, 0, sUse, c0);
+    let sSafe = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULE, 0 as i64, 0, sUse, cMaxDiv4);
+    let s2 = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, sUse, sUse);
+    let s3 = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, s2, sUse);
+    let s4 = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, s2, s2);
+    let u4Lim = bld.appendInst2(MIR_OP_SUB, ivTy, 0, 0, 0 as i64, 0, bound, s3);
+    let noUnder = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, leCc, 0 as i64, 0, u4Lim, bound);
+    let limPlusS = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, bound, sUse);
+    let noOver = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, gtCc, 0 as i64, 0, limPlusS, bound);
+    let has4 = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, cmpCc, 0 as i64, 0, ivInit, u4Lim);
+    let ok0 = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, sPos, sSafe);
+    let ok1 = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, noUnder, noOver);
+    let ok2 = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, ok0, ok1);
+    let okAll = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, ok2, has4);
+    let initArgStart = fn.argCount;
+    fn.pushArg(ivInit);
+    bld.setTermBr(preUnr, okAll, uBody, initArgStart, 1, h, initArgStart, 1);
+
+    let uM = bld.addBlockParam(uBody, ivTy);
+    bld.positionAtBlock(uBody);
+    let p0 = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy, 0, elemSz, 0 as i64, ptrLoc, baseVal, uM);
+    bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, stLoc, p0, vUse);
+    let m1 = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, uM, sUse);
+    let p1 = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy, 0, elemSz, 0 as i64, ptrLoc, baseVal, m1);
+    bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, stLoc, p1, vUse);
+    let m2 = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, uM, s2);
+    let p2 = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy, 0, elemSz, 0 as i64, ptrLoc, baseVal, m2);
+    bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, stLoc, p2, vUse);
+    let m3 = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, uM, s3);
+    let p3 = bld.appendInst2(MIR_OP_INDEX_ADDR, ptrTy, 0, elemSz, 0 as i64, ptrLoc, baseVal, m3);
+    bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, stLoc, p3, vUse);
+    let m4 = bld.appendInst2(MIR_OP_ADD, ivTy, 0, 0, 0 as i64, 0, uM, s4);
+    let uCond = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, cmpCc, 0 as i64, 0, m4, u4Lim);
+    let m4ArgStart = fn.argCount;
+    fn.pushArg(m4);
+    bld.setTermBr(uBody, uCond, uBody, m4ArgStart, 1, h, m4ArgStart, 1);
+
+    fn.cfgDirty = 1;
+    return true;
+  }
+}
+
 // 4x scalar unrolling for tight single-block inner counted loops with unit counter step,
 // invariant-stride pointer/index IVs, and at most one wrapping integer-add reduction
 // accumulator (split into dual accumulators to break the loop-carried add dependency chain).
@@ -1004,6 +1226,13 @@ export function mirRunUnroll(mod: MirModule, fn: MirFunc): i32 {
         let pc = fn.blkPredCount[h];
         if (pc != 2) continue;
         let pCount = fn.blkParamCount[h];
+        if (pCount == 1) {
+          if (tryUnrollStrideStoreLoop(mod, fn, h)) {
+            unrolled += 1;
+            didOne = true;
+          }
+          continue;
+        }
         if (pCount < 2 || pCount > maxParams) continue;
 
         let ps = fn.blkPredStart[h];

@@ -4,6 +4,7 @@
 // QDB2 snapshot persistence, reverse-importer dirty classification,
 // and content-addressed MIRB2 module caching.
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";
+import { copyBytes } from "@modelscript/std/mem/bytes";
 import { writeFile } from "@modelscript/std/sys/bootstrap/fs";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
@@ -71,6 +72,17 @@ import {
 } from "../src/ir/mir-types";
 import { decodeMirModule, encodeMirModule } from "../src/ir/mir-codec";
 import {
+  WASM_MIR_WBC_VERSION,
+  WBC_HEADER_BYTES,
+  WBC_MAGIC,
+  clearWasmBodyCache,
+  emitWasmMir,
+  getWasmBodyCacheMisses,
+  getWasmBodyCacheOutputLen,
+  getWasmBodyCacheOutputPtr,
+  setWasmBodyCacheConfig,
+} from "../src/emit/wasm-mir";
+import {
   DIRTY_BODY_ONLY,
   DIRTY_CLEAN,
   DIRTY_NEW_FILE,
@@ -105,7 +117,9 @@ import {
   getCompilerCacheFingerprint32,
   saveCachedAst,
   saveCachedMir,
+  saveCachedMirIncremental,
   saveCachedMirWithHashes,
+  saveCachedWasmBodies,
   saveDepsManifest,
   saveDepsManifestWithNorm,
   setCompilerCacheFingerprintOverride,
@@ -114,6 +128,7 @@ import {
   tryLoadCachedAst,
   tryLoadCachedMir,
   tryLoadCachedMirIndex,
+  tryLoadCachedWasmBodies,
   tryLoadPreviousMirForSplice,
   verifyDepsManifest,
   verifyDepsManifestNormalized,
@@ -902,6 +917,190 @@ export function test_compiler_versioned_cache_invalidation(): i32 {
   return 0;
 }
 
+function bufBytesEqual(a: ByteBuffer, b: ByteBuffer): bool {
+  if (a.len != b.len) return false;
+  unsafe {
+    let ap = a.data as u8*;
+    let bp = b.data as u8*;
+    for (let i: isize = 0; i < a.len; i += 1) {
+      if (ap[i] != bp[i]) return false;
+    }
+  }
+  return true;
+}
+
+function readTestLeU32(base: usize): u32 {
+  unsafe {
+    let p = base as u8*;
+    return (p[0] as u32)
+      | ((p[1] as u32) << (8 as u32))
+      | ((p[2] as u32) << (16 as u32))
+      | ((p[3] as u32) << (24 as u32));
+  }
+}
+
+function readTestLeU64(base: usize): u64 {
+  let lo = readTestLeU32(base) as u64;
+  let hi = readTestLeU32(base + (4 as usize)) as u64;
+  return lo | (hi << (32 as u64));
+}
+
+export function test_wbc_stale_fingerprint_rejection(): i32 {
+  arenaInit(16);
+  if (WASM_MIR_WBC_VERSION <= 0) return 1;
+
+  let fpA: u64 = 0xaaaa1111bbbb2222 as u64;
+  let fpB: u64 = 0xcccc3333dddd4444 as u64;
+  let mod = new MirModule();
+  makeConstRetMirFunc(0, mod, "wbc_fn_a", TY_MIR_I32, 42 as i64);
+  makeConstRetMirFunc(1, mod, "wbc_fn_b", TY_MIR_I32, 99 as i64);
+
+  // 1. Cold emit with fpA records a valid WBC1 buffer stamped with WASM_MIR_WBC_VERSION & fpA.
+  setCompilerCacheFingerprintOverride(fpA);
+  setWasmBodyCacheConfig(0, 0, getCompilerCacheFingerprint(), true, true);
+  let wasmCold = emitWasmMir(mod);
+  let wbcPtrA = getWasmBodyCacheOutputPtr();
+  let wbcLenA = getWasmBodyCacheOutputLen();
+  let missCold = getWasmBodyCacheMisses();
+  clearWasmBodyCache();
+  if (wbcPtrA == 0 || wbcLenA <= WBC_HEADER_BYTES + 4) { clearCompilerCacheFingerprintOverride(); return 2; }
+  if (missCold != 2) { clearCompilerCacheFingerprintOverride(); return 3; }
+  if ((readTestLeU32(wbcPtrA) as i32) != WBC_MAGIC) { clearCompilerCacheFingerprintOverride(); return 4; }
+  if ((readTestLeU32(wbcPtrA + (4 as usize)) as i32) != WASM_MIR_WBC_VERSION) { clearCompilerCacheFingerprintOverride(); return 5; }
+  if (readTestLeU64(wbcPtrA + (16 as usize)) != fpA) { clearCompilerCacheFingerprintOverride(); return 6; }
+
+  // Copy WBC1 buffer into arena before next emit reuses scratch memory.
+  let savedWbcA = alloc(wbcLenA as usize);
+  copyBytes(savedWbcA, wbcPtrA, wbcLenA as usize);
+
+  // 2. Warm emit with matching fpA hits all cached bodies with 0 misses and identical WASM bytes.
+  setWasmBodyCacheConfig(savedWbcA, wbcLenA, getCompilerCacheFingerprint(), true, false);
+  let wasmHit = emitWasmMir(mod);
+  let missHit = getWasmBodyCacheMisses();
+  clearWasmBodyCache();
+  if (missHit != 0) { clearCompilerCacheFingerprintOverride(); return 7; }
+  if (!bufBytesEqual(wasmCold, wasmHit)) { clearCompilerCacheFingerprintOverride(); return 8; }
+
+  // 3. Emit with mismatched fpB MUST reject stale WBC1 entry, rebuild both functions, and restamp fpB.
+  setCompilerCacheFingerprintOverride(fpB);
+  setWasmBodyCacheConfig(savedWbcA, wbcLenA, getCompilerCacheFingerprint(), true, false);
+  let wasmRebuilt = emitWasmMir(mod);
+  let wbcPtrB = getWasmBodyCacheOutputPtr();
+  let wbcLenB = getWasmBodyCacheOutputLen();
+  let missRebuilt = getWasmBodyCacheMisses();
+  clearWasmBodyCache();
+  if (missRebuilt != 2) { clearCompilerCacheFingerprintOverride(); return 9; }
+  if (!bufBytesEqual(wasmCold, wasmRebuilt)) { clearCompilerCacheFingerprintOverride(); return 10; }
+  if (wbcPtrB == 0 || wbcLenB <= WBC_HEADER_BYTES + 4) { clearCompilerCacheFingerprintOverride(); return 11; }
+  if (readTestLeU64(wbcPtrB + (16 as usize)) != fpB) { clearCompilerCacheFingerprintOverride(); return 12; }
+
+  // 4. On-disk WBC1 validation accepts matching fingerprint, rejects mismatched fingerprint & bad version.
+  let tmpDir: String = "dist/.query-cache-wbc-tmp";
+  cleanCacheDir(tmpDir);
+  if (ensureDirRecursive(tmpDir)) {
+    let keyHex: String = "0123456789abcdef";
+    setCompilerCacheFingerprintOverride(fpA);
+    if (!saveCachedWasmBodies(tmpDir, keyHex, savedWbcA, wbcLenA)) {
+      clearCompilerCacheFingerprintOverride();
+      cleanCacheDir(tmpDir);
+      return 13;
+    }
+    unsafe {
+      let outLenBox = alloc(4) as i32*;
+      let loadedOk = tryLoadCachedWasmBodies(tmpDir, keyHex, outLenBox);
+      if (loadedOk == 0 || outLenBox[0] != wbcLenA) {
+        clearCompilerCacheFingerprintOverride();
+        cleanCacheDir(tmpDir);
+        return 14;
+      }
+      // Mismatched fingerprint MUST be rejected on load.
+      setCompilerCacheFingerprintOverride(fpB);
+      if (tryLoadCachedWasmBodies(tmpDir, keyHex, outLenBox) != 0) {
+        clearCompilerCacheFingerprintOverride();
+        cleanCacheDir(tmpDir);
+        return 15;
+      }
+      // Bad version byte in WBC1 header MUST be rejected even with matching fingerprint.
+      setCompilerCacheFingerprintOverride(fpA);
+      let badKey: String = "fedcba9876543210";
+      let badBuf = alloc(wbcLenA as usize);
+      copyBytes(badBuf, savedWbcA, wbcLenA as usize);
+      (badBuf as u8*)[4] = ((WASM_MIR_WBC_VERSION + 1) & 0xff) as u8;
+      if (!saveCachedWasmBodies(tmpDir, badKey, badBuf, wbcLenA)) {
+        clearCompilerCacheFingerprintOverride();
+        cleanCacheDir(tmpDir);
+        return 16;
+      }
+      if (tryLoadCachedWasmBodies(tmpDir, badKey, outLenBox) != 0) {
+        clearCompilerCacheFingerprintOverride();
+        cleanCacheDir(tmpDir);
+        return 17;
+      }
+    }
+    cleanCacheDir(tmpDir);
+  }
+
+  clearCompilerCacheFingerprintOverride();
+  return 0;
+}
+
+export function test_incremental_mirb2_save_bit_identity(): i32 {
+  arenaInit(16);
+  let tmpDir: String = "dist/.query-cache-incrmir-tmp";
+  cleanCacheDir(tmpDir);
+  if (!ensureDirRecursive(tmpDir)) return 0;
+
+  let mod1 = new MirModule();
+  makeConstRetMirFunc(0, mod1, "inc_f0", TY_MIR_I32, 10 as i64);
+  makeConstRetMirFunc(1, mod1, "inc_f1", TY_MIR_I32, 20 as i64);
+  let keyBase: String = "1000000000000001";
+  let keyIncr: String = "1000000000000002";
+  let keyFull: String = "1000000000000003";
+
+  unsafe {
+    let h1 = alloc(2 * 8) as u64*;
+    h1[0] = 0x111 as u64;
+    h1[1] = 0x222 as u64;
+    if (!saveCachedMirWithHashes(tmpDir, keyBase, mod1, h1, 2)) {
+      cleanCacheDir(tmpDir);
+      return 1;
+    }
+    let prevIdx = tryLoadCachedMirIndex(tmpDir, keyBase);
+    if (prevIdx == null) { cleanCacheDir(tmpDir); return 2; }
+
+    let mod2 = new MirModule();
+    makeConstRetMirFunc(0, mod2, "inc_f0", TY_MIR_I32, 10 as i64);
+    makeConstRetMirFunc(1, mod2, "inc_f1", TY_MIR_I32, 20 as i64);
+    makeConstRetMirFunc(2, mod2, "inc_f2", TY_MIR_I32, 30 as i64);
+    let h2 = alloc(3 * 8) as u64*;
+    h2[0] = 0x111 as u64;
+    h2[1] = 0x222 as u64;
+    h2[2] = 0x333 as u64;
+    let mask = alloc(3) as u8*;
+    mask[0] = 1u8;
+    mask[1] = 1u8;
+    mask[2] = 0u8;
+
+    if (!saveCachedMirIncremental(tmpDir, keyIncr, mod2, h2, 3, prevIdx, mask, 3)) {
+      cleanCacheDir(tmpDir);
+      return 3;
+    }
+    if (!saveCachedMirWithHashes(tmpDir, keyFull, mod2, h2, 3)) {
+      cleanCacheDir(tmpDir);
+      return 4;
+    }
+    let loadedIncr = tryLoadCachedMir(tmpDir, keyIncr);
+    let loadedFull = tryLoadCachedMir(tmpDir, keyFull);
+    if (loadedIncr == null || loadedFull == null) { cleanCacheDir(tmpDir); return 5; }
+    if (loadedIncr.fnCount != 3 || loadedFull.fnCount != 3) { cleanCacheDir(tmpDir); return 6; }
+    if (loadedIncr.getFunc(0).instImm64[0] != (10 as i64)) { cleanCacheDir(tmpDir); return 7; }
+    if (loadedIncr.getFunc(1).instImm64[0] != (20 as i64)) { cleanCacheDir(tmpDir); return 8; }
+    if (loadedIncr.getFunc(2).instImm64[0] != (30 as i64)) { cleanCacheDir(tmpDir); return 9; }
+  }
+  cleanCacheDir(tmpDir);
+  return 0;
+}
+
 export function main(): i32 {
   let r1 = test_durability_classification();
   if (r1 != 0) return 10 + r1;
@@ -925,5 +1124,9 @@ export function main(): i32 {
   if (r10 != 0) return 190 + r10;
   let r11 = test_compiler_versioned_cache_invalidation();
   if (r11 != 0) return 220 + r11;
+  let r12 = test_wbc_stale_fingerprint_rejection();
+  if (r12 != 0) return 260 + r12;
+  let r13 = test_incremental_mirb2_save_bit_identity();
+  if (r13 != 0) return 290 + r13;
   return 0;
 }

@@ -1336,6 +1336,8 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
 
   let blkStart = alloc(((bc + 1) as usize) * 4) as i32*;
   let blkEnd = alloc(((bc + 1) as usize) * 4) as i32*;
+  let valMaxLoopDepth = alloc(((vc + 1) as usize) * 4) as i32*;
+  for (let i = 0; i <= vc; i += 1) valMaxLoopDepth[i] = 0;
   let callCap = fn.instCount + 4;
   let callPosArr = alloc((callCap as usize) * 4) as i32*;
   let callCount = 0;
@@ -1351,7 +1353,8 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
 
   for (let bi = 0; bi < bc; bi += 1) {
     let row = bi * words;
-    let wLoop = pow10Weight(ra.blkLoopDepth[bi]);
+    let curLD = ra.blkLoopDepth[bi];
+    let wLoop = pow10Weight(curLD);
     curPos += 2;
     blkStart[bi] = curPos;
 
@@ -1363,6 +1366,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         bitsetSet(blkDef, row, pv);
         extendInterval(ra, pv, curPos);
         ra.spillCost[pv] = ra.spillCost[pv] + wLoop;
+        if (curLD > valMaxLoopDepth[pv]) valMaxLoopDepth[pv] = curLD;
       }
     }
     if (bi == 0) {
@@ -1411,6 +1415,9 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
       let isAddrBase = op == MIR_OP_LOAD || op == MIR_OP_STORE ||
         op == MIR_OP_INDEX_ADDR || op == MIR_OP_FIELD_ADDR ||
         op == MIR_OP_ND_LOAD || op == MIR_OP_ND_STORE || op == MIR_OP_VEC_OP;
+      let isRotOp = op == MIR_OP_BUILTIN &&
+        (fn.instExtra[ii] == BUILTIN_ROTL32 || fn.instExtra[ii] == BUILTIN_ROTL64 ||
+         fn.instExtra[ii] == BUILTIN_ROTR32 || fn.instExtra[ii] == BUILTIN_ROTR64);
       if (macTag == 4u8 && op == MIR_OP_ADD) {
         if (macPtrA >= 0 && macPtrA < vc && ra.slotPromoted[macPtrA] == 0u8) {
           extendInterval(ra, macPtrA, curPos);
@@ -1425,6 +1432,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
             if (!bitsetTest(blkDef, row, av)) bitsetSet(blkUse, row, av);
             extendInterval(ra, av, curPos);
             ra.spillCost[av] = ra.spillCost[av] + wLoop;
+            if (curLD > valMaxLoopDepth[av]) valMaxLoopDepth[av] = curLD;
           }
         }
         macPtrA = -1;
@@ -1439,8 +1447,9 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
               bitsetSet(blkUse, row, av);
             }
             extendInterval(ra, av, curPos);
-            let bonus = 2.0 if (isAddrBase && k == 0) else 1.0;
+            let bonus = 2.0 if ((isAddrBase && k == 0) || (isRotOp && k == 0)) else 1.0;
             ra.spillCost[av] = ra.spillCost[av] + wLoop * bonus;
+            if (curLD > valMaxLoopDepth[av]) valMaxLoopDepth[av] = curLD;
           }
         }
       }
@@ -1454,7 +1463,9 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         if (ra.slotPromoted[dst] == 0u8) {
           bitsetSet(blkDef, row, dst);
           extendInterval(ra, dst, curPos);
-          ra.spillCost[dst] = ra.spillCost[dst] + wLoop;
+          let dBonus = 2.0 if isRotOp else 1.0;
+          ra.spillCost[dst] = ra.spillCost[dst] + wLoop * dBonus;
+          if (curLD > valMaxLoopDepth[dst]) valMaxLoopDepth[dst] = curLD;
         }
       }
       ii = fn.instNext[ii];
@@ -1470,6 +1481,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         if (!bitsetTest(blkDef, row, cv)) bitsetSet(blkUse, row, cv);
         extendInterval(ra, cv, curPos);
         ra.spillCost[cv] = ra.spillCost[cv] + wLoop;
+        if (curLD > valMaxLoopDepth[cv]) valMaxLoopDepth[cv] = curLD;
       }
     } else if (top == TERM_RET) {
       let rv = fn.blkRetVal[bi];
@@ -1477,6 +1489,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         if (!bitsetTest(blkDef, row, rv)) bitsetSet(blkUse, row, rv);
         extendInterval(ra, rv, curPos);
         ra.spillCost[rv] = ra.spillCost[rv] + wLoop;
+        if (curLD > valMaxLoopDepth[rv]) valMaxLoopDepth[rv] = curLD;
       }
     }
     let a0s = fn.blkArg0Start[bi];
@@ -1486,6 +1499,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         if (!bitsetTest(blkDef, row, av)) bitsetSet(blkUse, row, av);
         extendInterval(ra, av, curPos);
         ra.spillCost[av] = ra.spillCost[av] + wLoop;
+        if (curLD > valMaxLoopDepth[av]) valMaxLoopDepth[av] = curLD;
       }
     }
     let a1s = fn.blkArg1Start[bi];
@@ -1495,6 +1509,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         if (!bitsetTest(blkDef, row, av)) bitsetSet(blkUse, row, av);
         extendInterval(ra, av, curPos);
         ra.spillCost[av] = ra.spillCost[av] + wLoop;
+        if (curLD > valMaxLoopDepth[av]) valMaxLoopDepth[av] = curLD;
       }
     }
   }
@@ -1855,7 +1870,7 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         }
       }
 
-      // Record copy move-related pairs
+      // Record copy & 2-address destructive-op move-related pairs (dead source only).
       if (hasDst && ac >= 1 && (op == MIR_OP_COPY || op == MIR_OP_LINEAR_MAKE || op == MIR_OP_LINEAR_CONSUME)) {
         let sv = fn.argPool[ast];
         if (sv >= 0 && sv < vc && ra.slotPromoted[sv] == 0u8) {
@@ -1863,6 +1878,37 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
             gMvCnt = recordMovePair(gprValToNode[sv], gprValToNode[dst], gMvU, gMvV, gMvCnt, mvCap);
           } else if (useGraphXmm && ra.valIsFloat[dst] != 0u8 && ra.valIsFloat[sv] != 0u8) {
             xMvCnt = recordMovePair(xmmValToNode[sv], xmmValToNode[dst], xMvU, xMvV, xMvCnt, mvCap);
+          }
+        }
+      } else if (hasDst && useGraphGpr && ra.valIsFloat[dst] == 0u8) {
+        if ((op == MIR_OP_ADD || op == MIR_OP_SUB || op == MIR_OP_AND || op == MIR_OP_OR || op == MIR_OP_XOR) && ac == 2) {
+          let lv = fn.argPool[ast];
+          let rv = fn.argPool[ast + 1];
+          let picked = -1;
+          if (lv >= 0 && lv < vc && ra.slotPromoted[lv] == 0u8 && ra.valIsFloat[lv] == 0u8 &&
+              gprValToNode[lv] >= 0 && !bitsetTest(live, 0, lv)) {
+            picked = lv;
+          } else if (op != MIR_OP_SUB && rv >= 0 && rv < vc && ra.slotPromoted[rv] == 0u8 && ra.valIsFloat[rv] == 0u8 &&
+              gprValToNode[rv] >= 0 && !bitsetTest(live, 0, rv)) {
+            picked = rv;
+          }
+          if (picked >= 0) {
+            gMvCnt = recordMovePair(gprValToNode[picked], gprValToNode[dst], gMvU, gMvV, gMvCnt, mvCap);
+          }
+        } else if ((op == MIR_OP_SHL || op == MIR_OP_LSHR || op == MIR_OP_ASHR) && ac == 2) {
+          let lv = fn.argPool[ast];
+          if (lv >= 0 && lv < vc && ra.slotPromoted[lv] == 0u8 && ra.valIsFloat[lv] == 0u8 &&
+              gprValToNode[lv] >= 0 && !bitsetTest(live, 0, lv)) {
+            gMvCnt = recordMovePair(gprValToNode[lv], gprValToNode[dst], gMvU, gMvV, gMvCnt, mvCap);
+          }
+        } else if (op == MIR_OP_BUILTIN && ac >= 1) {
+          let bid = fn.instExtra[ci];
+          if (bid == BUILTIN_ROTL32 || bid == BUILTIN_ROTL64 || bid == BUILTIN_ROTR32 || bid == BUILTIN_ROTR64) {
+            let xv = fn.argPool[ast];
+            if (xv >= 0 && xv < vc && ra.slotPromoted[xv] == 0u8 && ra.valIsFloat[xv] == 0u8 &&
+                gprValToNode[xv] >= 0 && !bitsetTest(live, 0, xv)) {
+              gMvCnt = recordMovePair(gprValToNode[xv], gprValToNode[dst], gMvU, gMvV, gMvCnt, mvCap);
+            }
           }
         }
       }
@@ -2128,15 +2174,49 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         orderCnt += 1;
       }
     }
-    for (let i = 1; i < orderCnt; i += 1) {
-      let key = order[i];
-      let ks = ra.startPos[key];
-      let j = i - 1;
-      while (j >= 0 && ra.startPos[order[j]] > ks) {
-        order[j + 1] = order[j];
-        j -= 1;
+    let maxStart = 0;
+    for (let i = 0; i < orderCnt; i += 1) {
+      let sp = ra.startPos[order[i]];
+      if (sp > maxStart) maxStart = sp;
+    }
+    if (orderCnt > 1 && maxStart >= 0 && maxStart <= 65536) {
+      let cLen = maxStart + 1;
+      let cnt = alloc((cLen as usize) * 4) as i32*;
+      let sorted = alloc((orderCnt as usize) * 4) as i32*;
+      for (let i = 0; i < cLen; i += 1) cnt[i] = 0;
+      for (let i = 0; i < orderCnt; i += 1) {
+        let sp = ra.startPos[order[i]];
+        cnt[sp] = cnt[sp] + 1;
       }
-      order[j + 1] = key;
+      let acc = 0;
+      for (let i = 0; i < cLen; i += 1) {
+        let c = cnt[i];
+        cnt[i] = acc;
+        acc += c;
+      }
+      for (let i = 0; i < orderCnt; i += 1) {
+        let v = order[i];
+        let sp = ra.startPos[v];
+        let p = cnt[sp];
+        sorted[p] = v;
+        cnt[sp] = p + 1;
+      }
+      for (let i = 0; i < orderCnt; i += 1) order[i] = sorted[i];
+    } else {
+      let gap = orderCnt >> 1;
+      while (gap > 0) {
+        for (let i = gap; i < orderCnt; i += 1) {
+          let key = order[i];
+          let ks = ra.startPos[key];
+          let j = i;
+          while (j >= gap && ra.startPos[order[j - gap]] > ks) {
+            order[j] = order[j - gap];
+            j -= gap;
+          }
+          order[j] = key;
+        }
+        gap = gap >> 1;
+      }
     }
 
     let activeGpr = alloc(16 * 4) as i32*;
@@ -2211,14 +2291,21 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
           activeXmm[activeXmmCnt] = v;
           activeXmmCnt += 1;
         } else {
-          // Spill lowest spill-cost eligible active XMM or v itself
+          // Spill lowest loop-depth / spill-cost / furthest-end eligible active XMM or v itself
           let spillAi = -1;
+          let minDepth = valMaxLoopDepth[v];
           let minCost = ra.spillCost[v];
+          let maxEnd = ra.endPos[v];
           for (let ai = 0; ai < activeXmmCnt; ai += 1) {
             let av = activeXmm[ai];
             let aReg = ra.valLocIdx[av];
             if ((xAvail & (1 << aReg)) == 0) continue;
-            if (ra.spillCost[av] < minCost) { minCost = ra.spillCost[av]; spillAi = ai; }
+            let aDepth = valMaxLoopDepth[av];
+            let aCost = ra.spillCost[av];
+            let aEnd = ra.endPos[av];
+            let betterVictim = aDepth < minDepth ||
+              (aDepth == minDepth && (aCost < minCost || (aCost == minCost && aEnd > maxEnd)));
+            if (betterVictim) { minDepth = aDepth; minCost = aCost; maxEnd = aEnd; spillAi = ai; }
           }
           if (spillAi >= 0) {
             let victim = activeXmm[spillAi];
@@ -2277,15 +2364,24 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
           activeGpr[activeGprCnt] = v;
           activeGprCnt += 1;
         } else {
-          // Spill lowest spill-cost eligible active GPR or v itself
+          // Spill rematable constants first, then lowest loop-depth / spill-cost / furthest-end active GPR or v itself
           let spillAi = -1;
-          let minCost = ra.spillCost[v];
-          for (let ai = 0; ai < activeGprCnt; ai += 1) {
-            let av = activeGpr[ai];
-            let aReg = ra.valLocIdx[av];
-            let aBit = gprRegToPoolBit(aReg);
-            if ((gAvail & aBit) == 0) continue;
-            if (ra.spillCost[av] < minCost) { minCost = ra.spillCost[av]; spillAi = ai; }
+          let minDepth = -1 if isValRematable(fn, v) else valMaxLoopDepth[v];
+          let minCost = 0.0 if minDepth < 0 else ra.spillCost[v];
+          let maxEnd = ra.endPos[v];
+          if (minDepth >= 0) {
+            for (let ai = 0; ai < activeGprCnt; ai += 1) {
+              let av = activeGpr[ai];
+              let aReg = ra.valLocIdx[av];
+              let aBit = gprRegToPoolBit(aReg);
+              if ((gAvail & aBit) == 0) continue;
+              let aDepth = -1 if isValRematable(fn, av) else valMaxLoopDepth[av];
+              let aCost = 0.0 if aDepth < 0 else ra.spillCost[av];
+              let aEnd = ra.endPos[av];
+              let betterVictim = aDepth < minDepth ||
+                (aDepth == minDepth && (aCost < minCost || (aCost == minCost && aEnd > maxEnd)));
+              if (betterVictim) { minDepth = aDepth; minCost = aCost; maxEnd = aEnd; spillAi = ai; }
+            }
           }
           if (spillAi >= 0) {
             let victim = activeGpr[spillAi];
@@ -2483,15 +2579,19 @@ export function x64AllocateFunc(mod: MirModule, fn: MirFunc): X64FuncAlloc {
         if (bCnt == 0) continue;
         let useG = useGraphXmm if cls == 1 else useGraphGpr;
         if (!useG) {
-          for (let a = 1; a < bCnt; a += 1) {
-            let key = bucketIdx[a];
-            let ks = ra.startPos[spVals[key]];
-            let j = a - 1;
-            while (j >= 0 && ra.startPos[spVals[bucketIdx[j]]] > ks) {
-              bucketIdx[j + 1] = bucketIdx[j];
-              j -= 1;
+          let gap = bCnt >> 1;
+          while (gap > 0) {
+            for (let a = gap; a < bCnt; a += 1) {
+              let key = bucketIdx[a];
+              let ks = ra.startPos[spVals[key]];
+              let j = a;
+              while (j >= gap && ra.startPos[spVals[bucketIdx[j - gap]]] > ks) {
+                bucketIdx[j] = bucketIdx[j - gap];
+                j -= gap;
+              }
+              bucketIdx[j] = key;
             }
-            bucketIdx[j + 1] = key;
+            gap = gap >> 1;
           }
         }
         let numCols = 0;

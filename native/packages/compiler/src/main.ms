@@ -3,7 +3,7 @@
 // Supports:
 //   msc <input.ms> [-o <out.wasm>]   Compile to WebAssembly
 //   msc check <input.ms>             Parse, elaborate, and typecheck without codegen
-import { alloc, arenaAllocatedBytes, arenaInit, scratchAllocatedBytes } from "@modelscript/std/mem/arena";
+import { alloc, arenaAllocatedBytes, arenaInit, scratchAllocatedBytes, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { writeFile } from "@modelscript/std/sys/bootstrap/fs";
 import { print, printError } from "@modelscript/std/sys/bootstrap/io";
 import { argumentCount, getArgument } from "@modelscript/std/sys/bootstrap/sys";
@@ -91,6 +91,7 @@ import {
   hashMixU64,
   readDepsManifestMirKey,
   saveCachedMir,
+  saveCachedMirIncremental,
   saveCachedMirWithHashes,
   saveCachedWasmBodies,
   saveDepsManifest,
@@ -98,7 +99,9 @@ import {
   setDepsUseNormalized,
   tryLoadCachedMir,
   tryLoadCachedMirIndex,
+  tryLoadCachedMirIndexScratch,
   tryLoadCachedWasmBodies,
+  tryLoadCachedWasmBodiesScratch,
   verifyDepsManifest,
 } from "./module/query-driver";
 import { LANG_AR, LANG_EN } from "./parse/lexer";
@@ -188,11 +191,14 @@ import {
   clearIncrementalMirBase,
   getLoweredFnBodyHashCount,
   getLoweredFnBodyHashes,
+  getSplicedMirFuncCount,
+  getSplicedMirFuncMask,
   lowerHirToMir,
   setEmitMirLocs,
   setIncrementalMirIndex,
   setIncrementalMirPreOptimized,
 } from "./passes/hir-to-mir";
+import { MirModuleIndex } from "./ir/mir-codec";
 import { MirModule } from "./ir/mir";
 import { verifyMir } from "./ir/mir-verify";
 import { printMir } from "./ir/mir-print";
@@ -393,10 +399,11 @@ function writeMirBackendOutput(
   let wbcInPtr: usize = 0;
   let wbcInLen: i32 = 0;
   let wbcForceOut = false;
+  let wbcScMark = scratchMark();
   if (useWbc) {
     if (prevWbcKey.len == 16) {
       unsafe { let lenBox = alloc(4) as i32*;
-      wbcInPtr = tryLoadCachedWasmBodies(cacheDir, prevWbcKey, lenBox);
+      wbcInPtr = tryLoadCachedWasmBodiesScratch(cacheDir, prevWbcKey, lenBox);
       wbcInLen = lenBox[0]; }
     }
     wbcForceOut = saveWbcKey.len == 16 && (wbcInPtr == 0 || !prevWbcKey.equals(saveWbcKey));
@@ -415,6 +422,7 @@ function writeMirBackendOutput(
     if (saveWbcKey.len == 16 && wbcOutPtr != 0 && wbcOutLen > 0 && (wbcMisses > 0 || wbcForceOut)) {
       saveCachedWasmBodies(cacheDir, saveWbcKey, wbcOutPtr, wbcOutLen);
     }
+    scratchReset(wbcScMark);
   }
   recordAllocPhase("emitWasmMir" as u8*);
   if (verifyCodegenMode && !emitWgslMode && !emitSpirvMode && !emitC23Mode) {
@@ -1380,13 +1388,15 @@ export function main(): i32 {
     setEmitMirLocs(getEmitWasmNames() || emitMirMode || verifyMirRoundtripMode || emitC23Mode);
     clearIncrementalMirBase();
     let prevMirKeyHex = emptyKey;
+    let prevMirIdx: MirModuleIndex? = null;
+    let prevMirScMark = scratchMark();
     if (cacheEnabled && hasPrevCdb) {
       let prevKey = readDepsManifestMirKey(cacheDir, entryKeyHex);
       if (prevKey.len == 16) {
         prevMirKeyHex = prevKey;
-        let prevIdx = tryLoadCachedMirIndex(cacheDir, prevKey);
-        if (prevIdx != null) {
-          setIncrementalMirIndex(prevIdx, 0 as u8*, 0, 0 as u64*, 0);
+        prevMirIdx = tryLoadCachedMirIndexScratch(cacheDir, prevKey);
+        if (prevMirIdx != null) {
+          setIncrementalMirIndex(prevMirIdx, 0 as u8*, 0, 0 as u64*, 0);
           setIncrementalMirPreOptimized(true);
         }
       }
@@ -1484,7 +1494,19 @@ export function main(): i32 {
         let mirKeyHex = formatHash64Hex(computeModuleGraphHash(flagHash));
         saveMirKeyHex = mirKeyHex;
         compilerDbRecordSignature(cdb, 0, sigHash);
-        if (saveCachedMirWithHashes(cacheDir, mirKeyHex, mirMod, getLoweredFnBodyHashes(), getLoweredFnBodyHashCount())) {
+        if (
+          saveCachedMirIncremental(
+            cacheDir,
+            mirKeyHex,
+            mirMod,
+            getLoweredFnBodyHashes(),
+            getLoweredFnBodyHashCount(),
+            prevMirIdx,
+            getSplicedMirFuncMask(),
+            getSplicedMirFuncCount()
+          )
+        ) {
+          scratchReset(prevMirScMark);
           saveDepsManifestWithNorm(
             cacheDir,
             entryKeyHex,
@@ -1497,7 +1519,11 @@ export function main(): i32 {
             getLoadedModuleNormHashes()
           );
           compilerDbSaveSnapshot(cdb, cacheDir);
+        } else {
+          scratchReset(prevMirScMark);
         }
+      } else {
+        scratchReset(prevMirScMark);
       }
       if (emitHeaderMode) {
         let hdrBuf = emitC23Header(prog, checkCtx);

@@ -4369,9 +4369,10 @@ export function isWasmRelaxedSimd(): bool {
 }
 
 // ─── Per-Function Encoded WASM Body Cache (WBC1) ─────────────────────────────
-const WBC_MAGIC: i32 = 0x31434257; // "WBC1" little-endian
-const WBC_VERSION: i32 = 1;
-const WBC_HEADER_BYTES: i32 = 24;
+export const WASM_MIR_WBC_VERSION: i32 = 2;
+export const WBC_MAGIC: i32 = 0x31434257; // "WBC1" little-endian
+const WBC_VERSION: i32 = WASM_MIR_WBC_VERSION;
+export const WBC_HEADER_BYTES: i32 = 24;
 const WBC_ENTRY_BYTES: i32 = 32;
 const WBC_FNV_OFF: u64 = 0xcbf29ce484222325 as u64;
 const WBC_FNV_PRIME: u64 = 0x100000001b3 as u64;
@@ -4457,9 +4458,19 @@ function wbcWriteLeU64(base: usize, v: u64): void {
 function wbcFnv32(data: usize, len: i32): u32 {
   unsafe { let raw = data as u8*;
   let h: u32 = 0x811c9dc5 as u32;
-  for (let i = 0; i < len; i += 1) {
-    h = h ^ (raw[i] as u32);
-    h = h * (0x01000193 as u32);
+  let i = 0;
+  let lim4 = len - 3;
+  while (i < lim4) {
+    let w = (raw[i] as u32)
+      | ((raw[i + 1] as u32) << (8 as u32))
+      | ((raw[i + 2] as u32) << (16 as u32))
+      | ((raw[i + 3] as u32) << (24 as u32));
+    h = (h ^ w) * (0x01000193 as u32);
+    i += 4;
+  }
+  while (i < len) {
+    h = (h ^ (raw[i] as u32)) * (0x01000193 as u32);
+    i += 1;
   }
   return h; }
 }
@@ -4478,7 +4489,15 @@ function wbcHashI32Arr(hLo: u64*, hHi: u64*, arr: i32*, count: i32): void {
   let hi = hHi[0];
   lo = wbcMix1(lo, (count as u32) as u64);
   hi = wbcMix2(hi, (count as u32) as u64);
-  for (let i = 0; i < count; i += 1) {
+  let i = 0;
+  let lim2 = count - 1;
+  while (i < lim2) {
+    let v = ((arr[i] as u32) as u64) | (((arr[i + 1] as u32) as u64) << (32 as u64));
+    lo = wbcMix1(lo, v);
+    hi = wbcMix2(hi, v);
+    i += 2;
+  }
+  if (i < count) {
     let v = (arr[i] as u32) as u64;
     lo = wbcMix1(lo, v);
     hi = wbcMix2(hi, v);
@@ -4492,10 +4511,22 @@ function wbcHashU16Arr(hLo: u64*, hHi: u64*, arr: u16*, count: i32): void {
   let hi = hHi[0];
   lo = wbcMix1(lo, (count as u32) as u64);
   hi = wbcMix2(hi, (count as u32) as u64);
-  for (let i = 0; i < count; i += 1) {
+  let i = 0;
+  let lim4 = count - 3;
+  while (i < lim4) {
+    let v = ((arr[i] as u32) as u64)
+      | (((arr[i + 1] as u32) as u64) << (16 as u64))
+      | (((arr[i + 2] as u32) as u64) << (32 as u64))
+      | (((arr[i + 3] as u32) as u64) << (48 as u64));
+    lo = wbcMix1(lo, v);
+    hi = wbcMix2(hi, v);
+    i += 4;
+  }
+  while (i < count) {
     let v = (arr[i] as u32) as u64;
     lo = wbcMix1(lo, v);
     hi = wbcMix2(hi, v);
+    i += 1;
   }
   hLo[0] = lo;
   hHi[0] = hi; }
@@ -4506,10 +4537,27 @@ function wbcHashU8Arr(hLo: u64*, hHi: u64*, arr: u8*, count: i32): void {
   let hi = hHi[0];
   lo = wbcMix1(lo, (count as u32) as u64);
   hi = wbcMix2(hi, (count as u32) as u64);
-  for (let i = 0; i < count; i += 1) {
+  let i = 0;
+  let lim8 = count - 7;
+  while (i < lim8) {
+    let lo4 = ((arr[i] as u32)
+      | ((arr[i + 1] as u32) << (8 as u32))
+      | ((arr[i + 2] as u32) << (16 as u32))
+      | ((arr[i + 3] as u32) << (24 as u32))) as u64;
+    let hi4 = ((arr[i + 4] as u32)
+      | ((arr[i + 5] as u32) << (8 as u32))
+      | ((arr[i + 6] as u32) << (16 as u32))
+      | ((arr[i + 7] as u32) << (24 as u32))) as u64;
+    let v = lo4 | (hi4 << (32 as u64));
+    lo = wbcMix1(lo, v);
+    hi = wbcMix2(hi, v);
+    i += 8;
+  }
+  while (i < count) {
     let v = (arr[i] as u32) as u64;
     lo = wbcMix1(lo, v);
     hi = wbcMix2(hi, v);
+    i += 1;
   }
   hLo[0] = lo;
   hHi[0] = hi; }
@@ -5165,10 +5213,11 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
       }
     }
 
-    let codeSec = newScratchBufPool1(16384);
+    let codeSecInitCapI32 = (wbcInBodyLen + 8192) if (wbcInValid && wbcInBodyLen > 0) else 16384;
+    let codeSec = newScratchBufPool1(codeSecInitCapI32 as isize);
     let sharedVb = newScratchBufPool1(64);
-    let sharedBodyBuf = new ByteBuffer(4096);
-    let sharedOutBuf = new ByteBuffer(4096);
+    let sharedBodyBuf = newScratchBufPool1(4096);
+    let sharedOutBuf = newScratchBufPool1(4096);
     emitU32(codeSec, defCount);
     for (let i = 0; i < fnCount; i += 1) {
       let f = mod.getFunc(i);
@@ -5314,7 +5363,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
       if (gWbcRecordOut && wbcRecCount > 0 && (wbcMissCount > 0 || gWbcForceOut || !wbcInValid)) {
         let bodyEnd = WBC_HEADER_BYTES + wbcRecCount * WBC_ENTRY_BYTES + wbcRecPayTotal;
         let totalLen = bodyEnd + 4;
-        let outWbc = alloc(totalLen as usize);
+        let outWbc = scratchAlloc(totalLen as usize);
         wbcWriteLeU32(outWbc, WBC_MAGIC as u32);
         wbcWriteLeU32(outWbc + (4 as usize), WBC_VERSION as u32);
         wbcWriteLeU32(outWbc + (8 as usize), wbcRecCount as u32);
@@ -5341,7 +5390,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
         gWbcOutLen = totalLen;
       }
     }
-    out.ensure(codeSec.len + mod.dataLen + 65536);
+    out.ensure(out.len + codeSec.len + mod.dataLen + mod.strCount * 16 + 1024);
     emitSection(out, 10, codeSec);
   }
 

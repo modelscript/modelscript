@@ -1039,6 +1039,8 @@ class X64MirEmitter {
   curPtrZext32: u8*;
   curRetInRax: i32;
   curCallInRaxVal: i32;
+  curLastSpillVal: i32;
+  curLastSpillReg: i32;
   curValCap: i32;
   // Reusable per-function scratch buffers (avoid permanent arena growth during self-host)
   tmpValCap: i32;
@@ -1202,6 +1204,8 @@ class X64MirEmitter {
     this.curPtrZext32 = 0 as u8*;
     this.curRetInRax = -1;
     this.curCallInRaxVal = -1;
+    this.curLastSpillVal = -1;
+    this.curLastSpillReg = -1;
     this.curValCap = 0;
     this.tmpValCap = 0;
     this.tmpUseCnt = 0 as i32*;
@@ -1609,6 +1613,8 @@ class X64MirEmitter {
     this.curFusedMacStep = 0;
     this.curRetInRax = -1;
     this.curCallInRaxVal = -1;
+    this.curLastSpillVal = -1;
+    this.curLastSpillReg = -1;
     this.curVecMemDst = -1;
   }
 
@@ -2744,6 +2750,8 @@ class X64MirEmitter {
       this.curFusedMacStep = 0;
       this.curRetInRax = -1;
       this.curCallInRaxVal = -1;
+      this.curLastSpillVal = -1;
+      this.curLastSpillReg = -1;
       for (let gi = 0; gi < 16; gi += 1) this.curGprVer[gi] = this.curGprVer[gi] + 1;
       let fii = fn.blkFirstInst[bi];
       while (fii >= 0) {
@@ -2975,11 +2983,15 @@ class X64MirEmitter {
     let prevCmpValid = this.curCmpValid;
     let prevCmpDst = this.curCmpDst;
     let prevCmpCc = this.curCmpCc;
+    let prevSpillVal = this.curLastSpillVal;
+    let prevSpillReg = this.curLastSpillReg;
     this.curSkippedInst = false;
     if (op != MIR_OP_NOP && op != MIR_OP_PROVED_GUARD && op != MIR_OP_GHOST_ASSERT) {
       this.curCmpValid = false;
       this.curCmpDst = -1;
       this.curRetInRax = -1;
+      this.curLastSpillVal = -1;
+      this.curLastSpillReg = -1;
       if (op != MIR_OP_ICMP) this.curFusedLoadDst = -1;
       if (op != MIR_OP_MUL) this.curFusedMulLoadDst = -1;
       if (op != MIR_OP_BUILTIN) this.curFusedPopcntLoadDst = -1;
@@ -3276,7 +3288,30 @@ class X64MirEmitter {
 
         if (rhsFits32) {
           let imm32 = rhsImm as i32;
-          let lReg = this.getGprOrLoad(ra, lhsV, dstReg);
+          // In-place immediate ALU on coalesced stack spill slot: `[fb + dDisp] op= imm32`.
+          if (!ovfTrap && op != MIR_OP_MUL && !directRet && directSlot < 0 && !dstIsGpr &&
+              dst >= 0 && dst < ra.valCount && ra.valLocKind[dst] == LOC_STACK &&
+              lhsV >= 0 && lhsV < ra.valCount && ra.valLocKind[lhsV] == LOC_STACK &&
+              this.curCallInRaxVal != lhsV && this.curSlotFwdReg[lhsV] < 0 &&
+              ra.valLocIdx[lhsV] == ra.valLocIdx[dst]) {
+            let fb = this.frameBase(ra);
+            let fd = this.frameDisp(ra, ra.valLocIdx[dst]);
+            if (is64) {
+              if (op == MIR_OP_ADD) enc.addMI64(fb, fd, imm32);
+              else if (op == MIR_OP_SUB) enc.subMI64(fb, fd, imm32);
+              else if (op == MIR_OP_AND) enc.andMI64(fb, fd, imm32);
+              else if (op == MIR_OP_OR) enc.orMI64(fb, fd, imm32);
+              else enc.xorMI64(fb, fd, imm32);
+            } else {
+              if (op == MIR_OP_ADD) enc.addMI32(fb, fd, imm32);
+              else if (op == MIR_OP_SUB) enc.subMI32(fb, fd, imm32);
+              else if (op == MIR_OP_AND) enc.andMI32(fb, fd, imm32);
+              else if (op == MIR_OP_OR) enc.orMI32(fb, fd, imm32);
+              else enc.xorMI32(fb, fd, imm32);
+            }
+            return;
+          }
+          let lReg = prevSpillReg if (prevSpillVal >= 0 && prevSpillVal == lhsV && prevSpillReg >= 0) else this.getGprOrLoad(ra, lhsV, dstReg);
           if (op == MIR_OP_ADD && !ovfTrap && !is64 && dstIsGpr && lReg != dstReg) {
             enc.leaRM32(dstReg, lReg, imm32);
             if (directRet) this.curRetInRax = dst;
@@ -3310,13 +3345,23 @@ class X64MirEmitter {
                 else enc.shlRI32(dstReg, p2);
               }
               if (directRet) this.curRetInRax = dst;
-              else if (!dstIsGpr) this.storeGprVal(ra, dst, dstReg);
+              else if (!dstIsGpr) {
+                this.storeGprVal(ra, dst, dstReg);
+                if (dst >= 0 && dst < ra.valCount && ra.valLocKind[dst] == LOC_STACK) {
+                  this.curLastSpillVal = dst; this.curLastSpillReg = dstReg;
+                }
+              }
               return;
             }
             if (is64) enc.imulRRI64(dstReg, lReg, imm32);
             else enc.imulRRI32(dstReg, lReg, imm32);
             if (directRet) this.curRetInRax = dst;
-            else if (!dstIsGpr) this.storeGprVal(ra, dst, dstReg);
+            else if (!dstIsGpr) {
+              this.storeGprVal(ra, dst, dstReg);
+              if (dst >= 0 && dst < ra.valCount && ra.valLocKind[dst] == LOC_STACK) {
+                this.curLastSpillVal = dst; this.curLastSpillReg = dstReg;
+              }
+            }
             return;
           }
           if (lReg != dstReg) enc.movRR64(dstReg, lReg);
@@ -3337,7 +3382,12 @@ class X64MirEmitter {
           }
           if (ovfTrap) enc.jccLabel(X64_CC_O, this.trapLbl);
           if (directRet) this.curRetInRax = dst;
-          else if (!dstIsGpr) this.storeGprVal(ra, dst, dstReg);
+          else if (!dstIsGpr) {
+            this.storeGprVal(ra, dst, dstReg);
+            if (dst >= 0 && dst < ra.valCount && ra.valLocKind[dst] == LOC_STACK) {
+              this.curLastSpillVal = dst; this.curLastSpillReg = dstReg;
+            }
+          }
           if (this.curCallInRaxVal == lhsV) this.curCallInRaxVal = -1;
           return;
         }
@@ -3347,6 +3397,8 @@ class X64MirEmitter {
             lhsV >= 0 && lhsV < ra.valCount && rhsV >= 0 && rhsV < ra.valCount) {
           let lDirect = this.gprRegIfDirect(ra, lhsV);
           let rDirect = this.gprRegIfDirect(ra, rhsV);
+          if (lDirect < 0 && prevSpillVal >= 0 && prevSpillVal == lhsV && prevSpillReg >= 0) lDirect = prevSpillReg;
+          if (rDirect < 0 && prevSpillVal >= 0 && prevSpillVal == rhsV && prevSpillReg >= 0) rDirect = prevSpillReg;
           // Wave 4A: Reg-mem ALU folding when dst is LOC_GPR matching lhs (or commutative rhs)
           // and the other operand is spilled to LOC_STACK.
           if (dstIsGpr) {
@@ -3415,10 +3467,18 @@ class X64MirEmitter {
             let dstOff = ra.valLocIdx[dst];
             let dDisp = this.frameDisp(ra, dstOff);
             let srcReg = -1;
-            if (ra.valLocKind[lhsV] == LOC_STACK && lDirect < 0 && ra.valLocIdx[lhsV] == dstOff && rDirect >= 0) {
+            let lSame = ra.valLocKind[lhsV] == LOC_STACK && this.curSlotFwdReg[lhsV] < 0 && ra.valLocIdx[lhsV] == dstOff;
+            let rSame = ra.valLocKind[rhsV] == LOC_STACK && this.curSlotFwdReg[rhsV] < 0 && ra.valLocIdx[rhsV] == dstOff;
+            if (lSame && rDirect >= 0) {
               srcReg = rDirect;
-            } else if (op != MIR_OP_SUB && ra.valLocKind[rhsV] == LOC_STACK && rDirect < 0 && ra.valLocIdx[rhsV] == dstOff && lDirect >= 0) {
+            } else if (op != MIR_OP_SUB && rSame && lDirect >= 0) {
               srcReg = lDirect;
+            } else if (lSame && ra.valLocKind[rhsV] == LOC_STACK && ra.valLocIdx[rhsV] != dstOff) {
+              this.loadGprVal(ra, rhsV, X64_R11);
+              srcReg = X64_R11;
+            } else if (op != MIR_OP_SUB && rSame && ra.valLocKind[lhsV] == LOC_STACK && ra.valLocIdx[lhsV] != dstOff) {
+              this.loadGprVal(ra, lhsV, X64_R11);
+              srcReg = X64_R11;
             }
             if (srcReg >= 0) {
               if (is64) {
@@ -3439,8 +3499,23 @@ class X64MirEmitter {
           }
         }
 
-        let rReg = this.getGprOrLoad(ra, rhsV, X64_R11);
-        let lReg = this.getGprOrLoad(ra, lhsV, X64_R10);
+        let rReg = -1;
+        let lReg = -1;
+        if (prevSpillVal >= 0 && prevSpillReg >= 0 && prevSpillVal == rhsV && prevSpillVal == lhsV) {
+          lReg = prevSpillReg;
+          rReg = prevSpillReg;
+        } else if (prevSpillVal >= 0 && prevSpillReg >= 0 && prevSpillVal == rhsV) {
+          rReg = prevSpillReg;
+          let lScr = X64_R10 if prevSpillReg != X64_R10 else X64_R11;
+          lReg = this.getGprOrLoad(ra, lhsV, lScr);
+        } else if (prevSpillVal >= 0 && prevSpillReg >= 0 && prevSpillVal == lhsV) {
+          lReg = prevSpillReg;
+          let rScr = X64_R11 if prevSpillReg != X64_R11 else X64_R10;
+          rReg = this.getGprOrLoad(ra, rhsV, rScr);
+        } else {
+          rReg = this.getGprOrLoad(ra, rhsV, X64_R11);
+          lReg = this.getGprOrLoad(ra, lhsV, X64_R10);
+        }
         // Direct-return fast path: emit `lea eax, [l + r]` when ADD feeds TERM_RET directly.
         if (directRet && op == MIR_OP_ADD && !ovfTrap && lReg != X64_RSP && rReg != X64_RSP) {
           if (is64) enc.leaRMSIB(X64_RAX, lReg, rReg, 0, 0);
@@ -3449,8 +3524,8 @@ class X64MirEmitter {
           if (this.curCallInRaxVal == lhsV || this.curCallInRaxVal == rhsV) this.curCallInRaxVal = -1;
           return;
         }
-        // If dstReg == rReg for non-overlapping write, compute in X64_R10 to avoid clobbering rReg!
-        let workReg = X64_R10;
+        // If dstReg == rReg (or !dstIsGpr and rReg == R10) avoid clobbering rReg!
+        let workReg = X64_R11 if (!dstIsGpr && rReg == X64_R10 && lReg != X64_R10) else X64_R10;
         if (dstIsGpr && dstReg != rReg) {
           workReg = dstReg;
           if (lReg != workReg) enc.movRR64(workReg, lReg);
@@ -3505,7 +3580,12 @@ class X64MirEmitter {
         if (directRet && workReg == X64_RAX) this.curRetInRax = dst;
         else if (directSlot >= 0) {
           if (workReg != dstReg) enc.movRR64(dstReg, workReg);
-        } else if (!dstIsGpr || workReg != dstReg) this.storeGprVal(ra, dst, workReg);
+        } else if (!dstIsGpr || workReg != dstReg) {
+          this.storeGprVal(ra, dst, workReg);
+          if (dst >= 0 && dst < ra.valCount && ra.valLocKind[dst] == LOC_STACK) {
+            this.curLastSpillVal = dst; this.curLastSpillReg = workReg;
+          }
+        }
         if (this.curCallInRaxVal == lhsV || this.curCallInRaxVal == rhsV) this.curCallInRaxVal = -1;
         return;
       }
@@ -3522,7 +3602,7 @@ class X64MirEmitter {
           let cnt = (this.curConstVal[rhsV] if this.curConstKnown[rhsV] != 0u8 else fn.instImm64[sdi]) as i32;
           let dstIsGpr = dst >= 0 && dst < ra.valCount && ra.valLocKind[dst] == LOC_GPR;
           let dstReg = ra.valLocIdx[dst] if dstIsGpr else X64_R10;
-          let lReg = this.getGprOrLoad(ra, lhsV, dstReg);
+          let lReg = prevSpillReg if (prevSpillVal >= 0 && prevSpillVal == lhsV && prevSpillReg >= 0) else this.getGprOrLoad(ra, lhsV, dstReg);
           if (lReg != dstReg) enc.movRR64(dstReg, lReg);
           if (is64) {
             if (op == MIR_OP_SHL) enc.shlRI64(dstReg, cnt);
@@ -3533,7 +3613,12 @@ class X64MirEmitter {
             else if (op == MIR_OP_LSHR) enc.shrRI32(dstReg, cnt);
             else enc.sarRI32(dstReg, cnt);
           }
-          if (!dstIsGpr) this.storeGprVal(ra, dst, dstReg);
+          if (!dstIsGpr) {
+            this.storeGprVal(ra, dst, dstReg);
+            if (dst >= 0 && dst < ra.valCount && ra.valLocKind[dst] == LOC_STACK) {
+              this.curLastSpillVal = dst; this.curLastSpillReg = dstReg;
+            }
+          }
           return;
         }
         this.loadGprVal(ra, lhsV, X64_R10);
@@ -5050,7 +5135,7 @@ class X64MirEmitter {
 
       // ─── Builtins ──────────────────────────────────────────────────────────
       case MIR_OP_BUILTIN: {
-        this.emitBuiltin(ra, fn, ex, ty, dst, ast, ac);
+        this.emitBuiltin(ra, fn, ex, ty, dst, ast, ac, prevSpillVal, prevSpillReg);
         return;
       }
 
@@ -5342,7 +5427,7 @@ class X64MirEmitter {
     this.curFusedVecLoadDst = -1;
 
     if ((sub == VEC_LOAD_128 || sub == VEC_LOAD_256) && ac >= 1 && hasDst) {
-      if (sub == VEC_LOAD_128 && dst >= 0 && dst < ra.valCount) {
+      if (dst >= 0 && dst < ra.valCount) {
         let fuseVec = false;
         unsafe { if (this.curFusedVecLoad[dst] != 0u8) {
           fuseVec = true;
@@ -5449,6 +5534,45 @@ class X64MirEmitter {
       let dstIsX = ra.valLocKind[dst] == LOC_XMM;
       let dX = ra.valLocIdx[dst] if dstIsX else X64_XMM14;
       if (is256) {
+        let isComm = sub != VEC_SUB && sub != VEC_DIV;
+        let foldMem = prevFusedVecLd >= 0 &&
+          (prevFusedVecLd == bV || (isComm && prevFusedVecLd == aV)) &&
+          !(prevFusedVecLd == aV && prevFusedVecLd == bV);
+        if (foldMem) {
+          let regArgV = aV if (prevFusedVecLd == bV) else bV;
+          let canFold = (sub == VEC_AND || sub == VEC_OR || sub == VEC_XOR) ||
+            ty == TY_MIR_F32X8 || ty == TY_MIR_F64X4 ||
+            (ty != TY_MIR_I64X4 && (sub == VEC_ADD || sub == VEC_SUB));
+          if (canFold) {
+            let offReg = this.resolveMemOffsetReg(ra, prevFusedVecPtr, X64_R10);
+            if (offReg == X64_RSP) { enc.movRR32(X64_R10, X64_RSP); offReg = X64_R10; }
+            let rX = this.getVecOrLoad(ra, regArgV, X64_XMM15);
+            if (sub == VEC_AND || sub == VEC_OR || sub == VEC_XOR) {
+              if (sub == VEC_AND) enc.vpandYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+              else if (sub == VEC_OR) enc.vporYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+              else enc.vpxorYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+            } else if (ty == TY_MIR_F32X8) {
+              if (sub == VEC_ADD) enc.vaddpsYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+              else if (sub == VEC_SUB) enc.vsubpsYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+              else if (sub == VEC_MUL) enc.vmulpsYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+              else if (sub == VEC_DIV) enc.vdivpsYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+              else if (sub == VEC_MIN) enc.vminpsYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+              else enc.vmaxpsYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+            } else if (ty == TY_MIR_F64X4) {
+              if (sub == VEC_ADD) enc.vaddpdYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+              else if (sub == VEC_SUB) enc.vsubpdYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+              else if (sub == VEC_MUL) enc.vmulpdYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+              else if (sub == VEC_DIV) enc.vdivpdYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+              else if (sub == VEC_MIN) enc.vminpdYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+              else enc.vmaxpdYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+            } else {
+              if (sub == VEC_ADD) enc.vpadddYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+              else enc.vpsubdYYMSIB(dX, rX, X64_R15, offReg, 0, 0);
+            }
+            if (!dstIsX) this.storeVecVal(ra, dst, dX);
+            return;
+          }
+        }
         let aX = this.getVecOrLoad(ra, aV, X64_XMM14);
         let bX = this.getVecOrLoad(ra, bV, X64_XMM15);
         if (sub == VEC_AND || sub == VEC_OR || sub == VEC_XOR) {
@@ -5931,7 +6055,7 @@ class X64MirEmitter {
     }
   }
 
-  private emitBuiltin(ra: X64FuncAlloc, fn: MirFunc, id: i32, ty: i32, dst: i32, ast: i32, ac: i32): void {
+  private emitBuiltin(ra: X64FuncAlloc, fn: MirFunc, id: i32, ty: i32, dst: i32, ast: i32, ac: i32, prevSpillVal: i32, prevSpillReg: i32): void {
     let enc = this.enc;
     let mod = this.mod;
     let hasDst = dst >= 0 && !x64IsVoid(mod, ty);
@@ -6821,10 +6945,11 @@ class X64MirEmitter {
             let cnt = (this.curConstVal[sV] if this.curConstKnown[sV] != 0u8 else fn.instImm64[sdi]) as i32;
             let mask = 63 if is64B else 31;
             let dstIsGpr = dst >= 0 && dst < ra.valCount && ra.valLocKind[dst] == LOC_GPR;
-            // In-place rotate on coalesced spill slot `[rbp - off]`!
+            // In-place rotate on coalesced spill slot `[fb + fd]`!
             if (!dstIsGpr && dst >= 0 && dst < ra.valCount && ra.valLocKind[dst] == LOC_STACK &&
                 xV >= 0 && xV < ra.valCount && ra.valLocKind[xV] == LOC_STACK &&
-                this.curCallInRaxVal != xV && ra.valLocIdx[dst] == ra.valLocIdx[xV] &&
+                this.curCallInRaxVal != xV && this.curSlotFwdReg[xV] < 0 &&
+                ra.valLocIdx[dst] == ra.valLocIdx[xV] &&
                 (cnt & mask) != 0) {
               let off = ra.valLocIdx[dst];
               let fb = this.frameBase(ra);
@@ -6839,7 +6964,7 @@ class X64MirEmitter {
               return;
             }
             let dReg = ra.valLocIdx[dst] if dstIsGpr else X64_R10;
-            let lReg = this.getGprOrLoad(ra, xV, dReg);
+            let lReg = prevSpillReg if (prevSpillVal >= 0 && prevSpillVal == xV && prevSpillReg >= 0) else this.getGprOrLoad(ra, xV, dReg);
             if (lReg != dReg) enc.movRR64(dReg, lReg);
             if ((cnt & mask) != 0) {
               if (is64B) {
@@ -6852,7 +6977,12 @@ class X64MirEmitter {
             } else if (!is64B) {
               enc.movRR32(dReg, dReg);
             }
-            if (!dstIsGpr) this.storeGprVal(ra, dst, dReg);
+            if (!dstIsGpr) {
+              this.storeGprVal(ra, dst, dReg);
+              if (dst >= 0 && dst < ra.valCount && ra.valLocKind[dst] == LOC_STACK) {
+                this.curLastSpillVal = dst; this.curLastSpillReg = dReg;
+              }
+            }
             return;
           }
           this.loadGprVal(ra, xV, X64_R10);
@@ -7947,6 +8077,29 @@ class X64MirEmitter {
                 (fn.instArgCount[nx] as i32) >= 1 &&
                 fn.argPool[fn.instArgStart[nx]] == ldDst) {
               this.curFusedVecLoad[ldDst] = 1u8;
+            }
+          } else if (x64HasBmi1() && iop == MIR_OP_VEC_OP && fn.instExtra[ii] == VEC_LOAD_256 &&
+              !instIsVolatile(fn.instFlags[ii] as i32)) {
+            let ldDst = fn.instDstVal[ii];
+            let nx = fn.instNext[ii];
+            if (ldDst >= 0 && ldDst < vc && useCnt[ldDst] == 1 && nx >= 0 &&
+                (fn.instOp[nx] as i32) == MIR_OP_VEC_OP &&
+                (fn.instArgCount[nx] as i32) >= 2 &&
+                mirTypeIsVec256(mod, fn.instTy[nx])) {
+              let nsub = fn.instExtra[nx];
+              let nty = fn.instTy[nx];
+              let canFold256 = (nsub == VEC_AND || nsub == VEC_OR || nsub == VEC_XOR) ||
+                ((nty == TY_MIR_F32X8 || nty == TY_MIR_F64X4) &&
+                  (nsub == VEC_ADD || nsub == VEC_SUB || nsub == VEC_MUL || nsub == VEC_DIV || nsub == VEC_MIN || nsub == VEC_MAX)) ||
+                (nty != TY_MIR_I64X4 && (nsub == VEC_ADD || nsub == VEC_SUB));
+              if (canFold256) {
+                let n0 = fn.argPool[fn.instArgStart[nx]];
+                let n1 = fn.argPool[fn.instArgStart[nx] + 1];
+                let isComm = nsub != VEC_SUB && nsub != VEC_DIV;
+                if ((n1 == ldDst && n0 != ldDst) || (isComm && n0 == ldDst && n1 != ldDst)) {
+                  this.curFusedVecLoad[ldDst] = 1u8;
+                }
+              }
             }
           }
           ii = fn.instNext[ii];
@@ -9070,6 +9223,8 @@ class X64MirEmitter {
       this.curFusedMacStep = 0;
       this.curRetInRax = -1;
       this.curCallInRaxVal = -1;
+      this.curLastSpillVal = -1;
+      this.curLastSpillReg = -1;
       for (let gi = 0; gi < 16; gi += 1) this.curGprVer[gi] = this.curGprVer[gi] + 1;
 
       if (swActive && bi == 0) {

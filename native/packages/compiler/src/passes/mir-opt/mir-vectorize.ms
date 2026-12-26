@@ -1868,17 +1868,25 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
     }
   }
   let needGuard = (aliasCount > 0 || fAliasCount > 0);
-  // Enable 4x vector unrolling (4 independent accumulators) for widening conditional reductions,
-  // and 2x vector unrolling for other reductions and multi-offset stencils.
+  // Enable 4x vector unrolling for widening conditional reductions and 256-bit simple elementwise
+  // vector store loops (e.g., saxpy, vector add), and 2x vector unrolling for other reductions,
+  // 128-bit elementwise stores, and multi-offset stencils.
+  let isSimpleElemStore = (
+    hasVecStore && !hasAnyShift && !hasReduce && nonAddrInstCount <= 12 && dep.accessCount <= 4
+  );
   let useUnroll4 = (
     !isDiamond && !hasSepLatch &&
-    gVecIsWidening && gVecCondAddCondV >= 0 && !hasVecStore && hasReduce && nonAddrInstCount <= 16
+    (
+      (gVecIsWidening && gVecCondAddCondV >= 0 && !hasVecStore && hasReduce && nonAddrInstCount <= 16) ||
+      (isSimpleElemStore && gSimdWidth == 256)
+    )
   );
   let useUnroll2 = (
     !useUnroll4 && !isDiamond && !hasSepLatch &&
     (
       (!hasVecStore && hasReduce && nonAddrInstCount <= 16) ||
-      (hasVecStore && hasAnyShift && !hasReduce && nonAddrInstCount <= 16 && dep.accessCount <= 8)
+      (hasVecStore && hasAnyShift && !hasReduce && nonAddrInstCount <= 16 && dep.accessCount <= 8) ||
+      isSimpleElemStore
     )
   );
   let useUnroll = useUnroll2 || useUnroll4;
@@ -2023,7 +2031,7 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
   }
 
   let entryTarget = vecHdr2 if useUnroll else vecHdr;
-  let entryArgCount = ((1 + unrollFactor) if hasReduce else 1) if useUnroll else (2 if hasReduce else 1);
+  let entryArgCount = 0 if useUnroll else (2 if hasReduce else 1);
 
   if (needGuard) {
     let hasInitRoom = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, cmpCc, 0 as i64, 0, ivStart, vecBoundVal);
@@ -2141,12 +2149,9 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
       }
     }
     let vpArgs = fn.argCount;
-    fn.pushArg(ivStart);
-    if (hasReduce) {
-      fn.pushArg(initAccVec);
-      if (useUnroll) {
-        for (let ui = 1; ui < unrollFactor; ui += 1) fn.pushArg(initAccVec);
-      }
+    if (!useUnroll) {
+      fn.pushArg(ivStart);
+      if (hasReduce) fn.pushArg(initAccVec);
     }
     bld.setTermBr(vecPre, allOk, entryTarget, vpArgs, entryArgCount, aliasFallback, 0, 0);
 
@@ -2166,36 +2171,42 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
     }
   } else {
     let vpArgs = fn.argCount;
-    fn.pushArg(ivStart);
-    if (hasReduce) {
-      fn.pushArg(initAccVec);
-      if (useUnroll) {
-        for (let ui = 1; ui < unrollFactor; ui += 1) fn.pushArg(initAccVec);
-      }
+    if (!useUnroll) {
+      fn.pushArg(ivStart);
+      if (hasReduce) fn.pushArg(initAccVec);
     }
     bld.setTermJmp(vecPre, entryTarget, vpArgs, entryArgCount);
   }
 
-  // Optional 2x/4x unrolled vector loop (multi-accumulator for reductions, ILP unroll for multi-offset stencils).
+  // Optional 2x/4x unrolled vector loop (multi-accumulator for reductions, ILP unroll for elementwise stores & stencils).
+  // Uses an overflow-safe precomputed `vecEnd2` in `vecHdr2` and a bottom-tested `vecBody2` so the inner loop
+  // pays only a single `icmp + br` per unrolled iteration instead of `icmp + sub + icmp + and + br`.
   if (useUnroll) {
-    let ivVec2 = bld.addBlockParam(vecHdr2, fn.valTy[ivVal]);
-    let accVec0 = bld.addBlockParam(vecHdr2, vecTy) if hasReduce else -1;
-    let accVec1 = bld.addBlockParam(vecHdr2, vecTy) if hasReduce else -1;
-    let accVec2 = bld.addBlockParam(vecHdr2, vecTy) if (hasReduce && useUnroll4) else -1;
-    let accVec3 = bld.addBlockParam(vecHdr2, vecTy) if (hasReduce && useUnroll4) else -1;
-
     bld.positionAtBlock(vecHdr2);
-    let hasRoom2 = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, cmpCc, 0 as i64, 0, ivVec2, vecBoundVal);
-    let rem2 = bld.appendInst2(MIR_OP_SUB, fn.valTy[ivVal], 0, 0, 0 as i64, 0, vecBoundVal, ivVec2);
+    let hasRoom2 = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, cmpCc, 0 as i64, 0, ivStart, vecBoundVal);
+    let rem2 = bld.appendInst2(MIR_OP_SUB, fn.valTy[ivVal], 0, 0, 0 as i64, 0, vecBoundVal, ivStart);
     let enough2 = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_UGE, 0 as i64, 0, rem2, vf2Const);
-    let vCond2 = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, hasRoom2, enough2);
+    let enter2 = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, 0, hasRoom2, enough2);
+    let negVf2 = bld.appendInst0(MIR_OP_CONST_INT, fn.valTy[ivVal], 0, 0, (0 - (vf * unrollFactor)) as i64, 0);
+    let aligned2 = bld.appendInst2(MIR_OP_AND, fn.valTy[ivVal], 0, 0, 0 as i64, 0, rem2, negVf2);
+    let vecEnd2 = bld.appendInst2(MIR_OP_ADD, fn.valTy[ivVal], 0, 0, 0 as i64, 0, ivStart, aligned2);
+    let t2Args = fn.argCount;
+    fn.pushArg(ivStart);
     if (hasReduce) {
-      bld.setTermBr(vecHdr2, vCond2, vecBody2, 0, 0, vecJoin, 0, 0);
-    } else {
-      let jArgs = fn.argCount;
-      fn.pushArg(ivVec2);
-      bld.setTermBr(vecHdr2, vCond2, vecBody2, 0, 0, vecHdr, jArgs, 1);
+      for (let ui = 0; ui < unrollFactor; ui += 1) fn.pushArg(initAccVec);
     }
+    let t2ArgCnt = (1 + unrollFactor) if hasReduce else 1;
+    let f2Args = fn.argCount;
+    fn.pushArg(ivStart);
+    if (hasReduce) fn.pushArg(initAccVec);
+    let f2ArgCnt = 2 if hasReduce else 1;
+    bld.setTermBr(vecHdr2, enter2, vecBody2, t2Args, t2ArgCnt, vecHdr, f2Args, f2ArgCnt);
+
+    let ivVec2 = bld.addBlockParam(vecBody2, fn.valTy[ivVal]);
+    let accVec0 = bld.addBlockParam(vecBody2, vecTy) if hasReduce else -1;
+    let accVec1 = bld.addBlockParam(vecBody2, vecTy) if hasReduce else -1;
+    let accVec2 = bld.addBlockParam(vecBody2, vecTy) if (hasReduce && useUnroll4) else -1;
+    let accVec3 = bld.addBlockParam(vecBody2, vecTy) if (hasReduce && useUnroll4) else -1;
 
     let map1 = scratchAlloc(((origValCount + 1) as usize) * 4) as i32*;
     let map2 = scratchAlloc(((origValCount + 1) as usize) * 4) as i32*;
@@ -2251,6 +2262,7 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
       );
     }
     let ivVec2Next = bld.appendInst2(MIR_OP_ADD, fn.valTy[ivVal], 0, 0, 0 as i64, 0, ivVec2, vf2Const);
+    let vCond2 = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, cmpCc, 0 as i64, 0, ivVec2Next, vecEnd2);
     let vb2Args = fn.argCount;
     fn.pushArg(ivVec2Next);
     if (hasReduce) {
@@ -2260,21 +2272,23 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
         fn.pushArg(acc2Next);
         fn.pushArg(acc3Next);
       }
-    }
-    bld.setTermJmp(vecBody2, vecHdr2, vb2Args, (1 + unrollFactor) if hasReduce else 1);
+      bld.setTermBr(vecBody2, vCond2, vecBody2, vb2Args, 1 + unrollFactor, vecJoin, 0, 0);
 
-    if (hasReduce) {
       bld.positionAtBlock(vecJoin);
       let mSub = VEC_ADD if redKind == RED_ADD else (VEC_MIN if redKind == RED_MIN else VEC_MAX);
-      let accMerged = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, mSub, 0 as i64, 0, accVec0, accVec1);
+      let accMerged = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, mSub, 0 as i64, 0, acc0Next, acc1Next);
       if (useUnroll4) {
-        let m23 = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, mSub, 0 as i64, 0, accVec2, accVec3);
+        let m23 = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, mSub, 0 as i64, 0, acc2Next, acc3Next);
         accMerged = bld.appendInst2(MIR_OP_VEC_OP, vecTy, 0, mSub, 0 as i64, 0, accMerged, m23);
       }
       let vjArgs = fn.argCount;
-      fn.pushArg(ivVec2);
+      fn.pushArg(ivVec2Next);
       fn.pushArg(accMerged);
       bld.setTermJmp(vecJoin, vecHdr, vjArgs, 2);
+    } else {
+      let jArgs = fn.argCount;
+      fn.pushArg(ivVec2Next);
+      bld.setTermBr(vecBody2, vCond2, vecBody2, vb2Args, 1, vecHdr, jArgs, 1);
     }
   }
 

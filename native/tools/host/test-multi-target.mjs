@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { emulateElf64 } from "./emulate-multi-target.mjs";
 import { nativeRoot } from "./run-wasm.mjs";
 
 const args = process.argv.slice(2);
@@ -37,6 +38,241 @@ export function main(): i32 {
 `,
 );
 const EXPECTED_EXIT = 40; // helper(3, 5) = (3 + 5) * 5
+
+const paritySrc = path.join(tmpDir, "parity.ms");
+fs.writeFileSync(
+  paritySrc,
+  `// SPDX-License-Identifier: AGPL-3.0-or-later
+export function deepLeaf(a: i32, b: i32, c: i32, d: i32): i32 {
+  let t0: i32 = (a * 7) ^ (b * 13);
+  let t1: i32 = (c * 17) - (d * 3);
+  return (t0 + t1) & 0x3f;
+}
+
+export function calleePressure(a: i32, b: i32, c: i32, d: i32): i32 {
+  let k0: i32 = a + 1;
+  let k1: i32 = b + 2;
+  let k2: i32 = c + 3;
+  let k3: i32 = d + 4;
+  let k4: i32 = (a ^ c) + 5;
+  let k5: i32 = (b ^ d) + 6;
+  let r1: i32 = deepLeaf(k0, k1, k2, k3);
+  let r2: i32 = deepLeaf(k4, k5, r1, k0);
+  // Keep k0..k5 alive across both nested calls to pressure callee-saved regs.
+  return (k0 + k1 + k2 + k3 + k4 + k5 + r1 + r2) & 0x7f;
+}
+
+export function sw(x: i32): i32 {
+  switch (x) {
+    case 0: return 7;
+    case 1: return 13;
+    case 2: return 5;
+    case 3: return 19;
+    case 4: return 11;
+    case 5: return 3;
+    default: return 1;
+  }
+}
+
+export function pow2ops(x: i32): i32 {
+  let u: u32 = x as u32;
+  let sd: i32 = x / 8;
+  let sr: i32 = x % 8;
+  let ud: i32 = (u / 4u32) as i32;
+  let ur: i32 = (u % 16u32) as i32;
+  return (sd * 3 + sr * 5 + ud + ur) & 0xff;
+}
+
+export function memTest(n: i32): i32 {
+  let arr: i32[8] = [3, 1, 4, 1, 5, 9, 2, 6];
+  arr[2] = n;
+  arr[5] = arr[0] + arr[7];
+  let s: i32 = 0;
+  for (let i: i32 = 0; i < 8; i = i + 1) {
+    s = s + arr[i];
+  }
+  return s;
+}
+
+export function main(): i32 {
+  let acc: i32 = 0;
+  for (let i: i32 = -5; i < 7; i = i + 1) {
+    acc = acc + sw(i & 7) + pow2ops(i * 3 - 2) + calleePressure(i, i + 1, i + 2, i + 3);
+  }
+  let m: i32 = memTest(acc & 31);
+  return (acc + m) & 0x7f;
+}
+`,
+);
+
+async function runWasmMainExitCode(wasmPath) {
+  const bytes = fs.readFileSync(wasmPath);
+  const mod = await WebAssembly.compile(bytes);
+  const imports = {};
+  for (const imp of WebAssembly.Module.imports(mod)) {
+    if (!imports[imp.module]) imports[imp.module] = {};
+    if (imp.kind === "memory") {
+      imports[imp.module][imp.name] = new WebAssembly.Memory({ initial: 16 });
+    }
+  }
+  const inst = await WebAssembly.instantiate(mod, imports);
+  if (typeof inst.exports.main !== "function") {
+    throw new Error(`WASM module ${wasmPath} does not export main()`);
+  }
+  return Number(inst.exports.main()) & 0xff;
+}
+
+function buildMinimalElf64(machine, entry, codeWords) {
+  const textOff = 0x1000;
+  const baseVa = machine === 183 ? 0x400000n : 0x10000n;
+  const textVa = baseVa + BigInt(textOff);
+  const codeBytes = codeWords.length * 4;
+  const rxSize = textOff + codeBytes;
+  const buf = Buffer.alloc(rxSize);
+  // ELF64 header
+  buf[0] = 0x7f;
+  buf[1] = 0x45;
+  buf[2] = 0x4c;
+  buf[3] = 0x46;
+  buf[4] = 2;
+  buf[5] = 1;
+  buf[6] = 1;
+  buf.writeUInt16LE(2, 16); // ET_EXEC
+  buf.writeUInt16LE(machine, 18);
+  buf.writeUInt32LE(1, 20);
+  buf.writeBigUInt64LE(textVa + BigInt(entry), 24);
+  buf.writeBigUInt64LE(64n, 32); // e_phoff
+  buf.writeUInt16LE(64, 52);
+  buf.writeUInt16LE(56, 54);
+  buf.writeUInt16LE(1, 56);
+  // PT_LOAD (RX)
+  buf.writeUInt32LE(1, 64);
+  buf.writeUInt32LE(5, 68);
+  buf.writeBigUInt64LE(0n, 72);
+  buf.writeBigUInt64LE(baseVa, 80);
+  buf.writeBigUInt64LE(baseVa, 88);
+  buf.writeBigUInt64LE(BigInt(rxSize), 96);
+  buf.writeBigUInt64LE(BigInt(rxSize), 104);
+  buf.writeBigUInt64LE(0x1000n, 112);
+  for (let i = 0; i < codeWords.length; i += 1) {
+    buf.writeUInt32LE(codeWords[i] >>> 0, textOff + i * 4);
+  }
+  return buf;
+}
+
+function verifyJumpTableEmulation() {
+  // Expected outputs for index 0..4 and out-of-range 9 (default=99)
+  const cases = [11, 22, 33, 44, 55];
+  const defVal = 99;
+
+  // AArch64: x9=idx; cmp x9,#4; b.hi default; adr x10,jt; ldrsw x11,[x10,x9,lsl #2]; add x10,x10,x11; br x10
+  for (const idx of [0, 1, 2, 3, 4, 9]) {
+    const expected = idx < cases.length ? cases[idx] : defVal;
+    // 0: movz x9, #idx
+    // 1: cmp x9, #4
+    // 2: b.hi default (word 17) -> delta = +15
+    // 3: adr x10, jt (word 20) -> delta = 17*4 = 68 = (17<<2), immhi=17, immlo=0
+    // 4: ldrsw x11, [x10, x9, lsl #2]
+    // 5: add x10, x10, x11
+    // 6: br x10
+    // 7..16: case 0..4 (movz x0, #val; b word 18)
+    // 17: default: movz x0, #defVal
+    // 18: movz x8, #93
+    // 19: svc #0
+    // 20..24: jump table (signed byte offset from word 20)
+    const progA64 = [
+      (0xd2800000 | (idx << 5) | 9) >>> 0,
+      (0xf100001f | (4 << 10) | (9 << 5)) >>> 0,
+      (0x54000000 | (15 << 5) | 8) >>> 0,
+      (0x10000000 | (17 << 5) | 10) >>> 0,
+      (0xb8a07800 | (9 << 16) | (10 << 5) | 11) >>> 0,
+      (0x8b000000 | (11 << 16) | (10 << 5) | 10) >>> 0,
+      (0xd61f0000 | (10 << 5)) >>> 0,
+    ];
+    for (let c = 0; c < 5; c += 1) {
+      const caseWord = 7 + c * 2;
+      const bDelta = 18 - (caseWord + 1);
+      progA64.push((0xd2800000 | (cases[c] << 5) | 0) >>> 0);
+      progA64.push((0x14000000 | (bDelta & 0x03ffffff)) >>> 0);
+    }
+    progA64.push((0xd2800000 | (defVal << 5) | 0) >>> 0); // 17
+    progA64.push((0xd2800000 | (93 << 5) | 8) >>> 0); // 18
+    progA64.push(0xd4000001); // 19: svc #0
+    for (let c = 0; c < 5; c += 1) {
+      progA64.push(((7 + c * 2 - 20) * 4) | 0);
+    }
+    const rA64 = emulateElf64(buildMinimalElf64(183, 0, progA64));
+    if (rA64.exitCode !== expected) {
+      throw new Error(`AArch64 jump-table idx=${idx}: got ${rA64.exitCode}, expected ${expected}`);
+    }
+  }
+
+  // RISC-V 64: t0=idx; li t1,4; bltu t1,t0,def; auipc t1,0; addi t1,t1,jtDelta; slli t2,t0,2; add t2,t1,t2; lw t2,0(t2); add t1,t1,t2; jalr zero,t1,0
+  const rvI = (opc, rd, f3, rs1, imm) => ((imm & 0xfff) << 20) | (rs1 << 15) | (f3 << 12) | (rd << 7) | opc;
+  const rvR = (opc, rd, f3, rs1, rs2, f7) => (f7 << 25) | (rs2 << 20) | (rs1 << 15) | (f3 << 12) | (rd << 7) | opc;
+  const rvB = (f3, rs1, rs2, imm) =>
+    (((imm >> 12) & 1) << 31) |
+    (((imm >> 5) & 0x3f) << 25) |
+    (rs2 << 20) |
+    (rs1 << 15) |
+    (f3 << 12) |
+    (((imm >> 1) & 0xf) << 8) |
+    (((imm >> 11) & 1) << 7) |
+    0x63;
+  const rvJ = (rd, imm) =>
+    (((imm >> 20) & 1) << 31) |
+    (((imm >> 1) & 0x3ff) << 21) |
+    (((imm >> 11) & 1) << 20) |
+    (((imm >> 12) & 0xff) << 12) |
+    (rd << 7) |
+    0x6f;
+
+  for (const idx of [0, 1, 2, 3, 4, 9]) {
+    const expected = idx < cases.length ? cases[idx] : defVal;
+    // 0: addi t0(5), x0, idx
+    // 1: addi t1(6), x0, 4
+    // 2: bltu t1(6), t0(5), def(word 20)
+    // 3: auipc t1(6), 0
+    // 4: addi t1(6), t1(6), (23-3)*4
+    // 5: slli t2(7), t0(5), 2
+    // 6: add t2(7), t1(6), t2(7)
+    // 7: lw t2(7), 0(t2(7))
+    // 8: add t1(6), t1(6), t2(7)
+    // 9: jalr zero, t1(6), 0
+    // 10..19: cases 0..4 (addi a0(10), x0, val; jal x0, exit(word 21))
+    // 20: def (addi a0, x0, defVal)
+    // 21: addi a7(17), x0, 93
+    // 22: ecall
+    // 23..27: jump table (signed byte offset from word 23)
+    const progRv = [
+      rvI(0x13, 5, 0, 0, idx), // 0
+      rvI(0x13, 6, 0, 0, 4), // 1
+      rvB(6, 6, 5, (20 - 2) * 4), // 2: bltu t1, t0, word 20
+      (0 << 12) | (6 << 7) | 0x17, // 3: auipc t1, 0
+      rvI(0x13, 6, 0, 6, (23 - 3) * 4), // 4: addi t1, t1, (23-3)*4
+      rvI(0x13, 7, 1, 5, 2), // 5: slli t2, t0, 2
+      rvR(0x33, 7, 0, 6, 7, 0), // 6: add t2, t1, t2
+      rvI(0x03, 7, 2, 7, 0), // 7: lw t2, 0(t2)
+      rvR(0x33, 6, 0, 6, 7, 0), // 8: add t1, t1, t2
+      rvI(0x67, 0, 0, 6, 0), // 9: jalr zero, t1, 0
+    ];
+    for (let c = 0; c < 5; c += 1) {
+      const caseWord = 10 + c * 2;
+      progRv.push(rvI(0x13, 10, 0, 0, cases[c]));
+      progRv.push(rvJ(0, (21 - (caseWord + 1)) * 4));
+    }
+    progRv.push(rvI(0x13, 10, 0, 0, defVal)); // 20
+    progRv.push(rvI(0x13, 17, 0, 0, 93)); // 21
+    progRv.push(0x00000073); // 22: ecall
+    for (let c = 0; c < 5; c += 1) {
+      progRv.push(((10 + c * 2 - 23) * 4) | 0);
+    }
+    const rRv = emulateElf64(buildMinimalElf64(243, 0, progRv));
+    if (rRv.exitCode !== expected) {
+      throw new Error(`RISC-V 64 jump-table idx=${idx}: got ${rRv.exitCode}, expected ${expected}`);
+    }
+  }
+}
 
 function u16(buf, off) {
   return buf.readUInt16LE(off);
@@ -362,24 +598,107 @@ try {
     }
   }
 
-  const qemuAarch = findTool("qemu-aarch64");
-  if (qemuAarch && outputs.has("aarch64")) {
-    const qr = spawnSync("timeout", ["10", qemuAarch, outputs.get("aarch64")], { encoding: "utf8" });
-    console.log(
-      qr.status === EXPECTED_EXIT
-        ? `PASS live qemu-aarch64: exited ${qr.status} (expected ${EXPECTED_EXIT})`
-        : `NOTE live qemu-aarch64: exit=${qr.status} (expected ${EXPECTED_EXIT})`,
-    );
+  function runElf64(label, elfPath, qemuTool, expectedExit) {
+    if (qemuTool) {
+      const qr = spawnSync("timeout", ["10", qemuTool, elfPath], { encoding: "utf8" });
+      if (qr.status === expectedExit) {
+        console.log(`PASS live ${path.basename(qemuTool)} ${label}: exited ${qr.status} (expected ${expectedExit})`);
+        return true;
+      }
+      console.error(`FAIL live ${path.basename(qemuTool)} ${label}: exit=${qr.status} (expected ${expectedExit})`);
+      return false;
+    }
+    try {
+      const res = emulateElf64(elfPath);
+      if (res.exitCode === expectedExit) {
+        const textNote = res.textWrites > 0 ? `, textWrites=${res.textWrites}` : "";
+        console.log(
+          `PASS live emulated ${res.arch} ${label}: exited ${res.exitCode} (expected ${expectedExit}, steps=${res.steps}${textNote})`,
+        );
+        return true;
+      }
+      console.error(
+        `FAIL live emulated ${res.arch} ${label}: exit=${res.exitCode} (expected ${expectedExit}, steps=${res.steps})`,
+      );
+      return false;
+    } catch (err) {
+      console.error(`FAIL live emulated ${label}: ${err.message}`);
+      return false;
+    }
   }
 
+  // Compile sample & multi-feature parity programs to WASM-MIR for reference exit codes
+  const sampleWasm = path.join(tmpDir, "sample.wasm");
+  const parityWasm = path.join(tmpDir, "parity.wasm");
+  const swr = spawnSync(nativeBin, [sampleSrc, "--emit=wasm-mir", "-o", sampleWasm], { encoding: "utf8" });
+  const pwr = spawnSync(nativeBin, [paritySrc, "--emit=wasm-mir", "-o", parityWasm], { encoding: "utf8" });
+  let sampleExpected = EXPECTED_EXIT;
+  let parityExpected = null;
+  if (swr.status === 0 && fs.existsSync(sampleWasm)) {
+    sampleExpected = await runWasmMainExitCode(sampleWasm);
+    if (sampleExpected !== EXPECTED_EXIT) {
+      console.error(`FAIL sample WASM-MIR exit=${sampleExpected} (expected ${EXPECTED_EXIT})`);
+      failed += 1;
+    } else {
+      console.log(`PASS ref wasm-mir sample: exited ${sampleExpected}`);
+    }
+  } else {
+    console.error(`FAIL compile sample --emit=wasm-mir: exit=${swr.status} ${(swr.stderr || "").trim()}`);
+    failed += 1;
+  }
+  if (pwr.status === 0 && fs.existsSync(parityWasm)) {
+    parityExpected = await runWasmMainExitCode(parityWasm);
+    console.log(`PASS ref wasm-mir parity: exited ${parityExpected}`);
+  } else {
+    console.error(`FAIL compile parity --emit=wasm-mir: exit=${pwr.status} ${(pwr.stderr || "").trim()}`);
+    failed += 1;
+  }
+
+  const qemuAarch = findTool("qemu-aarch64");
   const qemuRv = findTool("qemu-riscv64");
-  if (qemuRv && outputs.has("riscv")) {
-    const qr = spawnSync("timeout", ["10", qemuRv, outputs.get("riscv")], { encoding: "utf8" });
-    console.log(
-      qr.status === EXPECTED_EXIT
-        ? `PASS live qemu-riscv64: exited ${qr.status} (expected ${EXPECTED_EXIT})`
-        : `NOTE live qemu-riscv64: exit=${qr.status} (expected ${EXPECTED_EXIT})`,
-    );
+
+  if (outputs.has("aarch64")) {
+    if (!runElf64("sample", outputs.get("aarch64"), qemuAarch, sampleExpected)) failed += 1;
+  }
+  if (outputs.has("riscv")) {
+    if (!runElf64("sample", outputs.get("riscv"), qemuRv, sampleExpected)) failed += 1;
+  }
+
+  if (parityExpected !== null) {
+    for (const [mode, checker, qemuTool] of [
+      ["aarch64", checkAarch64, qemuAarch],
+      ["riscv", checkRiscv, qemuRv],
+    ]) {
+      const pOut1 = path.join(tmpDir, `parity-${mode}-1.elf`);
+      const pOut2 = path.join(tmpDir, `parity-${mode}-2.elf`);
+      const r1 = spawnSync(nativeBin, [paritySrc, `--emit=${mode}`, "-o", pOut1], { encoding: "utf8" });
+      const r2 = spawnSync(nativeBin, [paritySrc, `--emit=${mode}`, "-o", pOut2], { encoding: "utf8" });
+      if (r1.status !== 0 || r2.status !== 0 || !fs.existsSync(pOut1) || !fs.existsSync(pOut2)) {
+        console.error(`FAIL parity --emit=${mode}: exit=${r1.status}/${r2.status} ${(r1.stderr || "").trim()}`);
+        failed += 1;
+        continue;
+      }
+      const b1 = fs.readFileSync(pOut1);
+      const b2 = fs.readFileSync(pOut2);
+      const res = checker(b1);
+      if (res.err) {
+        console.error(`FAIL parity --emit=${mode}: ${res.err}`);
+        failed += 1;
+      } else if (!b1.equals(b2)) {
+        console.error(`FAIL parity --emit=${mode}: non-deterministic output`);
+        failed += 1;
+      } else {
+        if (!runElf64("parity", pOut1, qemuTool, parityExpected)) failed += 1;
+      }
+    }
+  }
+
+  try {
+    verifyJumpTableEmulation();
+    console.log("PASS synthetic jump-table emulation (aarch64 + riscv64, 5 cases + default)");
+  } catch (err) {
+    console.error(`FAIL synthetic jump-table emulation: ${err.message}`);
+    failed += 1;
   }
 
   const llvmObjdump = findTool("llvm-objdump");

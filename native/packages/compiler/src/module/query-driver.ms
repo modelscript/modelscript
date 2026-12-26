@@ -31,7 +31,15 @@ import {
   wsNew,
   wsUpsertSymbol,
 } from "@modelscript/query/workspace-index";
-import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import {
+  alloc,
+  scratchAlloc,
+  scratchAllocPool,
+  scratchMark,
+  scratchMarkPool,
+  scratchReset,
+  scratchResetPool,
+} from "@modelscript/std/mem/arena";
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { readFile, writeFile } from "@modelscript/std/sys/bootstrap/fs";
 import { OpenFlags, closeDescriptor, openPath, writeDescriptor } from "@modelscript/std/sys/pal";
@@ -60,7 +68,21 @@ import {
 } from "../ir/ast";
 import { MirFunc, MirModule } from "../ir/mir";
 import { MIR_OP_CALL } from "../ir/mir-types";
-import { MirModuleIndex, decodeMirFuncByIndex, decodeMirModule, decodeMirModuleIndex, encodeMirModule, encodeMirModuleWithHashes } from "../ir/mir-codec";
+import {
+  MIRB_FLAG_HAS_FN_INDEX,
+  MIRB_FN_MAGIC,
+  MIRB_HEADER_BYTES,
+  MIRB_MAGIC,
+  MIRB_VERSION,
+  MirModuleIndex,
+  decodeMirFuncByIndex,
+  decodeMirModule,
+  decodeMirModuleIndex,
+  encodeMirFunc,
+  encodeMirModule,
+  encodeMirModuleWithHashes,
+} from "../ir/mir-codec";
+import { WASM_MIR_WBC_VERSION, WBC_HEADER_BYTES, WBC_MAGIC } from "../emit/wasm-mir";
 import { MODELSCRIPT_TBLB_EMBEDDED_LEN, loadEmbeddedModelscriptTblb } from "../../gen/modelscript-tblb";
 import { MIR_TBLB_EMBEDDED_LEN, loadEmbeddedMirTblb } from "../../gen/mir-tblb";
 
@@ -303,6 +325,7 @@ export function getCompilerCacheFingerprint(): u64 {
   if (gCompilerCacheFpComputed) return gCompilerCacheFpCached;
   let h: u64 = FNV_OFFSET_64;
   h = hashMixI32(h, COMPILER_CACHE_VERSION);
+  h = hashMixI32(h, WASM_MIR_WBC_VERSION);
   h = hashMixI32(h, MODELSCRIPT_TBLB_EMBEDDED_LEN);
   h = hashMixI32(h, MIR_TBLB_EMBEDDED_LEN);
   unsafe {
@@ -937,7 +960,7 @@ export function cleanCacheDir(cacheDir: String): i32 {
 }
 
 @alloc(ManualScratch)
-function readWholeFileBytes(path: String, outLen: i32*): usize {
+function readWholeFileBytesOptScratch(path: String, outLen: i32*, useScratch: bool): usize {
   unsafe { outLen[0] = 0; }
   if (!path.isValid() || path.len <= 0) return 0;
   let savedSc = scratchMark();
@@ -956,7 +979,7 @@ function readWholeFileBytes(path: String, outLen: i32*): usize {
   if (fSize > (CACHE_READ_MAX_BYTES as i64)) return 0;
   if (fSize > (0 as i64) && fSize <= (CACHE_READ_MAX_BYTES as i64)) {
     let want = fSize as usize;
-    let buf = alloc(want + (1 as usize));
+    let buf = scratchAlloc(want + (1 as usize)) if useScratch else alloc(want + (1 as usize));
     let n = readFile(path.data as usize, path.len as usize, buf, want + (1 as usize));
     if (n >= 0) {
       outLen[0] = n;
@@ -966,7 +989,7 @@ function readWholeFileBytes(path: String, outLen: i32*): usize {
   } }
   let cap: usize = CACHE_READ_INIT_BYTES;
   while (cap <= CACHE_READ_MAX_BYTES) {
-    let buf = alloc(cap);
+    let buf = scratchAlloc(cap) if useScratch else alloc(cap);
     let n = readFile(path.data as usize, path.len as usize, buf, cap);
     if (n == -2) {
       cap = cap * (2 as usize);
@@ -977,6 +1000,10 @@ function readWholeFileBytes(path: String, outLen: i32*): usize {
     return buf;
   }
   return 0;
+}
+
+function readWholeFileBytes(path: String, outLen: i32*): usize {
+  return readWholeFileBytesOptScratch(path, outLen, false);
 }
 
 function writeLeU32(base: usize, v: u32): void {
@@ -1148,18 +1175,23 @@ export function compilerDbLoadSnapshot(db: CompilerDb, cacheDir: String): bool {
   return compilerDbLoadQdb2(db, ptr, lenBox[0]) == 0; }
 }
 
+@alloc(ManualScratch)
 export function compilerDbSaveSnapshot(db: CompilerDb, cacheDir: String): bool {
   if ((db as usize) == 0 || !cacheDir.isValid() || cacheDir.len <= 0) return false;
   if (!ensureDirRecursive(cacheDir)) return false;
   queryCompact(db.qdb);
+  let snapPath = joinCachePath(cacheDir, "compiler.qdb2");
   let cap: i32 = COMPILER_DB_SNAP_INIT_BYTES;
   while (cap <= COMPILER_DB_SNAP_MAX_BYTES) {
-    let buf = alloc(cap as usize);
+    let scMark = scratchMark();
+    let buf = scratchAlloc(cap as usize);
     let n = compilerDbSaveQdb2(db, buf, cap);
     if (n >= 0) {
-      let snapPath = joinCachePath(cacheDir, "compiler.qdb2");
-      return writeFile(snapPath.data as usize, snapPath.len as usize, buf, n as usize) == 0;
+      let ok = writeFile(snapPath.data as usize, snapPath.len as usize, buf, n as usize) == 0;
+      scratchReset(scMark);
+      return ok;
     }
+    scratchReset(scMark);
     cap = cap * 2;
   }
   return false;
@@ -1182,7 +1214,22 @@ function writeMirCacheFile(mirPath: String, encoded: ByteBuffer): bool {
   return wHdr == MCV_HEADER_BYTES && (payloadLen == (0 as usize) || (wBody as usize) == payloadLen);
 }
 
-export function tryLoadCachedWasmBodies(cacheDir: String, keyHex: String, outLen: i32*): usize {
+function isValidWbcHeader(ptr: usize, totalLen: i32): bool {
+  if (ptr == 0 || totalLen < WBC_HEADER_BYTES + 4) return false;
+  let magic = readLeU32(ptr) as i32;
+  let version = readLeU32(ptr + (4 as usize)) as i32;
+  if (magic != WBC_MAGIC || version != WASM_MIR_WBC_VERSION) return false;
+  let hdrFp = readLeU64(ptr + (16 as usize));
+  return hdrFp == getCompilerCacheFingerprint();
+}
+
+@alloc(ManualScratch)
+function tryLoadCachedWasmBodiesOptScratch(
+  cacheDir: String,
+  keyHex: String,
+  outLen: i32*,
+  useScratch: bool
+): usize {
   unsafe { outLen[0] = 0; }
   if (!cacheDir.isValid() || cacheDir.len <= 0 || keyHex.len <= 0) return 0;
   let wasmDir = joinCachePath(cacheDir, "wasm");
@@ -1190,7 +1237,22 @@ export function tryLoadCachedWasmBodies(cacheDir: String, keyHex: String, outLen
   nameBuf.writeView(keyHex);
   nameBuf.writeString(".wbc" as u8*);
   let wbcPath = joinCachePath(wasmDir, nameBuf.toView());
-  return readWholeFileBytes(wbcPath, outLen);
+  let ptr = readWholeFileBytesOptScratch(wbcPath, outLen, useScratch);
+  if (ptr == 0) return 0;
+  unsafe { if (!isValidWbcHeader(ptr, outLen[0])) {
+    outLen[0] = 0;
+    return 0;
+  } }
+  return ptr;
+}
+
+export function tryLoadCachedWasmBodies(cacheDir: String, keyHex: String, outLen: i32*): usize {
+  return tryLoadCachedWasmBodiesOptScratch(cacheDir, keyHex, outLen, false);
+}
+
+@alloc(ManualScratch)
+export function tryLoadCachedWasmBodiesScratch(cacheDir: String, keyHex: String, outLen: i32*): usize {
+  return tryLoadCachedWasmBodiesOptScratch(cacheDir, keyHex, outLen, true);
 }
 
 export function saveCachedWasmBodies(
@@ -1238,7 +1300,12 @@ export function tryLoadCachedMir(cacheDir: String, keyHex: String): MirModule? {
   return decodeMirModule(payloadPtr, payloadLenBox[0], null); }
 }
 
-export function tryLoadCachedMirIndex(cacheDir: String, keyHex: String): MirModuleIndex? {
+@alloc(ManualScratch)
+function tryLoadCachedMirIndexOptScratch(
+  cacheDir: String,
+  keyHex: String,
+  useScratch: bool
+): MirModuleIndex? {
   if (!cacheDir.isValid() || cacheDir.len <= 0 || keyHex.len <= 0) return null;
   let mirDir = joinCachePath(cacheDir, "mir");
   let nameBuf = new ByteBuffer(keyHex.len + 8);
@@ -1246,12 +1313,21 @@ export function tryLoadCachedMirIndex(cacheDir: String, keyHex: String): MirModu
   nameBuf.writeString(".mirb" as u8*);
   let mirPath = joinCachePath(mirDir, nameBuf.toView());
   unsafe { let lenBox = alloc(4) as i32*;
-  let ptr = readWholeFileBytes(mirPath, lenBox);
+  let ptr = readWholeFileBytesOptScratch(mirPath, lenBox, useScratch);
   if (ptr == 0 || lenBox[0] <= 0) return null;
   let payloadLenBox = alloc(4) as i32*;
   let payloadPtr = unwrapMirCachePayload(ptr, lenBox[0], payloadLenBox);
   if (payloadPtr == 0 || payloadLenBox[0] <= 0) return null;
   return decodeMirModuleIndex(payloadPtr, payloadLenBox[0], null); }
+}
+
+export function tryLoadCachedMirIndex(cacheDir: String, keyHex: String): MirModuleIndex? {
+  return tryLoadCachedMirIndexOptScratch(cacheDir, keyHex, false);
+}
+
+@alloc(ManualScratch)
+export function tryLoadCachedMirIndexScratch(cacheDir: String, keyHex: String): MirModuleIndex? {
+  return tryLoadCachedMirIndexOptScratch(cacheDir, keyHex, true);
 }
 
 export function saveCachedMir(cacheDir: String, keyHex: String, mod: MirModule): bool {
@@ -1265,6 +1341,272 @@ export function saveCachedMir(cacheDir: String, keyHex: String, mod: MirModule):
   nameBuf.writeString(".mirb" as u8*);
   let mirPath = joinCachePath(mirDir, nameBuf.toView());
   return writeMirCacheFile(mirPath, encoded);
+}
+
+@alloc(ManualScratch)
+function newQdScratchBufPool1(cap: isize): ByteBuffer {
+  let b = new ByteBuffer(1);
+  b.initWithPool(cap, 2);
+  return b;
+}
+
+function qdWriteBytesBlob(buf: ByteBuffer, ptr: usize, len: i32): void {
+  let n = len if (len > 0 && ptr != 0) else 0;
+  buf.writeU32(n);
+  if (n > 0) {
+    unsafe { buf.writeBytes(ptr as u8*, n as isize); }
+  }
+}
+
+function qdWriteI64(buf: ByteBuffer, v: i64): void {
+  let lo = (v & (0xffffffff as i64)) as i32;
+  let hi = ((v >> (32 as i64)) & (0xffffffff as i64)) as i32;
+  buf.writeU32(lo);
+  buf.writeU32(hi);
+}
+
+function encodeMirTablesToBuf(buf: ByteBuffer, mod: MirModule): void {
+  // Types
+  let tc = mod.tyCount;
+  buf.writeU32(tc);
+  if (tc > 0) {
+    unsafe {
+      buf.writeBytes(mod.tyKind as u8*, (tc as isize) * 4);
+      buf.writeBytes(mod.tyBits as u8*, (tc as isize) * 4);
+      buf.writeBytes(mod.tyElem as u8*, (tc as isize) * 4);
+      buf.writeBytes(mod.tyLenOrRank as u8*, (tc as isize) * 4);
+      buf.writeBytes(mod.tyAddrSpace as u8*, (tc as isize) * 4);
+      buf.writeBytes(mod.tyExtraStart as u8*, (tc as isize) * 4);
+      buf.writeBytes(mod.tyExtraCount as u8*, (tc as isize) * 4);
+    }
+  }
+  let tex = mod.tyExtraUsed;
+  buf.writeU32(tex);
+  if (tex > 0) {
+    unsafe { buf.writeBytes(mod.tyExtra as u8*, (tex as isize) * 4); }
+  }
+
+  // Structs
+  let sc = mod.structCount;
+  buf.writeU32(sc);
+  for (let i: i32 = 0; i < sc; i += 1) {
+    unsafe {
+      qdWriteBytesBlob(buf, mod.structNamePtr[i], mod.structNameLen[i]);
+      buf.writeU32(mod.structSize[i]);
+      buf.writeU32(mod.structAlign[i]);
+      buf.writeU32(mod.structRepr[i]);
+      buf.writeByte(mod.structIsValue[i] as i32);
+      buf.writeByte(mod.structIsManaged[i] as i32);
+      buf.writeU32(mod.structFieldStart[i]);
+      buf.writeU32(mod.structFieldCount[i]);
+    }
+  }
+
+  // Struct fields
+  let fc = mod.fieldCount;
+  buf.writeU32(fc);
+  for (let i: i32 = 0; i < fc; i += 1) {
+    unsafe {
+      qdWriteBytesBlob(buf, mod.fieldNamePtr[i], mod.fieldNameLen[i]);
+      buf.writeU32(mod.fieldTy[i]);
+      buf.writeU32(mod.fieldOffset[i]);
+      buf.writeU32(mod.fieldSize[i]);
+    }
+  }
+
+  // Globals
+  let gc = mod.globalCount;
+  buf.writeU32(gc);
+  for (let i: i32 = 0; i < gc; i += 1) {
+    unsafe {
+      qdWriteBytesBlob(buf, mod.globalNamePtr[i], mod.globalNameLen[i]);
+      buf.writeU32(mod.globalTy[i]);
+      buf.writeByte(mod.globalInitKind[i] as i32);
+      qdWriteI64(buf, mod.globalInitBits[i]);
+      buf.writeByte(mod.globalAddrSpace[i] as i32);
+      buf.writeByte(mod.globalLinkage[i] as i32);
+      buf.writeByte(mod.globalIsConst[i] as i32);
+    }
+  }
+
+  // Strings
+  buf.writeU32(mod.dataLen);
+  let stc = mod.strCount;
+  buf.writeU32(stc);
+  for (let i: i32 = 0; i < stc; i += 1) {
+    unsafe {
+      buf.writeU32(mod.strOffset[i]);
+      qdWriteBytesBlob(buf, mod.strPtr[i], mod.strLen[i]);
+    }
+  }
+
+  // Certs
+  let cc = mod.certCount;
+  buf.writeU32(cc);
+  if (cc > 0) {
+    unsafe {
+      buf.writeBytes(mod.certKind, cc as isize);
+      buf.writeBytes(mod.certValid, cc as isize);
+      buf.writeBytes(mod.certLocId as u8*, (cc as isize) * 4);
+    }
+  }
+
+  // Locs
+  let lc = mod.locCount;
+  buf.writeU32(lc);
+  if (lc > 0) {
+    unsafe {
+      buf.writeBytes(mod.locFileId as u8*, (lc as isize) * 4);
+      buf.writeBytes(mod.locLine as u8*, (lc as isize) * 4);
+      buf.writeBytes(mod.locCol as u8*, (lc as isize) * 4);
+      buf.writeBytes(mod.locInlinedFrom as u8*, (lc as isize) * 4);
+    }
+  }
+}
+
+// Saves an MCV1+MIRB2 cache file using zero-copy reuse of raw MIFN chunks from `prevIdx`
+// for all functions marked in `splicedMask`. Allocates the final serialization buffer in
+// scratch memory at the exact byte size (zero ByteBuffer doubling, zero permanent arena growth).
+// Produces output 100% bit-for-bit identical to `writeMirCacheFile(encodeMirModuleWithHashes(...))`.
+@alloc(ManualScratch)
+export function saveCachedMirIncremental(
+  cacheDir: String,
+  keyHex: String,
+  mod: MirModule,
+  fnBodyHashes: u64*,
+  fnHashCount: i32,
+  prevIdx: MirModuleIndex?,
+  splicedMask: u8*,
+  splicedCount: i32
+): bool {
+  if (!cacheDir.isValid() || cacheDir.len <= 0 || keyHex.len <= 0) return false;
+  if (prevIdx == null) {
+    return saveCachedMirWithHashes(cacheDir, keyHex, mod, fnBodyHashes, fnHashCount);
+  }
+  let pIdx = prevIdx;
+  let mirDir = joinCachePath(cacheDir, "mir");
+  if (!ensureDirRecursive(mirDir)) return false;
+
+  let p1Mark = scratchMarkPool(1);
+  let tblBuf = newQdScratchBufPool1(16384);
+  encodeMirTablesToBuf(tblBuf, mod);
+  let fnc = mod.fnCount;
+
+  let freshBuf = newQdScratchBufPool1(8192);
+  let hasMask = (splicedMask as usize) != 0 && splicedCount > 0;
+  let hasHashes = (fnBodyHashes as usize) != 0 && fnHashCount > 0;
+  let sumFnLens: i32 = 0;
+  let overflow = false;
+
+  unsafe {
+    let srcPtrs = scratchAllocPool(1, ((fnc + 1) as usize) * sizeof(usize)) as usize*;
+    let freshOffs = scratchAllocPool(1, ((fnc + 1) as usize) * 4) as i32*;
+    let fnLens = scratchAllocPool(1, ((fnc + 1) as usize) * 4) as i32*;
+    for (let fi: i32 = 0; fi < fnc; fi += 1) {
+      let reused = false;
+      if (hasMask && fi < splicedCount && splicedMask[fi] != 0u8 && fi < pIdx.fnCount) {
+        let pOff = pIdx.fnOffsets[fi] as i32;
+        let pLen = pIdx.fnLengths[fi] as i32;
+        if (pOff >= 0 && pLen >= 8 && pOff <= pIdx.dataLen && pLen <= pIdx.dataLen - pOff) {
+          let chunkPtr = pIdx.dataPtr + (pOff as usize);
+          let fMagic = readLeU32(chunkPtr) as i32;
+          let fBodyLen = readLeU32(chunkPtr + (4 as usize)) as i32;
+          if (fMagic == MIRB_FN_MAGIC && fBodyLen == pLen - 8) {
+            if (pLen > 0x7fffffff - sumFnLens) { overflow = true; break; }
+            srcPtrs[fi] = chunkPtr;
+            freshOffs[fi] = -1;
+            fnLens[fi] = pLen;
+            sumFnLens += pLen;
+            reused = true;
+          }
+        }
+      }
+      if (!reused) {
+        let fStart = freshBuf.len as i32;
+        encodeMirFunc(freshBuf, mod, mod.getFunc(fi));
+        let fLen = (freshBuf.len as i32) - fStart;
+        if (fLen < 0 || fLen > 0x7fffffff - sumFnLens) { overflow = true; break; }
+        srcPtrs[fi] = 0;
+        freshOffs[fi] = fStart;
+        fnLens[fi] = fLen;
+        sumFnLens += fLen;
+      }
+    }
+
+    let tblLen = tblBuf.len as i32;
+    let fnIdxBytes = 4 + fnc * 16;
+    if (overflow || tblLen < 0 || fnIdxBytes < 4 || tblLen > 0x7fffffff - fnIdxBytes || sumFnLens > 0x7fffffff - (tblLen + fnIdxBytes) - MIRB_HEADER_BYTES - MCV_HEADER_BYTES) {
+      scratchResetPool(1, p1Mark);
+      return saveCachedMirWithHashes(cacheDir, keyHex, mod, fnBodyHashes, fnHashCount);
+    }
+
+    let mirbPayloadLen = tblLen + fnIdxBytes + sumFnLens;
+    let mirbTotalLen = MIRB_HEADER_BYTES + mirbPayloadLen;
+    let fileTotalLen = MCV_HEADER_BYTES + mirbTotalLen;
+
+    let scMark = scratchMark();
+    let fileBuf = scratchAlloc(fileTotalLen as usize);
+
+    // MCV1 header
+    writeLeU32(fileBuf, MCV_MAGIC as u32);
+    writeLeU32(fileBuf + (4 as usize), MCV_VERSION as u32);
+    writeLeU64(fileBuf + (8 as usize), getCompilerCacheFingerprint());
+
+    // MIRB2 header
+    let mirbBase = fileBuf + (MCV_HEADER_BYTES as usize);
+    writeLeU32(mirbBase, MIRB_MAGIC as u32);
+    writeLeU32(mirbBase + (4 as usize), MIRB_VERSION as u32);
+    writeLeU32(mirbBase + (8 as usize), MIRB_FLAG_HAS_FN_INDEX as u32);
+    writeLeU32(mirbBase + (12 as usize), mirbPayloadLen as u32);
+    writeLeU32(mirbBase + (16 as usize), 0 as u32);
+
+    // Module tables
+    let pos: i32 = MIRB_HEADER_BYTES;
+    if (tblLen > 0) {
+      copyBytes(mirbBase + (pos as usize), tblBuf.data as usize, tblLen as usize);
+      pos += tblLen;
+    }
+
+    // Function index table (fnCount, hashes[], offsets[], lengths[])
+    writeLeU32(mirbBase + (pos as usize), fnc as u32);
+    pos += 4;
+    for (let fi: i32 = 0; fi < fnc; fi += 1) {
+      let hv: u64 = fnBodyHashes[fi] if (hasHashes && fi < fnHashCount) else (0 as u64);
+      writeLeU64(mirbBase + (pos as usize), hv);
+      pos += 8;
+    }
+    let offTblPos = pos;
+    pos += fnc * 4;
+    let lenTblPos = pos;
+    pos += fnc * 4;
+
+    // Function payloads
+    let freshBase = freshBuf.data as usize;
+    for (let fi: i32 = 0; fi < fnc; fi += 1) {
+      let flen = fnLens[fi];
+      writeLeU32(mirbBase + ((offTblPos + fi * 4) as usize), pos as u32);
+      writeLeU32(mirbBase + ((lenTblPos + fi * 4) as usize), flen as u32);
+      if (flen > 0) {
+        let src = srcPtrs[fi] if srcPtrs[fi] != 0 else (freshBase + (freshOffs[fi] as usize));
+        copyBytes(mirbBase + (pos as usize), src, flen as usize);
+        pos += flen;
+      }
+    }
+
+    // MIRB2 checksum over payload after 20-byte header
+    let checksum = fnv1a32Bytes(mirbBase + (MIRB_HEADER_BYTES as usize), mirbPayloadLen);
+    writeLeU32(mirbBase + (16 as usize), checksum);
+
+    let nameBuf = newQdScratchBufPool1(keyHex.len + 8);
+    nameBuf.writeView(keyHex);
+    nameBuf.writeString(".mirb" as u8*);
+    let mirPath = joinCachePath(mirDir, nameBuf.toView());
+    let ok = writeFile(mirPath.data as usize, mirPath.len as usize, fileBuf, fileTotalLen as usize) == 0;
+
+    scratchReset(scMark);
+    scratchResetPool(1, p1Mark);
+    return ok;
+  }
 }
 
 export function saveCachedMirWithHashes(
