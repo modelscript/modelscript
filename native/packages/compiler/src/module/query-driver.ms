@@ -101,6 +101,7 @@ import {
   encodeMirModuleWithHashes,
 } from "../ir/mir-codec";
 import { WASM_MIR_WBC_VERSION, WBC_HEADER_BYTES, WBC_MAGIC } from "../emit/wasm-mir";
+import { exportEscapeSummaries, importEscapeSummaries } from "../passes/alloc-analysis";
 import { MODELSCRIPT_TBLB_EMBEDDED_LEN, loadEmbeddedModelscriptTblb } from "../../gen/modelscript-tblb";
 import { MIR_TBLB_EMBEDDED_LEN, loadEmbeddedMirTblb } from "../../gen/mir-tblb";
 
@@ -2615,6 +2616,38 @@ export function saveCachedAst(
   nameBuf.writeString(".astc" as u8*);
   let astPath = joinCachePath(astDir, nameBuf.toView());
   return writeFile(astPath.data as usize, astPath.len as usize, encoded, lenBox[0] as usize) == 0; }
+}
+
+// Saves exported interprocedural escape summaries to `<cacheDir>/esc/<keyHex>.esc`.
+// Returns exported entry count on success, or `-1` on invalid args or write failure.
+export function saveCachedEscapeSummaries(cacheDir: String, keyHex: String): i32 {
+  if (!cacheDir.isValid() || cacheDir.len <= 0 || keyHex.len <= 0) return -1;
+  let escDir = joinCachePath(cacheDir, "esc");
+  if (!ensureDirRecursive(escDir)) return -1;
+  let buf = new ByteBuffer(256);
+  let count = exportEscapeSummaries(buf);
+  if (count < 0) return -1;
+  let nameBuf = new ByteBuffer(keyHex.len + 8);
+  nameBuf.writeView(keyHex);
+  nameBuf.writeString(".esc" as u8*);
+  let escPath = joinCachePath(escDir, nameBuf.toView());
+  let ok = writeFile(escPath.data as usize, escPath.len as usize, buf.data as usize, buf.len as usize) == 0;
+  return count if ok else -1;
+}
+
+// Loads cached interprocedural escape summaries from `<cacheDir>/esc/<keyHex>.esc`.
+// Returns imported entry count on success, or `-1` on miss or invalid payload.
+export function tryLoadCachedEscapeSummaries(cacheDir: String, keyHex: String): i32 {
+  if (!cacheDir.isValid() || cacheDir.len <= 0 || keyHex.len <= 0) return -1;
+  let escDir = joinCachePath(cacheDir, "esc");
+  let nameBuf = new ByteBuffer(keyHex.len + 8);
+  nameBuf.writeView(keyHex);
+  nameBuf.writeString(".esc" as u8*);
+  let escPath = joinCachePath(escDir, nameBuf.toView());
+  unsafe { let lenBox = alloc(4) as i32*;
+  let ptr = readWholeFileBytes(escPath, lenBox);
+  if (ptr == 0 || lenBox[0] <= 0) return -1;
+  return importEscapeSummaries(ptr, lenBox[0]); }
 }
 
 // ─── Incremental Entry-Module Delta Fast Path Helpers ────────────────────────

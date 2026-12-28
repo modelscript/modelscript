@@ -20,6 +20,7 @@ import { getEmitBoundsCheck, getSanitizeOverflow } from "../emit/config";
 import { emitSymData, SymbolicDataOutput } from "../emit/symbolic";
 import { evalConstI32, evalConstI64 } from "../emit/config";
 import { getWasmGcNative } from "./alloc-config";
+import { isNativeGcMode } from "./mir-opt/gc-lower";
 import {
   BUILTIN_ATOMIC_ADD,
   BUILTIN_ATOMIC_AND,
@@ -293,6 +294,17 @@ function evalConstF64(node: AstNode?): f64 {
   return evalConstI64(n, 0) as f64;
 }
 
+function isExplicitManagedDecl(decl: AstNode?): bool {
+  if (decl == null) return false;
+  if ((decl.intVal & 2) != 0) return true;
+  let an = decl.extra;
+  while (an != null) {
+    if (an.nameLen == 7 && bytesSliceEqual(an.namePtr, 7, "managed" as usize, 7)) return true;
+    an = an.next;
+  }
+  return false;
+}
+
 class HirToMirLowerer {
   mod: MirModule;
   ctx: CheckContext;
@@ -458,7 +470,7 @@ class HirToMirLowerer {
     if (isStructId(t)) {
       let sid = t - TY_STRUCT_BASE;
       unsafe { if (sid >= 0 && sid < this.structCount && this.structMirTys[sid] >= 0) {
-        if (getWasmGcNative() && this.mod.structIsManaged[sid] != 0u8) {
+        if ((getWasmGcNative() || isNativeGcMode()) && this.mod.structIsManaged[sid] != 0u8) {
           return this.mod.internGcRefType(sid);
         }
         return this.mod.internPtrType(this.structMirTys[sid], AS_GENERIC);
@@ -776,7 +788,15 @@ class HirToMirLowerer {
       if (st.isMmio != 0) repr = REPR_MMIO;
       else if (st.isPacked != 0) repr = REPR_PACKED;
       let sid = mod.addStruct(st.namePtr, st.nameLen, st.size, st.align, repr, st.isValue);
-      if (getWasmGcNative() && st.isManaged != 0) {
+      let isManagedMir = false;
+      if (st.isManaged != 0) {
+        if (getWasmGcNative()) {
+          isManagedMir = true;
+        } else if (isNativeGcMode() && (st.nodePtr == null || st.nodePtr.fileId <= 1 || isExplicitManagedDecl(st.nodePtr))) {
+          isManagedMir = true;
+        }
+      }
+      if (isManagedMir) {
         mod.structIsManaged[sid] = 1u8;
       }
       if (sid >= 0 && sid < this.structCount) {
@@ -787,13 +807,40 @@ class HirToMirLowerer {
       let sp = orderedStructs[sIdx];
       if (sp == 0) continue;
       let st = sp as StructInfo;
+      let relayoutNativeGc = isNativeGcMode() && !getWasmGcNative() && mod.structIsManaged[sIdx] != 0u8;
+      let gcCurOff = 0;
+      let gcMaxAlign = 1;
       let fPtr = st.firstField;
       while (fPtr != 0) {
         let f = fPtr as FieldInfo;
         let fTy = this.mapHirType(f.typeId);
         if (fTy == TY_MIR_VOID) fTy = TY_MIR_I32;
-        mod.addStructField(sIdx, f.namePtr, f.nameLen, fTy, f.offset, f.size);
+        let fOff = f.offset;
+        let fSz = f.size;
+        if (relayoutNativeGc) {
+          let fIsGcRef = fTy >= 0 && fTy < mod.tyCount && mod.tyKind[fTy] == MIR_TY_GCREF;
+          let fAlign = 1;
+          if (fIsGcRef) {
+            fSz = 8;
+            fAlign = 8;
+          } else {
+            fAlign = fSz if (fSz == 1 || fSz == 2 || fSz == 4 || fSz == 8) else (8 if fSz > 8 else 4);
+            if (st.isPacked != 0) fAlign = 1;
+          }
+          if (st.isPacked == 0 && fAlign > gcMaxAlign) gcMaxAlign = fAlign;
+          if (fAlign > 1) gcCurOff = (gcCurOff + fAlign - 1) & ~(fAlign - 1);
+          fOff = gcCurOff;
+          gcCurOff += fSz;
+        }
+        mod.addStructField(sIdx, f.namePtr, f.nameLen, fTy, fOff, fSz);
         fPtr = f.next;
+      }
+      if (relayoutNativeGc) {
+        if (gcMaxAlign < 1) gcMaxAlign = 1;
+        let finalSize = gcCurOff if gcMaxAlign <= 1 else ((gcCurOff + gcMaxAlign - 1) & ~(gcMaxAlign - 1));
+        if (finalSize < 8) finalSize = 8;
+        mod.structAlign[sIdx] = gcMaxAlign;
+        mod.structSize[sIdx] = finalSize;
       }
     } }
 
@@ -1656,7 +1703,12 @@ class HirToMirLowerer {
           }
           let rv = this.lowerExpr(retExpr);
           if (!bld.blockIsTerminated(bld.curBlock)) {
-            if (this.curFnRetValSize > 0 && retExpr.kind != NodeKind.Null) {
+            let retIsGc = false;
+            unsafe {
+              let rt = this.fn.retTy;
+              retIsGc = rt >= 0 && rt < this.mod.tyCount && this.mod.tyKind[rt] == MIR_TY_GCREF;
+            }
+            if (this.curFnRetValSize > 0 && retExpr.kind != NodeKind.Null && !retIsGc) {
               let rvPtr = this.emitCoerce(rv, this.exprMirTy(rv), TY_MIR_PTR_U8, locId);
               let nullV = bld.appendInst0(MIR_OP_CONST_NULL, TY_MIR_PTR_U8, 0, 0, 0 as i64, locId);
               let isNonNull = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_NE, 0 as i64, locId, rvPtr, nullV);
@@ -2128,7 +2180,7 @@ class HirToMirLowerer {
       }
       case NodeKind.RecordLit:
       case NodeKind.ArrayLit: {
-        unsafe { if (k == NodeKind.RecordLit && getWasmGcNative() && dstTy >= 0 && dstTy < this.mod.tyCount && this.mod.tyKind[dstTy] == MIR_TY_GCREF) {
+        unsafe { if (k == NodeKind.RecordLit && (getWasmGcNative() || isNativeGcMode()) && dstTy >= 0 && dstTy < this.mod.tyCount && this.mod.tyKind[dstTy] == MIR_TY_GCREF) {
           return this.lowerGcRecordLit(expr, dstTy, locId);
         } }
         let sz = expr.resolvedIdx if expr.resolvedIdx > 0 else (8 if k == NodeKind.RecordLit else 4);

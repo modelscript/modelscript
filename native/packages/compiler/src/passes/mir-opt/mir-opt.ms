@@ -16,6 +16,7 @@ import {
   VF_NOTRAP,
 } from "../../ir/mir-types";
 import { verifyMir } from "../../ir/mir-verify";
+import { isNativeGcMode, runGcLowerPass } from "./gc-lower";
 import { mirClearInterprocIntervals, mirRunAbstractInterp, mirRunDevirt, mirRunInterprocAttrProp } from "./mir-abstract-interp";
 import { mirRunFuncDce } from "./mir-dce";
 import { mirRunEgraph } from "./mir-egraph";
@@ -177,7 +178,14 @@ export function optimizeMir(
 ): i32 {
   gMirOptSkippedCount = 0;
   gMirOptRanCount = 0;
-  if (level <= 0) return 0;
+  if (level <= 0) {
+    if (isNativeGcMode()) {
+      let gcRc0 = runGcLowerPass(mod);
+      if (gcRc0 < 0) return 1;
+      if (verifyEachPass && !verifyPass(mod, "gc-lower" as u8*, errOut)) return 1;
+    }
+    return 0;
+  }
 
   mirClearInterprocIntervals();
   if (level >= 2) {
@@ -279,5 +287,10 @@ export function optimizeMir(
   }
 
   mirClearInterprocIntervals();
+  if (isNativeGcMode()) {
+    let gcRc = runGcLowerPass(mod);
+    if (gcRc < 0) return 1;
+    if (verifyEachPass && !verifyPass(mod, "gc-lower" as u8*, errOut)) return 1;
+  }
   return 0;
 }

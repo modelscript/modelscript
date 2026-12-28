@@ -60,6 +60,16 @@ export {
   truncF32,
 } from "./math";
 export {
+  Currency,
+  FxRate,
+  JournalEntry,
+  JournalLine,
+  Money,
+  convertMoney,
+  currencyCode,
+  currencyMinorUnits,
+} from "./money";
+export {
   abs,
   alignUpPowerOfTwo,
   checkedAddI32,

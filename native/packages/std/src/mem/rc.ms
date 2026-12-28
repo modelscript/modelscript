@@ -8,7 +8,7 @@
 //   [offset -12: payloadCap (i32)]  (payload capacity in bytes for Perceus in-place reuse)
 //   [offset -8:  dtorFn (usize)]    (optional destructor: closure `(usize) => void` or raw `(usize) => i32` if flags & 1)
 import { alloc } from "@modelscript/std/mem/arena";
-import { zeroBytes } from "@modelscript/std/mem/bytes";
+import { copyBytes, zeroBytes } from "@modelscript/std/mem/bytes";
 import { Heap } from "@modelscript/std/mem/heap";
 
 const RC_HEADER: usize = 24;
@@ -22,7 +22,12 @@ const RC_COLOR_WHITE: i32 = 12;
 const RC_FLAG_BUFFERED: i32 = 16;
 const RC_FLAG_CYCLIC: i32 = 32;
 
-const MAX_CYCLE_NODES: i32 = 256;
+const RC_INITIAL_CYCLE_CAP: i32 = 512; // Power-of-two open-addressed hash table (<= 50% load factor)
+const RC_INITIAL_PURPLE_CAP: i32 = 256;
+const RC_INITIAL_DEFERRED_CAP: i32 = 32;
+const RC_INITIAL_DEFERRED_CAP: i32 = 32;
+const RC_CYCLE_EMPTY: usize = 0;
+const RC_CYCLE_TOMBSTONE: usize = 1;
 // Shared low-memory lock slot for cycle collector tables (above region.ms 544..547, below posix SCRATCH_PATH 576).
 const RC_CYCLE_LOCK_ADDR: usize = 548;
 const RC_SPIN_BACKOFF_MAX: i32 = 64;
@@ -50,23 +55,127 @@ function releaseRcLock(): void {
 
 let gCyclePtrs: usize = 0;
 let gCycleTracers: usize = 0;
+let gCycleCap: i32 = 0;
 let gCycleCount: i32 = 0;
+let gCycleTombstones: i32 = 0;
 let gPurpleRoots: usize = 0;
+let gPurpleCap: i32 = 0;
 let gPurpleCount: i32 = 0;
 let gCycleOp: i32 = 0;
 let gCollectedCount: i32 = 0;
+// Scratch deferred-dtor list populated only while holding `RC_CYCLE_LOCK_ADDR` during Phase 3,
+// then moved to stack locals and drained AFTER releasing `RC_CYCLE_LOCK_ADDR` for re-entrancy safety.
+let gWhiteDeferredBuf: usize = 0;
+let gWhiteDeferredCap: i32 = 0;
+let gWhiteDeferredLen: i32 = 0;
+// Scratch deferred-destruction buffer owned strictly under RC_CYCLE_LOCK_ADDR during Phase 3.
+// Moved into locals before `releaseRcLock()` so re-entrant collectors stay isolated.
+let gWhiteDeferredBuf: usize = 0;
+let gWhiteDeferredCap: i32 = 0;
+let gWhiteDeferredLen: i32 = 0;
 
 let gRcReuseCount: i32 = 0;
 
-function ensureCycleTables(): void {
-  if (gCyclePtrs == 0) {
-    gCyclePtrs = Heap.allocate((MAX_CYCLE_NODES * 8) as usize);
-    gCycleTracers = Heap.allocate((MAX_CYCLE_NODES * 8) as usize);
-    gPurpleRoots = Heap.allocate((MAX_CYCLE_NODES * 8) as usize);
-    if (gCyclePtrs != 0) zeroBytes(gCyclePtrs, (MAX_CYCLE_NODES * 8) as usize);
-    if (gCycleTracers != 0) zeroBytes(gCycleTracers, (MAX_CYCLE_NODES * 8) as usize);
-    if (gPurpleRoots != 0) zeroBytes(gPurpleRoots, (MAX_CYCLE_NODES * 8) as usize);
+function cycleHash(ptr: usize): u32 {
+  let x = (ptr >> 3) as u32;
+  return x * 2654435761u32;
+}
+
+function rehashCycleTable(newCap: i32): bool {
+  if (newCap <= 0 || (newCap & (newCap - 1)) != 0) return false;
+  let slotBytes = sizeof(usize) as usize;
+  let tableBytes = (newCap as usize) * slotBytes;
+  if (tableBytes / slotBytes != (newCap as usize)) return false;
+  let newPtrs = Heap.allocate(tableBytes);
+  if (newPtrs == 0) return false;
+  let newTracers = Heap.allocate(tableBytes);
+  if (newTracers == 0) {
+    Heap.deallocate(newPtrs);
+    return false;
   }
+  zeroBytes(newPtrs, tableBytes);
+  zeroBytes(newTracers, tableBytes);
+
+  let oldPtrs = gCyclePtrs;
+  let oldTracers = gCycleTracers;
+  let oldCap = gCycleCap;
+  let mask = (newCap - 1) as u32;
+  let live: i32 = 0;
+
+  if (oldPtrs != 0 && oldCap > 0) {
+    unsafe {
+      let oP = oldPtrs as usize*;
+      let oT = oldTracers as usize*;
+      let nP = newPtrs as usize*;
+      let nT = newTracers as usize*;
+      for (let i: i32 = 0; i < oldCap; i += 1) {
+        let key = oP[i];
+        if (key != RC_CYCLE_EMPTY && key != RC_CYCLE_TOMBSTONE) {
+          let idx = (cycleHash(key) & mask) as i32;
+          while (nP[idx] != RC_CYCLE_EMPTY) {
+            idx = (idx + 1) & (newCap - 1);
+          }
+          nP[idx] = key;
+          nT[idx] = oT[i];
+          live += 1;
+        }
+      }
+    }
+    Heap.deallocate(oldPtrs);
+    Heap.deallocate(oldTracers);
+  }
+
+  gCyclePtrs = newPtrs;
+  gCycleTracers = newTracers;
+  gCycleCap = newCap;
+  gCycleCount = live;
+  gCycleTombstones = 0;
+  return true;
+}
+
+function ensureCycleTableForInsert(): bool {
+  if (gCyclePtrs == 0 || gCycleCap == 0) {
+    return rehashCycleTable(RC_INITIAL_CYCLE_CAP);
+  }
+  if ((gCycleCount + gCycleTombstones + 1) * 2 > gCycleCap) {
+    if (gCycleCount * 4 >= gCycleCap) {
+      let doubled = gCycleCap << 1;
+      if (doubled <= gCycleCap) return false;
+      return rehashCycleTable(doubled);
+    }
+    return rehashCycleTable(gCycleCap);
+  }
+  return true;
+}
+
+function ensurePurpleCap(needed: i32): bool {
+  if (needed <= 0) return true;
+  if (gPurpleRoots != 0 && needed <= gPurpleCap) return true;
+  let newCap = gPurpleCap if gPurpleCap > 0 else RC_INITIAL_PURPLE_CAP;
+  while (newCap < needed) {
+    let doubled = newCap << 1;
+    if (doubled <= newCap) return false;
+    newCap = doubled;
+  }
+  let slotBytes = sizeof(usize) as usize;
+  let newBytes = (newCap as usize) * slotBytes;
+  if (newBytes / slotBytes != (newCap as usize)) return false;
+  let newBuf = Heap.allocate(newBytes);
+  if (newBuf == 0) return false;
+  let oldBuf = gPurpleRoots;
+  let oldUsedBytes = (gPurpleCount as usize) * slotBytes;
+  if (oldBuf != 0 && oldUsedBytes > 0) {
+    copyBytes(newBuf, oldBuf, oldUsedBytes);
+  }
+  if (newBytes > oldUsedBytes) {
+    zeroBytes(newBuf + oldUsedBytes, newBytes - oldUsedBytes);
+  }
+  if (oldBuf != 0) {
+    Heap.deallocate(oldBuf);
+  }
+  gPurpleRoots = newBuf;
+  gPurpleCap = newCap;
+  return true;
 }
 
 function getRcColor(hdr: usize): i32 {
@@ -98,57 +207,75 @@ function clearRcFlag(hdr: usize, mask: i32): void {
 }
 
 function findCycleTracer(ptr: usize): usize {
-  if (gCyclePtrs == 0 || ptr == 0) return 0;
+  if (gCyclePtrs == 0 || gCycleCap == 0 || ptr <= RC_CYCLE_TOMBSTONE) return 0;
   unsafe {
     let ptrs = gCyclePtrs as usize*;
     let tracers = gCycleTracers as usize*;
-    for (let i: i32 = 0; i < gCycleCount; i += 1) {
-      if (ptrs[i] == ptr) return tracers[i];
+    let mask = gCycleCap - 1;
+    let idx = (cycleHash(ptr) & (mask as u32)) as i32;
+    let probes: i32 = 0;
+    while (probes < gCycleCap) {
+      let key = ptrs[idx];
+      if (key == ptr) return tracers[idx];
+      if (key == RC_CYCLE_EMPTY) return 0;
+      idx = (idx + 1) & mask;
+      probes += 1;
     }
   }
   return 0;
 }
 
 function removeCycleTracer(ptr: usize): void {
-  if (gCyclePtrs == 0 || ptr == 0) return;
+  if (gCyclePtrs == 0 || gCycleCap == 0 || ptr <= RC_CYCLE_TOMBSTONE) return;
   unsafe {
     let ptrs = gCyclePtrs as usize*;
     let tracers = gCycleTracers as usize*;
-    for (let i: i32 = 0; i < gCycleCount; i += 1) {
-      if (ptrs[i] == ptr) {
+    let mask = gCycleCap - 1;
+    let idx = (cycleHash(ptr) & (mask as u32)) as i32;
+    let probes: i32 = 0;
+    while (probes < gCycleCap) {
+      let key = ptrs[idx];
+      if (key == ptr) {
+        ptrs[idx] = RC_CYCLE_TOMBSTONE;
+        tracers[idx] = 0;
         gCycleCount -= 1;
-        ptrs[i] = ptrs[gCycleCount];
-        tracers[i] = tracers[gCycleCount];
-        ptrs[gCycleCount] = 0;
-        tracers[gCycleCount] = 0;
+        gCycleTombstones += 1;
+        return;
+      }
+      if (key == RC_CYCLE_EMPTY) return;
+      idx = (idx + 1) & mask;
+      probes += 1;
+    }
+  }
+}
+
+function clearPurpleRootEntry(ptr: usize): void {
+  if (gPurpleRoots == 0 || gPurpleCount <= 0 || ptr == 0) return;
+  unsafe {
+    let roots = gPurpleRoots as usize*;
+    for (let i: i32 = 0; i < gPurpleCount; i += 1) {
+      if (roots[i] == ptr) {
+        roots[i] = 0;
         return;
       }
     }
   }
 }
 
-function removeCycleAndPurpleLocked(ptr: usize): void {
+function removeCycleAndPurpleLocked(ptr: usize, isBuffered: bool): void {
   if (ptr == 0) return;
   acquireRcLock();
   removeCycleTracer(ptr);
-  if (gPurpleRoots != 0 && gPurpleCount > 0) {
-    unsafe {
-      let roots = gPurpleRoots as usize*;
-      for (let i: i32 = 0; i < gPurpleCount; i += 1) {
-        if (roots[i] == ptr) {
-          roots[i] = 0;
-        }
-      }
-    }
+  if (isBuffered) {
+    clearPurpleRootEntry(ptr);
   }
   releaseRcLock();
 }
 
 export function rcSetCycleTracer(ptr: usize, tracerFn: usize): void {
-  if (ptr == 0 || tracerFn == 0) return;
+  if (ptr <= RC_CYCLE_TOMBSTONE || tracerFn == 0) return;
   acquireRcLock();
-  ensureCycleTables();
-  if (gCyclePtrs == 0) {
+  if (!ensureCycleTableForInsert()) {
     releaseRcLock();
     return;
   }
@@ -157,16 +284,35 @@ export function rcSetCycleTracer(ptr: usize, tracerFn: usize): void {
     atomicOr<i32>((hdr + 8) as i32*, RC_FLAG_CYCLIC, 0);
     let ptrs = gCyclePtrs as usize*;
     let tracers = gCycleTracers as usize*;
-    for (let i: i32 = 0; i < gCycleCount; i += 1) {
-      if (ptrs[i] == ptr) {
-        tracers[i] = tracerFn;
+    let mask = gCycleCap - 1;
+    let idx = (cycleHash(ptr) & (mask as u32)) as i32;
+    let firstTombstone: i32 = -1;
+    let probes: i32 = 0;
+    while (probes < gCycleCap) {
+      let key = ptrs[idx];
+      if (key == ptr) {
+        tracers[idx] = tracerFn;
         releaseRcLock();
         return;
       }
+      if (key == RC_CYCLE_TOMBSTONE && firstTombstone < 0) {
+        firstTombstone = idx;
+      } else if (key == RC_CYCLE_EMPTY) {
+        let target = firstTombstone if firstTombstone >= 0 else idx;
+        if (firstTombstone >= 0) gCycleTombstones -= 1;
+        ptrs[target] = ptr;
+        tracers[target] = tracerFn;
+        gCycleCount += 1;
+        releaseRcLock();
+        return;
+      }
+      idx = (idx + 1) & mask;
+      probes += 1;
     }
-    if (gCycleCount < MAX_CYCLE_NODES) {
-      ptrs[gCycleCount] = ptr;
-      tracers[gCycleCount] = tracerFn;
+    if (firstTombstone >= 0) {
+      gCycleTombstones -= 1;
+      ptrs[firstTombstone] = ptr;
+      tracers[firstTombstone] = tracerFn;
       gCycleCount += 1;
     }
   }
@@ -176,13 +322,19 @@ export function rcSetCycleTracer(ptr: usize, tracerFn: usize): void {
 function rcPossibleRoot(ptr: usize): void {
   acquireRcLock();
   let hdr = ptr - RC_HEADER;
+  unsafe {
+    // Do not buffer an object whose strong count already hit 0 on another thread.
+    if (atomicLoad<i32>(hdr as i32*, 0) <= 0) {
+      releaseRcLock();
+      return;
+    }
+  }
   if (getRcColor(hdr) != RC_COLOR_PURPLE) {
     setRcColor(hdr, RC_COLOR_PURPLE);
     unsafe {
       let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
       if ((flags & RC_FLAG_BUFFERED) == 0) {
-        ensureCycleTables();
-        if (gPurpleRoots != 0 && gPurpleCount < MAX_CYCLE_NODES) {
+        if (ensurePurpleCap(gPurpleCount + 1)) {
           atomicOr<i32>((hdr + 8) as i32*, RC_FLAG_BUFFERED, 0);
           (gPurpleRoots as usize*)[gPurpleCount] = ptr;
           gPurpleCount += 1;
@@ -244,6 +396,63 @@ function cycleScan(ptr: usize): void {
   }
 }
 
+function pushDeferredWhite(ptr: usize): bool {
+  if (gWhiteDeferredLen >= gWhiteDeferredCap) {
+    let newCap = gWhiteDeferredCap * 2 if gWhiteDeferredCap > 0 else RC_INITIAL_DEFERRED_CAP;
+    let slotBytes = sizeof(usize) as usize;
+    let newBytes = (newCap as usize) * slotBytes;
+    if (newBytes / slotBytes != (newCap as usize)) return false;
+    let newBuf = Heap.allocate(newBytes);
+    if (newBuf == 0) return false;
+    let oldBuf = gWhiteDeferredBuf;
+    let oldBytes = (gWhiteDeferredLen as usize) * slotBytes;
+    if (oldBuf != 0 && oldBytes > 0) {
+      copyBytes(newBuf, oldBuf, oldBytes);
+      Heap.deallocate(oldBuf);
+    }
+    gWhiteDeferredBuf = newBuf;
+    gWhiteDeferredCap = newCap;
+  }
+  unsafe {
+    (gWhiteDeferredBuf as usize*)[gWhiteDeferredLen] = ptr;
+  }
+  gWhiteDeferredLen += 1;
+  return true;
+}
+
+function finalizeDetachedWhiteDtor(ptr: usize): void {
+  let hdr = ptr - RC_HEADER;
+  let flags: i32 = 0;
+  unsafe {
+    flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
+  }
+  if ((flags & RC_FLAG_HAS_DTOR) != 0) {
+    fence(0);
+    let dtorFn: usize = 0;
+    unsafe {
+      dtorFn = ((hdr + 16) as usize*)[0];
+    }
+    if ((flags & RC_FLAG_RAW_DTOR) != 0) {
+      callIndirect1(dtorFn, ptr);
+    } else {
+      invokeRcDtor(dtorFn as (usize) => void, ptr);
+    }
+  }
+}
+
+function freeDetachedWhite(ptr: usize): void {
+  let hdr = ptr - RC_HEADER;
+  let prevWeak: i32 = 0;
+  unsafe {
+    let weakPtr = (hdr + 4) as i32*;
+    prevWeak = atomicSub<i32>(weakPtr, 1, 0);
+  }
+  if (prevWeak <= 1) {
+    fence(0);
+    Heap.deallocate(hdr);
+  }
+}
+
 function cycleCollectWhite(ptr: usize): void {
   if (ptr == 0) return;
   let hdr = ptr - RC_HEADER;
@@ -251,7 +460,14 @@ function cycleCollectWhite(ptr: usize): void {
   unsafe {
     flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
   }
-  if (getRcColor(hdr) == RC_COLOR_WHITE && (flags & RC_FLAG_BUFFERED) == 0) {
+  if (getRcColor(hdr) == RC_COLOR_WHITE) {
+    // Under budgeted sweeps, a white descendant may still sit in the unprocessed tail of
+    // `gPurpleRoots`; detach it before freeing so no dangling pointer remains in the queue.
+    if ((flags & RC_FLAG_BUFFERED) != 0) {
+      clearRcFlag(hdr, RC_FLAG_BUFFERED);
+      clearPurpleRootEntry(ptr);
+    }
+    clearRcFlag(hdr, RC_FLAG_CYCLIC);
     setRcColor(hdr, RC_COLOR_BLACK);
     let tr = findCycleTracer(ptr);
     if (tr != 0) {
@@ -261,24 +477,12 @@ function cycleCollectWhite(ptr: usize): void {
       gCycleOp = prevOp;
     }
     removeCycleTracer(ptr);
-    if ((flags & RC_FLAG_HAS_DTOR) != 0) {
-      let dtorFn: usize = 0;
-      unsafe {
-        dtorFn = ((hdr + 16) as usize*)[0];
-      }
-      if ((flags & RC_FLAG_RAW_DTOR) != 0) {
-        callIndirect1(dtorFn, ptr);
-      } else {
-        invokeRcDtor(dtorFn as (usize) => void, ptr);
-      }
-    }
-    let prevWeak: i32 = 0;
-    unsafe {
-      let weakPtr = (hdr + 4) as i32*;
-      prevWeak = atomicSub<i32>(weakPtr, 1, 0);
-    }
-    if (prevWeak <= 1) {
-      Heap.deallocate(hdr);
+    // Defer destructors & deallocation until AFTER `releaseRcLock()` so destructors may
+    // safely invoke `rcRelease` / `rcPossibleRoot` / `rcCollectCycles` without deadlock.
+    if (!pushDeferredWhite(ptr)) {
+      // Extreme OOM fallback: avoid leaking the detached object.
+      finalizeDetachedWhiteDtor(ptr);
+      freeDetachedWhite(ptr);
     }
     gCollectedCount += 1;
   }
@@ -286,6 +490,8 @@ function cycleCollectWhite(ptr: usize): void {
 
 export function rcCycleVisitChild(child: usize): void {
   if (child == 0) return;
+  // Skip non-cyclic or already-reclaimed nodes before touching the RC header.
+  if (findCycleTracer(child) == 0) return;
   let hdr = child - RC_HEADER;
   unsafe {
     let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
@@ -306,58 +512,120 @@ export function rcCycleVisitChild(child: usize): void {
   }
 }
 
-// Runs Bacon-Rajan 3-phase trial-deletion on buffered cyclic RC candidates.
-// Returns the number of unreachable cyclic objects reclaimed.
-export function rcCollectCycles(): i32 {
+// Internal bounded Bacon-Rajan 3-phase trial-deletion step.
+// Pops at most `maxNodes` buffered purple root slots from the tail of `gPurpleRoots`
+// (O(1) queue pop with no shifting). Returns reclaimed object count when `returnCollected`
+// is true, otherwise returns the number of purple root slots processed.
+function rcCollectCyclesStep(maxNodes: i32, returnCollected: bool): i32 {
+  if (maxNodes <= 0) return 0;
   acquireRcLock();
   if (gPurpleCount == 0 || gPurpleRoots == 0) {
+    gCollectedCount = 0;
     releaseRcLock();
     return 0;
   }
   let n = gPurpleCount;
+  let batchCount = maxNodes if maxNodes < n else n;
+  let start = n - batchCount;
   gCollectedCount = 0;
+  gWhiteDeferredBuf = 0;
+  gWhiteDeferredCap = 0;
+  gWhiteDeferredLen = 0;
 
   unsafe {
     let roots = gPurpleRoots as usize*;
 
-    // Phase 1: MarkGray
-    let keep: i32 = 0;
-    for (let i: i32 = 0; i < n; i += 1) {
+    // Phase 1: MarkGray over `[start, n)`
+    let keepEnd = start;
+    for (let i: i32 = start; i < n; i += 1) {
       let p = roots[i];
-      if (p == 0) continue;
+      roots[i] = 0;
+      if (p == 0 || findCycleTracer(p) == 0) continue;
       let hdr = p - RC_HEADER;
       if (getRcColor(hdr) == RC_COLOR_PURPLE) {
         cycleMarkGray(p);
-        roots[keep] = p;
-        keep += 1;
+        roots[keepEnd] = p;
+        keepEnd += 1;
       } else {
         clearRcFlag(hdr, RC_FLAG_BUFFERED);
       }
     }
 
     // Phase 2: Scan
-    for (let i: i32 = 0; i < keep; i += 1) {
-      cycleScan(roots[i]);
+    for (let i: i32 = start; i < keepEnd; i += 1) {
+      let p = roots[i];
+      if (p == 0 || findCycleTracer(p) == 0) continue;
+      cycleScan(p);
     }
 
-    // Phase 3: CollectWhite (clear BUFFERED on all roots first so white children aren't deferred until after parent free)
-    gPurpleCount = 0;
-    for (let i: i32 = 0; i < keep; i += 1) {
+    // Phase 3: CollectWhite (truncate queue to `start` first so the remaining tail is `[0, start)`,
+    // then clear BUFFERED on all batch roots before detaching so white children in the batch aren't deferred).
+    gPurpleCount = start;
+    for (let i: i32 = start; i < keepEnd; i += 1) {
       let p = roots[i];
-      if (p == 0) continue;
-      let hdr = p - RC_HEADER;
-      clearRcFlag(hdr, RC_FLAG_BUFFERED);
+      if (p == 0 || findCycleTracer(p) == 0) continue;
+      clearRcFlag(p - RC_HEADER, RC_FLAG_BUFFERED);
     }
-    for (let i: i32 = 0; i < keep; i += 1) {
+    for (let i: i32 = start; i < keepEnd; i += 1) {
       let p = roots[i];
       roots[i] = 0;
-      if (p == 0) continue;
+      // Guard against use-after-free when a child was already detached earlier in this sweep.
+      if (p == 0 || findCycleTracer(p) == 0) continue;
       cycleCollectWhite(p);
     }
   }
   let collected = gCollectedCount;
+  let deferredBuf = gWhiteDeferredBuf;
+  let deferredLen = gWhiteDeferredLen;
+  gWhiteDeferredBuf = 0;
+  gWhiteDeferredCap = 0;
+  gWhiteDeferredLen = 0;
   releaseRcLock();
-  return collected;
+
+  // Execute destructors and deallocate detached white objects WITHOUT holding RC_CYCLE_LOCK_ADDR.
+  // Run all destructors before freeing any header so partner references remain readable during teardown.
+  if (deferredBuf != 0 && deferredLen > 0) {
+    unsafe {
+      let list = deferredBuf as usize*;
+      for (let i: i32 = 0; i < deferredLen; i += 1) {
+        let obj = list[i];
+        if (obj != 0) finalizeDetachedWhiteDtor(obj);
+      }
+      for (let i: i32 = 0; i < deferredLen; i += 1) {
+        let obj = list[i];
+        if (obj != 0) freeDetachedWhite(obj);
+      }
+    }
+    Heap.deallocate(deferredBuf);
+  } else if (deferredBuf != 0) {
+    Heap.deallocate(deferredBuf);
+  }
+  return collected if returnCollected else batchCount;
+}
+
+// Performs an incremental, bounded cycle-collection sweep processing at most `maxNodes`
+// purple root slots (including any tombstoned slots cleared by earlier `rcRelease` calls).
+// Returns the number of purple root slots processed (0 when no candidates remain or `maxNodes <= 0`).
+export function rcCollectCyclesBudget(maxNodes: i32): i32 {
+  return rcCollectCyclesStep(maxNodes, false);
+}
+
+// Runs Bacon-Rajan 3-phase trial-deletion on all buffered cyclic RC candidates.
+// Continues draining if deferred destructors release additional cyclic roots during teardown.
+// Returns the number of unreachable cyclic objects reclaimed.
+export function rcCollectCycles(): i32 {
+  let total: i32 = 0;
+  while (true) {
+    let collected = rcCollectCyclesStep(0x7FFFFFFF, true);
+    total += collected;
+    if (collected <= 0) break;
+    let more = false;
+    acquireRcLock();
+    more = gPurpleCount > 0;
+    releaseRcLock();
+    if (!more) break;
+  }
+  return total;
 }
 
 function invokeRcDtor(dtor: (usize) => void, ptr: usize): void {
@@ -407,6 +675,8 @@ export function rcReuseOrAlloc(oldPtr: usize, bytes: usize, dtorFn: usize): usiz
         cap >= 0 &&
         bytes <= (cap as usize)
       ) {
+        // Acquire ordering before inspecting/destroying uniquely owned payload.
+        fence(0);
         if ((flags & RC_FLAG_HAS_DTOR) != 0) {
           let oldDtorFn = ((hdr + 16) as usize*)[0];
           if ((flags & RC_FLAG_RAW_DTOR) != 0) {
@@ -478,12 +748,15 @@ export function rcRelease(ptr: usize): void {
     }
   }
   if (cur == 1) {
+    // Acquire fence ensures all prior writes by other threads before releasing their
+    // references happen-before destructor execution and deallocation.
+    fence(0);
     let flags: i32 = 0;
     unsafe {
       flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
     }
     if ((flags & (RC_FLAG_CYCLIC | RC_FLAG_BUFFERED)) != 0) {
-      removeCycleAndPurpleLocked(ptr);
+      removeCycleAndPurpleLocked(ptr, (flags & RC_FLAG_BUFFERED) != 0);
     }
     if ((flags & RC_FLAG_HAS_DTOR) != 0) {
       let dtorFn: usize = 0;
@@ -502,6 +775,7 @@ export function rcRelease(ptr: usize): void {
       prevWeak = atomicSub<i32>(weakPtr, 1, 0);
     }
     if (prevWeak <= 1) {
+      fence(0);
       Heap.deallocate(hdr);
     }
   } else {
@@ -559,6 +833,7 @@ export function rcWeakRelease(ptr: usize): void {
     }
   }
   if (cur == 1) {
+    fence(0);
     Heap.deallocate(hdr);
   }
 }

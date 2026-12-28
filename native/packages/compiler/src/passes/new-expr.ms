@@ -40,6 +40,24 @@ import {
 } from "./alloc-analysis";
 import { inferExprTypeNodeRef } from "./monomorph";
 import { findTypeCleanupFn } from "./resources";
+import { isNativeGcMode } from "./mir-opt/gc-lower";
+
+function isNativeGcManagedClass(clsDecl: AstNode?): bool {
+  if (!isNativeGcMode() || clsDecl == null || clsDecl.kind != NodeKind.Class) return false;
+  let managed = clsDecl.fileId <= 1;
+  if ((clsDecl.intVal & 2) != 0) managed = true;
+  else if ((clsDecl.intVal & 4) != 0) managed = false;
+  let an = clsDecl.extra;
+  while (an != null) {
+    if (bytesSliceEqual(an.namePtr, an.nameLen, "managed" as usize, 7)) {
+      managed = true;
+    } else if (bytesSliceEqual(an.namePtr, an.nameLen, "unmanaged" as usize, 9)) {
+      managed = false;
+    }
+    an = an.next;
+  }
+  return managed;
+}
 
 function stripModPrefixView(sv: String): String {
   unsafe { if (sv.len >= 4 && sv.data[0] == 95u8 && sv.data[1] == 109u8) { // "_m"
@@ -1087,6 +1105,13 @@ class NewExprPass {
     let allocTy = n.extra;
     let inferredTier = n.op;
     let byteBufPoolArg = 0;
+    let useNativeGcAlloc = allocTy == null && isNativeGcManagedClass(clsDecl);
+    let initExpr: AstNode? = null;
+    if (useNativeGcAlloc) {
+      let recLit = newNode(NodeKind.RecordLit, line, col);
+      recLit.left = makeIdentView(ty.nameView(), line, col);
+      initExpr = recLit;
+    } else {
     if (allocTy != null) {
       let allocSuffix: String = "_allocate";
       let allocFn = joinName(allocTy.nameView(), allocSuffix);
@@ -1139,12 +1164,14 @@ class NewExprPass {
     let castNode = newNode(NodeKind.Cast, line, col);
     castNode.left = allocCall;
     castNode.typeNode = makeTypeView(ty.nameView(), line, col);
+    initExpr = castNode;
+    }
 
     // Record-literal `new<Allocator> Type { field: val, ... }` initializer:
     // allocate via the chosen allocator/tier, assign each field, and yield the instance.
     if (n.intVal == 1 || (n.firstChild != null && n.firstChild.kind == NodeKind.Prop)) {
       let tmp = this.freshTmpName();
-      let letNode = makeLetView(tmp, castNode, line, col);
+      let letNode = makeLetView(tmp, initExpr, line, col);
       letNode.typeNode = makeTypeView(ty.nameView(), line, col);
 
       let propsHead = n.firstChild;
@@ -1202,6 +1229,16 @@ class NewExprPass {
         b.writeString("' has no constructor, cannot pass arguments to 'new'" as u8*);
         diagErrorAtFileIdSpan(n.fileId, line, col, n.getEndLine(), n.getEndCol(), b.toView());
       }
+      if (useNativeGcAlloc) {
+        n.kind = NodeKind.RecordLit;
+        n.op = 0;
+        n.left = makeIdentView(ty.nameView(), line, col);
+        n.right = null;
+        n.extra = null;
+        n.firstChild = null;
+        n.typeNode = null;
+        return;
+      }
       n.kind = NodeKind.Cast;
       n.op = 0;
       n.left = allocCall;
@@ -1213,7 +1250,7 @@ class NewExprPass {
     }
 
     let tmp = this.freshTmpName();
-    let letNode = makeLetView(tmp, castNode, line, col);
+    let letNode = makeLetView(tmp, initExpr, line, col);
     letNode.typeNode = makeTypeView(ty.nameView(), line, col);
 
     let ctorCall = makeCall(makeIdentView(ctorName, line, col), line, col);

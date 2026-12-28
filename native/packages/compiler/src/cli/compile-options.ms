@@ -48,7 +48,7 @@ import {
   saveCachedWasmBodies,
   tryLoadCachedWasmBodiesScratch,
 } from "../module/query-driver";
-import { getAllocFallback, getAllocStats, getMemoryMode, getWasmGcNative } from "../passes/alloc-config";
+import { getAllocFallback, getAllocStats, getMemoryMode, getNativeGcTarget, getWasmGcNative } from "../passes/alloc-config";
 import { getVerifyMode } from "../passes/contracts";
 import { getEmitErrorTrace } from "../passes/throws";
 import { isEgraphOpt, isFastMath } from "../passes/mir-opt/mir-opt";
@@ -150,6 +150,7 @@ export function computeCompileFlagHash(
   h = hashMixI32(h, getSanitizeOverflow());
   h = hashMixI32(h, 1 if getWasmTailCall() else 0);
   h = hashMixI32(h, 1 if getWasmGcNative() else 0);
+  h = hashMixI32(h, 1 if getNativeGcTarget() else 0);
   h = hashMixI32(h, 1 if getWasmRelaxedSimd() else 0);
   h = hashMixI32(h, getMemoryMode());
   h = hashMixI32(h, getAllocFallback());

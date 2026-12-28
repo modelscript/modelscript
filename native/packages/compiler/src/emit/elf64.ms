@@ -46,7 +46,10 @@ export const ELF_SEC_RELA_TEXT: i32 = 7;
 export const ELF_SEC_RELA_DATA: i32 = 8;
 export const ELF_SEC_GNU_STACK: i32 = 9;
 export const ELF_SEC_SHSTRTAB: i32 = 10;
+export const ELF_SEC_STACKMAP: i32 = 11;
 const ELF_SEC_COUNT: i32 = 11;
+
+export const STACKMAP_ENTRY_SIZE: i32 = 24;
 
 export const STB_LOCAL: i32 = 0;
 export const STB_GLOBAL: i32 = 1;
@@ -57,6 +60,7 @@ export const STT_FUNC: i32 = 2;
 export const STT_SECTION: i32 = 3;
 
 export const SHN_UNDEF: i32 = 0;
+export const SHN_ABS: i32 = 0xfff1;
 
 function writeU16(b: ByteBuffer, v: i32): void {
   b.writeByte(v & 0xff);
@@ -291,6 +295,139 @@ export function buildElf64Exe(
   return out;
 }
 
+// ─── Native GC StackMap Builder (24 bytes per safepoint entry) ───────────────
+// Entry layout (little-endian):
+//   [0..7]   u64 pcOffset (offset from .text base of safepoint return address)
+//   [8..11]  u32 frameSize
+//   [12..15] u32 calleeSavedRegMask
+//   [16..23] u64 stackSlotBitmap (bit i = 1 if frame slot i holds live MIR_TY_GCREF)
+export class StackMapBuilder {
+  buf: ByteBuffer;
+  count: i32;
+
+  constructor() {
+    this.buf = new ByteBuffer(256);
+    this.count = 0;
+  }
+
+  addEntry(pcOffset: i64, frameSize: i32, calleeSavedRegMask: i32, stackSlotBitmap: u64): void {
+    writeU64(this.buf, pcOffset);
+    writeU32(this.buf, frameSize);
+    writeU32(this.buf, calleeSavedRegMask);
+    writeU64(this.buf, stackSlotBitmap as i64);
+    this.count += 1;
+  }
+
+  toBytes(): ByteBuffer {
+    return this.buf;
+  }
+}
+
+export function buildElf64ExeWithStackMap(
+  text: ByteBuffer,
+  rodata: ByteBuffer,
+  data: ByteBuffer,
+  bssSize: i64,
+  entryOffInText: i64,
+  stackmap: ByteBuffer,
+  stackmapCount: i32
+): ByteBuffer {
+  if (stackmap.len <= 0) {
+    return buildElf64Exe(text, rodata, data, bssSize, entryOffInText);
+  }
+  let layout = new Elf64ExeLayout(text.len as i64, rodata.len as i64, data.len as i64, bssSize);
+  let smLen = stackmap.len as i64;
+  let smOff = alignUpI64(layout.dataOff + layout.rwFileSize, ELF64_PAGE_SIZE);
+  let smVaddr = alignUpI64(layout.dataVaddr + layout.rwMemSize, ELF64_PAGE_SIZE);
+
+  // Build .shstrtab
+  let shstr = new ByteBuffer(128);
+  shstr.writeByte(0);
+  let snText = shstr.len as i32; shstr.writeString(".text" as u8*); shstr.writeByte(0);
+  let snRodata = shstr.len as i32; shstr.writeString(".rodata" as u8*); shstr.writeByte(0);
+  let snStackmap = shstr.len as i32; shstr.writeString(".ms_stackmap" as u8*); shstr.writeByte(0);
+  let snData = shstr.len as i32; shstr.writeString(".data" as u8*); shstr.writeByte(0);
+  let snBss = shstr.len as i32; shstr.writeString(".bss" as u8*); shstr.writeByte(0);
+  let snSym = shstr.len as i32; shstr.writeString(".symtab" as u8*); shstr.writeByte(0);
+  let snStr = shstr.len as i32; shstr.writeString(".strtab" as u8*); shstr.writeByte(0);
+  let snShstr = shstr.len as i32; shstr.writeString(".shstrtab" as u8*); shstr.writeByte(0);
+
+  // Build .strtab & .symtab (STN_UNDEF, __ms_stackmap_start, __ms_stackmap_count)
+  let strtab = new ByteBuffer(128);
+  strtab.writeByte(0);
+  let nmStart = strtab.len as i32; strtab.writeString("__ms_stackmap_start" as u8*); strtab.writeByte(0);
+  let nmCount = strtab.len as i32; strtab.writeString("__ms_stackmap_count" as u8*); strtab.writeByte(0);
+
+  let symtab = new ByteBuffer(128);
+  writeSym64(symtab, 0, 0, 0, 0, SHN_UNDEF, 0 as i64, 0 as i64);
+  writeSym64(symtab, nmStart, STB_GLOBAL, STT_OBJECT, 0, 3, smVaddr, smLen);
+  writeSym64(symtab, nmCount, STB_GLOBAL, STT_OBJECT, 0, SHN_ABS, stackmapCount as i64, 0 as i64);
+
+  let totalCap = (smOff + smLen + (symtab.len as i64) + (strtab.len as i64) + (shstr.len as i64) + (1024 as i64)) as isize;
+  let out = new ByteBuffer(totalCap);
+
+  // Reserve ELF64 header (64 bytes)
+  for (let i = 0; i < 64; i += 1) out.writeByte(0);
+
+  // Phdr 0: PT_LOAD RX (headers + .text + .rodata)
+  writePhdr(out, PT_LOAD, PF_R | PF_X, 0 as i64, ELF64_BASE_VADDR, ELF64_BASE_VADDR, layout.rxFileSize, layout.rxFileSize, ELF64_PAGE_SIZE);
+  // Phdr 1: PT_LOAD RW (.data + .bss)
+  writePhdr(out, PT_LOAD, PF_R | PF_W, layout.dataOff, layout.dataVaddr, layout.dataVaddr, layout.rwFileSize, layout.rwMemSize, ELF64_PAGE_SIZE);
+  // Phdr 2: PT_LOAD R (.ms_stackmap, page-aligned past .bss)
+  writePhdr(out, PT_LOAD, PF_R, smOff, smVaddr, smVaddr, smLen, smLen, ELF64_PAGE_SIZE);
+  // Phdr 3: PT_GNU_STACK
+  writePhdr(out, PT_GNU_STACK, PF_R | PF_W, 0 as i64, 0 as i64, 0 as i64, 0 as i64, 0 as i64, 16 as i64);
+
+  while ((out.len as i64) < layout.textOff) out.writeByte(0);
+  if (text.len > 0) out.writeBytes(text.data, text.len);
+  while ((out.len as i64) < layout.rodataOff) out.writeByte(0);
+  if (rodata.len > 0) out.writeBytes(rodata.data, rodata.len);
+  while ((out.len as i64) < layout.dataOff) out.writeByte(0);
+  if (data.len > 0) out.writeBytes(data.data, data.len);
+  while ((out.len as i64) < smOff) out.writeByte(0);
+  out.writeBytes(stackmap.data, stackmap.len);
+
+  padTo(out, 8);
+  let symOff = out.len as i64;
+  out.writeBytes(symtab.data, symtab.len);
+  let strOff = out.len as i64;
+  out.writeBytes(strtab.data, strtab.len);
+  let shstrOff = out.len as i64;
+  out.writeBytes(shstr.data, shstr.len);
+  padTo(out, 8);
+  let shoff = out.len as i64;
+
+  // 9 section headers: NULL, .text, .rodata, .ms_stackmap, .data, .bss, .symtab, .strtab, .shstrtab
+  writeShdr(out, 0, SHT_NULL, 0 as i64, 0 as i64, 0 as i64, 0 as i64, 0, 0, 0 as i64, 0 as i64);
+  writeShdr(out, snText, SHT_PROGBITS, SHF_ALLOC | SHF_EXECINSTR, layout.textVaddr, layout.textOff, text.len as i64, 0, 0, 16 as i64, 0 as i64);
+  writeShdr(out, snRodata, SHT_PROGBITS, SHF_ALLOC, layout.rodataVaddr, layout.rodataOff, rodata.len as i64, 0, 0, 16 as i64, 0 as i64);
+  writeShdr(out, snStackmap, SHT_PROGBITS, SHF_ALLOC, smVaddr, smOff, smLen, 0, 0, 8 as i64, STACKMAP_ENTRY_SIZE as i64);
+  writeShdr(out, snData, SHT_PROGBITS, SHF_ALLOC | SHF_WRITE, layout.dataVaddr, layout.dataOff, data.len as i64, 0, 0, 16 as i64, 0 as i64);
+  writeShdr(out, snBss, SHT_NOBITS, SHF_ALLOC | SHF_WRITE, layout.bssVaddr, alignUpI64(layout.dataOff + (data.len as i64), 16 as i64), bssSize, 0, 0, 16 as i64, 0 as i64);
+  writeShdr(out, snSym, SHT_SYMTAB, 0 as i64, 0 as i64, symOff, symtab.len as i64, 7, 1, 8 as i64, 24 as i64);
+  writeShdr(out, snStr, SHT_STRTAB, 0 as i64, 0 as i64, strOff, strtab.len as i64, 0, 0, 1 as i64, 0 as i64);
+  writeShdr(out, snShstr, SHT_STRTAB, 0 as i64, 0 as i64, shstrOff, shstr.len as i64, 0, 0, 1 as i64, 0 as i64);
+
+  // Patch ELF64 Header at offset 0
+  let hdr = new ByteBuffer(64);
+  writeElfIdent(hdr);
+  writeU16(hdr, ET_EXEC);
+  writeU16(hdr, EM_X86_64);
+  writeU32(hdr, EV_CURRENT);
+  writeU64(hdr, layout.textVaddr + entryOffInText);
+  writeU64(hdr, 64 as i64);
+  writeU64(hdr, shoff);
+  writeU32(hdr, 0);
+  writeU16(hdr, 64);
+  writeU16(hdr, 56);
+  writeU16(hdr, 4);  // e_phnum (RX, RW, R .ms_stackmap, GNU_STACK)
+  writeU16(hdr, 64);
+  writeU16(hdr, 9);  // e_shnum
+  writeU16(hdr, 8);  // e_shstrndx
+  copyBytes(out.data as usize, hdr.data as usize, 64);
+  return out;
+}
+
 // ─── Relocatable ET_REL Object Builder ───────────────────────────────────────
 // Automatically places STB_LOCAL symbols before STB_GLOBAL symbols and remaps
 // relocation symbol indices to match ELF64 requirements.
@@ -430,6 +567,39 @@ export class Elf64ObjBuilder {
   }
 
   build(text: ByteBuffer, rodata: ByteBuffer, data: ByteBuffer, bssSize: i64): ByteBuffer {
+    return this.buildCore(text, rodata, data, bssSize, 0 as u8*, 0, 0);
+  }
+
+  buildWithStackMap(
+    text: ByteBuffer,
+    rodata: ByteBuffer,
+    data: ByteBuffer,
+    bssSize: i64,
+    stackmap: ByteBuffer,
+    stackmapCount: i32
+  ): ByteBuffer {
+    if (stackmap.len <= 0) {
+      return this.buildCore(text, rodata, data, bssSize, 0 as u8*, 0, 0);
+    }
+    return this.buildCore(text, rodata, data, bssSize, stackmap.data, stackmap.len as i32, stackmapCount);
+  }
+
+  private buildCore(
+    text: ByteBuffer,
+    rodata: ByteBuffer,
+    data: ByteBuffer,
+    bssSize: i64,
+    smData: u8*,
+    smLen: i32,
+    smCount: i32
+  ): ByteBuffer {
+    let hasStackMap = smLen > 0;
+    if (hasStackMap) {
+      let nmSmStart = this.addCStr("__ms_stackmap_start" as u8*);
+      let nmSmCount = this.addCStr("__ms_stackmap_count" as u8*);
+      this.addSym(nmSmStart, STB_GLOBAL, STT_OBJECT, ELF_SEC_STACKMAP, 0 as i64, smLen as i64);
+      this.addSym(nmSmCount, STB_GLOBAL, STT_OBJECT, SHN_ABS, smCount as i64, 0 as i64);
+    }
     // 1. Build .shstrtab
     let shstr = new ByteBuffer(256);
     shstr.writeByte(0); // 0 = ""
@@ -443,6 +613,10 @@ export class Elf64ObjBuilder {
     let shNameRelaData = shstr.len as i32; shstr.writeString(".rela.data" as u8*); shstr.writeByte(0);
     let shNameGnuStack = shstr.len as i32; shstr.writeString(".note.GNU-stack" as u8*); shstr.writeByte(0);
     let shNameShstrtab = shstr.len as i32; shstr.writeString(".shstrtab" as u8*); shstr.writeByte(0);
+    let shNameStackmap = 0;
+    if (hasStackMap) {
+      shNameStackmap = shstr.len as i32; shstr.writeString(".ms_stackmap" as u8*); shstr.writeByte(0);
+    }
 
     // 2. Build sorted .symtab (STN_UNDEF, locals, globals) and remap table
     unsafe { let remap = alloc(((this.symCount + 1) as usize) * 4) as i32*;
@@ -545,6 +719,14 @@ export class Elf64ObjBuilder {
     let shstrOff = out.len as i64;
     out.writeBytes(shstr.data, shstr.len);
 
+    // .ms_stackmap (align 8, optional)
+    let stackmapOff = 0 as i64;
+    if (hasStackMap) {
+      padTo(out, 8);
+      stackmapOff = out.len as i64;
+      out.writeBytes(smData, smLen as isize);
+    }
+
     // Section headers (align 8)
     padTo(out, 8);
     let shoff = out.len as i64;
@@ -571,8 +753,13 @@ export class Elf64ObjBuilder {
     writeShdr(out, shNameGnuStack, SHT_PROGBITS, 0 as i64, 0 as i64, gnuStackOff, 0 as i64, 0, 0, 1 as i64, 0 as i64);
     // [10] .shstrtab
     writeShdr(out, shNameShstrtab, SHT_STRTAB, 0 as i64, 0 as i64, shstrOff, shstr.len as i64, 0, 0, 1 as i64, 0 as i64);
+    if (hasStackMap) {
+      // [11] .ms_stackmap
+      writeShdr(out, shNameStackmap, SHT_PROGBITS, SHF_ALLOC, 0 as i64, stackmapOff, smLen as i64, 0, 0, 8 as i64, STACKMAP_ENTRY_SIZE as i64);
+    }
 
     // 5. Patch ELF64 header at offset 0
+    let secCount = (ELF_SEC_COUNT + 1) if hasStackMap else ELF_SEC_COUNT;
     let hdr = new ByteBuffer(64);
     writeElfIdent(hdr);
     writeU16(hdr, ET_REL);
@@ -586,7 +773,7 @@ export class Elf64ObjBuilder {
     writeU16(hdr, 0);                   // e_phentsize
     writeU16(hdr, 0);                   // e_phnum
     writeU16(hdr, 64);                  // e_shentsize
-    writeU16(hdr, ELF_SEC_COUNT);       // e_shnum
+    writeU16(hdr, secCount);            // e_shnum
     writeU16(hdr, ELF_SEC_SHSTRTAB);    // e_shstrndx
     copyBytes(out.data as usize, hdr.data as usize, 64);
 

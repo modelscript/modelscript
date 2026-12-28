@@ -110,6 +110,7 @@ import {
   MIR_OP_XOR,
   MIR_TY_F32,
   MIR_TY_F64,
+  MIR_TY_GCREF,
   MIR_TY_INT,
   MIR_TY_PTR,
   MIR_TY_VOID,
@@ -119,7 +120,9 @@ import {
   TERM_SWITCH,
   TERM_UNREACHABLE,
 } from "../ir/mir-types";
+import { isNativeGcMode } from "../passes/mir-opt/gc-lower";
 import { x64HasPopcnt } from "./config";
+import { StackMapBuilder } from "./elf64";
 import {
   X64_CC_A,
   X64_CC_AE,
@@ -258,7 +261,15 @@ function peEmitEdgeArgs(enc: X64Encoder, fn: MirFunc, argStart: i32, argCnt: i32
   }
 }
 
-function peEmitFunc(enc: X64Encoder, mod: MirModule, fn: MirFunc, fnLabels: i32*, strOffsets: i32*, memLbl: i32): void {
+function peEmitFunc(
+  enc: X64Encoder,
+  mod: MirModule,
+  fn: MirFunc,
+  fnLabels: i32*,
+  strOffsets: i32*,
+  memLbl: i32,
+  stackmap: StackMapBuilder?
+): void {
   unsafe {
     let nSlots = fn.valCount + 32;
     // Win64 ABI: 32-byte shadow space at bottom of frame, 16-byte aligned RSP before calls
@@ -511,6 +522,20 @@ function peEmitFunc(enc: X64Encoder, mod: MirModule, fn: MirFunc, fnLabels: i32*
           }
           if (op == MIR_OP_CALL && extra >= 0 && extra < mod.fnCount) enc.callLabel(fnLabels[extra]);
           else if (op == MIR_OP_CALL_INDIRECT && a0 >= 0) { enc.movRM64(X64_R10, X64_RBP, peSlot(a0)); enc.callR64(X64_R10); }
+          if (stackmap != null) {
+            let sm = stackmap;
+            let slotBitmap: u64 = 0 as u64;
+            for (let v = 0; v < fn.valCount && v < 63; v += 1) {
+              let vTy = fn.valTy[v];
+              if (vTy >= 0 && vTy < mod.tyCount && mod.tyKind[vTy] == MIR_TY_GCREF) {
+                let slotIdx = v + 1;
+                if (slotIdx < 64) {
+                  slotBitmap = slotBitmap | ((1 as u64) << (slotIdx as u64));
+                }
+              }
+            }
+            sm.addEntry(enc.pos() as i64, frameSize, 1 << 15, slotBitmap);
+          }
           if (dst >= 0) {
             if (peTyIsFloat(mod, ty)) enc.movsdMX(X64_RBP, peSlot(dst), X64_XMM0);
             else enc.movMR64(X64_RBP, peSlot(dst), X64_RAX);
@@ -704,9 +729,10 @@ function peEmitFunc(enc: X64Encoder, mod: MirModule, fn: MirFunc, fnLabels: i32*
   }
 }
 
-export function emitPe64Mir(mod: MirModule): ByteBuffer {
+function peEmitCore(mod: MirModule, extStackmap: ByteBuffer?, extStackmapCount: i32): ByteBuffer {
   let enc = new X64Encoder(8192);
   let rdata = new ByteBuffer(512);
+  let smBuilder: StackMapBuilder? = (new StackMapBuilder()) if (extStackmap == null && isNativeGcMode()) else null;
 
   unsafe {
     let strOffsets = alloc(((mod.strCount + 1) as usize) * 4) as i32*;
@@ -749,7 +775,7 @@ export function emitPe64Mir(mod: MirModule): ByteBuffer {
       let fn = mod.getFunc(fi);
       if (fn.linkage == LINK_IMPORT) continue;
       enc.bindLabel(fnLabelsArr[fi]);
-      peEmitFunc(enc, mod, fn, fnLabelsArr, strOffsets, memLbl);
+      peEmitFunc(enc, mod, fn, fnLabelsArr, strOffsets, memLbl, smBuilder);
     }
 
     enc.alignNop(16);
@@ -757,8 +783,29 @@ export function emitPe64Mir(mod: MirModule): ByteBuffer {
     for (let i = 0; i < 4; i += 1) enc.i32le(0);
     enc.resolveFixups();
 
+    let smData: u8* = 0 as u8*;
+    let smLen: i32 = 0;
+    let smCount: i32 = 0;
+    if (extStackmap != null) {
+      let esm = extStackmap;
+      if (esm.len > 0) {
+        smData = esm.data;
+        smLen = esm.len as i32;
+        smCount = extStackmapCount;
+      }
+    } else if (smBuilder != null) {
+      let sb = smBuilder;
+      if (sb.count > 0 && sb.buf.len > 0) {
+        smData = sb.buf.data;
+        smLen = sb.buf.len as i32;
+        smCount = sb.count;
+      }
+    }
+    let hasStackMap = smLen > 0;
+    let numSecs = 4 if hasStackMap else 3;
+
     let text = enc.code;
-    let hdrRawSize = peAlignUp(0x80 + 4 + 20 + 240 + 3 * 40, PE_FILE_ALIGN); // 0x200
+    let hdrRawSize = peAlignUp(0x80 + 4 + 20 + 240 + numSecs * 40, PE_FILE_ALIGN);
     let textRawSize = peAlignUp(text.len as i32, PE_FILE_ALIGN);
     let rdataRawSize = peAlignUp(rdata.len as i32, PE_FILE_ALIGN);
 
@@ -796,7 +843,9 @@ export function emitPe64Mir(mod: MirModule): ByteBuffer {
     idata.writeByte(0);
 
     let idataRawSize = peAlignUp(idata.len as i32, PE_FILE_ALIGN);
-    let sizeOfImage = idataRva + peAlignUp(idata.len as i32, PE_SEC_ALIGN);
+    let smRva = idataRva + peAlignUp(idata.len as i32, PE_SEC_ALIGN);
+    let smRawSize = peAlignUp(smLen, PE_FILE_ALIGN) if hasStackMap else 0;
+    let sizeOfImage = (smRva + peAlignUp(smLen, PE_SEC_ALIGN)) if hasStackMap else smRva;
 
     // Patch call [rip + disp32] to target IAT[0] (iatRva)
     let callNextRva = textRva + iatCallDispOff + 4;
@@ -805,8 +854,51 @@ export function emitPe64Mir(mod: MirModule): ByteBuffer {
     let textOff = hdrRawSize;
     let rdataOff = textOff + textRawSize;
     let idataOff = rdataOff + rdataRawSize;
+    let smOff = idataOff + idataRawSize;
+    let symTableOff = (smOff + smRawSize) if hasStackMap else 0;
+    let numSymbols = 2 if hasStackMap else 0;
 
-    let out = new ByteBuffer(idataOff + idataRawSize);
+    // Optional COFF string table & symbols for .ms_stackmap, __ms_stackmap_start, __ms_stackmap_count
+    let coffStr = new ByteBuffer(128);
+    let coffSym = new ByteBuffer(64);
+    if (hasStackMap) {
+      peW32(coffStr, 0); // patched with total byte length below
+      // Offset 4: ".ms_stackmap"
+      coffStr.writeString(".ms_stackmap" as u8*);
+      coffStr.writeByte(0);
+      let smStartNameOff = coffStr.len as i32;
+      coffStr.writeString("__ms_stackmap_start" as u8*);
+      coffStr.writeByte(0);
+      let smCountNameOff = coffStr.len as i32;
+      coffStr.writeString("__ms_stackmap_count" as u8*);
+      coffStr.writeByte(0);
+      let strLenTotal = coffStr.len as i32;
+      coffStr.data[0] = (strLenTotal & 0xff) as u8;
+      coffStr.data[1] = ((strLenTotal >> 8) & 0xff) as u8;
+      coffStr.data[2] = ((strLenTotal >> 16) & 0xff) as u8;
+      coffStr.data[3] = ((strLenTotal >> 24) & 0xff) as u8;
+
+      // Sym 0: __ms_stackmap_start (Section 4 = .ms_stackmap, value = 0, IMAGE_SYM_CLASS_EXTERNAL = 2)
+      peW32(coffSym, 0);
+      peW32(coffSym, smStartNameOff);
+      peW32(coffSym, 0);
+      peW16(coffSym, 4);
+      peW16(coffSym, 0);
+      coffSym.writeByte(2);
+      coffSym.writeByte(0);
+
+      // Sym 1: __ms_stackmap_count (Section -1 = IMAGE_SYM_ABSOLUTE, value = smCount)
+      peW32(coffSym, 0);
+      peW32(coffSym, smCountNameOff);
+      peW32(coffSym, smCount);
+      peW16(coffSym, 0xffff);
+      peW16(coffSym, 0);
+      coffSym.writeByte(2);
+      coffSym.writeByte(0);
+    }
+
+    let totalOutCap = (smOff + smRawSize + (coffSym.len as i32) + (coffStr.len as i32)) if hasStackMap else (idataOff + idataRawSize);
+    let out = new ByteBuffer(totalOutCap);
 
     // 1. DOS Header (64B) + stub (64B) -> PE signature at 0x80
     peW16(out, 0x5a4d); // "MZ"
@@ -819,18 +911,18 @@ export function emitPe64Mir(mod: MirModule): ByteBuffer {
 
     // 3. COFF File Header (20B)
     peW16(out, PE_MACHINE_AMD64);
-    peW16(out, 3);      // NumberOfSections: .text, .rdata, .idata
-    peW32(out, 0);      // TimeDateStamp (0 for determinism)
-    peW32(out, 0);      // PointerToSymbolTable
-    peW32(out, 0);      // NumberOfSymbols
-    peW16(out, 240);    // SizeOfOptionalHeader (PE32+)
-    peW16(out, 0x0022); // EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE
+    peW16(out, numSecs);    // NumberOfSections: 3 or 4 (+ .ms_stackmap)
+    peW32(out, 0);          // TimeDateStamp (0 for determinism)
+    peW32(out, symTableOff);// PointerToSymbolTable
+    peW32(out, numSymbols); // NumberOfSymbols
+    peW16(out, 240);        // SizeOfOptionalHeader (PE32+)
+    peW16(out, 0x0022);     // EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE
 
     // 4. PE32+ Optional Header (240B)
     peW16(out, PE_OPT_MAGIC_PE32P);
     out.writeByte(14); out.writeByte(0); // Linker version
     peW32(out, textRawSize);             // SizeOfCode
-    peW32(out, rdataRawSize + idataRawSize); // SizeOfInitializedData
+    peW32(out, rdataRawSize + idataRawSize + smRawSize); // SizeOfInitializedData
     peW32(out, 0);                       // SizeOfUninitializedData
     peW32(out, textRva);                 // AddressOfEntryPoint
     peW32(out, textRva);                 // BaseOfCode
@@ -860,10 +952,14 @@ export function emitPe64Mir(mod: MirModule): ByteBuffer {
       else { peW32(out, 0); peW32(out, 0); }
     }
 
-    // 5. Section Headers (3 * 40 = 120B)
+    // 5. Section Headers
     peWriteSecHdr(out, ".text" as u8*, text.len as i32, textRva, textRawSize, textOff, 0x60000020);
     peWriteSecHdr(out, ".rdata" as u8*, rdata.len as i32, rdataRva, rdataRawSize, rdataOff, 0x40000040);
     peWriteSecHdr(out, ".idata" as u8*, idata.len as i32, idataRva, idataRawSize, idataOff, 0xc0000040 as i32);
+    if (hasStackMap) {
+      // COFF long section name "/4" references ".ms_stackmap" at string table offset 4.
+      peWriteSecHdr(out, "/4" as u8*, smLen, smRva, smRawSize, smOff, 0x40000040);
+    }
 
     // 6. Section payloads
     pePadTo(out, textOff);
@@ -873,7 +969,22 @@ export function emitPe64Mir(mod: MirModule): ByteBuffer {
     pePadTo(out, idataOff);
     out.writeBytes(idata.data, idata.len);
     pePadTo(out, idataOff + idataRawSize);
+    if (hasStackMap) {
+      pePadTo(out, smOff);
+      out.writeBytes(smData, smLen as isize);
+      pePadTo(out, smOff + smRawSize);
+      out.writeBytes(coffSym.data, coffSym.len);
+      out.writeBytes(coffStr.data, coffStr.len);
+    }
 
     return out;
   }
+}
+
+export function emitPe64Mir(mod: MirModule): ByteBuffer {
+  return peEmitCore(mod, null, 0);
+}
+
+export function emitPe64MirWithStackMap(mod: MirModule, stackmap: ByteBuffer, stackmapCount: i32): ByteBuffer {
+  return peEmitCore(mod, stackmap, stackmapCount);
 }

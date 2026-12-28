@@ -52,7 +52,7 @@ import {
 } from "../ir/types";
 import { diagErrorAtFileId, diagNoteAtFileIdSpan, diagReset, diagWarnAtFileId } from "../diag";
 import { coerceIntLiteralNode, isCoercibleIntTypeId, isUntypedIntLiteral } from "./coercions";
-import { MEMORY_MODE_GC, getMemoryMode, getWasmGcNative } from "../passes/alloc-config";
+import { MEMORY_MODE_GC, getMemoryMode, getNativeGcTarget, getWasmGcNative } from "../passes/alloc-config";
 import {
   CheckContext,
   fnvHash256,
@@ -1202,7 +1202,7 @@ function resolveDeclIsManaged(decl: AstNode): i32 {
   // Under `--memory=gc` / `--wasm-gc`, user `class` declarations default to WasmGC (`@managed`) unless `@unmanaged`;
   // under `--wasm-gc`, stdlib linear-memory allocator internals (`fileId > 1`) stay linear-memory unless `@managed`.
   let defaultManaged = getMemoryMode() == MEMORY_MODE_GC && decl.kind == NodeKind.Class;
-  if (defaultManaged && getWasmGcNative() && decl.fileId > 1) defaultManaged = false;
+  if (defaultManaged && (getWasmGcNative() || getNativeGcTarget()) && decl.fileId > 1) defaultManaged = false;
   let res = 1 if defaultManaged else 0;
   if ((decl.intVal & 2) != 0) res = 1;
   else if ((decl.intVal & 4) != 0) res = 0;

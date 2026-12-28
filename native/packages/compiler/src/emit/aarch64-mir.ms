@@ -117,6 +117,7 @@ import {
   MIR_OP_XOR,
   MIR_TY_F32,
   MIR_TY_F64,
+  MIR_TY_GCREF,
   MIR_TY_INT,
   MIR_TY_PTR,
   MIR_TY_VOID,
@@ -126,7 +127,8 @@ import {
   TERM_SWITCH,
   TERM_UNREACHABLE,
 } from "../ir/mir-types";
-import { alignUpI64, ELF64_BASE_VADDR, ELF64_PAGE_SIZE, Elf64ExeLayout } from "./elf64";
+import { isNativeGcMode } from "../passes/mir-opt/gc-lower";
+import { alignUpI64, ELF64_BASE_VADDR, ELF64_PAGE_SIZE, Elf64ExeLayout, SHN_ABS, STACKMAP_ENTRY_SIZE, StackMapBuilder } from "./elf64";
 
 const EM_AARCH64: i32 = 183;
 
@@ -1138,7 +1140,8 @@ function a64EmitFunc(
   fn: MirFunc,
   fnLabels: i32*,
   strOffsets: i32*,
-  memLbl: i32
+  memLbl: i32,
+  stackmap: StackMapBuilder?
 ): void {
   unsafe {
     let ra = new A64RegAlloc(mod, fn);
@@ -1585,6 +1588,24 @@ function a64EmitFunc(
             a64LoadVal(enc, ra, savedBytes, a0, A64_TMP0);
             enc.blr(A64_TMP0);
           }
+          if (stackmap != null) {
+            let sm = stackmap;
+            let csMask = 0;
+            for (let si = 0; si < totalSaved; si += 1) {
+              let sr = saveList[si];
+              if (sr >= 0 && sr < 32) csMask = csMask | (1 << sr);
+            }
+            let slotBitmap: u64 = 0 as u64;
+            for (let v = 0; v < fn.valCount && v < 64; v += 1) {
+              let vTy = fn.valTy[v];
+              if (vTy >= 0 && vTy < mod.tyCount && mod.tyKind[vTy] == MIR_TY_GCREF) {
+                if (v >= ra.valCount || ra.valReg[v] < 0) {
+                  slotBitmap = slotBitmap | ((1 as u64) << (v as u64));
+                }
+              }
+            }
+            sm.addEntry(enc.pos() as i64, savedBytes + stackBytes, csMask, slotBitmap);
+          }
           if (dst >= 0) {
             if (a64TyIsFloat(mod, ty)) a64StoreFVal(enc, mod, fn, ra, savedBytes, dst, 0);
             else a64StoreVal(enc, ra, savedBytes, dst, 0);
@@ -1832,6 +1853,7 @@ export function emitAArch64Mir(mod: MirModule): ByteBuffer {
   let enc = new A64Enc(8192);
   let rodata = new ByteBuffer(256);
   let data = new ByteBuffer(256);
+  let smBuilder: StackMapBuilder? = new StackMapBuilder() if isNativeGcMode() else null;
 
   unsafe {
     // Pack strings into .rodata
@@ -1879,7 +1901,7 @@ export function emitAArch64Mir(mod: MirModule): ByteBuffer {
       fnSizes[fi] = 0;
       if (fn.linkage == LINK_IMPORT) continue;
       enc.bindLabel(fnLabels[fi]);
-      a64EmitFunc(enc, mod, fn, fnLabels, strOffsets, memLbl);
+      a64EmitFunc(enc, mod, fn, fnLabels, strOffsets, memLbl, smBuilder);
       fnSizes[fi] = enc.pos() - fnOffs[fi];
     }
 
@@ -1891,6 +1913,22 @@ export function emitAArch64Mir(mod: MirModule): ByteBuffer {
     // Point x19 (__ms_mem) at the page-aligned RW PT_LOAD segment (.data + .bss, >= 64 KiB writable).
     enc.patchMemLbl(memLbl, layout.textVaddr, layout.dataVaddr);
 
+    let hasStackMap = false;
+    let smLen = 0 as i64;
+    let smCount = 0;
+    let smData: u8* = 0 as u8*;
+    if (smBuilder != null) {
+      let sb = smBuilder;
+      if (sb.count > 0 && sb.buf.len > 0) {
+        hasStackMap = true;
+        smLen = sb.buf.len as i64;
+        smCount = sb.count;
+        smData = sb.buf.data;
+      }
+    }
+    let smOff = alignUpI64(layout.dataOff + layout.rwFileSize, ELF64_PAGE_SIZE);
+    let smVaddr = alignUpI64(layout.dataVaddr + layout.rwMemSize, ELF64_PAGE_SIZE);
+
     // Build .shstrtab
     let shstr = new ByteBuffer(128);
     shstr.writeByte(0);
@@ -1901,8 +1939,12 @@ export function emitAArch64Mir(mod: MirModule): ByteBuffer {
     let snSym = shstr.len as i32; shstr.writeString(".symtab" as u8*); shstr.writeByte(0);
     let snStr = shstr.len as i32; shstr.writeString(".strtab" as u8*); shstr.writeByte(0);
     let snShstr = shstr.len as i32; shstr.writeString(".shstrtab" as u8*); shstr.writeByte(0);
+    let snStackmap = 0;
+    if (hasStackMap) {
+      snStackmap = shstr.len as i32; shstr.writeString(".ms_stackmap" as u8*); shstr.writeByte(0);
+    }
 
-    // Build .strtab & .symtab (STN_UNDEF, _start, then functions)
+    // Build .strtab & .symtab (STN_UNDEF, locals first, then globals)
     let strtab = new ByteBuffer(256);
     strtab.writeByte(0);
     let symtab = new ByteBuffer(256);
@@ -1918,11 +1960,23 @@ export function emitAArch64Mir(mod: MirModule): ByteBuffer {
       let bind = 0x10 if fn.linkage == LINK_EXPORT else 0x00;
       a64WriteSym(symtab, nm, bind | 0x02, 1, layout.textVaddr + (fnOffs[fi] as i64), fnSizes[fi] as i64);
     }
+    if (hasStackMap) {
+      let nmSmStart = strtab.len as i32; strtab.writeString("__ms_stackmap_start" as u8*); strtab.writeByte(0);
+      let nmSmCount = strtab.len as i32; strtab.writeString("__ms_stackmap_count" as u8*); strtab.writeByte(0);
+      a64WriteSym(symtab, nmSmStart, 0x11, 8, smVaddr, smLen);
+      a64WriteSym(symtab, nmSmCount, 0x11, SHN_ABS, smCount as i64, 0 as i64);
+    }
 
-    let out = new ByteBuffer((layout.dataOff + layout.rwFileSize + 2048) as isize);
+    let phNum = 4 if hasStackMap else 3;
+    let shNum = 9 if hasStackMap else 8;
+    let outCap = ((smOff + smLen + (2048 as i64)) if hasStackMap else (layout.dataOff + layout.rwFileSize + (2048 as i64))) as isize;
+    let out = new ByteBuffer(outCap);
     for (let i = 0; i < 64; i += 1) out.writeByte(0);
     a64WritePhdr(out, 1, 5, 0 as i64, ELF64_BASE_VADDR, layout.rxFileSize, layout.rxFileSize, ELF64_PAGE_SIZE);
     a64WritePhdr(out, 1, 6, layout.dataOff, layout.dataVaddr, layout.rwFileSize, layout.rwMemSize, ELF64_PAGE_SIZE);
+    if (hasStackMap) {
+      a64WritePhdr(out, 1, 4, smOff, smVaddr, smLen, smLen, ELF64_PAGE_SIZE);
+    }
     a64WritePhdr(out, 0x6474e551, 6, 0 as i64, 0 as i64, 0 as i64, 0 as i64, 16 as i64);
 
     while ((out.len as i64) < layout.textOff) out.writeByte(0);
@@ -1931,6 +1985,10 @@ export function emitAArch64Mir(mod: MirModule): ByteBuffer {
     if (rodata.len > 0) out.writeBytes(rodata.data, rodata.len);
     while ((out.len as i64) < layout.dataOff) out.writeByte(0);
     if (data.len > 0) out.writeBytes(data.data, data.len);
+    if (hasStackMap) {
+      while ((out.len as i64) < smOff) out.writeByte(0);
+      out.writeBytes(smData, smLen as isize);
+    }
 
     a64Pad(out, 8);
     let symOff = out.len as i64;
@@ -1950,6 +2008,9 @@ export function emitAArch64Mir(mod: MirModule): ByteBuffer {
     a64WriteShdr(out, snSym, 2, 0 as i64, 0 as i64, symOff, symtab.len as i64, 6, 1, 8 as i64, 24 as i64);
     a64WriteShdr(out, snStr, 3, 0 as i64, 0 as i64, strOff, strtab.len as i64, 0, 0, 1 as i64, 0 as i64);
     a64WriteShdr(out, snShstr, 3, 0 as i64, 0 as i64, shstrOff, shstr.len as i64, 0, 0, 1 as i64, 0 as i64);
+    if (hasStackMap) {
+      a64WriteShdr(out, snStackmap, 1, 2 as i64, smVaddr, smOff, smLen, 0, 0, 8 as i64, STACKMAP_ENTRY_SIZE as i64);
+    }
 
     // Patch ELF64 header
     let hdr = new ByteBuffer(64);
@@ -1963,9 +2024,9 @@ export function emitAArch64Mir(mod: MirModule): ByteBuffer {
     a64W32(hdr, 0);
     a64W16(hdr, 64);
     a64W16(hdr, 56);
-    a64W16(hdr, 3);
+    a64W16(hdr, phNum);
     a64W16(hdr, 64);
-    a64W16(hdr, 8);
+    a64W16(hdr, shNum);
     a64W16(hdr, 7);
     copyBytes(out.data as usize, hdr.data as usize, 64);
     return out;

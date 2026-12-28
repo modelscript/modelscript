@@ -273,6 +273,36 @@ function canonicalizePath(raw: String): String {
   return String.fromBytes(outBuf, totalLen); }
 }
 
+function endsWithExt4(s: String, e0: i32, e1: i32, e2: i32, e3: i32): bool {
+  if (!s.isValid() || s.len < 4) return false;
+  let off = s.len - 4;
+  unsafe { return (s.data[off] as i32) == e0 &&
+    (s.data[off + 1] as i32) == e1 &&
+    (s.data[off + 2] as i32) == e2 &&
+    (s.data[off + 3] as i32) == e3; }
+}
+
+@alloc(ManualScratch)
+function buildImportPathRaw(base: String, rel: String): String {
+  if (rel.len > 0) {
+    unsafe { let c0 = rel.data[0] as i32;
+    if (c0 == '/' || c0 == '\\') return canonicalizePath(rel); }
+  }
+  let savedMark = scratchMark();
+  let dirLen = dirnameLen(base);
+  let rawLen = dirLen + rel.len;
+  unsafe { let rawBuf = scratchAlloc((rawLen + 1) as usize) as u8*;
+  for (i in 0..dirLen) {
+    rawBuf[i] = base.data[i];
+  }
+  for (i in 0..rel.len) {
+    rawBuf[dirLen + i] = rel.data[i];
+  }
+  let res = canonicalizePath(String.fromBytes(rawBuf, rawLen));
+  scratchReset(savedMark);
+  return res; }
+}
+
 @alloc(ManualScratch)
 function buildImportPath(
   base: String,
@@ -296,6 +326,102 @@ function buildImportPath(
   rawBuf[dirLen + rel.len + 2] = ext2 as u8;
   let res = canonicalizePath(String.fromBytes(rawBuf, rawLen));
   scratchReset(scMark);
+  return res; }
+}
+
+@alloc(ManualScratch)
+function buildImportPath4(
+  base: String,
+  rel: String,
+  ext0: i32,
+  ext1: i32,
+  ext2: i32,
+  ext3: i32
+): String {
+  let savedMark = scratchMark();
+  let dirLen = dirnameLen(base);
+  let rawLen = dirLen + rel.len + 4;
+  unsafe { let rawBuf = scratchAlloc((rawLen + 1) as usize) as u8*;
+  for (i in 0..dirLen) {
+    rawBuf[i] = base.data[i];
+  }
+  for (i in 0..rel.len) {
+    rawBuf[dirLen + i] = rel.data[i];
+  }
+  rawBuf[dirLen + rel.len] = ext0 as u8;
+  rawBuf[dirLen + rel.len + 1] = ext1 as u8;
+  rawBuf[dirLen + rel.len + 2] = ext2 as u8;
+  rawBuf[dirLen + rel.len + 3] = ext3 as u8;
+  let res = canonicalizePath(String.fromBytes(rawBuf, rawLen));
+  scratchReset(savedMark);
+  return res; }
+}
+
+@alloc(ManualScratch)
+function buildImportIndexPath(
+  base: String,
+  rel: String,
+  ext0: i32,
+  ext1: i32,
+  ext2: i32
+): String {
+  let savedMark = scratchMark();
+  let dirLen = dirnameLen(base);
+  let prefixLen = dirLen + rel.len;
+  let rawLen = prefixLen + 9;
+  unsafe { let rawBuf = scratchAlloc((rawLen + 1) as usize) as u8*;
+  for (i in 0..dirLen) {
+    rawBuf[i] = base.data[i];
+  }
+  for (i in 0..rel.len) {
+    rawBuf[dirLen + i] = rel.data[i];
+  }
+  rawBuf[prefixLen] = '/' as u8;
+  rawBuf[prefixLen + 1] = 'i' as u8;
+  rawBuf[prefixLen + 2] = 'n' as u8;
+  rawBuf[prefixLen + 3] = 'd' as u8;
+  rawBuf[prefixLen + 4] = 'e' as u8;
+  rawBuf[prefixLen + 5] = 'x' as u8;
+  rawBuf[prefixLen + 6] = ext0 as u8;
+  rawBuf[prefixLen + 7] = ext1 as u8;
+  rawBuf[prefixLen + 8] = ext2 as u8;
+  let res = canonicalizePath(String.fromBytes(rawBuf, rawLen));
+  scratchReset(savedMark);
+  return res; }
+}
+
+@alloc(ManualScratch)
+function buildImportIndexPath4(
+  base: String,
+  rel: String,
+  ext0: i32,
+  ext1: i32,
+  ext2: i32,
+  ext3: i32
+): String {
+  let savedMark = scratchMark();
+  let dirLen = dirnameLen(base);
+  let prefixLen = dirLen + rel.len;
+  let rawLen = prefixLen + 10;
+  unsafe { let rawBuf = scratchAlloc((rawLen + 1) as usize) as u8*;
+  for (i in 0..dirLen) {
+    rawBuf[i] = base.data[i];
+  }
+  for (i in 0..rel.len) {
+    rawBuf[dirLen + i] = rel.data[i];
+  }
+  rawBuf[prefixLen] = '/' as u8;
+  rawBuf[prefixLen + 1] = 'i' as u8;
+  rawBuf[prefixLen + 2] = 'n' as u8;
+  rawBuf[prefixLen + 3] = 'd' as u8;
+  rawBuf[prefixLen + 4] = 'e' as u8;
+  rawBuf[prefixLen + 5] = 'x' as u8;
+  rawBuf[prefixLen + 6] = ext0 as u8;
+  rawBuf[prefixLen + 7] = ext1 as u8;
+  rawBuf[prefixLen + 8] = ext2 as u8;
+  rawBuf[prefixLen + 9] = ext3 as u8;
+  let res = canonicalizePath(String.fromBytes(rawBuf, rawLen));
+  scratchReset(savedMark);
   return res; }
 }
 
@@ -404,6 +530,16 @@ class ModuleLoader {
   private findLoaded(path: String): LoadedPath {
     let loaded: HashMap<String, LoadedPath> = this.loaded;
     return loaded.getOr(path, 0 as LoadedPath);
+  }
+
+  private tryLoadIfPresent(candPath: String, mergedProg: AstNode): LoadedPath {
+    let already = this.findLoaded(candPath);
+    if ((already as usize) != 0) return already;
+    let probe = readFile(candPath.data as usize, candPath.len, this.probeBuf, 16);
+    if (probe >= 0 || probe == -2) {
+      return this.loadModule(candPath, mergedProg);
+    }
+    return 0 as LoadedPath;
   }
 
   private markLoaded(path: String): LoadedPath {
@@ -786,16 +922,28 @@ class ModuleLoader {
           }
         } }
         if ((targetLp as usize) == 0) {
-          let probeBuf = this.probeBuf;
-          let msPath = buildImportPath(path, importSpec, '.', 'm', 's');
-          let alreadyMs = this.findLoaded(msPath);
-          if ((alreadyMs as usize) != 0) {
-            targetLp = alreadyMs;
+          if (endsWithExt4(importSpec, '.', 'm', 's', 'x')) {
+            let directMsxPath = buildImportPathRaw(path, importSpec);
+            targetLp = this.tryLoadIfPresent(directMsxPath, mergedProg);
+            if ((targetLp as usize) == 0) {
+              targetLp = this.loadModule(directMsxPath, mergedProg);
+            }
           } else {
-            let probe = readFile(msPath.data as usize, msPath.len, probeBuf, 16);
-            if (probe >= 0 || probe == -2) {
-              targetLp = this.loadModule(msPath, mergedProg);
-            } else {
+            let msPath = buildImportPath(path, importSpec, '.', 'm', 's');
+            targetLp = this.tryLoadIfPresent(msPath, mergedProg);
+            if ((targetLp as usize) == 0) {
+              let msxPath = buildImportPath4(path, importSpec, '.', 'm', 's', 'x');
+              targetLp = this.tryLoadIfPresent(msxPath, mergedProg);
+            }
+            if ((targetLp as usize) == 0) {
+              let idxMsPath = buildImportIndexPath(path, importSpec, '.', 'm', 's');
+              targetLp = this.tryLoadIfPresent(idxMsPath, mergedProg);
+            }
+            if ((targetLp as usize) == 0) {
+              let idxMsxPath = buildImportIndexPath4(path, importSpec, '.', 'm', 's', 'x');
+              targetLp = this.tryLoadIfPresent(idxMsxPath, mergedProg);
+            }
+            if ((targetLp as usize) == 0) {
               let tsPath = buildImportPath(path, importSpec, '.', 't', 's');
               targetLp = this.loadModule(tsPath, mergedProg);
             }

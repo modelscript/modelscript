@@ -62,6 +62,7 @@ import {
   ALLOC_FALLBACK_HEAP,
   ALLOC_FALLBACK_RC,
   MEMORY_MODE_GC,
+  MEMORY_MODE_RC,
   MEMORY_MODE_STATIC,
   getAllocFallback,
   getAutoPlacementEnabled,
@@ -108,14 +109,19 @@ const ESC_EXPORT_RET: i32 = 10;
 const ESC_CONSTRUCTOR: i32 = 11;
 const ESC_REASSIGNED: i32 = 12;
 
+// MAX_TRACKED_PARAMS is fixed at 30 because paramEscapes/retAliasesParam/paramMask use u32 bitmasks (bits 0..29).
 const MAX_TRACKED_PARAMS: i32 = 30;
-const MAX_LOCALS_PER_FN: i32 = 512;
-const MAX_SITES_PER_FN: i32 = 256;
-const MAX_FN_COUNT: i32 = 4096;
-const FN_HASH_CAP: i32 = 8192;
-const FN_HASH_MASK: i32 = 8191;
+const INIT_LOCALS_PER_FN: i32 = 512;
+const INIT_SITES_PER_FN: i32 = 256;
+const INIT_FN_COUNT: i32 = 1024;
+const INIT_FN_HASH_CAP: i32 = 2048;
 const INIT_STRUCT_HASH_CAP: i32 = 1024;
 const INIT_GLOBAL_HASH_CAP: i32 = 512;
+const INIT_ESC_CACHE_CAP: i32 = 256;
+
+function isRcFallbackActive(): bool {
+  return getAllocFallback() == ALLOC_FALLBACK_RC || getMemoryMode() == MEMORY_MODE_RC;
+}
 
 function fnv1a32Alloc(ptr: usize, len: i32): u32 {
   unsafe { let b = ptr as u8*;
@@ -538,9 +544,12 @@ function mergeProv(a: ExprProv, b: ExprProv): ExprProv {
 
 class AllocAnalysisPass {
   private prog: AstNode;
-  private fns: usize; // FnSummary[MAX_FN_COUNT] pointer array
+  private fns: usize; // FnSummary[fnCap] pointer array
   private fnCount: i32;
-  private fnHashSlots: usize; // i32[FN_HASH_CAP], -1 = empty
+  private fnCap: i32;
+  private fnHashSlots: usize; // i32[fnHashCap], -1 = empty
+  private fnHashCap: i32;
+  private fnHashCount: i32;
   private structsHead: StructSizeEntry?;
   private structHashPtrs: usize; // StructSizeEntry*[structHashCap]
   private structHashCap: i32;
@@ -576,9 +585,11 @@ class AllocAnalysisPass {
   private bfsLens: usize; // i32[64]
 
   // Per-function scratch analysis state
-  private locals: usize; // LocalSlot[MAX_LOCALS_PER_FN] pointer array
+  private locals: usize; // LocalSlot[localsCap] pointer array
   private localCount: i32;
-  private sitesArr: usize; // AllocSite[MAX_SITES_PER_FN] pointer array
+  private localsCap: i32;
+  private sitesArr: usize; // AllocSite[sitesCap] pointer array
+  private sitesCap: i32;
   private curFn: FnSummary?;
   private curLoopDepth: i32;
   private curBlockDepth: i32;
@@ -598,11 +609,14 @@ class AllocAnalysisPass {
 
   constructor(prog: AstNode) {
     this.prog = prog;
-    this.fns = alloc((MAX_FN_COUNT * 8) as usize);
+    this.fnCap = INIT_FN_COUNT;
+    this.fns = alloc((INIT_FN_COUNT * 8) as usize);
     this.fnCount = 0;
-    this.fnHashSlots = alloc((FN_HASH_CAP * 4) as usize);
+    this.fnHashCap = INIT_FN_HASH_CAP;
+    this.fnHashCount = 0;
+    this.fnHashSlots = alloc((INIT_FN_HASH_CAP * 4) as usize);
     let fhInit = 0;
-    while (fhInit < FN_HASH_CAP) {
+    while (fhInit < INIT_FN_HASH_CAP) {
       unsafe { ((this.fnHashSlots as i32*))[fhInit] = -1; }
       fhInit += 1;
     }
@@ -649,9 +663,11 @@ class AllocAnalysisPass {
     this.inForExtra = 0;
     this.bfsPtrs = alloc((64 * 8) as usize);
     this.bfsLens = alloc((64 * 4) as usize);
-    this.locals = alloc((MAX_LOCALS_PER_FN * 8) as usize);
+    this.localsCap = INIT_LOCALS_PER_FN;
+    this.locals = alloc((INIT_LOCALS_PER_FN * 8) as usize);
     this.localCount = 0;
-    this.sitesArr = alloc((MAX_SITES_PER_FN * 8) as usize);
+    this.sitesCap = INIT_SITES_PER_FN;
+    this.sitesArr = alloc((INIT_SITES_PER_FN * 8) as usize);
     this.curFn = null;
     this.curLoopDepth = 0;
     this.curBlockDepth = 0;
@@ -668,6 +684,65 @@ class AllocAnalysisPass {
     this.qHasManualScratch = 0;
   }
 
+  private ensureFnCap(needed: i32): void {
+    if (needed <= this.fnCap) return;
+    let newCap = this.fnCap;
+    if (newCap < INIT_FN_COUNT) newCap = INIT_FN_COUNT;
+    while (newCap < needed) newCap = newCap * 2;
+    let newBuf = alloc((newCap * 8) as usize);
+    if (this.fnCount > 0) {
+      copyBytes(newBuf, this.fns, (this.fnCount * 8) as usize);
+    }
+    this.fns = newBuf;
+    this.fnCap = newCap;
+  }
+
+  private growFnHash(): void {
+    let newCap = this.fnHashCap * 2;
+    if (newCap < INIT_FN_HASH_CAP) newCap = INIT_FN_HASH_CAP;
+    let newMask = newCap - 1;
+    let newBuf = alloc((newCap * 4) as usize);
+    unsafe {
+      let newSlots = newBuf as i32*;
+      let z = 0;
+      while (z < newCap) {
+        newSlots[z] = -1;
+        z += 1;
+      }
+      let newCount = 0;
+      let i = 0;
+      while (i < this.fnCount) {
+        let p = (this.fns as usize*)[i];
+        if (p != 0) {
+          let f = p as FnSummary;
+          if (f.nameLen > 0 && f.namePtr != 0) {
+            let slot = (fnv1a32Alloc(f.namePtr, f.nameLen) as i32) & newMask;
+            let probes = 0;
+            while (probes < newCap) {
+              let cur = newSlots[slot];
+              if (cur < 0) {
+                newSlots[slot] = i;
+                newCount += 1;
+                break;
+              }
+              let ef = ((this.fns as usize*)[cur]) as FnSummary;
+              if (ef.nameLen == f.nameLen && bytesSliceEqual(ef.namePtr, ef.nameLen, f.namePtr, f.nameLen)) {
+                // Keep earliest index to preserve exact linear-scan `findFnIdx` semantics.
+                break;
+              }
+              slot = (slot + 1) & newMask;
+              probes += 1;
+            }
+          }
+        }
+        i += 1;
+      }
+      this.fnHashSlots = newBuf;
+      this.fnHashCap = newCap;
+      this.fnHashCount = newCount;
+    }
+  }
+
   private getFn(idx: i32): FnSummary {
     unsafe { return ((this.fns as usize*)[idx]) as FnSummary; }
   }
@@ -675,13 +750,18 @@ class AllocAnalysisPass {
   private insertFnHash(idx: i32): void {
     let f = this.getFn(idx);
     if (f.nameLen <= 0 || f.namePtr == 0) return;
+    if (((this.fnHashCount + 1) as i64) * (20 as i64) > (this.fnHashCap as i64) * (13 as i64)) {
+      this.growFnHash();
+    }
+    let mask = this.fnHashCap - 1;
     unsafe { let slots = this.fnHashSlots as i32*;
-    let slot = (fnv1a32Alloc(f.namePtr, f.nameLen) as i32) & FN_HASH_MASK;
+    let slot = (fnv1a32Alloc(f.namePtr, f.nameLen) as i32) & mask;
     let probes = 0;
-    while (probes < FN_HASH_CAP) {
+    while (probes < this.fnHashCap) {
       let cur = slots[slot];
       if (cur < 0) {
         slots[slot] = idx;
+        this.fnHashCount += 1;
         return;
       }
       let ef = this.getFn(cur);
@@ -689,12 +769,13 @@ class AllocAnalysisPass {
         // Keep earliest index to preserve exact linear-scan `findFnIdx` semantics.
         return;
       }
-      slot = (slot + 1) & FN_HASH_MASK;
+      slot = (slot + 1) & mask;
       probes += 1;
     } }
   }
 
   private setFn(idx: i32, f: FnSummary): void {
+    this.ensureFnCap(idx + 1);
     unsafe { (this.fns as usize*)[idx] = f as usize; }
     this.insertFnHash(idx);
   }
@@ -803,12 +884,41 @@ class AllocAnalysisPass {
     } }
   }
 
+  private ensureLocalsCap(needed: i32): void {
+    if (needed <= this.localsCap) return;
+    let newCap = this.localsCap;
+    if (newCap < INIT_LOCALS_PER_FN) newCap = INIT_LOCALS_PER_FN;
+    while (newCap < needed) newCap = newCap * 2;
+    let newBuf = alloc((newCap * 8) as usize);
+    if (this.localCount > 0) {
+      copyBytes(newBuf, this.locals, (this.localCount * 8) as usize);
+    }
+    this.locals = newBuf;
+    this.localsCap = newCap;
+  }
+
   private getLocal(idx: i32): LocalSlot {
     unsafe { return ((this.locals as usize*)[idx]) as LocalSlot; }
   }
 
   private setLocal(idx: i32, l: LocalSlot): void {
+    this.ensureLocalsCap(idx + 1);
     unsafe { (this.locals as usize*)[idx] = l as usize; }
+  }
+
+  private ensureSitesCap(needed: i32, copyCount: i32): void {
+    if (needed <= this.sitesCap) return;
+    let newCap = this.sitesCap;
+    if (newCap < INIT_SITES_PER_FN) newCap = INIT_SITES_PER_FN;
+    while (newCap < needed) newCap = newCap * 2;
+    let newBuf = alloc((newCap * 8) as usize);
+    let n = copyCount;
+    if (n > this.sitesCap) n = this.sitesCap;
+    if (n > 0) {
+      copyBytes(newBuf, this.sitesArr, (n * 8) as usize);
+    }
+    this.sitesArr = newBuf;
+    this.sitesCap = newCap;
   }
 
   private getSite(idx: i32): AllocSite {
@@ -816,22 +926,24 @@ class AllocAnalysisPass {
   }
 
   private setSite(idx: i32, s: AllocSite): void {
+    this.ensureSitesCap(idx + 1, idx);
     unsafe { (this.sitesArr as usize*)[idx] = s as usize; }
   }
 
   private findFnIdx(namePtr: usize, nameLen: i32): i32 {
     if (nameLen <= 0 || namePtr == 0) return -1;
+    let mask = this.fnHashCap - 1;
     unsafe { let slots = this.fnHashSlots as i32*;
-    let slot = (fnv1a32Alloc(namePtr, nameLen) as i32) & FN_HASH_MASK;
+    let slot = (fnv1a32Alloc(namePtr, nameLen) as i32) & mask;
     let probes = 0;
-    while (probes < FN_HASH_CAP) {
+    while (probes < this.fnHashCap) {
       let cur = slots[slot];
       if (cur < 0) return -1;
       let f = this.getFn(cur);
       if (f.nameLen == nameLen && bytesSliceEqual(f.namePtr, f.nameLen, namePtr, nameLen)) {
         return cur;
       }
-      slot = (slot + 1) & FN_HASH_MASK;
+      slot = (slot + 1) & mask;
       probes += 1;
     } }
     return -1;
@@ -1158,8 +1270,7 @@ class AllocAnalysisPass {
           this.addSubtypeEdge(d.namePtr, d.nameLen, tyNode.namePtr, tyNode.nameLen);
         }
       } else if (d.kind == NodeKind.Fn) {
-        if (this.fnCount < MAX_FN_COUNT) {
-          let f = new FnSummary();
+        let f = new FnSummary();
           f.idx = this.fnCount;
           f.node = d;
           f.namePtr = d.namePtr;
@@ -1274,7 +1385,6 @@ class AllocAnalysisPass {
 
           this.setFn(this.fnCount, f);
           this.fnCount += 1;
-        }
       }
       cur = d.next;
     }
@@ -1423,7 +1533,6 @@ class AllocAnalysisPass {
 
   @alloc(ManualScratch)
   private addLocalSlot(namePtr: usize, nameLen: i32, typeNamePtr: usize, typeNameLen: i32, isParam: i32, paramIdx: i32, declNode: AstNode?): i32 {
-    if (this.localCount >= MAX_LOCALS_PER_FN) return -1;
     let sc = 0;
     let scPtr: usize = 0;
     let scLen = 0;
@@ -1471,7 +1580,6 @@ class AllocAnalysisPass {
       if (cur.node == node) return cur.id;
       cur = cur.next;
     }
-    if (fnS.siteCount >= MAX_SITES_PER_FN) return -1;
     let s = new AllocSite();
     s.id = fnS.siteCount;
     s.kind = kind;
@@ -3130,9 +3238,12 @@ class AllocAnalysisPass {
     this.collectingSites = 1 if isFirstPass else 0;
 
     // Reload existing sites into `sitesArr`
+    if (fnS.siteCount > this.sitesCap) {
+      this.ensureSitesCap(fnS.siteCount, 0);
+    }
     let sc = fnS.sitesHead;
     while (sc != null) {
-      if (sc.id < MAX_SITES_PER_FN) this.setSite(sc.id, sc);
+      this.setSite(sc.id, sc);
       sc = sc.next;
     }
 
@@ -3402,18 +3513,16 @@ class AllocAnalysisPass {
     fnNode.right = body;
     appendChild(this.prog, fnNode);
 
-    if (this.fnCount < MAX_FN_COUNT) {
-      let tf = new FnSummary();
-      tf.idx = this.fnCount;
-      tf.node = fnNode;
-      tf.namePtr = trampName.data as usize;
-      tf.nameLen = trampName.len as i32;
-      tf.isAllocatorInternal = 1;
-      tf.scratchCloneIdx = -1;
-      tf.poolCloneIdx = -1;
-      this.setFn(this.fnCount, tf);
-      this.fnCount += 1;
-    }
+    let tf = new FnSummary();
+    tf.idx = this.fnCount;
+    tf.node = fnNode;
+    tf.namePtr = trampName.data as usize;
+    tf.nameLen = trampName.len as i32;
+    tf.isAllocatorInternal = 1;
+    tf.scratchCloneIdx = -1;
+    tf.poolCloneIdx = -1;
+    this.setFn(this.fnCount, tf);
+    this.fnCount += 1;
     return trampName;
   }
 
@@ -3646,18 +3755,16 @@ class AllocAnalysisPass {
 
     appendChild(this.prog, fnNode);
 
-    if (this.fnCount < MAX_FN_COUNT) {
-      let tf = new FnSummary();
-      tf.idx = this.fnCount;
-      tf.node = fnNode;
-      tf.namePtr = trampName.data as usize;
-      tf.nameLen = trampName.len as i32;
-      tf.isAllocatorInternal = 1;
-      tf.scratchCloneIdx = -1;
-      tf.poolCloneIdx = -1;
-      this.setFn(this.fnCount, tf);
-      this.fnCount += 1;
-    }
+    let tf = new FnSummary();
+    tf.idx = this.fnCount;
+    tf.node = fnNode;
+    tf.namePtr = trampName.data as usize;
+    tf.nameLen = trampName.len as i32;
+    tf.isAllocatorInternal = 1;
+    tf.scratchCloneIdx = -1;
+    tf.poolCloneIdx = -1;
+    this.setFn(this.fnCount, tf);
+    this.fnCount += 1;
     return trampName;
   }
 
@@ -3744,6 +3851,9 @@ class AllocAnalysisPass {
   private classifyAndVerify(): void {
     let stackLimit = getStackAllocLimit();
     let fallbackMode = getAllocFallback();
+    if (getMemoryMode() == MEMORY_MODE_RC) {
+      fallbackMode = ALLOC_FALLBACK_RC;
+    }
     let explain = getExplainAlloc();
     let warnRedundantStack = getWarnRedundantStackGuard();
     let warnPtrLaunder = getWarnPtrLaunder();
@@ -4130,7 +4240,6 @@ class AllocAnalysisPass {
     if (
       this.hasScratchRuntime == 0 ||
       this.cloneCount >= MAX_SPECIALIZE_CLONES ||
-      this.fnCount >= MAX_FN_COUNT ||
       callee.isExtern != 0 ||
       callee.isAllocatorInternal != 0 ||
       callee.isScratchClone != 0 ||
@@ -4193,7 +4302,6 @@ class AllocAnalysisPass {
       this.hasAllocInPoolRuntime == 0 ||
       this.hasScratchRuntime == 0 ||
       this.cloneCount >= MAX_SPECIALIZE_CLONES ||
-      this.fnCount >= MAX_FN_COUNT ||
       callee.isExtern != 0 ||
       callee.isAllocatorInternal != 0 ||
       callee.isScratchClone != 0 ||
@@ -4667,7 +4775,7 @@ class AllocAnalysisPass {
 
   private checkRcCycles(): void {
     // Skip pure Arena/Stack programs that do not use RC at all under `--alloc-fallback=arena`
-    if (this.hasRcRuntime == 0 && getAllocFallback() != ALLOC_FALLBACK_RC) return;
+    if (this.hasRcRuntime == 0 && !isRcFallbackActive()) return;
 
     let classCount = 0;
     let cur = this.structsHead;
@@ -4758,7 +4866,7 @@ class AllocAnalysisPass {
     if (elemName.len <= 0) return;
     let se = this.findStructEntry(elemName.data as usize, elemName.len as i32);
     if (se == null) return;
-    if (getAllocFallback() == ALLOC_FALLBACK_RC) {
+    if (isRcFallbackActive()) {
       if (se.isClass == 0 && se.isRefStruct == 0) return;
     } else {
       if (se.isClass == 0 || se.hasDtor == 0) return;
@@ -4839,7 +4947,7 @@ class AllocAnalysisPass {
     if (this.hasRcRuntime == 0 || nameLen <= 0) return false;
     let se = this.findStructEntry(namePtr, nameLen);
     if (se == null || se.hasRcSites == 0) return false;
-    if (getAllocFallback() == ALLOC_FALLBACK_RC) {
+    if (isRcFallbackActive()) {
       return se.isClass != 0 || se.isRefStruct != 0;
     }
     return se.isClass != 0 && se.hasDtor != 0;
@@ -5725,6 +5833,36 @@ class AllocAnalysisPass {
     }
   }
 
+  public writeEscapeSummaries(outBuf: ByteBuffer): i32 {
+    let entryCount = 0;
+    let fi = 0;
+    while (fi < this.fnCount) {
+      let fnS = this.getFn(fi);
+      if (fnS.nameLen > 0 && fnS.namePtr != 0 && fnS.isScratchClone == 0) {
+        entryCount += 1;
+      }
+      fi += 1;
+    }
+    outBuf.writeString("MSESC1\n" as u8*);
+    outBuf.writeU32(entryCount);
+    fi = 0;
+    while (fi < this.fnCount) {
+      let fnS = this.getFn(fi);
+      if (fnS.nameLen > 0 && fnS.namePtr != 0 && fnS.isScratchClone == 0) {
+        outBuf.writeU32(fnS.nameLen);
+        unsafe {
+          outBuf.writeBytes(fnS.namePtr as u8*, fnS.nameLen as isize);
+        }
+        outBuf.writeU32(computeFnSigHash(fnS) as i32);
+        outBuf.writeU32(fnS.paramEscapes as i32);
+        outBuf.writeU32(fnS.retAliasesParam as i32);
+        outBuf.writeU32(1 if fnS.retAllocatesFresh != 0 else 0);
+      }
+      fi += 1;
+    }
+    return entryCount;
+  }
+
   public run(): void {
     monoIdxBuild(this.prog);
     this.indexProgram();
@@ -5746,8 +5884,226 @@ class AllocAnalysisPass {
       monoIdxBuild(this.prog);
     }
     this.applyLowering();
+    gLastAllocPass = this;
     monoIdxClear();
   }
+}
+
+class CachedEscapeSummary {
+  namePtr: usize;
+  nameLen: i32;
+  sigHash: u32;
+  paramEscapes: u32;
+  retAliasesParam: u32;
+  retAllocatesFresh: i32;
+  next: CachedEscapeSummary?;
+
+  constructor(
+    namePtr: usize,
+    nameLen: i32,
+    sigHash: u32,
+    paramEscapes: u32,
+    retAliasesParam: u32,
+    retAllocatesFresh: i32
+  ) {
+    this.namePtr = namePtr;
+    this.nameLen = nameLen;
+    this.sigHash = sigHash;
+    this.paramEscapes = paramEscapes;
+    this.retAliasesParam = retAliasesParam;
+    this.retAllocatesFresh = retAllocatesFresh;
+    this.next = null;
+  }
+}
+
+let gLastAllocPass: AllocAnalysisPass? = null;
+let gCachedSummariesHead: CachedEscapeSummary? = null;
+let gCachedSummarySlots: usize = 0; // CachedEscapeSummary*[gCachedSummaryCap]
+let gCachedSummaryCap: i32 = 0;
+let gCachedSummaryCount: i32 = 0;
+
+function fnv1a32Byte(h: u32, b: u32): u32 {
+  return (h ^ b) * (16777619 as u32);
+}
+
+function fnv1a32MixPtr(h: u32, ptr: usize, len: i32): u32 {
+  if (ptr == 0 || len <= 0) return h;
+  unsafe {
+    let bytes = ptr as u8*;
+    let cur = h;
+    let i = 0;
+    while (i < len) {
+      cur = (cur ^ (bytes[i] as u32)) * (16777619 as u32);
+      i += 1;
+    }
+    return cur;
+  }
+}
+
+function computeFnSigHash(fnS: FnSummary): u32 {
+  let h: u32 = 2166136261 as u32;
+  let d = fnS.node;
+  h = fnv1a32Byte(h, (fnS.paramCount as u32) & (255 as u32));
+  h = fnv1a32Byte(h, ((fnS.paramCount as u32) >> (8 as u32)) & (255 as u32));
+  let p = d.firstChild;
+  while (p != null) {
+    if (p.kind == NodeKind.Param) {
+      h = fnv1a32Byte(h, 58 as u32); // ':'
+      let pt = p.typeNode;
+      if (pt != null && pt.nameLen > 0 && pt.namePtr != 0) {
+        h = fnv1a32MixPtr(h, pt.namePtr, pt.nameLen);
+      }
+      h = fnv1a32Byte(h, 44 as u32); // ','
+    }
+    p = p.next;
+  }
+  h = fnv1a32Byte(h, 62 as u32); // '>'
+  if (fnS.retTypeNameLen > 0 && fnS.retTypeNamePtr != 0) {
+    h = fnv1a32MixPtr(h, fnS.retTypeNamePtr, fnS.retTypeNameLen);
+  }
+  return h;
+}
+
+function readU32LE(data: usize, offset: i32): u32 {
+  unsafe {
+    let b = data as u8*;
+    let b0 = b[offset] as u32;
+    let b1 = (b[offset + 1] as u32) << (8 as u32);
+    let b2 = (b[offset + 2] as u32) << (16 as u32);
+    let b3 = (b[offset + 3] as u32) << (24 as u32);
+    return b0 | b1 | b2 | b3;
+  }
+}
+
+function growCachedEscapeSummaryTable(): void {
+  let oldCap = gCachedSummaryCap;
+  let newCap = oldCap * 2;
+  if (newCap < INIT_ESC_CACHE_CAP) newCap = INIT_ESC_CACHE_CAP;
+  let newMask = newCap - 1;
+  let newBuf = alloc((newCap * 8) as usize);
+  unsafe {
+    let newArr = newBuf as usize*;
+    let z = 0;
+    while (z < newCap) {
+      newArr[z] = 0;
+      z += 1;
+    }
+    if (oldCap > 0 && gCachedSummarySlots != 0) {
+      let oldArr = gCachedSummarySlots as usize*;
+      let i = 0;
+      while (i < oldCap) {
+        let p = oldArr[i];
+        if (p != 0) {
+          let e = p as CachedEscapeSummary;
+          let slot = ((fnv1a32Alloc(e.namePtr, e.nameLen) ^ e.sigHash) as i32) & newMask;
+          while (newArr[slot] != 0) slot = (slot + 1) & newMask;
+          newArr[slot] = p;
+        }
+        i += 1;
+      }
+    }
+  }
+  gCachedSummarySlots = newBuf;
+  gCachedSummaryCap = newCap;
+}
+
+function insertCachedEscapeSummary(entry: CachedEscapeSummary): void {
+  if (
+    gCachedSummaryCap == 0 ||
+    ((gCachedSummaryCount + 1) as i64) * (20 as i64) > (gCachedSummaryCap as i64) * (13 as i64)
+  ) {
+    growCachedEscapeSummaryTable();
+  }
+  let mask = gCachedSummaryCap - 1;
+  unsafe {
+    let arr = gCachedSummarySlots as usize*;
+    let slot = ((fnv1a32Alloc(entry.namePtr, entry.nameLen) ^ entry.sigHash) as i32) & mask;
+    let probes = 0;
+    while (probes < gCachedSummaryCap) {
+      let p = arr[slot];
+      if (p == 0) {
+        arr[slot] = entry as usize;
+        gCachedSummaryCount += 1;
+        entry.next = gCachedSummariesHead;
+        gCachedSummariesHead = entry;
+        return;
+      }
+      let existing = p as CachedEscapeSummary;
+      if (
+        existing.sigHash == entry.sigHash &&
+        existing.nameLen == entry.nameLen &&
+        bytesSliceEqual(existing.namePtr, existing.nameLen, entry.namePtr, entry.nameLen)
+      ) {
+        existing.paramEscapes = entry.paramEscapes;
+        existing.retAliasesParam = entry.retAliasesParam;
+        existing.retAllocatesFresh = entry.retAllocatesFresh;
+        return;
+      }
+      slot = (slot + 1) & mask;
+      probes += 1;
+    }
+  }
+}
+
+// Writes compact binary escape summaries for `.msc-cache` / `@modelscript/query`:
+// Header: `"MSESC1\n"` (7 bytes) + entryCount (u32 LE)
+// Record: nameLen (u32 LE) + nameBytes + sigHash (u32 LE) + paramEscapes (u32 LE)
+//         + retAliasesParam (u32 LE) + retAllocatesFresh (u32 LE)
+export function exportEscapeSummaries(outBuf: ByteBuffer): i32 {
+  let pass = gLastAllocPass;
+  if (pass == null) {
+    outBuf.writeString("MSESC1\n" as u8*);
+    outBuf.writeU32(0);
+    return 0;
+  }
+  return pass.writeEscapeSummaries(outBuf);
+}
+
+// Parses `"MSESC1\n"` escape summary records into the cached summary table keyed by
+// (fn name, sig hash). Returns count imported, or -1 on malformed header/version/payload.
+export function importEscapeSummaries(data: usize, len: i32): i32 {
+  if (data == 0 || len < 11) return -1;
+  if (!bytesSliceEqual(data, 7, "MSESC1\n" as usize, 7)) return -1;
+  let countU32 = readU32LE(data, 7);
+  if (countU32 > (((len - 11) / 21) as u32)) return -1;
+  let count = countU32 as i32;
+
+  // Validate full payload before mutating cache state.
+  let pos: i32 = 11;
+  let i: i32 = 0;
+  while (i < count) {
+    if (len - pos < 4) return -1;
+    let nameLenU = readU32LE(data, pos);
+    pos += 4;
+    if (nameLenU == (0 as u32) || nameLenU > ((len - pos) as u32)) return -1;
+    let nameLen = nameLenU as i32;
+    pos += nameLen;
+    if (len - pos < 16) return -1;
+    let freshFlag = readU32LE(data, pos + 12);
+    if (freshFlag > (1 as u32)) return -1;
+    pos += 16;
+    i += 1;
+  }
+  if (pos != len) return -1;
+
+  pos = 11;
+  i = 0;
+  while (i < count) {
+    let nameLen = readU32LE(data, pos) as i32;
+    pos += 4;
+    let nameBuf = alloc(nameLen as usize);
+    copyBytes(nameBuf, data + (pos as usize), nameLen as usize);
+    pos += nameLen;
+    let sigHash = readU32LE(data, pos);
+    let paramEscapes = readU32LE(data, pos + 4);
+    let retAliasesParam = readU32LE(data, pos + 8);
+    let retAllocatesFresh = 1 if readU32LE(data, pos + 12) != (0 as u32) else 0;
+    pos += 16;
+    let entry = new CachedEscapeSummary(nameBuf, nameLen, sigHash, paramEscapes, retAliasesParam, retAllocatesFresh);
+    insertCachedEscapeSummary(entry);
+    i += 1;
+  }
+  return count;
 }
 
 export function analyzeAndLowerAllocations(prog: AstNode): void {

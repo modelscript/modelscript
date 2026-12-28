@@ -43,7 +43,7 @@ import {
   diagSetFormat,
   diagSetWarningsAsErrors,
 } from "./diag";
-import { setPkgTarget } from "./module/package";
+import { getPkgMemory, getPkgTarget, getPkgVerify, loadPackageDefaultsFromDir, setPkgTarget } from "./module/package";
 import {
   canonicalizeLoaderPath,
   computeModuleGraphHash,
@@ -73,10 +73,12 @@ import {
   isAppendedPrivatePureFnDelta,
   readDepsManifestMirKey,
   saveCachedAst,
+  saveCachedEscapeSummaries,
   saveCachedMirIncremental,
   saveDepsManifestWithNorm,
   setDepsUseNormalized,
   tryLoadCachedAstForAppend,
+  tryLoadCachedEscapeSummaries,
   tryLoadCachedMir,
   tryLoadCachedMirIndexScratch,
   verifyDepsForEntryDelta,
@@ -101,7 +103,9 @@ import {
   ALLOC_FALLBACK_RC,
   MEMORY_MODE_AUTO,
   MEMORY_MODE_GC,
+  MEMORY_MODE_RC,
   MEMORY_MODE_STATIC,
+  applyMemoryModePreset,
   getAllocStats,
   setAllocFallback,
   setAllocStats,
@@ -109,6 +113,7 @@ import {
   setCheckThreads,
   setExplainAlloc,
   setMemoryMode,
+  setNativeGcTarget,
   setRcCycleCollect,
   setRcReuse,
   setRegionInfer,
@@ -189,6 +194,7 @@ import { verifyMir } from "./ir/mir-verify";
 import { printMir } from "./ir/mir-print";
 import { mirStructuralEqual, parseMir } from "./ir/mir-parse";
 import { optimizeMir, setEgraphOpt, setFastMath } from "./passes/mir-opt/mir-opt";
+import { isNativeGcMode } from "./passes/mir-opt/gc-lower";
 import { setSimdWidth } from "./passes/mir-opt/mir-vectorize";
 import { MirOptSnapshot, setVerifyOptCert, snapshotMirBeforeOpt, verifyMirAfterOpt } from "./passes/mir-opt/mir-verify-opt";
 
@@ -295,6 +301,7 @@ function tryEntryDeltaFastPath(
   return result;
 }
 
+@alloc(ManualScratch)
 export function main(): i32 {
   arenaInit(32);
   diagReset();
@@ -504,6 +511,9 @@ export function main(): i32 {
   let optMirLevel = 0;
   let emitHeaderMode = false;
   let emitHeaderPath: String = "";
+  let memoryModeExplicit = false;
+  let targetExplicit = false;
+  let verifyModeExplicit = false;
   let outPathExplicit = false;
   let outPath: String = "out.wasm";
 
@@ -581,6 +591,7 @@ export function main(): i32 {
       case "--wasm-gc": {
         setWasmGcNative(true);
         setMemoryMode(MEMORY_MODE_GC);
+        memoryModeExplicit = true;
         break;
       }
       case "--warn": {
@@ -761,6 +772,7 @@ export function main(): i32 {
       }
       default: {
         if (arg.startsWith(targetPrefix)) {
+          targetExplicit = true;
           setPkgTarget(arg.slice(targetPrefix.len, arg.len));
         } else if (arg.startsWith(stackLimitPrefix)) {
           let lim = parsePositiveI32(arg.slice(stackLimitPrefix.len, arg.len));
@@ -775,16 +787,15 @@ export function main(): i32 {
           } else setAllocFallback(ALLOC_FALLBACK_ARENA);
         } else if (arg.startsWith(memoryPrefix)) {
           let mm = arg.slice(memoryPrefix.len, arg.len);
+          memoryModeExplicit = true;
           if (mm == "gc") {
-            setMemoryMode(MEMORY_MODE_GC);
-            setAllocFallback(ALLOC_FALLBACK_RC);
+            applyMemoryModePreset(MEMORY_MODE_GC);
+          } else if (mm == "rc") {
+            applyMemoryModePreset(MEMORY_MODE_RC);
           } else if (mm == "static") {
-            setMemoryMode(MEMORY_MODE_STATIC);
-            setRegionInfer(true);
-            setWarnRcCycle(true);
-            setWarnPtrLaunder(true);
+            applyMemoryModePreset(MEMORY_MODE_STATIC);
           } else {
-            setMemoryMode(MEMORY_MODE_AUTO);
+            applyMemoryModePreset(MEMORY_MODE_AUTO);
           }
         } else if (arg.startsWith(profilePrefix)) {
           let prof = arg.slice(profilePrefix.len, arg.len);
@@ -914,6 +925,7 @@ export function main(): i32 {
           lintDisableFilter = arg.slice(disableRulePrefix.len, arg.len);
         } else if (arg.startsWith(verifyPrefix)) {
           let vm = arg.slice(verifyPrefix.len, arg.len);
+          verifyModeExplicit = true;
           if (vm == "strict") setVerifyMode(VERIFY_MODE_STRICT);
           else if (vm == "off") setVerifyMode(VERIFY_MODE_OFF);
           else if (vm == "runtime") setVerifyMode(VERIFY_MODE_RUNTIME);
@@ -1010,6 +1022,35 @@ export function main(): i32 {
   if (polyglotLangFlag.len > 0) {
     return runCliPolyglotCheck(inPath, polyglotLangFlag);
   }
+  // Load package.mson / package.json defaults without overriding explicit CLI flags.
+  let savedCliTarget = getPkgTarget() if targetExplicit else String.new(0, 0);
+  loadPackageDefaultsFromDir(inPath);
+  if (targetExplicit) {
+    setPkgTarget(savedCliTarget);
+  }
+  if (!memoryModeExplicit) {
+    let pkgMem = getPkgMemory();
+    if (pkgMem.isValid() && pkgMem.len > 0) {
+      if (pkgMem == "rc") {
+        applyMemoryModePreset(MEMORY_MODE_RC);
+      } else if (pkgMem == "gc") {
+        applyMemoryModePreset(MEMORY_MODE_GC);
+      } else if (pkgMem == "static") {
+        applyMemoryModePreset(MEMORY_MODE_STATIC);
+      } else if (pkgMem == "auto") {
+        applyMemoryModePreset(MEMORY_MODE_AUTO);
+      }
+    }
+  }
+  if (!verifyModeExplicit) {
+    let pkgVerify = getPkgVerify();
+    if (pkgVerify.isValid() && pkgVerify.len > 0) {
+      if (pkgVerify == "strict") setVerifyMode(VERIFY_MODE_STRICT);
+      else if (pkgVerify == "off") setVerifyMode(VERIFY_MODE_OFF);
+      else if (pkgVerify == "runtime") setVerifyMode(VERIFY_MODE_RUNTIME);
+      else if (pkgVerify == "infer") setVerifyMode(VERIFY_MODE_INFER);
+    }
+  }
   if (emitC23SplitMode && !outPathExplicit) {
     outPath = "out_c23_split";
   } else if (emitElfX64Mode && !outPathExplicit) {
@@ -1055,6 +1096,14 @@ export function main(): i32 {
     !getEmitProofLock() &&
     checkProofLockPath.len == 0 &&
     !emitHeaderMode;
+
+  let isNativeTarget =
+    emitC23Mode ||
+    emitC23SplitMode ||
+    emitElfX64Mode ||
+    emitObjX64Mode ||
+    (emitExtraTarget >= 1 && emitExtraTarget <= 4);
+  setNativeGcTarget(isNativeTarget);
 
   let emitMirLocsPlanned = getEmitWasmNames() || emitMirMode || verifyMirRoundtripMode || emitC23Mode;
   let flagHash = computeCompileFlagHash(
@@ -1163,9 +1212,15 @@ export function main(): i32 {
   checkEffects(prog);
   recordAllocPhase("effects" as u8*);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
+  if (cacheEnabled) {
+    tryLoadCachedEscapeSummaries(cacheDir, entryKeyHex);
+  }
   analyzeAndLowerAllocations(prog);
   recordAllocPhase("allocAnalysis" as u8*);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
+  if (cacheEnabled) {
+    saveCachedEscapeSummaries(cacheDir, entryKeyHex);
+  }
   verifyAllocPlacement(prog);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   checkThreadSafety(prog);
@@ -1307,7 +1362,7 @@ export function main(): i32 {
       diagFlushStructured();
       return 2;
     }
-    if (optMirLevel > 0) {
+    if (optMirLevel > 0 || isNativeGcMode()) {
       let optErr = new ByteBuffer(256);
       let doMirVerifyOpt = getVerifyOpt();
       let mirSnap = snapshotMirBeforeOpt(mirMod) if doMirVerifyOpt else new MirOptSnapshot(0);

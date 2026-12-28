@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Stage-0-compatible package.json & .modelscript/lock.json resolver for compiler/frontend/loader.ms.
+// Stage-0-compatible package.mson / package.json & .modelscript/lock.json resolver for compiler/frontend/loader.ms.
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
 import { ASCII_BACKSLASH, ASCII_DOT, ASCII_QUOTE, ASCII_SLASH, isAsciiSpace } from "@modelscript/std/text/ascii";
@@ -82,10 +82,86 @@ function joinPaths(dir: String, rel: String): String {
 }
 
 function skipJsonWs(json: String, pos: isize): isize {
-  unsafe { while (pos < json.len && isAsciiSpace(json.data[pos])) {
-    pos += 1;
-  } }
+  unsafe {
+    while (pos < json.len) {
+      let ch = json.data[pos];
+      if (isAsciiSpace(ch)) {
+        pos += 1;
+      } else if ((ch as i32) == '/' && pos + 1 < json.len) {
+        let next = json.data[pos + 1] as i32;
+        if (next == '/') {
+          pos += 2;
+          while (pos < json.len && (json.data[pos] as i32) != '\n') {
+            pos += 1;
+          }
+        } else if (next == '*') {
+          pos += 2;
+          let closed = false;
+          while (pos + 1 < json.len) {
+            if ((json.data[pos] as i32) == '*' && (json.data[pos + 1] as i32) == '/') {
+              pos += 2;
+              closed = true;
+              break;
+            }
+            pos += 1;
+          }
+          if (!closed) {
+            pos = json.len;
+          }
+        } else {
+          break;
+        }
+      } else {
+        break;
+      }
+    }
+  }
   return pos;
+}
+
+function isIdentKeyStart(ch: i32): bool {
+  return (ch >= 'A' && ch <= 'Z') ||
+    (ch >= 'a' && ch <= 'z') ||
+    ch == '_' ||
+    ch == '$';
+}
+
+function isIdentKeyPart(ch: i32): bool {
+  return isIdentKeyStart(ch) ||
+    (ch >= '0' && ch <= '9') ||
+    ch == '-';
+}
+
+struct JsonKeySpan {
+  start: isize;
+  len: isize;
+  nextPos: isize;
+}
+
+function readJsonKeyAt(json: String, pos: isize): JsonKeySpan {
+  if (pos >= json.len) {
+    return JsonKeySpan { start: 0, len: 0, nextPos: -1 };
+  }
+  unsafe {
+    let ch = json.data[pos] as i32;
+    if (ch == '"') {
+      let kStart = pos + 1;
+      let kEnd = skipJsonString(json, pos);
+      if (kEnd <= pos + 1 || (json.data[kEnd - 1] as i32) != '"') {
+        return JsonKeySpan { start: 0, len: 0, nextPos: -1 };
+      }
+      return JsonKeySpan { start: kStart, len: (kEnd - 1) - kStart, nextPos: kEnd };
+    }
+    if (isIdentKeyStart(ch)) {
+      let kStart = pos;
+      let kEnd = pos + 1;
+      while (kEnd < json.len && isIdentKeyPart(json.data[kEnd] as i32)) {
+        kEnd += 1;
+      }
+      return JsonKeySpan { start: kStart, len: kEnd - kStart, nextPos: kEnd };
+    }
+  }
+  return JsonKeySpan { start: 0, len: 0, nextPos: -1 };
 }
 
 function skipJsonString(json: String, pos: isize): isize {
@@ -121,6 +197,12 @@ function skipJsonValue(json: String, pos: isize): isize {
         let c = json.data[pos] as i32;
         if (c == '"') {
           pos = skipJsonString(json, pos);
+        } else if (
+          c == '/' &&
+          pos + 1 < json.len &&
+          ((json.data[pos + 1] as i32) == '/' || (json.data[pos + 1] as i32) == '*')
+        ) {
+          pos = skipJsonWs(json, pos);
         } else {
           if (c == openCh) depth += 1;
           else if (c == closeCh) depth -= 1;
@@ -133,24 +215,34 @@ function skipJsonValue(json: String, pos: isize): isize {
       break;
   } }
   while (pos < json.len) {
-    unsafe { switch (json.data[pos] as i32) {
-      case ',':
-      case '}':
-      case ']':
-      case ' ':
-      case '\t':
-      case '\n':
-      case '\r':
+    unsafe {
+      let c = json.data[pos] as i32;
+      if (
+        c == '/' &&
+        pos + 1 < json.len &&
+        ((json.data[pos + 1] as i32) == '/' || (json.data[pos + 1] as i32) == '*')
+      ) {
         return pos;
-      default:
-        break;
-    } }
+      }
+      switch (c) {
+        case ',':
+        case '}':
+        case ']':
+        case ' ':
+        case '\t':
+        case '\n':
+        case '\r':
+          return pos;
+        default:
+          break;
+      }
+    }
     pos += 1;
   }
   return pos;
 }
 
-// Find a key in a JSON object starting at objStart ('{'). Returns value start offset, or -1.
+// Find a key in a JSON/MSON object starting at objStart ('{'). Returns value start offset, or -1.
 function findJsonObjKey(json: String, objStart: isize, key: String): isize {
   let pos = skipJsonWs(json, objStart);
   unsafe { if (pos >= json.len || (json.data[pos] as i32) != '{') return -1; }
@@ -163,15 +255,13 @@ function findJsonObjKey(json: String, objStart: isize, key: String): isize {
     if (ch == ',') {
       pos += 1;
       continue;
-    }
-    if (ch != '"') return -1; }
-    let kStart = pos + 1;
-    let kEnd = skipJsonString(json, pos);
-    let kLen = (kEnd - 1) - kStart;
-    pos = skipJsonWs(json, kEnd);
+    } }
+    let keySpan = readJsonKeyAt(json, pos);
+    if (keySpan.nextPos < 0) return -1;
+    pos = skipJsonWs(json, keySpan.nextPos);
     unsafe { if (pos >= json.len || (json.data[pos] as i32) != ':') return -1; }
     pos = skipJsonWs(json, pos + 1);
-    if (kLen == key.len && bytesSliceEqual((json.data as usize) + (kStart as usize), kLen, key.data as usize, key.len)) {
+    if (keySpan.len == key.len && bytesSliceEqual((json.data as usize) + (keySpan.start as usize), keySpan.len, key.data as usize, key.len)) {
       return pos;
     }
     pos = skipJsonValue(json, pos);
@@ -179,20 +269,61 @@ function findJsonObjKey(json: String, objStart: isize, key: String): isize {
   return -1;
 }
 
+// Look up a manifest field inside nested `"modelscript"` object first, falling back to top-level keys.
+function findManifestField(manifest: String, key: String): isize {
+  let msPos = findJsonObjKey(manifest, 0, "modelscript");
+  if (msPos >= 0) {
+    let wsPos = skipJsonWs(manifest, msPos);
+    unsafe {
+      if (wsPos < manifest.len && (manifest.data[wsPos] as i32) == '{') {
+        let nested = findJsonObjKey(manifest, wsPos, key);
+        if (nested >= 0) return nested;
+      }
+    }
+  }
+  return findJsonObjKey(manifest, 0, key);
+}
+
+function readPackageManifest(dir: String): String {
+  let msonRel: String = "package.mson";
+  let mson = readCachedManifest(joinPaths(dir, msonRel));
+  if (mson.isValid() && mson.len > 0) return mson;
+  let jsonRel: String = "package.json";
+  return readCachedManifest(joinPaths(dir, jsonRel));
+}
+
 function readJsonStringAt(json: String, valPos: isize): String {
   let pos = skipJsonWs(json, valPos);
   unsafe { if (pos >= json.len || (json.data[pos] as i32) != '"') return emptyStr(); }
   let sStart = pos + 1;
   let sEnd = skipJsonString(json, pos);
+  if (sEnd <= pos + 1) return emptyStr();
+  unsafe { if ((json.data[sEnd - 1] as i32) != '"') return emptyStr(); }
   let sLen = (sEnd - 1) - sStart;
   return String.new((json.data as usize) + (sStart as usize), sLen);
 }
 
+function copyStrToArena(s: String): String {
+  if (!s.isValid() || s.len <= 0) return emptyStr();
+  unsafe {
+    let copy = alloc(s.len + 1) as u8*;
+    copyBytes(copy as usize, s.data as usize, s.len);
+    copy[s.len] = 0 as u8;
+    return String.fromBytes(copy, s.len);
+  }
+}
+
 class PackageTargetState {
   target: String;
+  memory: String;
+  verify: String;
+  manifestContent: String;
 
   constructor() {
     this.target = String.new(0, 0);
+    this.memory = String.new(0, 0);
+    this.verify = String.new(0, 0);
+    this.manifestContent = String.new(0, 0);
   }
 }
 
@@ -206,18 +337,209 @@ function getPackageTargetState(): PackageTargetState {
 
 export function setPkgTarget(target: String): void {
   let state = getPackageTargetState();
-  if (target.isValid() && target.len > 0) {
-    unsafe { let copy = alloc(target.len + 1) as u8*;
-    copyBytes(copy as usize, target.data as usize, target.len);
-    copy[target.len] = 0 as u8;
-    state.target = String.fromBytes(copy, target.len); }
-  } else {
-    state.target = String.new(0, 0);
-  }
+  state.target = copyStrToArena(target);
 }
 
 export function getPkgTarget(): String {
   return getPackageTargetState().target;
+}
+
+export function setPkgMemory(mem: String): void {
+  let state = getPackageTargetState();
+  state.memory = copyStrToArena(mem);
+}
+
+export function getPkgMemory(): String {
+  return getPackageTargetState().memory;
+}
+
+export function setPkgVerify(verify: String): void {
+  let state = getPackageTargetState();
+  state.verify = copyStrToArena(verify);
+}
+
+export function getPkgVerify(): String {
+  return getPackageTargetState().verify;
+}
+
+export function getLoadedManifest(): String {
+  return getPackageTargetState().manifestContent;
+}
+
+export function getManifestTarget(manifest: String): String {
+  if (!manifest.isValid() || manifest.len <= 0) return emptyStr();
+  let pos = findManifestField(manifest, "target");
+  return readJsonStringAt(manifest, pos) if pos >= 0 else emptyStr();
+}
+
+export function getManifestMemory(manifest: String): String {
+  if (!manifest.isValid() || manifest.len <= 0) return emptyStr();
+  let pos = findManifestField(manifest, "memory");
+  return readJsonStringAt(manifest, pos) if pos >= 0 else emptyStr();
+}
+
+export function getManifestVerify(manifest: String): String {
+  if (!manifest.isValid() || manifest.len <= 0) return emptyStr();
+  let pos = findManifestField(manifest, "verify");
+  return readJsonStringAt(manifest, pos) if pos >= 0 else emptyStr();
+}
+
+export function findManifestNativeDeps(manifest: String): isize {
+  if (!manifest.isValid() || manifest.len <= 0) return -1;
+  return findManifestField(manifest, "nativeDeps");
+}
+
+export function getManifestNativeDepCount(manifest: String): i32 {
+  let depPos = findManifestNativeDeps(manifest);
+  if (depPos < 0) return 0;
+  let pos = skipJsonWs(manifest, depPos);
+  if (pos >= manifest.len) return 0;
+  let count: i32 = 0;
+  unsafe {
+    let openCh = manifest.data[pos] as i32;
+    if (openCh == '[') {
+      pos += 1;
+      while (pos < manifest.len) {
+        pos = skipJsonWs(manifest, pos);
+        if (pos >= manifest.len) break;
+        let ch = manifest.data[pos] as i32;
+        if (ch == ']') break;
+        if (ch == ',') {
+          pos += 1;
+          continue;
+        }
+        count += 1;
+        pos = skipJsonValue(manifest, pos);
+      }
+    } else if (openCh == '{') {
+      pos += 1;
+      while (pos < manifest.len) {
+        pos = skipJsonWs(manifest, pos);
+        if (pos >= manifest.len) break;
+        let ch = manifest.data[pos] as i32;
+        if (ch == '}') break;
+        if (ch == ',') {
+          pos += 1;
+          continue;
+        }
+        let keySpan = readJsonKeyAt(manifest, pos);
+        if (keySpan.nextPos < 0) break;
+        pos = skipJsonWs(manifest, keySpan.nextPos);
+        if (pos >= manifest.len || (manifest.data[pos] as i32) != ':') break;
+        count += 1;
+        pos = skipJsonValue(manifest, pos + 1);
+      }
+    }
+  }
+  return count;
+}
+
+export function getManifestNativeDepAt(manifest: String, index: i32): String {
+  if (index < 0) return emptyStr();
+  let depPos = findManifestNativeDeps(manifest);
+  if (depPos < 0) return emptyStr();
+  let pos = skipJsonWs(manifest, depPos);
+  if (pos >= manifest.len) return emptyStr();
+  let cur: i32 = 0;
+  unsafe {
+    let openCh = manifest.data[pos] as i32;
+    if (openCh == '[') {
+      pos += 1;
+      while (pos < manifest.len) {
+        pos = skipJsonWs(manifest, pos);
+        if (pos >= manifest.len) break;
+        let ch = manifest.data[pos] as i32;
+        if (ch == ']') break;
+        if (ch == ',') {
+          pos += 1;
+          continue;
+        }
+        if (cur == index) return readJsonStringAt(manifest, pos);
+        cur += 1;
+        pos = skipJsonValue(manifest, pos);
+      }
+    } else if (openCh == '{') {
+      pos += 1;
+      while (pos < manifest.len) {
+        pos = skipJsonWs(manifest, pos);
+        if (pos >= manifest.len) break;
+        let ch = manifest.data[pos] as i32;
+        if (ch == '}') break;
+        if (ch == ',') {
+          pos += 1;
+          continue;
+        }
+        let keySpan = readJsonKeyAt(manifest, pos);
+        if (keySpan.nextPos < 0) break;
+        pos = skipJsonWs(manifest, keySpan.nextPos);
+        if (pos >= manifest.len || (manifest.data[pos] as i32) != ':') break;
+        if (cur == index) return String.new((manifest.data as usize) + (keySpan.start as usize), keySpan.len);
+        cur += 1;
+        pos = skipJsonValue(manifest, pos + 1);
+      }
+    }
+  }
+  return emptyStr();
+}
+
+// Walk up from entryFile's directory looking for the nearest package.mson or package.json
+// and populate target/memory/verify defaults without overriding already-set CLI values.
+export function loadPackageDefaultsFromDir(entryFile: String): void {
+  if (!entryFile.isValid() || entryFile.len <= 0) return;
+  let dirLen = entryFile.len;
+  while (dirLen > 0) {
+    unsafe {
+      let ch = entryFile.data[dirLen - 1] as i32;
+      if (ch == '/' || ch == '\\') {
+        dirLen -= 1;
+        break;
+      }
+    }
+    dirLen -= 1;
+  }
+
+  let curDirData = entryFile.data;
+  let curDirLen = dirLen;
+  for (step in 0..16) {
+    let curDir: String = String.fromBytes(curDirData, curDirLen) if curDirLen > 0 else ".";
+    let manifest = readPackageManifest(curDir);
+    if (manifest.isValid() && manifest.len > 0) {
+      let state = getPackageTargetState();
+      state.manifestContent = manifest;
+      if (!state.target.isValid() || state.target.len <= 0) {
+        let tVal = getManifestTarget(manifest);
+        if (tVal.isValid() && tVal.len > 0) {
+          setPkgTarget(tVal);
+        }
+      }
+      if (!state.memory.isValid() || state.memory.len <= 0) {
+        let mVal = getManifestMemory(manifest);
+        if (mVal.isValid() && mVal.len > 0) {
+          setPkgMemory(mVal);
+        }
+      }
+      if (!state.verify.isValid() || state.verify.len <= 0) {
+        let vVal = getManifestVerify(manifest);
+        if (vVal.isValid() && vVal.len > 0) {
+          setPkgVerify(vVal);
+        }
+      }
+      return;
+    }
+
+    unsafe { if (curDirLen <= 0 || (curDirLen == 1 && (curDirData[0] as i32) == '/')) break; }
+    let nextLen = curDirLen;
+    unsafe {
+      while (nextLen > 0 && (curDirData[nextLen - 1] as i32) != '/') {
+        nextLen -= 1;
+      }
+      if (nextLen > 1 && (curDirData[nextLen - 1] as i32) == '/') {
+        nextLen -= 1;
+      }
+    }
+    if (nextLen == curDirLen) break;
+    curDirLen = nextLen;
+  }
 }
 
 // Resolve conditional export value (string or { <target>, wasm, default, node, import })
@@ -258,12 +580,12 @@ function matchWildcardExport(json: String, exportsPos: isize, sub: String): Stri
     if (ch == ',') {
       pos += 1;
       continue;
-    }
-    if (ch != '"') return emptyStr(); }
-    let kStart = pos + 1;
-    let kEnd = skipJsonString(json, pos);
-    let kLen = (kEnd - 1) - kStart;
-    pos = skipJsonWs(json, kEnd);
+    } }
+    let keySpan = readJsonKeyAt(json, pos);
+    if (keySpan.nextPos < 0) return emptyStr();
+    let kStart = keySpan.start;
+    let kLen = keySpan.len;
+    pos = skipJsonWs(json, keySpan.nextPos);
     unsafe { if (pos >= json.len || (json.data[pos] as i32) != ':') return emptyStr(); }
     pos = skipJsonWs(json, pos + 1);
 
@@ -306,8 +628,35 @@ function matchWildcardExport(json: String, exportsPos: isize, sub: String): Stri
   return emptyStr();
 }
 
+function endsWithExt3(s: String, a: u8, b: u8, c: u8): bool {
+  if (!s.isValid() || s.len < 3) return false;
+  unsafe {
+    return s.data[s.len - 3] == a && s.data[s.len - 2] == b && s.data[s.len - 1] == c;
+  }
+}
+
+function appendChar(s: String, ch: u8): String {
+  let total = s.len + 1;
+  unsafe {
+    let out = alloc(total + 1) as u8*;
+    if (s.len > 0) copyBytes(out as usize, s.data as usize, s.len);
+    out[s.len] = ch;
+    out[total] = 0 as u8;
+    return String.fromBytes(out, total);
+  }
+}
+
+function resolveWithMsxFallback(fullPath: String): String {
+  if (fileExists(fullPath)) return fullPath;
+  if (endsWithExt3(fullPath, '.' as u8, 'm' as u8, 's' as u8)) {
+    let msxPath = appendChar(fullPath, 'x' as u8);
+    if (fileExists(msxPath)) return msxPath;
+  }
+  return fullPath;
+}
+
 function resolveInPackageDir(pkgDir: String, pkgJson: String, sub: String): String {
-  let exportsPos = findJsonObjKey(pkgJson, 0, "exports");
+  let exportsPos = findManifestField(pkgJson, "exports");
   if (exportsPos >= 0) {
     let wsPos = skipJsonWs(pkgJson, exportsPos);
     if (wsPos < pkgJson.len) {
@@ -315,30 +664,30 @@ function resolveInPackageDir(pkgDir: String, pkgJson: String, sub: String): Stri
       if (ch == '"' && sub == ".") {
         let t = readJsonStringAt(pkgJson, exportsPos);
         if (t.isValid() && t.len > 0) {
-          return joinPaths(pkgDir, t);
+          return resolveWithMsxFallback(joinPaths(pkgDir, t));
         }
       } else if (ch == '{') {
         let exactPos = findJsonObjKey(pkgJson, exportsPos, sub);
         if (exactPos >= 0) {
           let t = resolveExportTarget(pkgJson, exactPos);
           if (t.isValid() && t.len > 0) {
-            return joinPaths(pkgDir, t);
+            return resolveWithMsxFallback(joinPaths(pkgDir, t));
           }
         }
         let wild = matchWildcardExport(pkgJson, exportsPos, sub);
         if (wild.isValid() && wild.len > 0) {
-          return joinPaths(pkgDir, wild);
+          return resolveWithMsxFallback(joinPaths(pkgDir, wild));
         }
       } }
     }
   }
   // Fallback: main when subpath == "."
   if (sub == ".") {
-    let mainPos = findJsonObjKey(pkgJson, 0, "main");
+    let mainPos = findManifestField(pkgJson, "main");
     if (mainPos >= 0) {
       let t = readJsonStringAt(pkgJson, mainPos);
       if (t.isValid() && t.len > 0) {
-        return joinPaths(pkgDir, t);
+        return resolveWithMsxFallback(joinPaths(pkgDir, t));
       }
     }
   }
@@ -408,6 +757,23 @@ function buildScopedFromColon(scope: String, rest: String, withAt: bool): String
   return String.fromBytes(out, total); }
 }
 
+function tryResolveWorkspaceMember(pkgDir: String, pkgName: String, subpath: String, nameKey: String): String {
+  let wsPkgJson = readPackageManifest(pkgDir);
+  if (wsPkgJson.isValid() && wsPkgJson.len > 0) {
+    let namePos = findJsonObjKey(wsPkgJson, 0, nameKey);
+    if (namePos >= 0) {
+      let nameStr = readJsonStringAt(wsPkgJson, namePos);
+      if (nameStr.isValid() && nameStr.equals(pkgName)) {
+        let resolved = resolveInPackageDir(pkgDir, wsPkgJson, subpath);
+        if (resolved.isValid() && resolved.len > 0) {
+          return resolved;
+        }
+      }
+    }
+  }
+  return emptyStr();
+}
+
 function resolvePackageImportDirect(fromFile: String, spec: String): String {
   let parsed = splitPackageSpecifierifier(spec);
 
@@ -424,8 +790,8 @@ function resolvePackageImportDirect(fromFile: String, spec: String): String {
 
   let curDirData = fromFile.data;
   let curDirLen = dirLen;
-  let pkgJsonRel: String = "package.json";
   let packagesRel: String = "packages";
+  let workspacesKey: String = "workspaces";
   let lockRel: String = ".modelscript/lock.json";
   let nameKey: String = "name";
   let pkgsKey: String = "packages";
@@ -438,10 +804,11 @@ function resolvePackageImportDirect(fromFile: String, spec: String): String {
     shortName = parsed.pkgName.slice(pkgSlash + 1, parsed.pkgName.len);
   }
 
-  // Walk up directories looking for package.json, packages/<pkg>/package.json, or .modelscript/lock.json
+  // Walk up directories looking for package.mson/package.json, workspaces / packages/<pkg>/package.{mson,json}, or .modelscript/lock.json
   for (step in 0..16) {
     let curDir: String = String.fromBytes(curDirData, curDirLen) if curDirLen > 0 else ".";
-    let pkgJson = readCachedManifest(joinPaths(curDir, pkgJsonRel));
+    let pkgJson = readPackageManifest(curDir);
+    let hasWorkspaces = false;
     if (pkgJson.isValid() && pkgJson.len > 0) {
       let namePos = findJsonObjKey(pkgJson, 0, nameKey);
       if (namePos >= 0) {
@@ -453,21 +820,57 @@ function resolvePackageImportDirect(fromFile: String, spec: String): String {
           }
         }
       }
-    }
 
-    // Check workspace packages/<shortName>/package.json
-    let wsPkgDir = joinPaths(joinPaths(curDir, packagesRel), shortName);
-    let wsPkgJson = readCachedManifest(joinPaths(wsPkgDir, pkgJsonRel));
-    if (wsPkgJson.isValid() && wsPkgJson.len > 0) {
-      let namePos = findJsonObjKey(wsPkgJson, 0, nameKey);
-      if (namePos >= 0) {
-        let nameStr = readJsonStringAt(wsPkgJson, namePos);
-        if (nameStr.isValid() && nameStr.equals(parsed.pkgName)) {
-          let resolved = resolveInPackageDir(wsPkgDir, wsPkgJson, parsed.subpath);
-          if (resolved.isValid() && resolved.len > 0) {
-            return resolved;
+      // Check declared `workspaces` array (nested `"modelscript"` first, then top-level)
+      let wsFieldPos = findManifestField(pkgJson, workspacesKey);
+      if (wsFieldPos >= 0) {
+        let pos = skipJsonWs(pkgJson, wsFieldPos);
+        unsafe {
+          if (pos < pkgJson.len && (pkgJson.data[pos] as i32) == '[') {
+            hasWorkspaces = true;
+            pos += 1;
+            while (pos < pkgJson.len) {
+              pos = skipJsonWs(pkgJson, pos);
+              if (pos >= pkgJson.len) break;
+              let ch = pkgJson.data[pos] as i32;
+              if (ch == ']') break;
+              if (ch == ',') {
+                pos += 1;
+                continue;
+              }
+              if (ch == '"') {
+                let entry = readJsonStringAt(pkgJson, pos);
+                if (entry.isValid() && entry.len > 0) {
+                  let candidateDir = emptyStr();
+                  if (entry.len >= 2 && (entry.data[entry.len - 2] as i32) == '/' && (entry.data[entry.len - 1] as i32) == '*') {
+                    if (entry.len == 2) {
+                      candidateDir = joinPaths(curDir, shortName);
+                    } else {
+                      let prefix = entry.slice(0, entry.len - 2);
+                      candidateDir = joinPaths(joinPaths(curDir, prefix), shortName);
+                    }
+                  } else {
+                    candidateDir = joinPaths(curDir, entry);
+                  }
+                  let resolved = tryResolveWorkspaceMember(candidateDir, parsed.pkgName, parsed.subpath, nameKey);
+                  if (resolved.isValid() && resolved.len > 0) {
+                    return resolved;
+                  }
+                }
+              }
+              pos = skipJsonValue(pkgJson, pos);
+            }
           }
         }
+      }
+    }
+
+    // Default fallback when no `workspaces` array is declared: packages/<shortName>/package.{mson,json}
+    if (!hasWorkspaces) {
+      let wsPkgDir = joinPaths(joinPaths(curDir, packagesRel), shortName);
+      let resolved = tryResolveWorkspaceMember(wsPkgDir, parsed.pkgName, parsed.subpath, nameKey);
+      if (resolved.isValid() && resolved.len > 0) {
+        return resolved;
       }
     }
 
@@ -482,7 +885,7 @@ function resolvePackageImportDirect(fromFile: String, spec: String): String {
         if (pathPos >= 0) {
           let storeDir = readJsonStringAt(lockJson, pathPos);
           if (storeDir.isValid() && storeDir.len > 0) {
-            let depPkgJson = readCachedManifest(joinPaths(storeDir, pkgJsonRel));
+            let depPkgJson = readPackageManifest(storeDir);
             if (depPkgJson.isValid() && depPkgJson.len > 0) {
               let resolved = resolveInPackageDir(storeDir, depPkgJson, parsed.subpath);
               if (resolved.isValid() && resolved.len > 0) {

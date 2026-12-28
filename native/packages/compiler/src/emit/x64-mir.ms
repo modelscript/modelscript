@@ -37,7 +37,6 @@
 // Deferred exotic ops (fail loudly with stderr diagnostic + non-zero return rather than silent miscompile):
 //   - MIR_OP_VEC_OP (128-bit SIMD)
 //   - MIR_OP_SUBGROUP_OP, MIR_OP_BARRIER, MIR_OP_ND_LOAD, MIR_OP_ND_STORE
-//   - MIR_OP_GC_NEW, MIR_OP_GC_GET, MIR_OP_GC_SET
 //   - MIR_OP_DIALECT_OP
 //   - Privileged baremetal / threading builtins (CLI/STI/HLT/IN*/OUT*/CR3/RDMSR/INVLPG/THREAD_SPAWN/JOIN/WAIT*)
 import { alloc } from "@modelscript/std/mem/arena";
@@ -204,6 +203,9 @@ import {
   MIR_OP_FNEG,
   MIR_OP_FREM,
   MIR_OP_FSUB,
+  MIR_OP_GC_GET,
+  MIR_OP_GC_NEW,
+  MIR_OP_GC_SET,
   MIR_OP_GHOST_ASSERT,
   MIR_OP_GLOBAL_ADDR,
   MIR_OP_GLOBAL_LOAD,
@@ -242,6 +244,7 @@ import {
   MIR_OP_VEC_OP,
   MIR_OP_XOR,
   MIR_TY_BOOL,
+  MIR_TY_GCREF,
   MIR_TY_INT,
   MIR_TY_PTR,
   OVF_TRAP,
@@ -296,9 +299,11 @@ import {
   VF_NONZERO,
   VF_NOTRAP,
 } from "../ir/mir-types";
+import { buildGcTypeTable, GcTypeTable, isNativeGcMode } from "../passes/mir-opt/gc-lower";
 import { x64HasBmi1, x64HasPopcnt } from "./config";
 import {
   buildElf64Exe,
+  buildElf64ExeWithStackMap,
   ELF_SEC_BSS,
   ELF_SEC_DATA,
   ELF_SEC_RODATA,
@@ -306,6 +311,7 @@ import {
   Elf64ExeLayout,
   Elf64ObjBuilder,
   SHN_UNDEF,
+  StackMapBuilder,
   STB_GLOBAL,
   STB_LOCAL,
   STT_FUNC,
@@ -612,6 +618,11 @@ class X64MirEmitter {
   // Reusable parallel copy helper
   pc: X64ParCopy;
 
+  // Native GC stackmap builder & lazy runtime metadata (active only when isNativeGcMode() is true)
+  stackmap: StackMapBuilder?;
+  gcTypeTbl: GcTypeTable?;
+  symGcAlloc: i32;
+
   constructor(mod: MirModule, isExe: bool) {
     this.mod = mod;
     this.isExe = isExe;
@@ -620,6 +631,9 @@ class X64MirEmitter {
     this.data = new ByteBuffer(1024);
     this.bssSize = 0 as i64;
     this.errorCode = 0;
+    this.stackmap = new StackMapBuilder() if isNativeGcMode() else null;
+    this.gcTypeTbl = null;
+    this.symGcAlloc = -1;
 
     let fnCnt = mod.fnCount;
     let globCnt = mod.globalCount;
@@ -1568,6 +1582,268 @@ class X64MirEmitter {
     else if (sz == 2) enc.movMR16SIB(baseReg, idxReg, 0, 0, srcGpr);
     else if (sz == 8) enc.movMR64SIB(baseReg, idxReg, 0, 0, srcGpr);
     else enc.movMR32SIB(baseReg, idxReg, 0, 0, srcGpr);
+  }
+
+  // Direct host-pointer field load/store for native GC objects (no R15 linear-memory base).
+  private emitDirectMemLoad(ty: i32, dstGpr: i32, dstXmm: i32, baseReg: i32, disp: i32): void {
+    let mod = this.mod;
+    let enc = this.enc;
+    if (x64IsVec(mod, ty)) {
+      if (mirTypeIsVec256(mod, ty)) enc.vmovdquYM(dstXmm, baseReg, disp);
+      else if (x64HasBmi1()) enc.vmovdquXM(dstXmm, baseReg, disp);
+      else enc.movdquXM(dstXmm, baseReg, disp);
+      return;
+    }
+    if (x64IsF32(mod, ty)) {
+      enc.movssXM(dstXmm, baseReg, disp);
+      return;
+    }
+    if (x64IsF64(mod, ty)) {
+      enc.movsdXM(dstXmm, baseReg, disp);
+      return;
+    }
+    let sz = x64ByteSize(mod, ty);
+    let sg = x64IsSigned(mod, ty);
+    if (sz == 1) {
+      if (sg) enc.movsxRM8_64(dstGpr, baseReg, disp);
+      else enc.movzxRM8_32(dstGpr, baseReg, disp);
+    } else if (sz == 2) {
+      if (sg) enc.movsxRM16_64(dstGpr, baseReg, disp);
+      else enc.movzxRM16_32(dstGpr, baseReg, disp);
+    } else if (sz == 8) {
+      enc.movRM64(dstGpr, baseReg, disp);
+    } else {
+      if (sg) enc.movsxdRM32_64(dstGpr, baseReg, disp);
+      else enc.movRM32(dstGpr, baseReg, disp);
+    }
+  }
+
+  private emitDirectMemStore(ty: i32, baseReg: i32, disp: i32, srcGpr: i32, srcXmm: i32): void {
+    let mod = this.mod;
+    let enc = this.enc;
+    if (x64IsVec(mod, ty)) {
+      if (mirTypeIsVec256(mod, ty)) enc.vmovdquMY(baseReg, disp, srcXmm);
+      else if (x64HasBmi1()) enc.vmovdquMX(baseReg, disp, srcXmm);
+      else enc.movdquMX(baseReg, disp, srcXmm);
+      return;
+    }
+    if (x64IsF32(mod, ty)) {
+      enc.movssMX(baseReg, disp, srcXmm);
+      return;
+    }
+    if (x64IsF64(mod, ty)) {
+      enc.movsdMX(baseReg, disp, srcXmm);
+      return;
+    }
+    let sz = x64ByteSize(mod, ty);
+    if (sz == 1) enc.movMR8(baseReg, disp, srcGpr);
+    else if (sz == 2) enc.movMR16(baseReg, disp, srcGpr);
+    else if (sz == 8) enc.movMR64(baseReg, disp, srcGpr);
+    else enc.movMR32(baseReg, disp, srcGpr);
+  }
+
+  private ensureGcAllocSym(): i32 {
+    if (this.symGcAlloc < 0) {
+      this.symGcAlloc = this.addCSym(VSYM_UNDEF, 0 as i64, 0 as i64, STB_GLOBAL, STT_FUNC, "__ms_gc_alloc" as u8*);
+    }
+    return this.symGcAlloc;
+  }
+
+  private getGcDescIdx(structId: i32): i32 {
+    if (this.gcTypeTbl == null) {
+      this.gcTypeTbl = buildGcTypeTable(this.mod);
+    }
+    let tbl = this.gcTypeTbl;
+    if (tbl == null) return 0;
+    return tbl.findDescIdx(structId);
+  }
+
+  private recordGcStackMap(ra: X64FuncAlloc, fn: MirFunc, frameBytes: i32): void {
+    if (!isNativeGcMode() || this.stackmap == null) return;
+    let mod = this.mod;
+    let sm = this.stackmap;
+    let slotBitmap: u64 = 0 as u64;
+    let vc = fn.valCount;
+    for (let v = 0; v < vc && v < ra.valCount; v += 1) {
+      unsafe {
+        let vTy = fn.valTy[v];
+        if (vTy >= 0 && vTy < mod.tyCount && mod.tyKind[vTy] == MIR_TY_GCREF) {
+          if (ra.valLocKind[v] == LOC_STACK) {
+            let slotIdx = ra.valLocIdx[v] >> 3;
+            if (slotIdx >= 0 && slotIdx < 64) {
+              slotBitmap = slotBitmap | ((1 as u64) << (slotIdx as u64));
+            }
+          }
+        }
+      }
+    }
+    sm.addEntry(this.enc.pos() as i64, frameBytes, ra.calleeMask, slotBitmap);
+  }
+
+  private emitGcInst(ra: X64FuncAlloc, fn: MirFunc, ii: i32): void {
+    if (!isNativeGcMode()) return;
+    let mod = this.mod;
+    let enc = this.enc;
+    unsafe {
+      let op = fn.instOp[ii] as i32;
+      let dst = fn.instDstVal[ii];
+      let ty = fn.instTy[ii];
+      let ast = fn.instArgStart[ii];
+      let ac = fn.instArgCount[ii] as i32;
+      let ex = fn.instExtra[ii];
+      if (op == MIR_OP_GC_NEW) {
+        if (dst < 0) return;
+        // Preserve caller-saved GPRs across __ms_gc_alloc (80 bytes keeps RSP 16-byte aligned).
+        // Slot [rsp + 72] holds the returned GC pointer across restore (becomes red-zone [rsp - 8]).
+        let saveXmm = false;
+        for (let k = 0; k < ac; k += 1) {
+          let aTy = fn.valTy[fn.argPool[ast + k]];
+          if (x64IsVec(mod, aTy) || mirTypeIsFloat(mod, aTy)) {
+            saveXmm = true;
+            break;
+          }
+        }
+        let xmmBytes = 224 if saveXmm else 0;
+        enc.subRI64(X64_RSP, 80);
+        enc.movMR64(X64_RSP, 0, X64_RCX);
+        enc.movMR64(X64_RSP, 8, X64_RDX);
+        enc.movMR64(X64_RSP, 16, X64_RSI);
+        enc.movMR64(X64_RSP, 24, X64_RDI);
+        enc.movMR64(X64_RSP, 32, X64_R8);
+        enc.movMR64(X64_RSP, 40, X64_R9);
+        enc.movMR64(X64_RSP, 48, X64_R10);
+        enc.movMR64(X64_RSP, 56, X64_R11);
+        enc.movMR64(X64_RSP, 64, X64_RAX);
+        if (saveXmm) {
+          // 14 * 16 = 224 bytes (preserves xmm0..xmm13 and 16-byte RSP alignment).
+          enc.subRI64(X64_RSP, xmmBytes);
+          for (let xr = 0; xr < 14; xr += 1) {
+            enc.movdquMX(X64_RSP, xr * 16, xr);
+          }
+        }
+        let sz = mod.structSize[ex] if (ex >= 0 && ex < mod.structCount && mod.structSize[ex] > 0) else 8;
+        let typeId = this.getGcDescIdx(ex);
+        enc.movRI64(X64_RDI, sz as i64);
+        enc.movRI32(X64_RSI, typeId & 0xffff);
+        enc.xorRR32(X64_RAX, X64_RAX);
+        enc.callSym(this.ensureGcAllocSym());
+        this.recordGcStackMap(ra, fn, ra.frameSub + 80 + xmmBytes);
+        if (saveXmm) {
+          for (let xr = 0; xr < 14; xr += 1) {
+            enc.movdquXM(xr, X64_RSP, xr * 16);
+          }
+          enc.addRI64(X64_RSP, xmmBytes);
+        }
+        enc.movMR64(X64_RSP, 72, X64_RAX);
+        enc.movRM64(X64_RCX, X64_RSP, 0);
+        enc.movRM64(X64_RDX, X64_RSP, 8);
+        enc.movRM64(X64_RSI, X64_RSP, 16);
+        enc.movRM64(X64_RDI, X64_RSP, 24);
+        enc.movRM64(X64_R8, X64_RSP, 32);
+        enc.movRM64(X64_R9, X64_RSP, 40);
+        enc.movRM64(X64_R10, X64_RSP, 48);
+        enc.movRM64(X64_R11, X64_RSP, 56);
+        enc.movRM64(X64_RAX, X64_RSP, 64);
+        enc.addRI64(X64_RSP, 80);
+        if (ac > 0 && ex >= 0 && ex < mod.structCount) {
+          let fStart = mod.structFieldStart[ex];
+          let fCount = mod.structFieldCount[ex];
+          for (let k = 0; k < ac && k < fCount; k += 1) {
+            let fi = fStart + k;
+            if (fi < 0 || fi >= mod.fieldCount) continue;
+            let fOff = mod.fieldOffset[fi];
+            let fTy = mod.fieldTy[fi];
+            let av = fn.argPool[ast + k];
+            // Load value before loading obj ptr into R10 to avoid aliasing av in R10.
+            if (x64IsVec(mod, fTy)) {
+              this.loadVecVal(ra, av, X64_XMM14);
+              enc.movRM64(X64_R10, X64_RSP, -8);
+              this.emitDirectMemStore(fTy, X64_R10, fOff, X64_R11, X64_XMM14);
+            } else if (mirTypeIsFloat(mod, fTy)) {
+              this.loadXmmVal(ra, fn, av, X64_XMM14);
+              enc.movRM64(X64_R10, X64_RSP, -8);
+              this.emitDirectMemStore(fTy, X64_R10, fOff, X64_R11, X64_XMM14);
+            } else {
+              this.loadGprVal(ra, av, X64_R11);
+              enc.movRM64(X64_R10, X64_RSP, -8);
+              this.emitDirectMemStore(fTy, X64_R10, fOff, X64_R11, X64_XMM14);
+            }
+          }
+        }
+        enc.movRM64(X64_RAX, X64_RSP, -8);
+        this.storeGprVal(ra, dst, X64_RAX);
+        return;
+      }
+      if (op == MIR_OP_GC_GET) {
+        if (dst < 0 || ac < 1) return;
+        let objV = fn.argPool[ast];
+        let objTy = fn.valTy[objV];
+        let sIdx = mod.tyExtraStart[objTy] if (objTy >= 0 && objTy < mod.tyCount && mod.tyKind[objTy] == MIR_TY_GCREF) else -1;
+        let fOff = 0;
+        if (sIdx >= 0 && sIdx < mod.structCount) {
+          let fi = mod.structFieldStart[sIdx] + ex;
+          if (fi >= 0 && fi < mod.fieldCount) fOff = mod.fieldOffset[fi];
+        }
+        this.loadGprVal(ra, objV, X64_R10);
+        if (x64IsVec(mod, ty)) {
+          let dstIsX = dst < ra.valCount && ra.valLocKind[dst] == LOC_XMM;
+          let dX = ra.valLocIdx[dst] if dstIsX else X64_XMM14;
+          this.emitDirectMemLoad(ty, X64_R11, dX, X64_R10, fOff);
+          if (!dstIsX) this.storeVecVal(ra, dst, dX);
+        } else if (mirTypeIsFloat(mod, ty)) {
+          let dstIsX = dst < ra.valCount && ra.valLocKind[dst] == LOC_XMM;
+          let dX = ra.valLocIdx[dst] if dstIsX else X64_XMM14;
+          this.emitDirectMemLoad(ty, X64_R11, dX, X64_R10, fOff);
+          if (!dstIsX) this.storeXmmVal(ra, fn, dst, dX);
+        } else {
+          let dstIsGpr = dst < ra.valCount && ra.valLocKind[dst] == LOC_GPR;
+          let dG = ra.valLocIdx[dst] if dstIsGpr else X64_R11;
+          this.emitDirectMemLoad(ty, dG, X64_XMM14, X64_R10, fOff);
+          if (dstIsGpr && !x64IsSigned(mod, ty) && x64ByteSize(mod, ty) <= 4) this.curValZext32[dst] = 1u8;
+          if (!dstIsGpr) this.storeGprVal(ra, dst, dG);
+        }
+        return;
+      }
+      if (op == MIR_OP_GC_SET) {
+        if (ac < 2) return;
+        let objV = fn.argPool[ast];
+        let valV = fn.argPool[ast + 1];
+        let vTy = fn.valTy[valV];
+        let objTy = fn.valTy[objV];
+        let sIdx = mod.tyExtraStart[objTy] if (objTy >= 0 && objTy < mod.tyCount && mod.tyKind[objTy] == MIR_TY_GCREF) else -1;
+        let fOff = 0;
+        if (sIdx >= 0 && sIdx < mod.structCount) {
+          let fi = mod.structFieldStart[sIdx] + ex;
+          if (fi >= 0 && fi < mod.fieldCount) fOff = mod.fieldOffset[fi];
+        }
+        if (x64IsVec(mod, vTy)) {
+          this.loadVecVal(ra, valV, X64_XMM14);
+          this.loadGprVal(ra, objV, X64_R10);
+          this.emitDirectMemStore(vTy, X64_R10, fOff, X64_R11, X64_XMM14);
+        } else if (mirTypeIsFloat(mod, vTy)) {
+          this.loadXmmVal(ra, fn, valV, X64_XMM14);
+          this.loadGprVal(ra, objV, X64_R10);
+          this.emitDirectMemStore(vTy, X64_R10, fOff, X64_R11, X64_XMM14);
+        } else {
+          let objDir = this.gprRegIfDirect(ra, objV);
+          let valDir = this.gprRegIfDirect(ra, valV);
+          if (objDir == X64_R11 && valDir == X64_R10) {
+            this.loadGprVal(ra, objV, X64_RAX);
+            this.loadGprVal(ra, valV, X64_R11);
+            this.emitDirectMemStore(vTy, X64_RAX, fOff, X64_R11, X64_XMM14);
+          } else if (valDir == X64_R10) {
+            this.loadGprVal(ra, valV, X64_R11);
+            this.loadGprVal(ra, objV, X64_R10);
+            this.emitDirectMemStore(vTy, X64_R10, fOff, X64_R11, X64_XMM14);
+          } else {
+            this.loadGprVal(ra, objV, X64_R10);
+            this.loadGprVal(ra, valV, X64_R11);
+            this.emitDirectMemStore(vTy, X64_R10, fOff, X64_R11, X64_XMM14);
+          }
+        }
+        return;
+      }
+    }
   }
 
   // Inline zero-fill of [r15 + ptrReg] for `size` bytes (clobbers rax, rcx, rdi).
@@ -2560,6 +2836,7 @@ class X64MirEmitter {
         enc.callLabel(this.fnLbl[cIdx]);
       }
     }
+    this.recordGcStackMap(ra, fn, ra.frameSub);
 
     // 6. Clean up stack args
     let stackAdj = (stackCnt + (1 if pad else 0)) * 8;
@@ -2725,6 +3002,11 @@ class X64MirEmitter {
           return;
         case MIR_OP_VEC_OP:
           this.emitVecOp(ra, fn, ex, ty, dst, ast, ac, imm);
+          return;
+        case MIR_OP_GC_NEW:
+        case MIR_OP_GC_GET:
+        case MIR_OP_GC_SET:
+          this.emitGcInst(ra, fn, ii);
           return;
         case MIR_OP_BUILTIN:
           this.emitBuiltin(ra, fn, ex, ty, dst, ast, ac, prevSpillVal, prevSpillReg);
@@ -9556,7 +9838,7 @@ class X64MirEmitter {
         // and strictly invalidate block-local spill-slot register cache entries.
         if (this.curSkippedInst) {
           // Skipped folded INDEX_ADDR/FIELD_ADDR/LOAD/VEC_SEXT did not modify any GPR.
-        } else if (iop == MIR_OP_CALL || iop == MIR_OP_CALL_INDIRECT || iop == MIR_OP_BUILTIN ||
+        } else if (iop == MIR_OP_CALL || iop == MIR_OP_CALL_INDIRECT || iop == MIR_OP_GC_NEW || iop == MIR_OP_BUILTIN ||
             iop == MIR_OP_MEM_COPY || iop == MIR_OP_MEM_FILL || iop == MIR_OP_MEM_GROW ||
             iop == MIR_OP_MEM_ZEROIZE || iop == MIR_OP_ATOMIC_CAS || iop == MIR_OP_ATOMIC_RMW) {
           this.bumpAllCallerGprVer();
@@ -10006,7 +10288,7 @@ class X64MirEmitter {
       let addrTaken = alloc(fnCnt as usize) as u8*;
       let usesMemArr = alloc(fnCnt as usize) as u8*;
       let hasDirectCaller = alloc(fnCnt as usize) as u8*;
-      let edgeCnt = alloc(fnCnt as usize) as i32*;
+      let edgeCnt = alloc((fnCnt as usize) * 4) as i32*;
       let ipaClobGpr = alloc((fnCnt as usize) * 4) as i32*;
       let ipaClobXmm = alloc((fnCnt as usize) * 4) as i32*;
       let ipaValid = alloc(fnCnt as usize) as u8*;
@@ -10238,6 +10520,12 @@ class X64MirEmitter {
       p[dOff + 7] = ((hi >> 24) & 0xff) as u8; }
     }
 
+    if (isNativeGcMode() && this.stackmap != null) {
+      let sm = this.stackmap;
+      if (sm.count > 0) {
+        return buildElf64ExeWithStackMap(this.enc.code, this.rodata, this.data, this.bssSize, entryOff, sm.toBytes(), sm.count);
+      }
+    }
     return buildElf64Exe(this.enc.code, this.rodata, this.data, this.bssSize, entryOff);
   }
 
@@ -10303,6 +10591,12 @@ class X64MirEmitter {
       obj.addDataReloc(dOff, objSymId[this.symFunc[i]], R_X86_64_64, 0 as i64);
     } }
 
+    if (isNativeGcMode() && this.stackmap != null) {
+      let sm = this.stackmap;
+      if (sm.count > 0) {
+        return obj.buildWithStackMap(this.enc.code, this.rodata, this.data, this.bssSize, sm.toBytes(), sm.count);
+      }
+    }
     return obj.build(this.enc.code, this.rodata, this.data, this.bssSize);
   }
 

@@ -62,7 +62,7 @@ export function printGroupedHelp(): void {
   b.writeString("    --emit-header[=<path.h>]     Emit accompanying C23 header file\n" as u8*);
   b.writeString("    --static-mem-pages=<N>       Set static C23 linear memory size in 64KiB pages\n" as u8*);
   b.writeString("    --target=<triple>            Set package target triple\n" as u8*);
-  b.writeString("    --memory=auto|gc|static      Select memory management strategy\n" as u8*);
+  b.writeString("    --memory=auto|rc|gc|static      Select memory management strategy\n" as u8*);
   b.writeString("    --wasm-gc                    Enable native WasmGC structs\n" as u8*);
   b.writeString("    --shared-memory              Emit shared WebAssembly linear memory\n" as u8*);
   b.writeString("    --wasm-tail-call             Enable WASM tail-call instructions\n" as u8*);

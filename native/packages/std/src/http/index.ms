@@ -7,6 +7,9 @@ export { HttpRequest, buildHttpRequest, formatHttpRequest, parseHttpRequest } fr
 export { HttpResponse, decodeChunkedBody, formatHttpResponse, parseHttpResponse } from "./response";
 export { HttpClient, httpGet, httpPost, httpRequestOverTcp, httpRequestOverTls, httpsGet, httpsPost } from "./client";
 export { HttpServer } from "./server";
+export { HttpRouter, RouteContext } from "./router";
+export { SseEvent, SseStreamBuilder, formatSseComment, formatSseEvent } from "./sse";
+export { MultipartPart, extractMultipartBoundary, parseMultipartFormData } from "./multipart";
 export { WsFrame, WsOpcode, wsAcceptKey, wsDecodeFrame, wsEncodeFrame, wsEncodeFrameEx } from "./ws";
 export {
   TLS_AEAD_TAG_SIZE,

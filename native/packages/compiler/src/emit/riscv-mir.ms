@@ -108,6 +108,7 @@ import {
   MIR_OP_XOR,
   MIR_TY_F32,
   MIR_TY_F64,
+  MIR_TY_GCREF,
   MIR_TY_INT,
   MIR_TY_PTR,
   MIR_TY_VOID,
@@ -117,7 +118,8 @@ import {
   TERM_SWITCH,
   TERM_UNREACHABLE,
 } from "../ir/mir-types";
-import { alignUpI64, ELF64_PAGE_SIZE } from "./elf64";
+import { isNativeGcMode } from "../passes/mir-opt/gc-lower";
+import { alignUpI64, ELF64_PAGE_SIZE, SHN_ABS, STACKMAP_ENTRY_SIZE, StackMapBuilder } from "./elf64";
 
 const EM_RISCV: i32 = 243;
 const RV64_BASE_VADDR: i64 = 0x10000 as i64;
@@ -970,7 +972,7 @@ function rvEmitEdgeArgs(enc: RvEnc, fn: MirFunc, ra: RvRegAlloc, savedBytes: i32
   }
 }
 
-function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, strOffsets: i32*, memLbl: i32): void {
+function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, strOffsets: i32*, memLbl: i32, stackmap: StackMapBuilder?): void {
   unsafe {
     let ra = new RvRegAlloc(mod, fn);
     let saveList = alloc(16 * 4) as i32*;
@@ -1411,6 +1413,24 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
           }
           if (op == MIR_OP_CALL && extra >= 0 && extra < mod.fnCount) enc.jalLbl(RV_RA, fnLabels[extra]);
           else if (op == MIR_OP_CALL_INDIRECT && a0 >= 0) { rvLoadVal(enc, ra, savedBytes, a0, RV_T0); enc.jalr(RV_RA, RV_T0, 0); }
+          if (stackmap != null) {
+            let sm = stackmap;
+            let csMask = 0;
+            for (let si = 0; si < totalSaved; si += 1) {
+              let sr = saveList[si];
+              if (sr >= 0 && sr < 32) csMask = csMask | (1 << sr);
+            }
+            let slotBitmap: u64 = 0 as u64;
+            for (let v = 0; v < fn.valCount && v < 64; v += 1) {
+              let vTy = fn.valTy[v];
+              if (vTy >= 0 && vTy < mod.tyCount && mod.tyKind[vTy] == MIR_TY_GCREF) {
+                if (v >= ra.valCount || ra.valReg[v] < 0) {
+                  slotBitmap = slotBitmap | ((1 as u64) << (v as u64));
+                }
+              }
+            }
+            sm.addEntry(enc.pos() as i64, savedBytes + frameSize, csMask, slotBitmap);
+          }
           if (dst >= 0) {
             if (rvTyIsFloat(mod, ty)) rvStoreF(enc, savedBytes, dst, RV_FA0, rvTyIsF64(mod, ty) && enc.is64);
             else rvStoreVal(enc, ra, savedBytes, dst, RV_A0);
@@ -1682,6 +1702,7 @@ function rvEmitCore(mod: MirModule, is64: bool): ByteBuffer {
   let enc = new RvEnc(8192, is64);
   let rodata = new ByteBuffer(256);
   let data = new ByteBuffer(256);
+  let smBuilder: StackMapBuilder? = new StackMapBuilder() if (is64 && isNativeGcMode()) else null;
 
   unsafe {
     let strOffsets = alloc(((mod.strCount + 1) as usize) * 4) as i32*;
@@ -1727,7 +1748,7 @@ function rvEmitCore(mod: MirModule, is64: bool): ByteBuffer {
       fnSizes[fi] = 0;
       if (fn.linkage == LINK_IMPORT) continue;
       enc.bindLabel(fnLabels[fi]);
-      rvEmitFunc(enc, mod, fn, fnLabels, strOffsets, memLbl);
+      rvEmitFunc(enc, mod, fn, fnLabels, strOffsets, memLbl, smBuilder);
       fnSizes[fi] = enc.pos() - fnOffs[fi];
     }
 
@@ -1766,6 +1787,27 @@ function rvEmitCore(mod: MirModule, is64: bool): ByteBuffer {
       // Point s1 (__ms_mem) at the page-aligned RW PT_LOAD segment (.data + .bss, >= 64 KiB writable).
       enc.patchAuipcAddiLbl(memLbl, textVa, dataVa);
 
+      let hasStackMap = false;
+      let smLen = 0 as i64;
+      let smCount = 0;
+      let smData: u8* = 0 as u8*;
+      if (smBuilder != null) {
+        let sb = smBuilder;
+        if (sb.count > 0 && sb.buf.len > 0) {
+          hasStackMap = true;
+          smLen = sb.buf.len as i64;
+          smCount = sb.count;
+          smData = sb.buf.data;
+        }
+      }
+      let snStackmap = 0;
+      if (hasStackMap) {
+        snStackmap = shstr.len as i32; shstr.writeString(".ms_stackmap" as u8*); shstr.writeByte(0);
+      }
+      let rwMem = alignUpI64(data.len as i64, 16 as i64) + bssSize;
+      let smOff = alignUpI64(dataOff + (data.len as i64), ELF64_PAGE_SIZE);
+      let smVa = alignUpI64(dataVa + rwMem, ELF64_PAGE_SIZE);
+
       let symtab = new ByteBuffer(256);
       // STN_UNDEF
       rvW32(symtab, 0); symtab.writeByte(0); symtab.writeByte(0); rvW16(symtab, 0); rvW64(symtab, 0 as i64); rvW64(symtab, 0 as i64);
@@ -1779,14 +1821,27 @@ function rvEmitCore(mod: MirModule, is64: bool): ByteBuffer {
         rvW32(symtab, nm); symtab.writeByte((0x10 if fn.linkage == LINK_EXPORT else 0x00) | 2); symtab.writeByte(0);
         rvW16(symtab, 1); rvW64(symtab, textVa + (fnOffs[fi] as i64)); rvW64(symtab, fnSizes[fi] as i64);
       }
+      if (hasStackMap) {
+        let nmSmStart = strtab.len as i32; strtab.writeString("__ms_stackmap_start" as u8*); strtab.writeByte(0);
+        let nmSmCount = strtab.len as i32; strtab.writeString("__ms_stackmap_count" as u8*); strtab.writeByte(0);
+        rvW32(symtab, nmSmStart); symtab.writeByte(0x11); symtab.writeByte(0); rvW16(symtab, 8); rvW64(symtab, smVa); rvW64(symtab, smLen);
+        rvW32(symtab, nmSmCount); symtab.writeByte(0x11); symtab.writeByte(0); rvW16(symtab, SHN_ABS); rvW64(symtab, smCount as i64); rvW64(symtab, 0 as i64);
+      }
 
-      let out = new ByteBuffer((dataOff + (data.len as i64) + 2048) as isize);
+      let phNum = 3 if hasStackMap else 2;
+      let shNum = 9 if hasStackMap else 8;
+      let outCap = ((smOff + smLen + (2048 as i64)) if hasStackMap else (dataOff + (data.len as i64) + (2048 as i64))) as isize;
+      let out = new ByteBuffer(outCap);
       for (let i = 0; i < 64; i += 1) out.writeByte(0);
-      // Phdr 0 (RX) & Phdr 1 (RW)
+      // Phdr 0 (RX), Phdr 1 (RW), optional Phdr 2 (R .ms_stackmap)
       rvW32(out, 1); rvW32(out, 5); rvW64(out, 0 as i64); rvW64(out, RV64_BASE_VADDR); rvW64(out, RV64_BASE_VADDR);
       rvW64(out, rxSize); rvW64(out, rxSize); rvW64(out, ELF64_PAGE_SIZE);
       rvW32(out, 1); rvW32(out, 6); rvW64(out, dataOff); rvW64(out, dataVa); rvW64(out, dataVa);
-      rvW64(out, data.len as i64); rvW64(out, alignUpI64(data.len as i64, 16 as i64) + bssSize); rvW64(out, ELF64_PAGE_SIZE);
+      rvW64(out, data.len as i64); rvW64(out, rwMem); rvW64(out, ELF64_PAGE_SIZE);
+      if (hasStackMap) {
+        rvW32(out, 1); rvW32(out, 4); rvW64(out, smOff); rvW64(out, smVa); rvW64(out, smVa);
+        rvW64(out, smLen); rvW64(out, smLen); rvW64(out, ELF64_PAGE_SIZE);
+      }
 
       while ((out.len as i64) < textOff) out.writeByte(0);
       if (text.len > 0) out.writeBytes(text.data, text.len);
@@ -1794,12 +1849,16 @@ function rvEmitCore(mod: MirModule, is64: bool): ByteBuffer {
       if (rodata.len > 0) out.writeBytes(rodata.data, rodata.len);
       while ((out.len as i64) < dataOff) out.writeByte(0);
       if (data.len > 0) out.writeBytes(data.data, data.len);
+      if (hasStackMap) {
+        while ((out.len as i64) < smOff) out.writeByte(0);
+        out.writeBytes(smData, smLen as isize);
+      }
       rvPad(out, 8); let symOff = out.len as i64; out.writeBytes(symtab.data, symtab.len);
       let strOff = out.len as i64; out.writeBytes(strtab.data, strtab.len);
       let shstrOff = out.len as i64; out.writeBytes(shstr.data, shstr.len);
       rvPad(out, 8); let shoff = out.len as i64;
 
-      // 8 section headers
+      // Section headers (8 or 9 with .ms_stackmap)
       rvW32(out, 0); rvW32(out, 0); rvW64(out, 0 as i64); rvW64(out, 0 as i64); rvW64(out, 0 as i64); rvW64(out, 0 as i64); rvW32(out, 0); rvW32(out, 0); rvW64(out, 0 as i64); rvW64(out, 0 as i64);
       rvW32(out, snText); rvW32(out, 1); rvW64(out, 6 as i64); rvW64(out, textVa); rvW64(out, textOff); rvW64(out, text.len as i64); rvW32(out, 0); rvW32(out, 0); rvW64(out, 4 as i64); rvW64(out, 0 as i64);
       rvW32(out, snRodata); rvW32(out, 1); rvW64(out, 2 as i64); rvW64(out, roVa); rvW64(out, roOff); rvW64(out, rodata.len as i64); rvW32(out, 0); rvW32(out, 0); rvW64(out, 8 as i64); rvW64(out, 0 as i64);
@@ -1808,6 +1867,9 @@ function rvEmitCore(mod: MirModule, is64: bool): ByteBuffer {
       rvW32(out, snSym); rvW32(out, 2); rvW64(out, 0 as i64); rvW64(out, 0 as i64); rvW64(out, symOff); rvW64(out, symtab.len as i64); rvW32(out, 6); rvW32(out, 1); rvW64(out, 8 as i64); rvW64(out, 24 as i64);
       rvW32(out, snStr); rvW32(out, 3); rvW64(out, 0 as i64); rvW64(out, 0 as i64); rvW64(out, strOff); rvW64(out, strtab.len as i64); rvW32(out, 0); rvW32(out, 0); rvW64(out, 1 as i64); rvW64(out, 0 as i64);
       rvW32(out, snShstr); rvW32(out, 3); rvW64(out, 0 as i64); rvW64(out, 0 as i64); rvW64(out, shstrOff); rvW64(out, shstr.len as i64); rvW32(out, 0); rvW32(out, 0); rvW64(out, 1 as i64); rvW64(out, 0 as i64);
+      if (hasStackMap) {
+        rvW32(out, snStackmap); rvW32(out, 1); rvW64(out, 2 as i64); rvW64(out, smVa); rvW64(out, smOff); rvW64(out, smLen); rvW32(out, 0); rvW32(out, 0); rvW64(out, 8 as i64); rvW64(out, STACKMAP_ENTRY_SIZE as i64);
+      }
 
       let hdr = new ByteBuffer(64);
       hdr.writeByte(0x7f); hdr.writeByte(69); hdr.writeByte(76); hdr.writeByte(70);
@@ -1816,8 +1878,8 @@ function rvEmitCore(mod: MirModule, is64: bool): ByteBuffer {
       rvW16(hdr, 2); rvW16(hdr, EM_RISCV); rvW32(hdr, 1);
       rvW64(hdr, textVa); rvW64(hdr, 64 as i64); rvW64(hdr, shoff);
       rvW32(hdr, EF_RISCV_FLOAT_ABI_DOUBLE);
-      rvW16(hdr, 64); rvW16(hdr, 56); rvW16(hdr, 2);
-      rvW16(hdr, 64); rvW16(hdr, 8); rvW16(hdr, 7);
+      rvW16(hdr, 64); rvW16(hdr, 56); rvW16(hdr, phNum);
+      rvW16(hdr, 64); rvW16(hdr, shNum); rvW16(hdr, 7);
       copyBytes(out.data as usize, hdr.data as usize, 64);
       return out;
     }

@@ -58,6 +58,7 @@ import {
   MIR_OP_CONST_NULL,
   MIR_OP_COPY,
   MIR_OP_FIELD_ADDR,
+  MIR_OP_GC_NEW,
   MIR_OP_ICMP,
   MIR_OP_INDEX_ADDR,
   MIR_OP_LINEAR_CONSUME,
@@ -341,6 +342,7 @@ function isVoidType(mod: MirModule, ty: i32): bool {
 
 function isInstCallClobber(op: i32, ex: i32): bool {
   if (op == MIR_OP_CALL || op == MIR_OP_CALL_INDIRECT ||
+      op == MIR_OP_GC_NEW ||
       op == MIR_OP_MEM_COPY || op == MIR_OP_MEM_FILL ||
       op == MIR_OP_MEM_GROW || op == MIR_OP_MEM_ZEROIZE) {
     return true;

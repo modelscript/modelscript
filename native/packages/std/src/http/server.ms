@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Single-request HTTP/1.1 server wrapper over `TcpListener` (`@modelscript/std/http/server`).
+// Single-request and keep-alive HTTP/1.1 server wrapper over `TcpListener` (`@modelscript/std/http/server`).
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { moveBytes } from "@modelscript/std/mem/bytes";
+import { regionEnter, regionExit } from "@modelscript/std/mem/region";
 import { SocketAddress } from "@modelscript/std/net/address";
 import { TcpListener, TcpStream } from "@modelscript/std/net/tcp";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
@@ -11,16 +13,59 @@ import { asciiEqualIgnoreCase, httpErr } from "./headers";
 import { HttpRequest, parseHttpRequest } from "./request";
 import { HttpResponse, formatHttpResponse } from "./response";
 
-function isRequestComplete(buf: String): bool {
+function hexDigitVal(b: u8): i32 {
+  if (b >= 48u8 && b <= 57u8) return (b as i32) - 48;
+  if (b >= 65u8 && b <= 70u8) return (b as i32) - 55;
+  if (b >= 97u8 && b <= 102u8) return (b as i32) - 87;
+  return -1;
+}
+
+function completeChunkedEnd(buf: String, bodyStart: isize): isize {
+  let crlf = String.fromCString("\r\n" as usize);
+  let pos = bodyStart;
+  while (true) {
+    let rest = buf.slice(pos, buf.len);
+    let lineEndRel = rest.find(crlf);
+    if (lineEndRel < 0) return -1;
+    let sizeLine = rest.slice(0, lineEndRel);
+    let semi = sizeLine.indexOf(59u8);
+    let hexPart = sizeLine.slice(0, semi) if semi >= 0 else sizeLine;
+    hexPart = hexPart.trim();
+    if (hexPart.isEmpty()) return -1;
+    let chunkSize: isize = 0;
+    for (let i: isize = 0; i < hexPart.len; i += 1) {
+      let b: u8 = 0u8;
+      unsafe { b = hexPart.data[i]; }
+      let d = hexDigitVal(b);
+      if (d < 0) return -1;
+      if (chunkSize > ((buf.len - pos) >> 4) + 1) return -1;
+      chunkSize = (chunkSize << 4) | (d as isize);
+    }
+    pos = pos + lineEndRel + 2;
+    if (chunkSize == 0) {
+      let trailer = buf.slice(pos, buf.len);
+      if (trailer.startsWith(crlf)) return pos + 2;
+      let crlfCrlf = String.fromCString("\r\n\r\n" as usize);
+      let trEnd = trailer.find(crlfCrlf);
+      if (trEnd >= 0) return pos + trEnd + 4;
+      return -1;
+    }
+    if (pos + chunkSize + 2 > buf.len) return -1;
+    pos = pos + chunkSize + 2;
+  }
+}
+
+function completeRequestLength(buf: String): isize {
   let sep = String.fromCString("\r\n\r\n" as usize);
   let headerEnd = buf.find(sep);
-  if (headerEnd < 0) return false;
+  if (headerEnd < 0) return -1;
 
   let crlf = String.fromCString("\r\n" as usize);
   let clName = String.fromCString("Content-Length" as usize);
   let teName = String.fromCString("Transfer-Encoding" as usize);
+  let bodyStart = headerEnd + 4;
   let lineEnd = buf.slice(0, headerEnd).find(crlf);
-  if (lineEnd < 0) return true;
+  if (lineEnd < 0) return bodyStart;
 
   let pos = lineEnd + 2;
   let contentLength: i64 = -1;
@@ -46,16 +91,55 @@ function isRequestComplete(buf: String): bool {
     pos = pos + rel + 2;
   }
 
-  let bodyStart = headerEnd + 4;
   let bodyLen = buf.len - bodyStart;
   if (isChunked) {
-    let chunkEnd = String.fromCString("0\r\n\r\n" as usize);
-    return buf.slice(bodyStart, buf.len).find(chunkEnd) >= 0;
+    return completeChunkedEnd(buf, bodyStart);
   }
   if (contentLength >= (0 as i64)) {
-    return (bodyLen as i64) >= contentLength;
+    if ((bodyLen as i64) >= contentLength) {
+      return bodyStart + (contentLength as isize);
+    }
+    return -1;
   }
-  return true;
+  return bodyStart;
+}
+
+function isRequestComplete(buf: String): bool {
+  return completeRequestLength(buf) >= 0;
+}
+
+function writeAll(stream: TcpStream, wire: String): void throws Error {
+  let sent: isize = 0;
+  while (sent < wire.len) {
+    let ptr: u8* = 0 as u8*;
+    unsafe {
+      ptr = ((wire.data as usize) + (sent as usize)) as u8*;
+    }
+    let w = stream.write(ptr, (wire.len - sent) as usize);
+    if (w <= 0) {
+      throw httpErr(ErrorKind.BrokenPipe, "http: short write on TCP stream" as u8*);
+    }
+    sent += w as isize;
+  }
+}
+
+function shouldKeepAlive(req: HttpRequest, res: HttpResponse): bool {
+  let connName = String.fromCString("Connection" as usize);
+  let closeVal = String.fromCString("close" as usize);
+  let keepVal = String.fromCString("keep-alive" as usize);
+
+  let resConn = res.getHeader(connName);
+  if (resConn != null && asciiEqualIgnoreCase(resConn, closeVal)) {
+    return false;
+  }
+
+  let reqConn = req.getHeader(connName);
+  if (reqConn != null) {
+    if (asciiEqualIgnoreCase(reqConn, closeVal)) return false;
+    if (asciiEqualIgnoreCase(reqConn, keepVal)) return true;
+  }
+
+  return asciiEqualIgnoreCase(req.version, String.fromCString("HTTP/1.1" as usize));
 }
 
 @resource
@@ -83,14 +167,15 @@ export class HttpServer {
   @alloc(ManualScratch)
   serveOnce(handler: (HttpRequest) => HttpResponse): void throws Error {
     let stream: TcpStream = this.listener.accept();
-    let reqBuf = new ByteBuffer(4096);
+    let reqRegion = regionEnter();
     let mark = scratchMark();
-    let chunkCap: usize = 4096;
-    let chunk: u8* = 0 as u8*;
-    unsafe {
-      chunk = scratchAlloc(chunkCap) as u8*;
-    }
     try {
+      let reqBuf = new ByteBuffer(4096);
+      let chunkCap: usize = 4096;
+      let chunk: u8* = 0 as u8*;
+      unsafe {
+        chunk = scratchAlloc(chunkCap) as u8*;
+      }
       while (true) {
         let n = stream.read(chunk, chunkCap);
         if (n == 0) break;
@@ -100,22 +185,75 @@ export class HttpServer {
       let req = parseHttpRequest(reqBuf.toView());
       let res = handler(req);
       let wire = formatHttpResponse(res);
-      let sent: isize = 0;
-      while (sent < wire.len) {
-        let ptr: u8* = 0 as u8*;
-        unsafe {
-          ptr = ((wire.data as usize) + (sent as usize)) as u8*;
-        }
-        let w = stream.write(ptr, (wire.len - sent) as usize);
-        if (w <= 0) {
-          throw httpErr(ErrorKind.BrokenPipe, "http: short write on TCP stream" as u8*);
-        }
-        sent += w as isize;
-      }
+      writeAll(stream, wire);
     } finally {
       scratchReset(mark);
+      regionExit(reqRegion);
       stream.close() catch (_ce) {};
     }
+  }
+
+  @alloc(ManualScratch)
+  serveLoop(maxRequests: i32, handler: (HttpRequest) => HttpResponse): i32 throws Error {
+    let served: i32 = 0;
+    while (maxRequests < 0 || served < maxRequests) {
+      let stream: TcpStream = this.listener.accept();
+      try {
+        let connBuf = new ByteBuffer(4096);
+        while (maxRequests < 0 || served < maxRequests) {
+          let reqRegion = regionEnter();
+          let mark = scratchMark();
+          let keepAlive = false;
+          let handled = false;
+          try {
+            let chunkCap: usize = 4096;
+            let chunk: u8* = 0 as u8*;
+            unsafe {
+              chunk = scratchAlloc(chunkCap) as u8*;
+            }
+            let reqLen: isize = completeRequestLength(connBuf.toView());
+            while (reqLen < 0) {
+              let n = stream.read(chunk, chunkCap);
+              if (n == 0) break;
+              connBuf.writeBytes(chunk, n as isize);
+              reqLen = completeRequestLength(connBuf.toView());
+            }
+            if (reqLen < 0) {
+              if (connBuf.len == 0) {
+                // Clean EOF between keep-alive requests.
+                break;
+              }
+              throw httpErr(ErrorKind.UnexpectedEof, "http: incomplete request before EOF" as u8*);
+            }
+            let rawReq = connBuf.toView().slice(0, reqLen);
+            let req = parseHttpRequest(rawReq);
+            let res = handler(req);
+            keepAlive = shouldKeepAlive(req, res);
+            let wire = formatHttpResponse(res);
+            writeAll(stream, wire);
+
+            let remaining = connBuf.len - reqLen;
+            if (remaining > 0) {
+              moveBytes(
+                connBuf.data as usize,
+                (connBuf.data as usize) + (reqLen as usize),
+                remaining as usize
+              );
+            }
+            connBuf.len = remaining;
+            served += 1;
+            handled = true;
+          } finally {
+            scratchReset(mark);
+            regionExit(reqRegion);
+          }
+          if (!handled || !keepAlive) break;
+        }
+      } finally {
+        stream.close() catch (_ce) {};
+      }
+    }
+    return served;
   }
 
   @closes

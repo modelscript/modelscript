@@ -11,6 +11,7 @@ export const ALLOC_FALLBACK_RC: i32 = 2;
 export const MEMORY_MODE_AUTO: i32 = 0;
 export const MEMORY_MODE_GC: i32 = 1;
 export const MEMORY_MODE_STATIC: i32 = 2;
+export const MEMORY_MODE_RC: i32 = 3;
 
 class AllocConfigState {
   explainAlloc: i32;
@@ -27,6 +28,7 @@ class AllocConfigState {
   rcReuse: i32;
   rcCycleCollect: i32;
   wasmGcNative: i32;
+  nativeGcTarget: i32;
   simdBroadcast: i32;
 
   constructor() {
@@ -44,6 +46,7 @@ class AllocConfigState {
     this.rcReuse = 1;
     this.rcCycleCollect = 0;
     this.wasmGcNative = 0;
+    this.nativeGcTarget = 0;
     this.simdBroadcast = 1;
   }
 }
@@ -208,6 +211,26 @@ export function getMemoryMode(): i32 {
   return allocConfig().memoryMode;
 }
 
+export function applyMemoryModePreset(mode: i32): void {
+  if (mode == MEMORY_MODE_RC) {
+    setMemoryMode(MEMORY_MODE_RC);
+    setAllocFallback(ALLOC_FALLBACK_RC);
+    setRegionInfer(true);
+    setRcReuse(true);
+    setRcCycleCollect(true);
+  } else if (mode == MEMORY_MODE_GC) {
+    setMemoryMode(MEMORY_MODE_GC);
+    setAllocFallback(ALLOC_FALLBACK_RC);
+  } else if (mode == MEMORY_MODE_STATIC) {
+    setMemoryMode(MEMORY_MODE_STATIC);
+    setRegionInfer(true);
+    setWarnRcCycle(true);
+    setWarnPtrLaunder(true);
+  } else {
+    setMemoryMode(MEMORY_MODE_AUTO);
+  }
+}
+
 export function setRcCycleCollect(enabled: bool): void {
   allocConfig().rcCycleCollect = 1 if enabled else 0;
 }
@@ -222,4 +245,12 @@ export function setWasmGcNative(enabled: bool): void {
 
 export function getWasmGcNative(): bool {
   return allocConfig().wasmGcNative != 0;
+}
+
+export function setNativeGcTarget(enabled: bool): void {
+  allocConfig().nativeGcTarget = 1 if enabled else 0;
+}
+
+export function getNativeGcTarget(): bool {
+  return allocConfig().nativeGcTarget != 0;
 }
