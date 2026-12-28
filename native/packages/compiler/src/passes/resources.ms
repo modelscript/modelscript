@@ -13,7 +13,6 @@ import {
   AstNode,
   DECL_FLAG_ASYNC,
   DECL_FLAG_DECLARE,
-  LET_FLAG_USING,
   NodeKind,
 } from "../ir/ast";
 import { findFnByName, joinMethodName } from "../elaborate/decls";
@@ -680,7 +679,7 @@ function checkStmtResources(stmt: AstNode?, st: ResourceState, blockDepth: i32, 
     if (tName.len > 0) {
       let info = findResType(tName);
       if (info != null) {
-        let isUsing = (stmt.op & LET_FLAG_USING) != 0;
+        let isUsing = stmt.isLetUsing();
         st.locals = new TrackedLocal(
           stmt.nameView(),
           info,

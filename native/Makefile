@@ -6,12 +6,14 @@ MSC ?= ./packages/compiler/bin/msc
 NODE ?= node
 JOBS ?=
 JOB_FLAG := $(if $(JOBS),--jobs=$(JOBS),)
+ARGS ?=
 
-.PHONY: help build build-native build-grammar build-stage0 regen-grammar \
+.PHONY: help build build-native build-grammar build-stage0 build-split regen-grammar opt-wasm \
         verify verify-native verify-x64-selfhost test test-native test-bootstrap test-gc test-c23 test-c23-release \
         test-mir test-mir-opt test-mir-backends test-certs test-gpu test-phase6 \
-        test-phase7 test-track1 test-posix test-lsp test-dap test-lint-fix test-x64 \
-        test-fuzz test-all bench-native bench-patho bench-incr clean-tmp
+        test-phase7 test-track1 test-posix test-lsp test-dap test-mcp \
+        test-cli-dx test-outline-api test-msc-test-json test-lint-fix test-x64 \
+        test-multi-target test-fuzz test-all bench-native bench-x64-vs-c23 bench-patho bench-incr clean-tmp
 
 help:
 	@echo "ModelScript Native (zero-pnpm Makefile)"
@@ -19,9 +21,12 @@ help:
 	@echo "  make build-native       Verify & keep native dist/msc_native"
 	@echo "  make build-grammar      Compile dist/ms_grammar.wasm"
 	@echo "  make build-stage0       Compile dist/bootstrap.wasm"
+	@echo "  make build-split        Split-module compiler build"
 	@echo "  make regen-grammar      Regenerate packages/compiler/gen/*"
+	@echo "  make opt-wasm           Run optional Binaryen wasm-opt pass (ARGS=\"in.wasm out.wasm\")"
 	@echo "  make verify             regen-grammar -> gen1 -> gen2 == gen3 -> test"
 	@echo "  make verify-native      C23 self-hosting fixed-point check"
+	@echo "  make verify-x64-selfhost x86-64 ELF64 self-hosting fixed-point check"
 	@echo "  make test               Parallel WASM test suite (JOBS=N)"
 	@echo "  make test-native        Self-hosted native C23 test runner (zero Node, JOBS=N)"
 	@echo "  make test-bootstrap     Stage-0 bootstrap tests"
@@ -39,12 +44,19 @@ help:
 	@echo "  make test-posix         Native POSIX + TCP/HTTP loopback E2E"
 	@echo "  make test-lsp           Native JSON-RPC LSP integration tests"
 	@echo "  make test-dap           Native JSON-RPC DAP integration tests"
+	@echo "  make test-mcp           Native JSON-RPC MCP integration tests"
+	@echo "  make test-cli-dx        Cargo-grade CLI DX E2E tests"
+	@echo "  make test-outline-api   Zero-drift outline & API CLI E2E tests"
+	@echo "  make test-msc-test-json msc test --format=json & assertion diff tests"
 	@echo "  make test-lint-fix      Lint auto-fix & rule filter E2E tests"
 	@echo "  make test-x64           Direct x86-64 ELF64 backend tests (JOBS=N)"
+	@echo "  make test-multi-target  Multi-target backend emulation tests"
 	@echo "  make test-fuzz          Soundness fuzzer"
-	@echo "  make test-all           Run full test suite (all 14 suites)"
+	@echo "  make test-all           Run full test suite"
 	@echo "  make bench-native       WASM-MIR vs C23-MIR benchmark parity"
+	@echo "  make bench-x64-vs-c23   Direct x86-64 ELF64 vs C23 benchmark parity"
 	@echo "  make bench-patho        7-kernel pathological x64/WASM/C23 benchmark"
+	@echo "  make bench-incr         Incremental compilation cache benchmark"
 	@echo "  make clean-tmp          Remove temporary scratch dirs under dist/"
 
 build:
@@ -59,11 +71,17 @@ build-grammar:
 build-stage0:
 	$(MSC) tools/bootstrap/main.ms -o dist/bootstrap.wasm
 
+build-split:
+	$(NODE) tools/host/msc-build.mjs
+
 regen-grammar:
 	$(MSC) packages/compiler/src/grammar/regen.ms -o dist/regen.wasm
 	$(NODE) tools/host/run-wasm.mjs dist/regen.wasm --strict-conflicts
 	$(MSC) packages/compiler/src/grammar/regen-mir.ms -o dist/regen-mir.wasm
 	$(NODE) tools/host/run-wasm.mjs dist/regen-mir.wasm --strict-conflicts
+
+opt-wasm:
+	$(NODE) tools/host/wasm-opt-pass.mjs $(ARGS)
 
 verify: regen-grammar
 	$(MSC) --no-cache packages/compiler/src/main.ms -o dist/msc_gen1.wasm
@@ -135,14 +153,20 @@ test-dap:
 test-mcp:
 	$(NODE) tools/host/test-mcp.mjs
 
+test-cli-dx:
+	$(NODE) tools/host/test-cli-dx.mjs
+
+test-outline-api:
+	$(NODE) tools/host/test-outline-api.mjs
+
+test-msc-test-json:
+	$(NODE) tools/host/test-msc-test-json.mjs
+
 test-x64:
 	$(NODE) tools/host/test-x64-backend.mjs $(JOB_FLAG)
 
 test-lint-fix:
 	$(NODE) tools/host/test-lint-fix.mjs
-
-build-split:
-	$(NODE) tools/host/msc-build.mjs
 
 test-fuzz:
 	$(NODE) tools/host/fuzz-soundness.mjs
@@ -150,10 +174,13 @@ test-fuzz:
 test-multi-target:
 	$(NODE) tools/host/test-multi-target.mjs
 
-test-all: test test-gc test-c23 test-mir-backends test-certs test-gpu test-phase6 test-phase7 test-track1 test-posix test-lsp test-dap test-lint-fix test-x64 test-multi-target
+test-all: test test-gc test-c23 test-mir-backends test-certs test-gpu test-phase6 test-phase7 test-track1 test-posix test-lsp test-dap test-mcp test-cli-dx test-outline-api test-msc-test-json test-lint-fix test-x64 test-multi-target
 
 bench-native:
 	$(NODE) tools/host/bench-wasm-vs-c23.mjs
+
+bench-x64-vs-c23:
+	$(NODE) tools/host/bench-x64-vs-c23.mjs
 
 bench-patho:
 	$(NODE) tools/host/bench-x64-pathological.mjs
@@ -185,4 +212,4 @@ bench-incr:
 	echo "bench-incr: no-cache=$$((t1-t0))ms cold=$$((t3-t2))ms warm=$$((t5-t4))ms edit-comment=$$((t7-t6))ms edit-body=$$((t9-t8))ms (bit-for-bit identical)"
 
 clean-tmp:
-	rm -rf dist/.c23-tmp-* dist/.gpu-tmp-* dist/.mir-backends-tmp-* dist/.track1-flags-* dist/.posix-e2e-tmp dist/.lsp-test-* dist/.msc-test-tmp* dist/.w* dist/.bench-incr-tmp
+	rm -rf dist/.c23-tmp-* dist/.gpu-tmp-* dist/.mir-backends-tmp-* dist/.track1-flags-* dist/.posix-e2e-tmp* dist/.lsp-test-* dist/.msc-test-tmp* dist/.cli-dx-test-* dist/.outline-api-test-* dist/.lint-fix-test-* dist/.w12d-json-assert-* dist/.tmp-cli-dx-test dist/.tmp-outline-api-test dist/.tmp-lint-fix-test dist/.w* dist/.bench-incr-tmp dist/.bench-x64-tmp-*

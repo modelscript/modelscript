@@ -794,7 +794,7 @@ class C23MirWriter {
     );
   }
 
-  emitGlobalsAndData(): void {
+  private emitGlobalDecls(): void {
     let mod = this.mod;
     let stPrefix = ("" if this.splitMode else "static ") as u8*;
     for (let i = 0; i < mod.globalCount; i += 1) {
@@ -811,6 +811,11 @@ class C23MirWriter {
       this.w(";\n" as u8*);
     }
     this.w("\n" as u8*);
+  }
+
+  private emitInitRoutine(): void {
+    let mod = this.mod;
+    let stPrefix = ("" if this.splitMode else "static ") as u8*;
     this.w(stPrefix);
     this.w("bool __ms_inited = false;\n" as u8*);
     if (this.splitMode) {
@@ -846,6 +851,10 @@ class C23MirWriter {
       } }
     }
     this.w("}\n\n" as u8*);
+  }
+
+  private emitResetRoutine(): void {
+    let mod = this.mod;
     this.w("#ifdef MS_TEST_MAIN\n#ifndef MS_FREESTANDING\n" as u8*);
     this.w("static void __ms_reset(void) {\n" as u8*);
     this.w("  __ms_join_all_threads();\n" as u8*);
@@ -885,6 +894,12 @@ class C23MirWriter {
       this.w("  " as u8*); this.wGlob(i); this.w(" = " as u8*); this.w(mirCZeroExpr(mod, gTy)); } this.w(";\n" as u8*);
     }
     this.w("  __ms_init();\n}\n#endif\n#endif\n\n" as u8*);
+  }
+
+  emitGlobalsAndData(): void {
+    this.emitGlobalDecls();
+    this.emitInitRoutine();
+    this.emitResetRoutine();
   }
 
   emitFnTableAndThreadPool(): void {
@@ -1294,22 +1309,115 @@ class C23MirWriter {
 
   private emitInst(fn: MirFunc, ii: i32, slotPromoted: i32*): void {
     let mod = this.mod;
-    unsafe { let op = fn.instOp[ii] as i32;
-    let ty = fn.instTy[ii];
-    let dst = fn.instDstVal[ii];
-    let ast = fn.instArgStart[ii];
-    let ac = fn.instArgCount[ii] as i32;
-    let ex = fn.instExtra[ii];
-    let imm = fn.instImm64[ii];
-    let isVol = instIsVolatile(fn.instFlags[ii] as i32);
+    unsafe {
+      let op = fn.instOp[ii] as i32;
+      let ty = fn.instTy[ii];
+      let dst = fn.instDstVal[ii];
+      let ast = fn.instArgStart[ii];
+      let ac = fn.instArgCount[ii] as i32;
+      let ex = fn.instExtra[ii];
+      let imm = fn.instImm64[ii];
 
-    this.emitDebugLine(fn.getInstLocId(ii));
+      this.emitDebugLine(fn.getInstLocId(ii));
 
-    switch (op) {
-      case MIR_OP_NOP:
-      case MIR_OP_PROVED_GUARD:
-        return;
+      switch (op) {
+        case MIR_OP_NOP:
+        case MIR_OP_PROVED_GUARD:
+          return;
+        case MIR_OP_CONST_INT:
+        case MIR_OP_CONST_BOOL:
+        case MIR_OP_CONST_FLOAT:
+        case MIR_OP_CONST_NULL:
+        case MIR_OP_STR_ADDR:
+        case MIR_OP_FN_ADDR:
+        case MIR_OP_COPY:
+        case MIR_OP_SELECT:
+        case MIR_OP_SELECT_CT:
+          this.emitInstConstOrSelect(fn, ii);
+          return;
+        case MIR_OP_ADD:
+        case MIR_OP_SUB:
+        case MIR_OP_MUL:
+        case MIR_OP_AND:
+        case MIR_OP_OR:
+        case MIR_OP_XOR:
+        case MIR_OP_SHL:
+        case MIR_OP_LSHR:
+        case MIR_OP_ASHR:
+        case MIR_OP_UDIV:
+        case MIR_OP_UREM:
+        case MIR_OP_SDIV:
+        case MIR_OP_SREM:
+        case MIR_OP_NEG:
+        case MIR_OP_BITNOT:
+        case MIR_OP_LNOT:
+          this.emitInstIntAlu(fn, ii);
+          return;
+        case MIR_OP_FADD:
+        case MIR_OP_FSUB:
+        case MIR_OP_FMUL:
+        case MIR_OP_FDIV:
+        case MIR_OP_FREM:
+        case MIR_OP_FMA:
+        case MIR_OP_FNEG:
+        case MIR_OP_ICMP:
+        case MIR_OP_FCMP:
+        case MIR_OP_CAST:
+          this.emitInstFloatAndCmp(fn, ii);
+          return;
+        case MIR_OP_STACK_SLOT:
+        case MIR_OP_STACK_LOAD:
+        case MIR_OP_STACK_STORE:
+        case MIR_OP_LOAD:
+        case MIR_OP_STORE:
+        case MIR_OP_FIELD_ADDR:
+        case MIR_OP_INDEX_ADDR:
+        case MIR_OP_GLOBAL_LOAD:
+        case MIR_OP_GLOBAL_STORE:
+        case MIR_OP_MEM_COPY:
+        case MIR_OP_MEM_FILL:
+        case MIR_OP_MEM_ZEROIZE:
+        case MIR_OP_MEM_GROW:
+        case MIR_OP_CALL:
+        case MIR_OP_CALL_INDIRECT:
+        case MIR_OP_ATOMIC_LOAD:
+        case MIR_OP_ATOMIC_STORE:
+        case MIR_OP_ATOMIC_CAS:
+        case MIR_OP_ATOMIC_RMW:
+        case MIR_OP_FENCE:
+        case MIR_OP_BARRIER:
+        case MIR_OP_SUBGROUP_OP:
+          this.emitInstMemoryAndCall(fn, ii, slotPromoted);
+          return;
+        case MIR_OP_VEC_OP:
+          this.emitVecOp(fn, ex, ty, dst, ast, ac, imm);
+          return;
+        case MIR_OP_BUILTIN:
+          this.emitBuiltin(fn, ex, ty, dst, ast, ac);
+          return;
+        default: {
+          if (dst >= 0 && ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID) {
+            this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(mirCZeroExpr(mod, ty)); this.w(";
+" as u8*);
+          }
+          return;
+        }
+      }
+    }
+  }
 
+  private emitInstConstOrSelect(fn: MirFunc, ii: i32): void {
+    let mod = this.mod;
+    unsafe {
+      let op = fn.instOp[ii] as i32;
+      let ty = fn.instTy[ii];
+      let dst = fn.instDstVal[ii];
+      let ast = fn.instArgStart[ii];
+      let ac = fn.instArgCount[ii] as i32;
+      let ex = fn.instExtra[ii];
+      let imm = fn.instImm64[ii];
+      let isVol = instIsVolatile(fn.instFlags[ii] as i32);
+      switch (op) {
       case MIR_OP_CONST_INT: {
         this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.wIntLit(ty, imm); this.w(";\n" as u8*);
         return;
@@ -1353,6 +1461,23 @@ class C23MirWriter {
         this.wVal(fn.argPool[ast + 2]); this.w(");\n" as u8*);
         return;
       }
+        default: return;
+      }
+    }
+  }
+
+  private emitInstIntAlu(fn: MirFunc, ii: i32): void {
+    let mod = this.mod;
+    unsafe {
+      let op = fn.instOp[ii] as i32;
+      let ty = fn.instTy[ii];
+      let dst = fn.instDstVal[ii];
+      let ast = fn.instArgStart[ii];
+      let ac = fn.instArgCount[ii] as i32;
+      let ex = fn.instExtra[ii];
+      let imm = fn.instImm64[ii];
+      let isVol = instIsVolatile(fn.instFlags[ii] as i32);
+      switch (op) {
       case MIR_OP_ADD:
       case MIR_OP_SUB:
       case MIR_OP_MUL:
@@ -1499,6 +1624,23 @@ class C23MirWriter {
         this.w("  " as u8*); this.wVal(dst); this.w(" = !" as u8*); this.wVal(fn.argPool[ast]); this.w(";\n" as u8*);
         return;
       }
+        default: return;
+      }
+    }
+  }
+
+  private emitInstFloatAndCmp(fn: MirFunc, ii: i32): void {
+    let mod = this.mod;
+    unsafe {
+      let op = fn.instOp[ii] as i32;
+      let ty = fn.instTy[ii];
+      let dst = fn.instDstVal[ii];
+      let ast = fn.instArgStart[ii];
+      let ac = fn.instArgCount[ii] as i32;
+      let ex = fn.instExtra[ii];
+      let imm = fn.instImm64[ii];
+      let isVol = instIsVolatile(fn.instFlags[ii] as i32);
+      switch (op) {
       case MIR_OP_FADD:
       case MIR_OP_FSUB:
       case MIR_OP_FMUL:
@@ -1577,6 +1719,23 @@ class C23MirWriter {
         }
         return;
       }
+        default: return;
+      }
+    }
+  }
+
+  private emitInstMemoryAndCall(fn: MirFunc, ii: i32, slotPromoted: i32*): void {
+    let mod = this.mod;
+    unsafe {
+      let op = fn.instOp[ii] as i32;
+      let ty = fn.instTy[ii];
+      let dst = fn.instDstVal[ii];
+      let ast = fn.instArgStart[ii];
+      let ac = fn.instArgCount[ii] as i32;
+      let ex = fn.instExtra[ii];
+      let imm = fn.instImm64[ii];
+      let isVol = instIsVolatile(fn.instFlags[ii] as i32);
+      switch (op) {
       case MIR_OP_STACK_SLOT: {
         if (dst >= 0 && dst < fn.valCount && slotPromoted[dst] == 1) return;
         if (imm == (3 as i64)) {
@@ -1801,22 +1960,11 @@ class C23MirWriter {
         }
         return;
       }
-      case MIR_OP_VEC_OP: {
-        this.emitVecOp(fn, ex, ty, dst, ast, ac, imm);
-        return;
+        default: return;
       }
-      case MIR_OP_BUILTIN: {
-        this.emitBuiltin(fn, ex, ty, dst, ast, ac);
-        return;
-      }
-      default: {
-        if (dst >= 0 && ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID) {
-          this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(mirCZeroExpr(mod, ty)); this.w(";\n" as u8*);
-        }
-        return;
-      }
-    } }
+    }
   }
+
 
   private vecLaneCount(ty: i32): i32 {
     if (ty == TY_MIR_I8X16) return 16;

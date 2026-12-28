@@ -4,10 +4,9 @@
 // backend vs opt-in `--backend=c23`, `--format=text` compatibility, and rich
 // assertion diffs from `@modelscript/std/test/assert`.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { nativeRoot } from "./run-wasm.mjs";
+import { cleanupDir, makeTempDir, nativeRoot, runMsc } from "./lib/harness.mjs";
 
 const args = process.argv.slice(2);
 const compilerArg = args.find((a) => a.startsWith("--compiler="));
@@ -28,9 +27,8 @@ const sampleTests = [
 
 function runMscTest(extraArgs, label) {
   const t0 = performance.now();
-  const res = spawnSync(compilerBin, ["test", ...extraArgs], {
-    cwd: nativeRoot,
-    encoding: "utf8",
+  const res = runMsc(["test", ...extraArgs], {
+    compilerBin,
     timeout: 120000,
     maxBuffer: 16 * 1024 * 1024,
   });
@@ -72,7 +70,7 @@ function validateJsonReport(stdout, expectedPassed, expectedFailed, label) {
   return report;
 }
 
-const tmpDir = path.join(nativeRoot, "dist", `.w12d-json-assert-${process.pid}`);
+let tmpDir = "";
 try {
   // 1. Default fast elf-x64 backend with --format=json
   const elfRes = runMscTest(["--format=json", ...sampleTests], "elf-x64 json");
@@ -113,7 +111,7 @@ try {
   console.log("PASS invalid --backend / --format rejected");
 
   // 5. Rich assertion diff capture via JSON output on a failing test
-  fs.mkdirSync(tmpDir, { recursive: true });
+  tmpDir = makeTempDir("w12d-json-assert");
   const failTestAbs = path.join(tmpDir, "assert-diff-fail.test.ms");
   const failTestRel = path.relative(nativeRoot, failTestAbs);
   fs.writeFileSync(
@@ -172,5 +170,5 @@ try {
   }
   console.log("PASS rich assertion diffs captured in JSON output");
 } finally {
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  cleanupDir(tmpDir);
 }

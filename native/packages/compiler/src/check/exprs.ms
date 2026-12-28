@@ -4,7 +4,7 @@ import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { alloc, scratchAlloc, scratchAllocPool, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { AstNode, BLOCK_FLAG_UNSAFE, CAST_FLAG_SAFE, CAST_FLAG_USER, DECL_FLAG_DECLARE, DECL_FLAG_UNSAFE, INDEX_FLAG_USER, NodeKind, appendChild, newNode } from "../ir/ast";
+import { AstNode, DECL_FLAG_DECLARE, DECL_FLAG_UNSAFE, NodeKind, appendChild, newNode } from "../ir/ast";
 import { cloneAstTree, copyAstNodeScalars } from "../ir/clone";
 import { DIM_OVERFLOW, dimAdd, dimSub, parseUnitDim, parseUnitOffset, parseUnitScale } from "../ir/units";
 import {
@@ -2615,10 +2615,10 @@ export extend CheckContext {
       if (
         isTypedPtr(arrTy) &&
         node != gAddrOfIndexNode &&
-        (node.op & INDEX_FLAG_USER) != 0 &&
+        node.isIndexUser() &&
         !isInUnsafeScope() &&
         !isUnsafeExemptFile(node.fileId) &&
-        !(lNode != null && lNode.kind == NodeKind.Cast && (lNode.op & CAST_FLAG_USER) == 0)
+        !(lNode != null && lNode.kind == NodeKind.Cast && !lNode.isCastUser())
       ) {
         let provenSafeIdx: bool = false;
         let idxNode = node.right;
@@ -3697,7 +3697,7 @@ export extend CheckContext {
       case NodeKind.Unary: return this.checkExprUnary(node);
       case NodeKind.Binary: return this.checkExprBinary(node);
       case NodeKind.Block: {
-        let enteredUnsafe = (node.op & BLOCK_FLAG_UNSAFE) != 0;
+        let enteredUnsafe = node.isBlockUnsafe();
         if (enteredUnsafe) enterUnsafeScope();
         let isNonNullAssert = node.op == 3;
         let assertSawNullable = false;
@@ -3802,7 +3802,7 @@ export extend CheckContext {
         }
         node.intVal = srcTy;
         node.resolvedType = dstPhys;
-        if ((node.op & CAST_FLAG_SAFE) != 0) {
+        if (node.isCastSafe()) {
           let uSrc = unwrapNullable(rawSrcTy);
           if (!isStructId(ty)) {
             checkErrorCode(node, CheckError.TypeMismatch, ty, rawSrcTy);
@@ -3843,7 +3843,7 @@ export extend CheckContext {
             } else if ((uSrc == TY_VOID && uDst != TY_VOID) || (uDst == TY_VOID && uSrc != TY_VOID)) {
               checkErrorCode(node, CheckError.TypeMismatch, ty, rawSrcTy);
             } else if (this.inNoUnsafe) {
-              let isSafeCStrLit = (node.op & CAST_FLAG_USER) == 0 && uSrc == TY_STR && uDst == TY_PTR_U8 && lNode != null && lNode.kind == NodeKind.Str;
+              let isSafeCStrLit = !node.isCastUser() && uSrc == TY_STR && uDst == TY_PTR_U8 && lNode != null && lNode.kind == NodeKind.Str;
               let isPtrPun =
                 !isSafeCStrLit && (
                   isTypedPtr(uDst) ||
@@ -3858,7 +3858,7 @@ export extend CheckContext {
                   String.fromCString("raw pointer punning cast is forbidden under '@effects(no_unsafe)'" as usize)
                 );
               }
-            } else if ((node.op & CAST_FLAG_USER) != 0 && !isInUnsafeScope() && !isUnsafeExemptFile(node.fileId)) {
+            } else if (node.isCastUser() && !isInUnsafeScope() && !isUnsafeExemptFile(node.fileId)) {
               let isNullCast = uSrc == TY_NULL || (lNode != null && lNode.kind == NodeKind.Int && lNode.intVal == 0 && lNode.intVal64 == (0 as i64));
               let isSafeStrToU8 = uSrc == TY_STR && uDst == TY_PTR_U8;
               let isUnsafePtrCast =

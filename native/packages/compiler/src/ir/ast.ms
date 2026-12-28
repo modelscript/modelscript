@@ -77,6 +77,8 @@ export const CONTRACT_DECREASES: i32 = 3;
 export const CONTRACT_IMPLEMENTS: i32 = 4;
 
 // `NodeKind.Let.op` flags (bits 1..2 destructure, 4/8/16 alloc/raii, 32 using).
+export const LET_FLAG_DESTRUCTURE_MASK: i32 = 3;
+export const LET_FLAG_OWNED_MASK: i32 = 12;
 export const LET_FLAG_HEAP_OWNED: i32 = 4;
 export const LET_FLAG_RC_OWNED: i32 = 8;
 export const LET_FLAG_ESCAPES: i32 = 16;
@@ -216,6 +218,16 @@ export class AstNode {
   isUnsafe(): bool { return (this.op & DECL_FLAG_UNSAFE) != 0; }
   isGetter(): bool { return (this.op & DECL_FLAG_GETTER) != 0; }
   isSetter(): bool { return (this.op & DECL_FLAG_SETTER) != 0; }
+  isLetDestructure(): bool { return (this.op & LET_FLAG_DESTRUCTURE_MASK) != 0; }
+  isLetOwned(): bool { return (this.op & LET_FLAG_OWNED_MASK) != 0; }
+  isLetHeapOwned(): bool { return (this.op & LET_FLAG_HEAP_OWNED) != 0; }
+  isLetRcOwned(): bool { return (this.op & LET_FLAG_RC_OWNED) != 0; }
+  isLetEscapes(): bool { return (this.op & LET_FLAG_ESCAPES) != 0; }
+  isLetUsing(): bool { return (this.op & LET_FLAG_USING) != 0; }
+  isBlockUnsafe(): bool { return (this.op & BLOCK_FLAG_UNSAFE) != 0; }
+  isCastSafe(): bool { return (this.op & CAST_FLAG_SAFE) != 0; }
+  isCastUser(): bool { return (this.op & CAST_FLAG_USER) != 0; }
+  isIndexUser(): bool { return (this.op & INDEX_FLAG_USER) != 0; }
   fnTypeParams(): AstNode? { return this.left; }
   fnRetType(): AstNode? { return this.extra; }
   fnBody(): AstNode? { return this.right; }

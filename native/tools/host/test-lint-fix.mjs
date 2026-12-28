@@ -2,36 +2,36 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // End-to-end host test for `msc lint`, `--dry-run`, `--fix`, `--rule=<id>`, and `--disable-rule=<id>`.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import {
+  cleanupDir,
+  mscBin as defaultMscBin,
+  makeTempDir,
+  nativeRoot,
+  runCommand,
+  runMsc as runMscCmd,
+} from "./lib/harness.mjs";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const nativeRoot = path.resolve(here, "../..");
-const mscBin = process.env.MSC_BIN || path.join(nativeRoot, "packages/compiler/bin/msc");
-const tmpDir = path.join(nativeRoot, "dist/.tmp-lint-fix-test");
+const mscBin = process.env.MSC_BIN || defaultMscBin;
 
 function runMsc(args, cwd = nativeRoot) {
-  return spawnSync(mscBin, args, {
+  return runMscCmd(args, {
+    compilerBin: mscBin,
     cwd,
-    encoding: "utf8",
     timeout: 60000,
   });
 }
 
 function runWasmMain(wasmPath) {
   const runWasm = path.join(nativeRoot, "tools/host/run-wasm.mjs");
-  return spawnSync(process.execPath, [runWasm, wasmPath], {
-    cwd: nativeRoot,
-    encoding: "utf8",
+  return runCommand(process.execPath, [runWasm, wasmPath], {
     timeout: 60000,
   });
 }
 
 function main() {
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-  fs.mkdirSync(tmpDir, { recursive: true });
+  const tmpDir = makeTempDir("lint-fix-test");
 
   const samplePath = path.join(tmpDir, "sample.ms");
   const outWasm = path.join(tmpDir, "sample.wasm");
@@ -161,7 +161,7 @@ function main() {
 
     console.log("PASS tools/host/test-lint-fix.mjs");
   } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    cleanupDir(tmpDir);
   }
 }
 

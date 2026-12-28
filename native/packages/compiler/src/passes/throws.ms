@@ -59,6 +59,10 @@ export function setEmitErrorTrace(enabled: bool): void {
   gEmitErrorTrace = enabled;
 }
 
+export function getEmitErrorTrace(): bool {
+  return gEmitErrorTrace;
+}
+
 function stripModulePrefix(name: String): String {
   let len = name.len as i32;
   unsafe { if (len < 4 || (name.data[0] as i32) != '_' || (name.data[1] as i32) != 'm') return name; }

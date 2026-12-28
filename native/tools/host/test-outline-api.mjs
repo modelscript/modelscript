@@ -6,21 +6,18 @@
 //   `msc api math`
 //   `msc api @modelscript/std/coll`
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { cleanupDir, makeTempDir, nativeRoot, runMsc as runMscCmd } from "./lib/harness.mjs";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const nativeRoot = path.resolve(here, "../..");
 const mscBin = process.env.MSC_BIN || path.join(nativeRoot, "dist/msc_native");
-const tmpDir = path.join(nativeRoot, "dist/.tmp-outline-api-test");
+let tmpDir = "";
 
 function runMsc(args, opts = {}) {
-  return spawnSync(mscBin, args, {
+  return runMscCmd(args, {
+    compilerBin: mscBin,
     cwd: opts.cwd || nativeRoot,
     input: opts.input,
-    encoding: "utf8",
     timeout: opts.timeout || 60000,
     maxBuffer: 16 * 1024 * 1024,
   });
@@ -171,8 +168,7 @@ function testApiColl() {
 
 function main() {
   assert.ok(fs.existsSync(mscBin), `missing msc binary: ${mscBin}`);
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-  fs.mkdirSync(tmpDir, { recursive: true });
+  tmpDir = makeTempDir("outline-api-test");
   try {
     testOutline();
     testApiList();
@@ -180,7 +176,7 @@ function main() {
     testApiColl();
     console.log("ALL WAVE 14B OUTLINE & API TESTS PASSED");
   } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    cleanupDir(tmpDir);
   }
 }
 

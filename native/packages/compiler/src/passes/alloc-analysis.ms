@@ -4948,15 +4948,15 @@ class AllocAnalysisPass {
       while (s != null) {
         let ln = s.letNode;
         if (ln != null && ln.nameLen == expr.nameLen && bytesSliceEqual(ln.namePtr, ln.nameLen, expr.namePtr, expr.nameLen)) {
-          if ((ln.op & LET_FLAG_RC_OWNED) == 0 && s.finalTier != ALLOC_TIER_RC) return true;
+          if (!ln.isLetRcOwned() && s.finalTier != ALLOC_TIER_RC) return true;
         }
         s = s.next;
       }
       let body = fnS.node.right;
       if (body != null && this.countLetsNamedInStmt(body, expr.namePtr, expr.nameLen, 0) == 1) {
         let ln = this.findUniqueLetInStmt(body, expr.namePtr, expr.nameLen, 0);
-        if (ln != null && (ln.op & LET_FLAG_RC_OWNED) == 0) {
-          if ((ln.op & LET_FLAG_HEAP_OWNED) != 0) return true;
+        if (ln != null && !ln.isLetRcOwned()) {
+          if (ln.isLetHeapOwned()) return true;
           if (
             ln.right != null &&
             !this.stmtReassignsVar(body, expr.namePtr, expr.nameLen, 0) &&
@@ -5259,7 +5259,7 @@ class AllocAnalysisPass {
       if (this.countLetsNamedInStmt(body, cur.namePtr, cur.nameLen, 0) != 1) return false;
       let ln = this.findUniqueLetInStmt(body, cur.namePtr, cur.nameLen, 0);
       if (ln == null || ln.right == null) return false;
-      if ((ln.op & (LET_FLAG_RC_OWNED | LET_FLAG_ESCAPES)) != 0) return false;
+      if (ln.isLetRcOwned() || ln.isLetEscapes()) return false;
       if (this.stmtReassignsVar(body, cur.namePtr, cur.nameLen, 0)) return false;
       return this.isHeapOwnedReturnExpr(fnS, ln.right, depth + 1);
     }
@@ -5351,7 +5351,7 @@ class AllocAnalysisPass {
         init != null &&
         n.nameLen > 0 &&
         !n.nameView().startsWith(String.fromCString("__" as usize)) &&
-        (n.op & LET_FLAG_RC_OWNED) == 0 &&
+        !n.isLetRcOwned() &&
         !this.isNonConcreteWrapperLetType(n) &&
         init.kind == NodeKind.Call &&
         !this.isHeapOwnedCallNode(init) &&
@@ -5442,7 +5442,7 @@ class AllocAnalysisPass {
         init != null &&
         n.nameLen > 0 &&
         !n.nameView().startsWith(String.fromCString("__" as usize)) &&
-        (n.op & (LET_FLAG_RC_OWNED | LET_FLAG_HEAP_OWNED | LET_FLAG_ESCAPES)) == 0
+        !n.isLetOwned() && !n.isLetEscapes()
       ) {
         let baseInit: AstNode = init;
         while (baseInit.kind == NodeKind.Cast) {

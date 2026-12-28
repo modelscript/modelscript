@@ -2482,7 +2482,7 @@ export extend Elaborator {
       let nxt = ch.next;
       let ck = ch.kind;
       let cLeft = ch.left;
-      let isUsing = ck == NodeKind.Let && (ch.op & LET_FLAG_USING) != 0;
+      let isUsing = ck == NodeKind.Let && ch.isLetUsing();
       if (isUsing) {
         ch.op = ch.op & (~LET_FLAG_USING);
       }

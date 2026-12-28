@@ -8,21 +8,18 @@
 //   `msc run <file.ms> [-- args...]` (exit code + arg forwarding)
 //   `msc repl` (piped stdin session + :quit)
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { cleanupDir, makeTempDir, nativeRoot, runMsc as runMscCmd } from "./lib/harness.mjs";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const nativeRoot = path.resolve(here, "../..");
 const mscBin = process.env.MSC_BIN || path.join(nativeRoot, "dist/msc_native");
-const tmpDir = path.join(nativeRoot, "dist/.tmp-cli-dx-test");
+let tmpDir = "";
 
 function runMsc(args, opts = {}) {
-  return spawnSync(mscBin, args, {
+  return runMscCmd(args, {
+    compilerBin: mscBin,
     cwd: opts.cwd || nativeRoot,
     input: opts.input,
-    encoding: "utf8",
     timeout: opts.timeout || 60000,
   });
 }
@@ -186,8 +183,7 @@ function testRepl() {
 
 function main() {
   assert.ok(fs.existsSync(mscBin), `missing msc binary: ${mscBin}`);
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-  fs.mkdirSync(tmpDir, { recursive: true });
+  tmpDir = makeTempDir("cli-dx-test");
   try {
     testGroupedHelp();
     testInitTemplates();
@@ -197,7 +193,7 @@ function main() {
     testRepl();
     console.log("ALL WAVE 12C CLI DX TESTS PASSED");
   } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    cleanupDir(tmpDir);
   }
 }
 

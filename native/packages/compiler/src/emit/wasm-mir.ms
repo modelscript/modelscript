@@ -4368,6 +4368,10 @@ export function isWasmRelaxedSimd(): bool {
   return gWasmRelaxedSimd;
 }
 
+export function getWasmRelaxedSimd(): bool {
+  return gWasmRelaxedSimd;
+}
+
 // ─── Per-Function Encoded WASM Body Cache (WBC1) ─────────────────────────────
 export const WASM_MIR_WBC_VERSION: i32 = 2;
 export const WBC_MAGIC: i32 = 0x31434257; // "WBC1" little-endian

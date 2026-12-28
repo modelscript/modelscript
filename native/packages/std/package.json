@@ -2,7 +2,7 @@
   "name": "@modelscript/std",
   "version": "0.1.0",
   "private": true,
-  "description": "ModelScript native standard library: short C-style namespaces (core, mem, text, coll, io, fs, fmt, sys, sym, net, sync, log, test, gpu), full-word types and functions.",
+  "description": "ModelScript native standard library: core namespaces (cli, coll, compress, core, crypto, data, encoding, fmt, fs, gpu, graph, http, i18n, io, json, log, math, mem, net, query, regex, sym, sync, sys, test, text, time, units), full-word types and functions. Scientific and domain namespaces are also re-exported via @modelscript/sci (existing @modelscript/std/* exports remain intact for backward compatibility).",
   "license": "AGPL-3.0-or-later",
   "exports": {
     "./core": "./src/core/index.ms",

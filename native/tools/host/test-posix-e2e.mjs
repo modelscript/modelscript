@@ -3,23 +3,18 @@
 // Compiles and runs `packages/std/tests/track2-posix-e2e.ms` via C23 + POSIX target,
 // exercising real Linux syscalls (argv, environ, getaddrinfo, posix_spawnp/waitpid,
 // readdir, poll, pthread, loopback TCP & HTTP/1.1 GET/POST).
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { nativeRoot } from "./run-wasm.mjs";
+import { cleanupDir, makeTempDir, nativeRoot, runCommand } from "./lib/harness.mjs";
 
 const compilerWasm = path.join(nativeRoot, "dist", "msc.wasm");
 const runWasmScript = path.join(nativeRoot, "tools", "host", "run-wasm.mjs");
 const entryRel = "packages/std/tests/track2-posix-e2e.ms";
-const tmpRoot = path.join(nativeRoot, "dist", ".posix-e2e-tmp");
-const probeDir = path.join(tmpRoot, "files");
-const cOutPath = path.join(tmpRoot, "track2_posix_e2e.c");
-const binOutPath = path.join(tmpRoot, "track2_posix_e2e");
 
 function pickCCompiler() {
   for (const cc of ["clang", "gcc"]) {
-    const probe = spawnSync(cc, ["--version"], { encoding: "utf8" });
+    const probe = runCommand(cc, ["--version"]);
     if (!probe.error && probe.status === 0) return cc;
   }
   throw new Error("Neither clang nor gcc is available in PATH.");
@@ -43,7 +38,10 @@ if (!fs.existsSync(compilerWasm)) {
   process.exit(1);
 }
 
-fs.rmSync(tmpRoot, { recursive: true, force: true });
+const tmpRoot = makeTempDir("posix-e2e-tmp");
+const probeDir = path.join(tmpRoot, "files");
+const cOutPath = path.join(tmpRoot, "track2_posix_e2e.c");
+const binOutPath = path.join(tmpRoot, "track2_posix_e2e");
 fs.mkdirSync(probeDir, { recursive: true });
 fs.writeFileSync(path.join(probeDir, "alpha.txt"), "alpha\n");
 fs.writeFileSync(path.join(probeDir, "beta.txt"), "beta\n");
@@ -56,10 +54,10 @@ try {
 
   console.log(`[1/3] Compiling ${entryRel} (--emit=c23 --target=posix --shared-memory)...`);
   const relCOut = path.relative(nativeRoot, cOutPath);
-  const emitRes = spawnSync(
+  const emitRes = runCommand(
     process.execPath,
     [runWasmScript, compilerWasm, entryRel, "--emit=c23", "--target=posix", "--shared-memory", "-o", relCOut],
-    { cwd: nativeRoot, encoding: "utf8", timeout: 120000, maxBuffer: 32 * 1024 * 1024 },
+    { timeout: 120000, maxBuffer: 32 * 1024 * 1024 },
   );
   if (emitRes.error || emitRes.status !== 0) {
     throw new Error(
@@ -69,7 +67,7 @@ try {
 
   const cc = pickCCompiler();
   console.log(`[2/3] Compiling C23 output with ${cc} -std=c23 -O2 -lpthread -lm...`);
-  const ccRes = spawnSync(
+  const ccRes = runCommand(
     cc,
     [
       "-std=c23",
@@ -85,17 +83,15 @@ try {
       "-o",
       binOutPath,
     ],
-    { cwd: nativeRoot, encoding: "utf8", timeout: 120000, maxBuffer: 16 * 1024 * 1024 },
+    { timeout: 120000, maxBuffer: 16 * 1024 * 1024 },
   );
   if (ccRes.error || ccRes.status !== 0) {
     throw new Error(`${cc} failed (status=${ccRes.status}):\n${ccRes.stderr || ccRes.stdout || ccRes.error}`);
   }
 
   console.log(`[3/3] Executing native binary (port=${port}, dir=${probeDir})...`);
-  const runRes = spawnSync(binOutPath, ["--probe", "hello-posix", probeDir, String(port)], {
-    cwd: nativeRoot,
+  const runRes = runCommand(binOutPath, ["--probe", "hello-posix", probeDir, String(port)], {
     env: { ...process.env, MS_E2E_ENV: "ok42" },
-    encoding: "utf8",
     timeout: 30000,
   });
   if (runRes.stdout) process.stdout.write(runRes.stdout);
@@ -109,5 +105,5 @@ try {
     );
   }
 } finally {
-  fs.rmSync(tmpRoot, { recursive: true, force: true });
+  cleanupDir(tmpRoot);
 }

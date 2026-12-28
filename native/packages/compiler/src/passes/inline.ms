@@ -1458,7 +1458,7 @@ class InlinePass {
     }
     if (k == NodeKind.Block) {
       let res = this.lowerTailReturnList(stmt.firstChild, bindings);
-      if (res != null && (stmt.op & BLOCK_FLAG_UNSAFE) != 0) {
+      if (res != null && stmt.isBlockUnsafe()) {
         if (res.kind == NodeKind.Block) {
           res.op = res.op | BLOCK_FLAG_UNSAFE;
         } else {

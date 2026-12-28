@@ -19,9 +19,6 @@ import { TK_ANDAND, TK_EQ, TK_NEQ } from "../parse/tokens";
 import {
   AstNode,
   DECL_FLAG_RC_MANAGED,
-  LET_FLAG_ESCAPES,
-  LET_FLAG_HEAP_OWNED,
-  LET_FLAG_RC_OWNED,
   NodeKind,
   appendChild,
   makeBlock,
@@ -1353,7 +1350,7 @@ class RaiiPass {
           let exTy = ex.typeNode;
           if (exTy == null) exTy = inferExprTypeNodeRef(this.prog, curFn, ex.right, 0);
           let exDtor = this.findDtorForType(exTy);
-          let exOwned = exDtor != null || (ex.op & (LET_FLAG_HEAP_OWNED | LET_FLAG_RC_OWNED)) != 0;
+          let exOwned = exDtor != null || ex.isLetOwned();
           if (exOwned) {
             let wrap = makeBlock(n.line, n.col);
             n.extra = null;
@@ -1394,9 +1391,9 @@ class RaiiPass {
             nxt.nameView().startsWith(String.fromCString("__uo" as usize))
           );
           let dtor = null if isUsingGuarded else this.findDtorForType(ty);
-          let isHeapOwned = (n.op & LET_FLAG_HEAP_OWNED) != 0;
-          let isRcOwned = (n.op & LET_FLAG_RC_OWNED) != 0;
-          let isEscaping = (n.op & LET_FLAG_ESCAPES) != 0;
+          let isHeapOwned = n.isLetHeapOwned();
+          let isRcOwned = n.isLetRcOwned();
+          let isEscaping = n.isLetEscapes();
           let isBorrowedSingleton = (
             dtor != null &&
             !isRcOwned &&
@@ -1567,7 +1564,7 @@ class RaiiPass {
     if (stmt == null || depth > 48) return false;
     let k = stmt.kind;
     if (k == NodeKind.Let) {
-      if (stmt.hasName(name) && (stmt.op & LET_FLAG_ESCAPES) != 0) return true;
+      if (stmt.hasName(name) && stmt.isLetEscapes()) return true;
       return false;
     }
     if (k == NodeKind.Block) {

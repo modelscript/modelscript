@@ -1,0 +1,26 @@
+{
+  "name": "@modelscript/sci",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ModelScript native scientific, simulation, ML/NN, CAD/diagram, knowledge, and engineering domain libraries (re-export facades over @modelscript/std).",
+  "license": "AGPL-3.0-or-later",
+  "exports": {
+    "./domain": "./src/domain/index.ms",
+    "./domain/power": "./src/domain/power/index.ms",
+    "./domain/fluids": "./src/domain/fluids/index.ms",
+    "./domain/robotics": "./src/domain/robotics/index.ms",
+    "./domain/twin": "./src/domain/twin/index.ms",
+    "./domain/humanities": "./src/domain/humanities/index.ms",
+    "./cad": "./src/cad/index.ms",
+    "./diagram": "./src/diagram/index.ms",
+    "./knowledge": "./src/knowledge/index.ms",
+    "./ml": "./src/ml/index.ms",
+    "./nn": "./src/nn/index.ms",
+    "./tensor": "./src/tensor/index.ms",
+    "./dae": "./src/dae/index.ms",
+    "./exchange": "./src/exchange/index.ms",
+    "./interop": "./src/interop/index.ms",
+    "./solve": "./src/solve/index.ms",
+    "./*": "./src/*.ms"
+  }
+}

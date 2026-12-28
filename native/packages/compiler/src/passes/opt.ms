@@ -2,7 +2,9 @@
 // Intra-procedural constant propagation, copy propagation, algebraic simplification,
 // dead-branch elimination, and unused-local elimination.
 //
-// Runs after `inlineAnnotatedFunctions` and before `pruneUnusedExterns` / `checkProgram`:
+// Runs after `inlineAnnotatedFunctions` / `checkProgramPreOpt` (note: `emitLean()` runs
+// BEFORE `optimizeProgram()` in `main.ms`), and before `verifyAfterOpt`,
+// `pruneUnusedExterns`, `verifyPostOptProgram`, `checkProgram`, and `lowerHirToMir`:
 //   - Pass A scans each eligible function body for mutated or address-taken identifiers.
 //   - Pass B tracks lexically-scoped immutable `i32`/`bool` `Let` bindings, local aliases,
 //     and local pure binary CSE entries, folds constant `Unary`/`Binary` expressions,
@@ -10,6 +12,25 @@
 //     `Ternary(true/false)` branches, prunes unreachable post-terminator statements, and
 //     hoists pure loop-invariant `Let` bindings out of `While`/`For` loops.
 //   - Pass C scans remaining identifier reads and removes unused pure `Let` bindings.
+//
+// HIR-vs-MIR Overlap Audit (vs `passes/mir-opt/`):
+//   Required / uniquely consumed before `checkProgram()` / `lowerHirToMir()`:
+//     - `evalConstGlobals` + `tryFoldConstArrayIndex`: folds `GlobalLet` scalar constants
+//       and constant global array literal indexing (`arr[const]`); `mir-sccp` is intra-procedural
+//       and does not fold HIR global array literals.
+//     - `elideLoopBoundsChecks`: marks proven in-bounds `NodeKind.Index.op = 4`, directly
+//       consumed by `check/exprs.ms:checkExprIndex` to suppress bounds checks; `passes/mir-opt/`
+//       has no standalone BCE pass.
+//     - `If(true/false)` / `While(false)` folding & `pruneUnreachableInBlock`: trims dead
+//       calls and unreachable statements prior to `pruneUnusedExterns()`, `verifyPostOptProgram()`,
+//       and `checkProgram()`.
+//   Overlapping with `passes/mir-opt/` (kept for unoptimized MIR quality, `--verify-opt`,
+//   and feeding `Index.op = 4` / `pruneUnusedExterns()`):
+//     - Local constant/copy propagation, algebraic simplification, dead branch folding ->
+//       `mir-sccp.ms`, `mir-egraph.ms`.
+//     - Local pure binary CSE -> `mir-gvn.ms`.
+//     - Loop-invariant `Let` & `.len`/field hoisting (`hoistLoopInvariants`) -> `mir-licm.ms`.
+//     - Unused pure `Let` elimination (`eliminateDeadLets`) -> `mir-dce.ms`, `mir-mem2reg.ms`.
 import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
@@ -66,18 +87,6 @@ const HINT_OTHER: i32 = 5;
 const HINT_I64: i32 = 6;
 const HINT_F32: i32 = 7;
 const BCE_MAX_CONST_OFF: i32 = 65536;
-// `NodeKind.Let.op` shares low bits 1..2 for destructuring patterns and bits 4/8/16 for
-// `LET_FLAG_HEAP_OWNED` / `LET_FLAG_RC_OWNED` / `LET_FLAG_ESCAPES` from `alloc-analysis.ms`.
-const LET_DESTRUCTURE_MASK: i32 = 3;
-const LET_OWNED_MASK: i32 = 12;
-
-function isDestructureLet(n: AstNode): bool {
-  return (n.op & LET_DESTRUCTURE_MASK) != 0;
-}
-
-function isOwnedLet(n: AstNode): bool {
-  return (n.op & LET_OWNED_MASK) != 0;
-}
 
 function isFiniteF64(v: f64): bool {
   return v == v && (v - v) == 0.0;
@@ -726,7 +735,6 @@ function replaceNodeInPlacePreserveNext(dst: AstNode, src: AstNode): void {
   dst.extPtr = src.extPtr;
   dst.extLen = src.extLen;
   dst.endSpan = src.endSpan;
-  dst.intVal64 = src.intVal64;
   dst.fileId = src.fileId;
   dst.throwsType = src.throwsType;
   dst.next = savedNext;
@@ -943,7 +951,7 @@ class OptPass {
       }
     }
     if (k == NodeKind.Let) {
-      if (!isDestructureLet(node) && node.namePtr != 0 && node.nameLen > 0) {
+      if (!node.isLetDestructure() && node.namePtr != 0 && node.nameLen > 0) {
         if (isTypeNodeNullableOrPtr(node.typeNode)) {
           this.nullableOrPtrHead = this.addIdentUnique(this.nullableOrPtrHead, node.namePtr, node.nameLen);
         } else if (
@@ -1393,7 +1401,7 @@ class OptPass {
     hadSideEffect: bool
   ): CseEntry? {
     if (hadSideEffect) return null;
-    if (isDestructureLet(letNode)) {
+    if (letNode.isLetDestructure()) {
       let out = cseHead;
       let pat = letNode.firstChild;
       while (pat != null) {
@@ -1472,7 +1480,7 @@ class OptPass {
       this.optExpr(rhs, bindings, depth + 1);
       this.cseSubstExpr(rhs, cseHead, bindings, 0);
     }
-    if (isDestructureLet(letNode)) {
+    if (letNode.isLetDestructure()) {
       let out = bindings;
       let pat = letNode.firstChild;
       while (pat != null) {
@@ -1510,7 +1518,7 @@ class OptPass {
         fval = rhs.getFloatVal();
       } else if (
         rhs.kind == NodeKind.Ident &&
-        !isOwnedLet(letNode) &&
+        !letNode.isLetOwned() &&
         letNode.extra == null &&
         !this.isMutated(rhs.namePtr, rhs.nameLen) &&
         !this.hasIdentInList(this.addrTakenHead, rhs.namePtr, rhs.nameLen) &&
@@ -2336,7 +2344,7 @@ class OptPass {
   }
 
   private isDeadLet(c: AstNode, typeHints: ConstBinding?): bool {
-    if (isDestructureLet(c) || isOwnedLet(c) || c.extra != null) return false;
+    if (c.isLetDestructure() || c.isLetOwned() || c.extra != null) return false;
     if (c.namePtr == 0 || c.nameLen <= 0) return false;
     if (this.isMutated(c.namePtr, c.nameLen)) return false;
     if (this.isRead(c.namePtr, c.nameLen)) return false;
@@ -2390,7 +2398,7 @@ class OptPass {
           if (this.eliminateDeadLets(c, curHints, depth + 1)) {
             changed = true;
           }
-          if (c.kind == NodeKind.Let && !isDestructureLet(c) && c.namePtr != 0 && c.nameLen > 0) {
+          if (c.kind == NodeKind.Let && !c.isLetDestructure() && c.namePtr != 0 && c.nameLen > 0) {
             let h = inferTypeHintFromTypeNode(c.typeNode);
             if (h == HINT_UNKNOWN && c.right != null) {
               h = this.inferExprTypeHint(c.right, curHints, 0);
@@ -2406,7 +2414,7 @@ class OptPass {
     if (k == NodeKind.For) {
       let fHints = typeHints;
       let ex = node.extra;
-      if (ex != null && ex.kind == NodeKind.Let && !isDestructureLet(ex) && ex.namePtr != 0 && ex.nameLen > 0) {
+      if (ex != null && ex.kind == NodeKind.Let && !ex.isLetDestructure() && ex.namePtr != 0 && ex.nameLen > 0) {
         let fh = inferTypeHintFromTypeNode(ex.typeNode);
         if (fh == HINT_UNKNOWN && ex.right != null) fh = this.inferExprTypeHint(ex.right, fHints, 0);
         fHints = optNewConstBinding(ex.namePtr, ex.nameLen, CONST_NONE, 0, 0.0, 0, 0, 1, fh, fHints);
@@ -2491,7 +2499,7 @@ class OptPass {
         out = this.collectLoopTargetMutated(node.left, out);
       }
     } else if (k == NodeKind.Let) {
-      if (isDestructureLet(node)) {
+      if (node.isLetDestructure()) {
         let pat = node.firstChild;
         while (pat != null) {
           if (pat.kind == NodeKind.Ident) {
@@ -3026,7 +3034,7 @@ class OptPass {
     if (k == NodeKind.TypeNamed) return 0;
     let cnt = 0;
     if (k == NodeKind.Let) {
-      if (isDestructureLet(node)) {
+      if (node.isLetDestructure()) {
         let pat = node.firstChild;
         while (pat != null) {
           if (pat.kind == NodeKind.Ident && pat.nameLen == nameLen && bytesSliceEqual(pat.namePtr, pat.nameLen, namePtr, nameLen)) {
@@ -3103,7 +3111,7 @@ class OptPass {
     loopHasCall: bool,
     mustExecute: bool
   ): bool {
-    if (isDestructureLet(lc) || isOwnedLet(lc) || lc.extra != null) return false;
+    if (lc.isLetDestructure() || lc.isLetOwned() || lc.extra != null) return false;
     if (lc.namePtr == 0 || lc.nameLen <= 0) return false;
     if (this.isMutated(lc.namePtr, lc.nameLen)) return false;
     let rhs = lc.right;
@@ -3167,7 +3175,7 @@ class OptPass {
             let prevLc: AstNode? = null;
             let lc: AstNode? = loopBody.firstChild;
             while (lc != null) {
-              if (lc.kind != NodeKind.Let || isDestructureLet(lc) || isOwnedLet(lc) || lc.extra != null || lc.right == null) {
+              if (lc.kind != NodeKind.Let || lc.isLetDestructure() || lc.isLetOwned() || lc.extra != null || lc.right == null) {
                 break;
               }
               let nextLc = lc.next;
@@ -3868,8 +3876,8 @@ class OptPass {
         curAliases = this.invalidateLenAliasesForStmt(c, curAliases);
         if (
           c.kind == NodeKind.Let &&
-          !isDestructureLet(c) &&
-          !isOwnedLet(c) &&
+          !c.isLetDestructure() &&
+          !c.isLetOwned() &&
           c.extra == null &&
           c.namePtr != 0 &&
           c.nameLen > 0 &&
@@ -3904,8 +3912,8 @@ class OptPass {
           prevWhileInit = c;
         } else if (
           c.kind == NodeKind.Let &&
-          !isDestructureLet(c) &&
-          !isOwnedLet(c) &&
+          !c.isLetDestructure() &&
+          !c.isLetOwned() &&
           c.extra == null &&
           cRight != null &&
           (
@@ -3953,7 +3961,7 @@ class OptPass {
     let k = node.kind;
     if (k == NodeKind.TypeNamed || k == NodeKind.Param) return out;
     if (k == NodeKind.Let) {
-      if (isDestructureLet(node)) {
+      if (node.isLetDestructure()) {
         out = this.collectPatternIdents(node.firstChild, out, depth + 1);
       } else {
         out = this.addIdentUnique(out, node.namePtr, node.nameLen);

@@ -14,7 +14,6 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import {
   AstNode,
-  BLOCK_FLAG_UNSAFE,
   DECL_FLAG_ABSTRACT,
   DECL_FLAG_DECLARE,
   DECL_FLAG_EXPORT,
@@ -862,7 +861,7 @@ export extend CheckContext {
 
     switch (k) {
       case NodeKind.Block: {
-        let enteredUnsafe = (node.op & BLOCK_FLAG_UNSAFE) != 0;
+        let enteredUnsafe = node.isBlockUnsafe();
         if (enteredUnsafe) enterUnsafeScope();
         this.scopeDepth += 1;
         let cur = node.firstChild;

@@ -7,7 +7,7 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { AstNode, BLOCK_FLAG_UNSAFE, CAST_FLAG_USER, DECL_FLAG_DECLARE, DECL_FLAG_UNSAFE, NodeKind } from "../ir/ast";
+import { AstNode, DECL_FLAG_DECLARE, DECL_FLAG_UNSAFE, NodeKind } from "../ir/ast";
 import { isTypedPtr } from "../ir/types";
 import { TK_STAR } from "../parse/tokens";
 import { diagFilePathForId } from "../diag";
@@ -56,7 +56,7 @@ function scanAuditNode(node: AstNode?, c: AuditCounters, depth: i32): void {
   let k = node.kind;
   if (k == NodeKind.Cast && isPtrTypeNode(node.typeNode)) {
     c.rawPtrCasts = c.rawPtrCasts + 1;
-  } else if (k == NodeKind.Block && (node.op & BLOCK_FLAG_UNSAFE) != 0) {
+  } else if (k == NodeKind.Block && node.isBlockUnsafe()) {
     c.unsafeBlocks = c.unsafeBlocks + 1;
   } else if (k == NodeKind.Contract) {
     c.contractGuards = c.contractGuards + 1;
@@ -221,9 +221,9 @@ function findOrCreateStdPkg(headPtr: usize*, pkgPtr: usize, pkgLen: i32): StdPkg
 function scanStdAuditNode(node: AstNode?, pkg: StdPkgCounters, ffiHead: usize, depth: i32): void {
   if (node == null || depth > 64) return;
   let k = node.kind;
-  if (k == NodeKind.Block && (node.op & BLOCK_FLAG_UNSAFE) != 0) {
+  if (k == NodeKind.Block && node.isBlockUnsafe()) {
     pkg.unsafeBlocks = pkg.unsafeBlocks + 1;
-  } else if (k == NodeKind.Cast && (node.op & CAST_FLAG_USER) != 0 && isPtrTypeNode(node.typeNode)) {
+  } else if (k == NodeKind.Cast && node.isCastUser() && isPtrTypeNode(node.typeNode)) {
     pkg.rawCasts = pkg.rawCasts + 1;
   } else if (k == NodeKind.Unary && node.op == TK_STAR) {
     pkg.rawDerefs = pkg.rawDerefs + 1;
