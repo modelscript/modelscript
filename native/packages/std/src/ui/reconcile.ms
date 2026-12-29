@@ -33,17 +33,28 @@ function countNodeIds(node: VNode): i32 {
   return total;
 }
 
-function mountSubtree(
+function emitMountProp(patch: DomPatchBuffer, nodeId: i32, prop: MsxProp): void {
+  if (prop.handlerId > 0) {
+    patch.bindEvent(nodeId, prop.key, prop.handlerId);
+  } else if (prop.isProp) {
+    patch.setProp(nodeId, prop.key, prop.value);
+  } else {
+    patch.setAttr(nodeId, prop.key, prop.value);
+  }
+}
+
+function mountSubtreeWithAnchor(
   patch: DomPatchBuffer,
   node: VNode,
   parentId: i32,
-  nextId: i32
+  nextId: i32,
+  anchorNodeId: i32
 ): i32 {
   if (node.kind == VNodeKind.Fragment) {
     let curId = nextId;
     let ch: MsxChild? = node.children;
     while (ch != null) {
-      curId = mountSubtree(patch, ch.node, parentId, curId);
+      curId = mountSubtreeWithAnchor(patch, ch.node, parentId, curId, anchorNodeId);
       ch = ch.next;
     }
     return curId;
@@ -52,22 +63,48 @@ function mountSubtree(
   let curId = nextId + 1;
   if (node.kind == VNodeKind.Text) {
     patch.createText(myId, node.text);
-    patch.appendChild(parentId, myId);
+    if (anchorNodeId >= 0) {
+      patch.insertBefore(parentId, myId, anchorNodeId);
+    } else {
+      patch.appendChild(parentId, myId);
+    }
+    return curId;
+  }
+  if (node.kind == VNodeKind.Portal) {
+    patch.mountPortal(myId, node.tag);
+    let ch: MsxChild? = node.children;
+    while (ch != null) {
+      curId = mountSubtreeWithAnchor(patch, ch.node, myId, curId, -1);
+      ch = ch.next;
+    }
     return curId;
   }
   patch.createElement(myId, node.tag);
   let prop: MsxProp? = node.props;
   while (prop != null) {
-    patch.setAttr(myId, prop.key, prop.value);
+    emitMountProp(patch, myId, prop);
     prop = prop.next;
   }
-  patch.appendChild(parentId, myId);
+  if (anchorNodeId >= 0) {
+    patch.insertBefore(parentId, myId, anchorNodeId);
+  } else {
+    patch.appendChild(parentId, myId);
+  }
   let ch: MsxChild? = node.children;
   while (ch != null) {
-    curId = mountSubtree(patch, ch.node, myId, curId);
+    curId = mountSubtreeWithAnchor(patch, ch.node, myId, curId, -1);
     ch = ch.next;
   }
   return curId;
+}
+
+function mountSubtree(
+  patch: DomPatchBuffer,
+  node: VNode,
+  parentId: i32,
+  nextId: i32
+): i32 {
+  return mountSubtreeWithAnchor(patch, node, parentId, nextId, -1);
 }
 
 function removeSubtree(node: VNode, startId: i32, patch: DomPatchBuffer): i32 {
@@ -80,26 +117,63 @@ function removeSubtree(node: VNode, startId: i32, patch: DomPatchBuffer): i32 {
     }
     return curId;
   }
+  if (node.kind == VNodeKind.Portal) {
+    let curId = startId + 1;
+    let ch: MsxChild? = node.children;
+    while (ch != null) {
+      curId = removeSubtree(ch.node, curId, patch);
+      ch = ch.next;
+    }
+    return curId;
+  }
   patch.removeNode(startId);
   return startId + countNodeIds(node);
 }
 
-function appendSubtreeRoots(
+function firstNodeIdOf(node: VNode, startId: i32): i32 {
+  if (node.kind == VNodeKind.Fragment) {
+    let curId = startId;
+    let ch: MsxChild? = node.children;
+    while (ch != null) {
+      let found = firstNodeIdOf(ch.node, curId);
+      if (found >= 0) {
+        return found;
+      }
+      curId += countNodeIds(ch.node);
+      ch = ch.next;
+    }
+    return -1;
+  }
+  if (node.kind == VNodeKind.Portal) {
+    return -1;
+  }
+  return startId;
+}
+
+function moveSubtreeBefore(
   node: VNode,
   startId: i32,
   parentId: i32,
+  anchorNodeId: i32,
   patch: DomPatchBuffer
 ): i32 {
   if (node.kind == VNodeKind.Fragment) {
     let curId = startId;
     let ch: MsxChild? = node.children;
     while (ch != null) {
-      curId = appendSubtreeRoots(ch.node, curId, parentId, patch);
+      curId = moveSubtreeBefore(ch.node, curId, parentId, anchorNodeId, patch);
       ch = ch.next;
     }
     return curId;
   }
-  patch.appendChild(parentId, startId);
+  if (node.kind == VNodeKind.Portal) {
+    return startId + countNodeIds(node);
+  }
+  if (anchorNodeId >= 0) {
+    patch.insertBefore(parentId, startId, anchorNodeId);
+  } else {
+    patch.appendChild(parentId, startId);
+  }
   return startId + countNodeIds(node);
 }
 
@@ -123,17 +197,27 @@ function diffProps(
   // Remove attributes that no longer exist on the new node.
   let op: MsxProp? = oldProps;
   while (op != null) {
-    if (findProp(newProps, op.key) == null) {
+    if (op.handlerId == 0 && findProp(newProps, op.key) == null) {
       patch.removeAttr(nodeId, op.key);
     }
     op = op.next;
   }
-  // Set attributes that were added or changed value.
+  // Set attributes, live DOM properties, or event handlers that were added or changed.
   let np: MsxProp? = newProps;
   while (np != null) {
     let existing = findProp(oldProps, np.key);
-    if (existing == null || existing.value != np.value) {
-      patch.setAttr(nodeId, np.key, np.value);
+    if (np.handlerId > 0) {
+      if (existing == null || existing.handlerId != np.handlerId) {
+        patch.bindEvent(nodeId, np.key, np.handlerId);
+      }
+    } else if (np.isProp) {
+      if (existing == null || !existing.isProp || existing.value != np.value) {
+        patch.setProp(nodeId, np.key, np.value);
+      }
+    } else {
+      if (existing == null || existing.handlerId > 0 || existing.isProp || existing.value != np.value) {
+        patch.setAttr(nodeId, np.key, np.value);
+      }
     }
     np = np.next;
   }
@@ -217,6 +301,21 @@ function diffVNodeWithParent(
     );
   }
 
+  if (oldNode.kind == VNodeKind.Portal) {
+    if (oldNode.tag != newNode.tag) {
+      removeSubtree(oldNode, nodeId, patch);
+      return mountSubtree(patch, newNode, parentId, curFreeId);
+    }
+    return diffChildren(
+      oldNode.children,
+      newNode.children,
+      nodeId,
+      nodeId + 1,
+      curFreeId,
+      patch
+    );
+  }
+
   // Element vs Element
   if (oldNode.tag != newNode.tag) {
     removeSubtree(oldNode, nodeId, patch);
@@ -247,9 +346,62 @@ export function diffVNode(
   return diffVNodeWithParent(oldNode, newNode, nodeId, parentId, nextFreeId, patch);
 }
 
+// Computes an O(n log n) patience-sorting Longest Increasing Subsequence mask over `seq[0..n)`.
+// Entries with value < 0 are ignored and marked `false` in the returned mask.
+function computeLisMask(seq: Vector<i32>): Vector<bool> {
+  let n = seq.len;
+  let inLis = new Vector<bool>(n + 1);
+  let tails = new Vector<i32>(n + 1);
+  let prev = new Vector<i32>(n + 1);
+
+  let i: isize = 0;
+  while (i < n) {
+    inLis.push(false);
+    prev.push(-1);
+    i += 1;
+  }
+
+  i = 0;
+  while (i < n) {
+    let val = seq.getUnchecked(i);
+    if (val >= 0) {
+      let lo: isize = 0;
+      let hi: isize = tails.len;
+      while (lo < hi) {
+        let mid = lo + (hi - lo) / 2;
+        let midIdx = tails.getUnchecked(mid) as isize;
+        if (seq.getUnchecked(midIdx) < val) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
+      }
+      if (lo > 0) {
+        prev.setUnchecked(i, tails.getUnchecked(lo - 1));
+      }
+      if (lo == tails.len) {
+        tails.push(i as i32);
+      } else {
+        tails.setUnchecked(lo, i as i32);
+      }
+    }
+    i += 1;
+  }
+
+  if (tails.len > 0) {
+    let cur = tails.getUnchecked(tails.len - 1);
+    while (cur >= 0) {
+      inLis.setUnchecked(cur as isize, true);
+      cur = prev.getUnchecked(cur as isize);
+    }
+  }
+
+  return inLis;
+}
+
 // Reconciles a keyed list of VNodes mounted under `parentId` (old IDs start at `parentId + 1`).
-// Reuses matching keys, diffs moved/updated items, removes deleted keys, and mounts new keys.
-// Returns the next free node ID.
+// Uses O(n log n) LIS to keep stationary items unmoved, diffs matching keys, removes deleted keys,
+// inserts new keys via `OP_INSERT_BEFORE`, and returns the next free node ID.
 export function reconcileKeyedList(
   oldItems: Vector<KeyedItem>,
   newItems: Vector<KeyedItem>,
@@ -288,12 +440,15 @@ export function reconcileKeyedList(
     i += 1;
   }
 
-  // Step 2: Diff matching keys, reorder moved items via `appendChild`, and mount new keys.
-  let prevOldIdx: i32 = -1;
-  let moved = false;
+  // Step 2: Diff matching keys and record surviving old indices for LIS.
+  let newLen = newItems.len;
+  let matchedOldIdx = new Vector<i32>(newLen + 4);
+  let itemStartIds = new Vector<i32>(newLen + 4);
+  let itemReplaced = new Vector<bool>(newLen + 4);
+  let lisSeq = new Vector<i32>(newLen + 4);
 
   j = 0;
-  while (j < newItems.len) {
+  while (j < newLen) {
     let newItem = newItems.getUnchecked(j);
     if (oldIndexByKey.contains(newItem.key)) {
       let oldIdx = oldIndexByKey.getOr(newItem.key, -1);
@@ -302,7 +457,8 @@ export function reconcileKeyedList(
 
       let wasReplaced =
         oldItem.node.kind != newItem.node.kind ||
-        (oldItem.node.kind == VNodeKind.Element && oldItem.node.tag != newItem.node.tag);
+        ((oldItem.node.kind == VNodeKind.Element || oldItem.node.kind == VNodeKind.Portal) &&
+          oldItem.node.tag != newItem.node.tag);
       let prevFree = nextFreeId;
       nextFreeId = diffVNodeWithParent(
         oldItem.node,
@@ -313,23 +469,42 @@ export function reconcileKeyedList(
         patch
       );
 
-      if (wasReplaced) {
-        // Replacement subtree was already appended at the end of parentId.
-        let _ = prevFree;
-        moved = true;
-      } else if (moved || oldIdx < prevOldIdx) {
-        moved = true;
-        appendSubtreeRoots(newItem.node, oldId, parentId, patch);
-      }
-
-      if (oldIdx > prevOldIdx) {
-        prevOldIdx = oldIdx;
-      }
+      matchedOldIdx.push(oldIdx);
+      itemStartIds.push(prevFree if wasReplaced else oldId);
+      itemReplaced.push(wasReplaced);
+      lisSeq.push(-1 if wasReplaced else oldIdx);
     } else {
-      nextFreeId = mountSubtree(patch, newItem.node, parentId, nextFreeId);
-      moved = true;
+      matchedOldIdx.push(-1);
+      itemStartIds.push(-1);
+      itemReplaced.push(false);
+      lisSeq.push(-1);
     }
     j += 1;
+  }
+
+  // Step 3: Compute LIS mask of surviving, non-replaced old indices.
+  let inLis = computeLisMask(lisSeq);
+
+  // Step 4: Walk backwards, mounting new keys and moving only non-LIS items.
+  let anchorNodeId: i32 = -1;
+  j = newLen - 1;
+  while (j >= 0) {
+    let newItem = newItems.getUnchecked(j);
+    let oldIdx = matchedOldIdx.getUnchecked(j);
+    let startId: i32 = itemStartIds.getUnchecked(j);
+
+    if (oldIdx < 0) {
+      startId = nextFreeId;
+      nextFreeId = mountSubtreeWithAnchor(patch, newItem.node, parentId, nextFreeId, anchorNodeId);
+    } else if (itemReplaced.getUnchecked(j) || !inLis.getUnchecked(j)) {
+      moveSubtreeBefore(newItem.node, startId, parentId, anchorNodeId, patch);
+    }
+
+    let firstRoot = firstNodeIdOf(newItem.node, startId);
+    if (firstRoot >= 0) {
+      anchorNodeId = firstRoot;
+    }
+    j -= 1;
   }
 
   return nextFreeId;

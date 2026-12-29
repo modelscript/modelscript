@@ -552,7 +552,7 @@ class ValueStructPass {
     if (optD == optRetD && isLvalue(e)) {
       let next = e.next;
       e.next = null;
-      let cloned = this.makeOptCloneExpr(optRetD, e, e.line, e.col, false);
+      let cloned = this.makeOptCloneExpr(optRetD, e, e.line, e.col, true);
       cloned.next = next;
       return cloned;
     }

@@ -45,6 +45,10 @@ export function isVoidTag(tag: String): bool {
 function renderProps(out: ByteBuffer, props: MsxProp?): void {
   let cur = props;
   while (cur != null) {
+    if (cur.handlerId > 0) {
+      cur = cur.next;
+      continue;
+    }
     let k = cur.key;
     let v = cur.value;
     if (v == "true") {

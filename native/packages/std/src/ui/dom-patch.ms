@@ -13,6 +13,9 @@ export const OP_SET_TEXT: i32 = 6;
 export const OP_REMOVE_NODE: i32 = 7;
 export const OP_BIND_EVENT: i32 = 8;
 export const OP_HYDRATE_BIND: i32 = 9;
+export const OP_INSERT_BEFORE: i32 = 10;
+export const OP_SET_PROP: i32 = 11;
+export const OP_MOUNT_PORTAL: i32 = 12;
 
 export class DomPatchBuffer {
   buf: ByteBuffer;
@@ -92,8 +95,41 @@ export class DomPatchBuffer {
     this.opCount += 1;
   }
 
+  insertBefore(parentId: i32, childId: i32, refNodeId: i32): void {
+    this.buf.writeByte(OP_INSERT_BEFORE);
+    this.buf.writeU32(parentId);
+    this.buf.writeU32(childId);
+    this.buf.writeU32(refNodeId);
+    this.opCount += 1;
+  }
+
+  setProp(nodeId: i32, propName: String, val: String): void {
+    this.buf.writeByte(OP_SET_PROP);
+    this.buf.writeU32(nodeId);
+    this.writeStr(propName);
+    this.writeStr(val);
+    this.opCount += 1;
+  }
+
+  mountPortal(nodeId: i32, selector: String): void {
+    this.buf.writeByte(OP_MOUNT_PORTAL);
+    this.buf.writeU32(nodeId);
+    this.writeStr(selector);
+    this.opCount += 1;
+  }
+
   toBytes(): String {
     return this.buf.toView();
+  }
+}
+
+function emitMountProp(patch: DomPatchBuffer, nodeId: i32, prop: MsxProp): void {
+  if (prop.handlerId > 0) {
+    patch.bindEvent(nodeId, prop.key, prop.handlerId);
+  } else if (prop.isProp) {
+    patch.setProp(nodeId, prop.key, prop.value);
+  } else {
+    patch.setAttr(nodeId, prop.key, prop.value);
   }
 }
 
@@ -119,10 +155,19 @@ function mountNodeRecursive(
     patch.appendChild(parentId, myId);
     return curId;
   }
+  if (node.kind == VNodeKind.Portal) {
+    patch.mountPortal(myId, node.tag);
+    let ch: MsxChild? = node.children;
+    while (ch != null) {
+      curId = mountNodeRecursive(patch, ch.node, myId, curId);
+      ch = ch.next;
+    }
+    return curId;
+  }
   patch.createElement(myId, node.tag);
   let prop: MsxProp? = node.props;
   while (prop != null) {
-    patch.setAttr(myId, prop.key, prop.value);
+    emitMountProp(patch, myId, prop);
     prop = prop.next;
   }
   patch.appendChild(parentId, myId);
@@ -159,7 +204,25 @@ function hydrateNodeRecursive(
   if (node.kind == VNodeKind.Text) {
     return curId;
   }
+  if (node.kind == VNodeKind.Portal) {
+    patch.mountPortal(myId, node.tag);
+    let ch: MsxChild? = node.children;
+    while (ch != null) {
+      curId = hydrateNodeRecursive(patch, ch.node, curId);
+      ch = ch.next;
+    }
+    return curId;
+  }
   patch.hydrateBind(myId);
+  let prop: MsxProp? = node.props;
+  while (prop != null) {
+    if (prop.handlerId > 0) {
+      patch.bindEvent(myId, prop.key, prop.handlerId);
+    } else if (prop.isProp) {
+      patch.setProp(myId, prop.key, prop.value);
+    }
+    prop = prop.next;
+  }
   let ch: MsxChild? = node.children;
   while (ch != null) {
     curId = hydrateNodeRecursive(patch, ch.node, curId);

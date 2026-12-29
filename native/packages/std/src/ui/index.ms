@@ -3,6 +3,15 @@
 
 export {
   VNodeKind,
+  UiActionEntry,
+  UiInputEntry,
+  UiEventRegistry,
+  registerUiAction,
+  registerUiInput,
+  dispatchUiEvent,
+  unregisterUiEvent,
+  clearUiEvents,
+  activeUiEventCount,
   MsxProp,
   MsxChild,
   VNode,
@@ -10,6 +19,7 @@ export {
   msxChild,
   msxText,
   msxFragment,
+  msxPortal,
   msx,
 } from "./vnode";
 
@@ -30,6 +40,9 @@ export {
   OP_REMOVE_NODE,
   OP_BIND_EVENT,
   OP_HYDRATE_BIND,
+  OP_INSERT_BEFORE,
+  OP_SET_PROP,
+  OP_MOUNT_PORTAL,
   DomPatchBuffer,
   encodeVNodeMount,
   encodeVNodeHydrate,
@@ -56,3 +69,39 @@ export {
   RouteListener,
   ClientRouter,
 } from "./router";
+
+export {
+  VirtualRange,
+  computeVirtualRange,
+  renderVirtualContainer,
+} from "./virtual-list";
+
+export {
+  Owner,
+  ReactiveNode,
+  Signal,
+  Computed,
+  Effect,
+  UiContext,
+  createSignal,
+  createMemo,
+  createEffect,
+  createRoot,
+  onCleanup,
+  getCurrentOwner,
+  runWithOwner,
+  disposeOwner,
+  untrack,
+  batchSignals,
+  createContext,
+  provideContext,
+  useContext,
+} from "./signal";
+
+export {
+  ResourceStatus,
+  Resource,
+  createResource,
+  ErrorBoundaryBody,
+  renderErrorBoundary,
+} from "./resource";

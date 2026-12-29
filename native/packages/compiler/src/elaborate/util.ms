@@ -1001,6 +1001,93 @@ export function makeElabCall1(fnName: String, arg0: AstNode?, line: i32, col: i3
   return c;
 }
 
+export function stripElabModPrefix(name: String): String {
+  let len = name.len as i32;
+  unsafe {
+    if (len > 3 && name.data[0] == ('_' as u8) && name.data[1] == ('m' as u8)) {
+      let k = 2;
+      while (k < len && name.data[k] >= ('0' as u8) && name.data[k] <= ('9' as u8)) k += 1;
+      if (k < len && k > 2 && name.data[k] == ('_' as u8)) {
+        return name.slice((k + 1) as isize, name.len);
+      }
+    }
+  }
+  return name;
+}
+
+export function isElabPtrOrRefCaptureType(prog: AstNode, ty: AstNode?): bool {
+  if (ty == null) return false;
+  if (isElabFnTypeNode(ty)) return true;
+  if (ty.kind != NodeKind.TypeNamed) return false;
+  if (
+    ty.hasName(String.fromCString("ptr" as usize)) ||
+    ty.hasName(String.fromCString("usize" as usize)) ||
+    ty.hasName(String.fromCString("str" as usize))
+  ) {
+    return true;
+  }
+  if (ty.hasName(String.fromCString("opt" as usize)) && ty.firstChild != null) {
+    let inner = ty.firstChild;
+    if (inner != null && inner.kind == NodeKind.TypeNamed) {
+      let itd = findTypeDeclByName(prog, inner.nameView());
+      // Value structs inside `opt<Struct>` are boxed pointers `(Struct?)*`; classes are always refs.
+      // Primitives and payload-free int enums stay inline (`__Opt__<T>`) and return false.
+      if (itd != null && (itd.kind == NodeKind.Struct || itd.kind == NodeKind.Class)) {
+        return true;
+      }
+    }
+    return isElabPtrOrRefCaptureType(prog, inner);
+  }
+  let td = findTypeDeclByName(prog, ty.nameView());
+  if (td != null && td.kind == NodeKind.Class) return true;
+  return false;
+}
+
+export function emitElabPackPtrCaptureSlot(
+  hoistBlk: AstNode,
+  cbName: String,
+  slotIdx: i32,
+  valExpr: AstNode,
+  line: i32,
+  col: i32
+): void {
+  // Zero the full 64-bit closure slot first: `(cbName as i64*)[slotIdx] = 0 as i64`
+  let zeroIdx = newNode(NodeKind.Index, line, col);
+  zeroIdx.left = makeElabCast(makeIdentView(cbName, line, col), makeElabI64PtrType(line, col), line, col);
+  zeroIdx.right = makeInt(slotIdx, line, col);
+  appendChild(
+    hoistBlk,
+    makeElabExprStmt(
+      makeElabAssign(TK_EQ, zeroIdx, makeElabCast(makeInt(0, line, col), makeElabI64Type(line, col), line, col), line, col),
+      line,
+      col
+    )
+  );
+  // Store pointer-sized capture via typed `u8**` slot at byte offset `slotIdx * 8`:
+  // `(((cbName as usize) + (slotIdx * 8) as usize) as u8**)[0] = valExpr as u8*`
+  // Works identically on both 32-bit and 64-bit targets while preserving pointer provenance.
+  let u8PtrPtr = makeType("ptr" as usize, 3, line, col);
+  appendChild(u8PtrPtr, makeElabU8PtrType(line, col));
+  let slotAddr = makeElabBin(
+    TK_PLUS,
+    makeElabCast(makeIdentView(cbName, line, col), makeElabUsizeType(line, col), line, col),
+    makeElabCast(makeInt(slotIdx * 8, line, col), makeElabUsizeType(line, col), line, col),
+    line,
+    col
+  );
+  let ptrIdx = newNode(NodeKind.Index, line, col);
+  ptrIdx.left = makeElabCast(slotAddr, u8PtrPtr, line, col);
+  ptrIdx.right = makeInt(0, line, col);
+  appendChild(
+    hoistBlk,
+    makeElabExprStmt(
+      makeElabAssign(TK_EQ, ptrIdx, makeElabCast(valExpr, makeElabU8PtrType(line, col), line, col), line, col),
+      line,
+      col
+    )
+  );
+}
+
 export extend Elaborator {
   rewriteClosureCallExpr(n: AstNode, hoistBlk: AstNode?): void {
     let origCalleeTy = unwrapElabOptTypeNode(this.inferTypeNodeFromExprRef(n.left));
@@ -1068,6 +1155,8 @@ export extend Elaborator {
         f64Idx.left = cfF64;
         f64Idx.right = makeInt(ai, n.line, n.col);
         appendChild(hoistBlk, makeElabExprStmt(makeElabAssign(TK_EQ, f64Idx, makeElabCast(valNode, makeElabF64Type(n.line, n.col), n.line, n.col), n.line, n.col), n.line, n.col));
+      } else if (pWalk != null && isElabPtrOrRefCaptureType(this.prog, pWalk) && hoistBlk != null) {
+        emitElabPackPtrCaptureSlot(hoistBlk, cfName, ai, valNode, n.line, n.col);
       } else {
         appendChild(hoistBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(cfName, makeInt(ai, n.line, n.col), n.line, n.col), makeElabCast(valNode, makeElabI64Type(n.line, n.col), n.line, n.col), n.line, n.col), n.line, n.col));
       }

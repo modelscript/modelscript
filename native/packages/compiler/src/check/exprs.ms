@@ -3026,7 +3026,7 @@ export extend CheckContext {
           sz = 2;
         } else if (bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "u8" as usize, 2) || bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "i8" as usize, 2)) {
           sz = 1;
-        } else if (szArg0.kind == NodeKind.TypeNamed && bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "ptr" as usize, 3)) {
+        } else if (szArg0.kind == NodeKind.TypeNamed && (bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "ptr" as usize, 3) || bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "Fn" as usize, 2))) {
           sz = TARGET_PTR_SIZE;
         } else {
           let vTy = this.unwrapNewtype(this.checkExpr(szArg0));
@@ -3098,7 +3098,7 @@ export extend CheckContext {
           al = 2;
         } else if (bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "u8" as usize, 2) || bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "i8" as usize, 2)) {
           al = 1;
-        } else if (szArg0.kind == NodeKind.TypeNamed && bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "ptr" as usize, 3)) {
+        } else if (szArg0.kind == NodeKind.TypeNamed && (bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "ptr" as usize, 3) || bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "Fn" as usize, 2))) {
           al = TARGET_PTR_SIZE;
         } else {
           let vTy = this.unwrapNewtype(this.checkExpr(szArg0));
@@ -3820,8 +3820,10 @@ export extend CheckContext {
         if (rawSrcTy != TY_ERROR && ty != TY_ERROR && rawSrcTy != ty) {
           let uSrc = this.unwrapNewtype(rawSrcTy);
           let uDst = this.unwrapNewtype(ty);
-          // Reject casting nullable T? directly to non-nullable T with `as` (allow `T? as usize` for low-level/RC address inspection)
-          if (isNullableType(uSrc) && !isNullableType(uDst) && uDst != TY_USIZE) {
+          // Reject casting nullable T? directly to non-nullable T with `as` (allow `T? as usize` for low-level/RC address inspection,
+          // and compiler-synthesized closure frame packing casts `!node.isCastUser()` to `u8*`/`i64`).
+          let allowSynthNullCast = !node.isCastUser() && (uDst == TY_PTR_U8 || uDst == TY_I64);
+          if (isNullableType(uSrc) && !isNullableType(uDst) && uDst != TY_USIZE && !allowSynthNullCast) {
             diagErrorAtFileId(
               node.fileId,
               node.line,

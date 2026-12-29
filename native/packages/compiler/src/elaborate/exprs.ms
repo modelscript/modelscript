@@ -73,10 +73,12 @@ import {
   buildRangeLoop,
   buildRangeLoopCmp,
   cloneAstSubstIdent,
+  emitElabPackPtrCaptureSlot,
   isElabF32TypeNode,
   isElabF64TypeNode,
   isElabFnTypeNode,
   isElabOptTypeNode,
+  isElabPtrOrRefCaptureType,
   isElabVoidTypeNode,
   isFilterPredExpr,
   isLikelyFloatExpr,
@@ -104,6 +106,7 @@ import {
   matchCompReductionKind,
   matchElabBufCounterName,
   matchStreamTermKind,
+  stripElabModPrefix,
   unwrapElabOptTypeNode,
   unwrapElabPtrOrOptType,
 } from "./util";
@@ -320,22 +323,7 @@ function findCellVarMap(name: String, head: CellVarMap?): CellVarMap? {
 }
 
 function isPointerOrRefCaptureType(prog: AstNode, ty: AstNode?): bool {
-  if (ty == null) return false;
-  if (isElabFnTypeNode(ty)) return true;
-  if (ty.kind != NodeKind.TypeNamed) return false;
-  if (
-    ty.hasName(String.fromCString("ptr" as usize)) ||
-    ty.hasName(String.fromCString("usize" as usize)) ||
-    ty.hasName(String.fromCString("str" as usize))
-  ) {
-    return true;
-  }
-  if (ty.hasName(String.fromCString("opt" as usize)) && ty.firstChild != null) {
-    return isPointerOrRefCaptureType(prog, ty.firstChild);
-  }
-  let td = findTypeDeclByName(prog, ty.nameView());
-  if (td != null && td.kind == NodeKind.Class) return true;
-  return false;
+  return isElabPtrOrRefCaptureType(prog, ty);
 }
 
 function emitPackPtrCaptureSlot(
@@ -346,41 +334,7 @@ function emitPackPtrCaptureSlot(
   line: i32,
   col: i32
 ): void {
-  // Zero the full 64-bit closure slot first: `(cbName as i64*)[slotIdx] = 0 as i64`
-  let zeroIdx = newNode(NodeKind.Index, line, col);
-  zeroIdx.left = makeElabCast(makeIdentView(cbName, line, col), makeElabI64PtrType(line, col), line, col);
-  zeroIdx.right = makeInt(slotIdx, line, col);
-  appendChild(
-    hoistBlk,
-    makeElabExprStmt(
-      makeElabAssign(TK_EQ, zeroIdx, makeElabCast(makeInt(0, line, col), makeElabI64Type(line, col), line, col), line, col),
-      line,
-      col
-    )
-  );
-  // Store pointer-sized capture via typed `u8**` slot at byte offset `slotIdx * 8`:
-  // `(((cbName as usize) + (slotIdx * 8) as usize) as u8**)[0] = valExpr as u8*`
-  // Works identically on both 32-bit and 64-bit targets while preserving pointer provenance.
-  let u8PtrPtr = makeType("ptr" as usize, 3, line, col);
-  appendChild(u8PtrPtr, makeElabU8PtrType(line, col));
-  let slotAddr = makeElabBin(
-    TK_PLUS,
-    makeElabCast(makeIdentView(cbName, line, col), makeElabUsizeType(line, col), line, col),
-    makeElabCast(makeInt(slotIdx * 8, line, col), makeElabUsizeType(line, col), line, col),
-    line,
-    col
-  );
-  let ptrIdx = newNode(NodeKind.Index, line, col);
-  ptrIdx.left = makeElabCast(slotAddr, u8PtrPtr, line, col);
-  ptrIdx.right = makeInt(0, line, col);
-  appendChild(
-    hoistBlk,
-    makeElabExprStmt(
-      makeElabAssign(TK_EQ, ptrIdx, makeElabCast(valExpr, makeElabU8PtrType(line, col), line, col), line, col),
-      line,
-      col
-    )
-  );
+  emitElabPackPtrCaptureSlot(hoistBlk, cbName, slotIdx, valExpr, line, col);
 }
 
 function appendCellTypeMangle(buf: usize, startPos: i32, ty: AstNode?): i32 {
@@ -1771,6 +1725,160 @@ export extend Elaborator {
     n.firstChild = curExpr.firstChild;
   }
 
+  tryRewriteTypedMsxComponentCall(n: AstNode, targetFn: AstNode): void {
+    let calId = n.left;
+    if (calId == null || calId.kind != NodeKind.Ident) return;
+    let baseName = stripElabModPrefix(calId.nameView());
+    let firstCh = 0;
+    if (baseName.len > 0) {
+      unsafe { firstCh = baseName.data[0] as i32; }
+    }
+    if (firstCh < ('A' as i32) || firstCh > ('Z' as i32)) return;
+
+    // Require exactly 2 call args `(propsChain, childrenList)`.
+    let arg1 = n.firstChild;
+    if (arg1 == null) return;
+    let arg2 = arg1.next;
+    if (arg2 == null || arg2.next != null) return;
+
+    // Inspect target component parameters.
+    let firstParam: AstNode? = null;
+    let paramCount = 0;
+    let pCur = targetFn.firstChild;
+    while (pCur != null) {
+      if (pCur.kind == NodeKind.Param) {
+        if (firstParam == null) firstParam = pCur;
+        paramCount += 1;
+      }
+      pCur = pCur.next;
+    }
+    if (firstParam == null || paramCount < 1 || paramCount > 2) return;
+
+    // First parameter must be a concrete Struct or Class (NOT MsxProp / opt<MsxProp>).
+    let pTy = firstParam.typeNode;
+    if (pTy == null || pTy.kind != NodeKind.TypeNamed || pTy.firstChild != null) return;
+    let rawPropsName = pTy.nameView();
+    if (stripElabModPrefix(rawPropsName).equals(String.fromCString("MsxProp" as usize))) return;
+    let propsDecl = findTypeDeclByName(this.prog, rawPropsName);
+    if (propsDecl == null || (propsDecl.kind != NodeKind.Struct && propsDecl.kind != NodeKind.Class)) return;
+
+    // Validate the entire `msxProp("k", v, ...)` chain (terminated by `null`) before mutating `n`.
+    let msxPropName = String.fromCString("msxProp" as usize);
+    let cur: AstNode? = arg1;
+    let hops = 0;
+    while (cur != null && cur.kind != NodeKind.Null) {
+      if (hops >= 128) return;
+      if (cur.kind != NodeKind.Call) return;
+      let callee = cur.left;
+      if (callee == null || callee.kind != NodeKind.Ident) return;
+      let baseCal = stripElabModPrefix(callee.nameView());
+      if (!baseCal.equals(msxPropName) && !baseCal.startsWith(String.fromCString("msxProp__ov__" as usize))) return;
+      let ka = cur.firstChild;
+      if (ka == null || ka.kind != NodeKind.Str) return;
+      let va = ka.next;
+      if (va == null) return;
+      let na = va.next;
+      if (na == null || na.next != null) return;
+      cur = na;
+      hops += 1;
+    }
+    if (cur == null || cur.kind != NodeKind.Null) return;
+
+    // Check whether PropsTy declares a `children` field (and whether it is optional).
+    let childrenName = String.fromCString("children" as usize);
+    let hasChildrenField = false;
+    let childrenFieldIsOpt = false;
+    let f = propsDecl.firstChild;
+    while (f != null) {
+      if (f.kind == NodeKind.Field && f.hasName(childrenName)) {
+        hasChildrenField = true;
+        let ftn = f.typeNode;
+        if (ftn != null && ftn.kind == NodeKind.TypeNamed && ftn.hasName(String.fromCString("opt" as usize))) {
+          childrenFieldIsOpt = true;
+        }
+        break;
+      }
+      f = f.next;
+    }
+
+    // Build `PropsTy { k1: v1, k2: v2, ... }` RecordLit.
+    let rec = newNode(NodeKind.RecordLit, n.line, n.col);
+    rec.left = makeIdentView(rawPropsName, n.line, n.col);
+    let passedChildrenProp = false;
+    cur = arg1;
+    while (cur != null && cur.kind == NodeKind.Call) {
+      let ka = cur.firstChild;
+      if (ka == null) break;
+      let va = ka.next;
+      if (va == null) break;
+      let na = va.next;
+      let prop = newNode(NodeKind.Prop, ka.line, ka.col);
+      prop.namePtr = ka.namePtr;
+      prop.nameLen = ka.nameLen;
+      if (prop.hasName(childrenName)) passedChildrenProp = true;
+      va.next = null;
+      prop.right = va;
+      appendChild(rec, prop);
+      cur = na;
+    }
+
+    // Inject `children: arg2` when PropsTy declares `children` and no explicit prop was passed.
+    if (hasChildrenField && !passedChildrenProp && (arg2.kind != NodeKind.Null || childrenFieldIsOpt)) {
+      let cProp = newNode(NodeKind.Prop, arg2.line, arg2.col);
+      cProp.namePtr = childrenName.data as usize;
+      cProp.nameLen = childrenName.len as i32;
+      if (paramCount == 1) {
+        arg2.next = null;
+        cProp.right = arg2;
+      } else {
+        cProp.right = cloneAstSubstIdent(arg2, 0, 0, 0, 0);
+      }
+      appendChild(rec, cProp);
+    }
+
+    if (paramCount == 1) {
+      rec.next = null;
+      n.firstChild = rec;
+    } else {
+      rec.next = arg2;
+      arg2.next = null;
+      n.firstChild = rec;
+    }
+  }
+
+  rewriteTypedMsxComponentsInTree(node: AstNode?, depth: i32): void {
+    if (node == null || depth > 128) return;
+    let n = node;
+    this.rewriteTypedMsxComponentsInTree(n.left, depth + 1);
+    this.rewriteTypedMsxComponentsInTree(n.right, depth + 1);
+    this.rewriteTypedMsxComponentsInTree(n.extra, depth + 1);
+    let ch = n.firstChild;
+    while (ch != null) {
+      let nxt = ch.next;
+      this.rewriteTypedMsxComponentsInTree(ch, depth + 1);
+      ch = nxt;
+    }
+    if (n.kind == NodeKind.Call) {
+      let calId = n.left;
+      if (calId != null && calId.kind == NodeKind.Ident) {
+        let tf = findFnByName(this.prog, calId.nameView());
+        if (tf != null) {
+          this.tryRewriteTypedMsxComponentCall(n, tf);
+        }
+      }
+    }
+  }
+
+  rewriteTypedMsxComponentsInProgram(prog: AstNode): void {
+    let cur = prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Fn || cur.kind == NodeKind.Class || cur.kind == NodeKind.Struct) {
+        this.rewriteTypedMsxComponentsInTree(cur, 0);
+      }
+      cur = cur.next;
+    }
+  }
+
   lowerExprCall4(n: AstNode, hoistBlk: AstNode?): bool {
     this.reorderNamedCallArgs(n);
     let calId = n.left;
@@ -1888,6 +1996,7 @@ export extend Elaborator {
     // Handle named call arguments (foo(x = 1)) and default parameter values
     let targetFn = findFnByName(this.prog, calId.nameView());
     if (targetFn != null) {
+      this.tryRewriteTypedMsxComponentCall(n, targetFn);
       let paramCount = 0;
       let hasDefaults = false;
       let pCur = targetFn.firstChild;
@@ -2047,6 +2156,21 @@ export extend Elaborator {
       return makeElabCast(this.makeFrameF64Slot(ptrName, slotIdx, line, col), makeElabF32Type(line, col), line, col);
     }
     let argTy = cloneAstSubstIdent(tyNode, 0, 0, 0, 0) if tyNode != null else makeElabI32Type(line, col);
+    if (isElabPtrOrRefCaptureType(this.prog, tyNode)) {
+      let u8PtrPtr = makeType("ptr" as usize, 3, line, col);
+      appendChild(u8PtrPtr, makeElabU8PtrType(line, col));
+      let slotAddr = makeElabBin(
+        TK_PLUS,
+        makeElabCast(makeIdentView(ptrName, line, col), makeElabUsizeType(line, col), line, col),
+        makeElabCast(makeInt(slotIdx * 8, line, col), makeElabUsizeType(line, col), line, col),
+        line,
+        col
+      );
+      let ptrIdx = newNode(NodeKind.Index, line, col);
+      ptrIdx.left = makeElabCast(slotAddr, u8PtrPtr, line, col);
+      ptrIdx.right = makeInt(0, line, col);
+      return makeElabCast(ptrIdx, argTy, line, col);
+    }
     return makeElabCast(makeElabIdx(ptrName, makeInt(slotIdx, line, col), line, col), argTy, line, col);
   }
 

@@ -10,6 +10,7 @@ import {
   OP_APPEND_CHILD,
   OP_CREATE_ELEM,
   OP_CREATE_TEXT,
+  OP_INSERT_BEFORE,
   OP_REMOVE_ATTR,
   OP_REMOVE_NODE,
   OP_SET_ATTR,
@@ -296,14 +297,14 @@ export function test_reconcile_keyed_list(): i32 {
 
   let patch = new DomPatchBuffer(128);
   let nextId = reconcileKeyedList(oldList, newList, 0, patch);
-  // 1 removeNode("b") + 1 setText("A2") + 1 appendChild(move "a") + 4 mount("d": elem, append, text, append) = 7 ops
+  // 1 removeNode("b") + 1 setText("A2") + 4 mount("d": elem, append, text, append) + 1 insertBefore(move "c" before "a") = 7 ops
   if (assertEqual(patch.opCount, 7) != 0) return 3;
   if (assertEqual(nextId, 9) != 0) return 4;
   let ops = collectOps(patch);
   if (assertEqual(ops.get(0), OP_REMOVE_NODE) != 0) return 5;
   if (assertEqual(ops.get(1), OP_SET_TEXT) != 0) return 6;
-  if (assertEqual(ops.get(2), OP_APPEND_CHILD) != 0) return 7;
-  if (assertEqual(ops.get(3), OP_CREATE_ELEM) != 0) return 8;
+  if (assertEqual(ops.get(2), OP_CREATE_ELEM) != 0) return 7;
+  if (assertEqual(ops.get(6), OP_INSERT_BEFORE) != 0) return 8;
   return 0;
 }
 

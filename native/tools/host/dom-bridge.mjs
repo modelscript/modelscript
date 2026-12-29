@@ -11,6 +11,9 @@
 //   7 OP_REMOVE_NODE:  u8(7) u32(nodeId)
 //   8 OP_BIND_EVENT:   u8(8) u32(nodeId) str(eventName) u32(handlerId)
 //   9 OP_HYDRATE_BIND: u8(9) u32(nodeId)
+//  10 OP_INSERT_BEFORE: u8(10) u32(parentId) u32(childId) u32(refNodeId)
+//  11 OP_SET_PROP:     u8(11) u32(nodeId) str(propName) str(val)
+//  12 OP_MOUNT_PORTAL: u8(12) u32(nodeId) str(selector)
 // where str(s) is u32(byteLen) followed by byteLen UTF-8 bytes.
 //
 // Node ID 0 maps to `rootElem` (matching `encodeVNodeMount(vnode, 0)`).
@@ -24,6 +27,13 @@ export const OP_SET_TEXT = 6;
 export const OP_REMOVE_NODE = 7;
 export const OP_BIND_EVENT = 8;
 export const OP_HYDRATE_BIND = 9;
+export const OP_INSERT_BEFORE = 10;
+export const OP_SET_PROP = 11;
+export const OP_MOUNT_PORTAL = 12;
+
+const BOOL_DOM_PROPS = new Set(["checked", "disabled", "readOnly", "selected", "multiple"]);
+const NUM_DOM_PROPS = new Set(["selectedIndex", "tabIndex"]);
+const nodeEventSlots = new WeakMap();
 
 const utf8Decoder = new TextDecoder("utf-8");
 const utf8Encoder = new TextEncoder();
@@ -59,22 +69,51 @@ function childElementsOf(node) {
   return [];
 }
 
-function findByMsIdWalk(node, targetId) {
+function matchesSimpleSelector(elem, selector) {
+  if (!elem || elem.nodeType !== 1) {
+    return false;
+  }
+  if (selector.startsWith("#")) {
+    return typeof elem.getAttribute === "function" && elem.getAttribute("id") === selector.slice(1);
+  }
+  if (selector.startsWith(".")) {
+    const cls = typeof elem.getAttribute === "function" ? elem.getAttribute("class") : null;
+    if (!cls) {
+      return false;
+    }
+    const target = selector.slice(1);
+    return cls.split(/\s+/).includes(target);
+  }
+  const exactMatch = /^\[data-ms-id="([^"]+)"\]$/.exec(selector);
+  if (exactMatch) {
+    return typeof elem.getAttribute === "function" && elem.getAttribute("data-ms-id") === exactMatch[1];
+  }
+  if (selector === "[data-ms-id]") {
+    return typeof elem.getAttribute === "function" && elem.getAttribute("data-ms-id") !== null;
+  }
+  return typeof elem.tagName === "string" && elem.tagName.toLowerCase() === selector.toLowerCase();
+}
+
+function findBySelectorWalk(node, selector) {
   const list = childElementsOf(node);
   for (let i = 0; i < list.length; i += 1) {
     const child = list[i];
     if (!child || child.nodeType !== 1) {
       continue;
     }
-    if (typeof child.getAttribute === "function" && child.getAttribute("data-ms-id") === targetId) {
+    if (matchesSimpleSelector(child, selector)) {
       return child;
     }
-    const nested = findByMsIdWalk(child, targetId);
+    const nested = findBySelectorWalk(child, selector);
     if (nested) {
       return nested;
     }
   }
   return null;
+}
+
+function findByMsIdWalk(node, targetId) {
+  return findBySelectorWalk(node, `[data-ms-id="${targetId}"]`);
 }
 
 function findByMsId(rootElem, nodeId) {
@@ -253,11 +292,25 @@ export function applyDomPatches(bytes, doc, rootElem, onEvent, existingNodes) {
         const eventName = readStr("bindEvent.eventName");
         const handlerId = readU32("bindEvent.handlerId");
         const node = requireNode(nodes, nodeId, "OP_BIND_EVENT");
-        node.addEventListener(eventName, (event) => {
-          if (typeof onEvent === "function") {
-            onEvent(handlerId, event, nodeId, eventName);
-          }
-        });
+        let perNode = nodeEventSlots.get(node);
+        if (!perNode) {
+          perNode = new Map();
+          nodeEventSlots.set(node, perNode);
+        }
+        let slot = perNode.get(eventName);
+        if (slot) {
+          slot.handlerId = handlerId;
+          slot.nodeId = nodeId;
+          slot.onEvent = onEvent;
+        } else {
+          slot = { handlerId, nodeId, onEvent };
+          perNode.set(eventName, slot);
+          node.addEventListener(eventName, (event) => {
+            if (typeof slot.onEvent === "function") {
+              slot.onEvent(slot.handlerId, event, slot.nodeId, eventName);
+            }
+          });
+        }
         break;
       }
       case OP_HYDRATE_BIND: {
@@ -267,6 +320,51 @@ export function applyDomPatches(bytes, doc, rootElem, onEvent, existingNodes) {
           throw new Error(`applyDomPatches: element with data-ms-id="${nodeId}" not found for OP_HYDRATE_BIND`);
         }
         nodes.set(nodeId, found);
+        break;
+      }
+      case OP_INSERT_BEFORE: {
+        const parentId = readU32("insertBefore.parentId");
+        const childId = readU32("insertBefore.childId");
+        const refNodeId = readU32("insertBefore.refNodeId");
+        const parent = requireNode(nodes, parentId, "OP_INSERT_BEFORE(parent)");
+        const child = requireNode(nodes, childId, "OP_INSERT_BEFORE(child)");
+        if (refNodeId === 0) {
+          parent.appendChild(child);
+        } else {
+          const refNode = requireNode(nodes, refNodeId, "OP_INSERT_BEFORE(refNode)");
+          parent.insertBefore(child, refNode);
+        }
+        break;
+      }
+      case OP_SET_PROP: {
+        const nodeId = readU32("setProp.nodeId");
+        const propName = readStr("setProp.propName");
+        const val = readStr("setProp.val");
+        const node = requireNode(nodes, nodeId, "OP_SET_PROP");
+        if (BOOL_DOM_PROPS.has(propName)) {
+          node[propName] = val === "true" || val === "1";
+        } else if (NUM_DOM_PROPS.has(propName)) {
+          node[propName] = Number(val);
+        } else {
+          node[propName] = val;
+        }
+        break;
+      }
+      case OP_MOUNT_PORTAL: {
+        const nodeId = readU32("mountPortal.nodeId");
+        const selector = readStr("mountPortal.selector");
+        let target = null;
+        if (doc && typeof doc.querySelector === "function") {
+          target = doc.querySelector(selector);
+        }
+        if (!target) {
+          const fallbackRoot = (doc && doc.body) || rootElem;
+          target = findBySelectorWalk(fallbackRoot, selector);
+        }
+        if (!target) {
+          throw new Error(`applyDomPatches: portal target "${selector}" not found for OP_MOUNT_PORTAL`);
+        }
+        nodes.set(nodeId, target);
         break;
       }
       default:
@@ -452,6 +550,23 @@ function createSelfTestEncoder() {
       pushU8(OP_HYDRATE_BIND);
       pushU32(id);
     },
+    insertBefore(parentId, childId, refNodeId) {
+      pushU8(OP_INSERT_BEFORE);
+      pushU32(parentId);
+      pushU32(childId);
+      pushU32(refNodeId);
+    },
+    setProp(id, propName, val) {
+      pushU8(OP_SET_PROP);
+      pushU32(id);
+      pushStr(propName);
+      pushStr(val);
+    },
+    mountPortal(id, selector) {
+      pushU8(OP_MOUNT_PORTAL);
+      pushU32(id);
+      pushStr(selector);
+    },
     toBytes() {
       return new Uint8Array(chunks);
     },
@@ -499,6 +614,21 @@ function createMockDocument() {
       this.childNodes.push(child);
       return child;
     }
+    insertBefore(newChild, refChild) {
+      if (newChild.parentNode) {
+        newChild.parentNode.removeChild(newChild);
+      }
+      if (!refChild) {
+        return this.appendChild(newChild);
+      }
+      const idx = this.childNodes.indexOf(refChild);
+      if (idx === -1) {
+        throw new Error("MockElement.insertBefore: reference child not found");
+      }
+      newChild.parentNode = this;
+      this.childNodes.splice(idx, 0, newChild);
+      return newChild;
+    }
     removeChild(child) {
       const idx = this.childNodes.indexOf(child);
       if (idx === -1) {
@@ -532,21 +662,13 @@ function createMockDocument() {
     }
     querySelectorAll(selector) {
       const results = [];
-      const exactMatch = /^\[data-ms-id="([^"]+)"\]$/.exec(selector);
-      const anyMatch = selector === "[data-ms-id]";
       const walk = (node) => {
         for (const child of node.childNodes) {
           if (child.nodeType !== 1) {
             continue;
           }
-          if (exactMatch) {
-            if (child.getAttribute("data-ms-id") === exactMatch[1]) {
-              results.push(child);
-            }
-          } else if (anyMatch) {
-            if (child.getAttribute("data-ms-id") !== null) {
-              results.push(child);
-            }
+          if (matchesSimpleSelector(child, selector)) {
+            results.push(child);
           }
           walk(child);
         }
@@ -560,9 +682,19 @@ function createMockDocument() {
     }
   }
 
+  const body = new MockElement("body");
   return {
+    body,
     createElement: (tag) => new MockElement(tag),
     createTextNode: (text) => new MockTextNode(text),
+    querySelector: (selector) => {
+      if (selector === "body") return body;
+      return body.querySelector(selector);
+    },
+    querySelectorAll: (selector) => {
+      if (selector === "body") return [body];
+      return body.querySelectorAll(selector);
+    },
   };
 }
 
@@ -860,8 +992,95 @@ function runSelfTest() {
   assert(routed.length === 1 && routed[0] === "/invoices/42?tab=lines", "ms_ui_on_route path mismatch");
   assert(hydTitle.textContent === "route:/invoices/42?tab=lines", `expected route patch, got ${hydTitle.textContent}`);
 
+  // Verify DOM Bridge v2 opcodes: OP_INSERT_BEFORE (10), OP_SET_PROP (11), OP_MOUNT_PORTAL (12),
+  // and OP_BIND_EVENT deduplication across incremental patch streams.
+  const v2Root = doc.createElement("div");
+  const modalRoot = doc.createElement("div");
+  modalRoot.setAttribute("id", "modal-root");
+  modalRoot.setAttribute("class", "overlay layer");
+  doc.body.appendChild(modalRoot);
+
+  const v2Enc = createSelfTestEncoder();
+  v2Enc.createElement(1, "li");
+  v2Enc.appendChild(0, 1);
+  v2Enc.createElement(2, "li");
+  v2Enc.insertBefore(0, 2, 1); // prepend 2 before 1
+  v2Enc.createElement(3, "li");
+  v2Enc.insertBefore(0, 3, 0); // refNodeId=0 -> append 3
+  v2Enc.createElement(4, "input");
+  v2Enc.setProp(4, "value", "hello");
+  v2Enc.setProp(4, "disabled", "true");
+  v2Enc.setProp(4, "tabIndex", "3");
+  v2Enc.appendChild(0, 4);
+  v2Enc.createElement(5, "input");
+  v2Enc.setProp(5, "checked", "true");
+  v2Enc.setProp(5, "readOnly", "false");
+  v2Enc.setProp(5, "selectedIndex", "2");
+  v2Enc.appendChild(0, 5);
+  v2Enc.mountPortal(6, "#modal-root");
+  v2Enc.createElement(7, "div");
+  v2Enc.setAttr(7, "class", "dialog");
+  v2Enc.appendChild(6, 7);
+  v2Enc.bindEvent(4, "click", 10);
+
+  const v2Events = [];
+  const v2OnEvent = (handlerId, event, nodeId, eventName) => {
+    v2Events.push({ handlerId, nodeId, eventName, value: event && event.value });
+  };
+  const v2Res1 = applyDomPatches(v2Enc.toBytes(), doc, v2Root, v2OnEvent);
+  assert(v2Root.childNodes.length === 5, `expected 5 v2Root children, got ${v2Root.childNodes.length}`);
+  assert(v2Root.childNodes[0] === v2Res1.nodes.get(2), "insertBefore should prepend node 2 before node 1");
+  assert(v2Root.childNodes[1] === v2Res1.nodes.get(1), "node 1 should follow prepended node 2");
+  assert(v2Root.childNodes[2] === v2Res1.nodes.get(3), "insertBefore with refNodeId=0 should append node 3");
+
+  const textInput = v2Res1.nodes.get(4);
+  assert(textInput.value === "hello", `expected input.value === "hello", got ${textInput.value}`);
+  assert(textInput.disabled === true, `expected input.disabled === true, got ${textInput.disabled}`);
+  assert(textInput.tabIndex === 3, `expected input.tabIndex === 3, got ${textInput.tabIndex}`);
+
+  const checkbox = v2Res1.nodes.get(5);
+  assert(checkbox.checked === true, `expected checkbox.checked === true, got ${checkbox.checked}`);
+  assert(checkbox.readOnly === false, `expected checkbox.readOnly === false, got ${checkbox.readOnly}`);
+  assert(checkbox.selectedIndex === 2, `expected checkbox.selectedIndex === 2, got ${checkbox.selectedIndex}`);
+
+  assert(v2Res1.nodes.get(6) === modalRoot, "OP_MOUNT_PORTAL should resolve #modal-root");
+  assert(
+    modalRoot.childNodes.length === 1 && modalRoot.childNodes[0].getAttribute("class") === "dialog",
+    "portal child should mount into #modal-root",
+  );
+  assert(doc.querySelector(".layer") === modalRoot, "querySelector should support .class");
+  assert(doc.querySelector("div") === modalRoot, "querySelector should support tag name");
+
+  // Incremental re-bind on node 4 replaces handlerId 10 -> 20 without duplicating listener!
+  const v2Enc2 = createSelfTestEncoder();
+  v2Enc2.setProp(4, "value", "updated");
+  v2Enc2.setProp(5, "checked", "false");
+  v2Enc2.bindEvent(4, "click", 20);
+  applyDomPatches(v2Enc2.toBytes(), doc, v2Root, v2OnEvent, v2Res1.nodes);
+  assert(textInput.value === "updated", "incremental OP_SET_PROP should update value");
+  assert(checkbox.checked === false, "incremental OP_SET_PROP should uncheck checkbox");
+  assert(
+    (textInput.listeners.get("click") || []).length === 1,
+    "OP_BIND_EVENT should keep exactly 1 listener per (node, eventName)",
+  );
+
+  textInput.dispatchEvent("click", { value: "tap" });
+  assert(v2Events.length === 1, `expected 1 click event after rebind, got ${v2Events.length}`);
+  assert(v2Events[0].handlerId === 20, `expected updated handlerId 20, got ${v2Events[0].handlerId}`);
+
+  // Missing portal target throws clearly
+  let threwMissingPortal = false;
+  try {
+    const badPortal = createSelfTestEncoder();
+    badPortal.mountPortal(99, "#does-not-exist");
+    applyDomPatches(badPortal.toBytes(), doc, v2Root);
+  } catch {
+    threwMissingPortal = true;
+  }
+  assert(threwMissingPortal, "expected missing portal target to throw");
+
   console.log(
-    `dom-bridge self-test PASSED (${res.opCount} ops, all 9 opcodes verified, dir="rtl", UTF-8="مرحبا", event handlerId=42, node removal, tree structure, error checks, applyDomPatchesFromWasm slice, hydrateRoot, OP_HYDRATE_BIND, incremental patches, reverse WASM dispatch, navigate verified)`,
+    `dom-bridge self-test PASSED (${res.opCount} ops, all 12 opcodes verified, dir="rtl", UTF-8="مرحبا", event handlerId=42, node removal, tree structure, error checks, applyDomPatchesFromWasm slice, hydrateRoot, OP_HYDRATE_BIND, incremental patches, OP_INSERT_BEFORE, OP_SET_PROP, OP_MOUNT_PORTAL, listener dedup, reverse WASM dispatch, navigate verified)`,
   );
 }
 

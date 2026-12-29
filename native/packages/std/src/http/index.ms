@@ -8,6 +8,19 @@ export { HttpResponse, decodeChunkedBody, formatHttpResponse, parseHttpResponse 
 export { HttpClient, httpGet, httpPost, httpRequestOverTcp, httpRequestOverTls, httpsGet, httpsPost } from "./client";
 export { HttpServer } from "./server";
 export { HttpRouter, RouteContext } from "./router";
+export {
+  CookieOptions,
+  CorsConfig,
+  RateLimiter,
+  corsMiddleware,
+  extractBearerToken,
+  formatSetCookie,
+  jwtHs256Middleware,
+  parseCookies,
+  rateLimitMiddleware,
+  securityHeadersMiddleware,
+  withResponseHeader,
+} from "./middleware";
 export { SseEvent, SseStreamBuilder, formatSseComment, formatSseEvent } from "./sse";
 export { MultipartPart, extractMultipartBoundary, parseMultipartFormData } from "./multipart";
 export { WsFrame, WsOpcode, wsAcceptKey, wsDecodeFrame, wsEncodeFrame, wsEncodeFrameEx } from "./ws";

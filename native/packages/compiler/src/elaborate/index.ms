@@ -3022,6 +3022,7 @@ export extend Elaborator {
     // Canonicalize union types and resolve closed-world multi-method overloads / unified multi-dispatch
     // before contract inheritance and Lean 4 capture so all downstream passes see uniquely named callees.
     canonicalizeUnionTypesInProgram(prog);
+    this.rewriteTypedMsxComponentsInProgram(prog);
     resolveOverloadsPhase1(prog);
     rebuildElabDeclIndex(prog);
 

@@ -557,7 +557,7 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
       if (boundTy != null) {
         let bt = boundTy;
         let bfc = bt.firstChild;
-        if (bfc != null && bt.hasName(String.fromCString("ptr" as usize))) {
+        if ((bfc != null && bt.hasName(String.fromCString("ptr" as usize))) || bt.hasName(String.fromCString("Fn" as usize))) {
           arg0.namePtr = "usize" as usize;
           arg0.nameLen = 5;
         } else if (bfc != null && bt.hasName(String.fromCString("opt" as usize))) {
@@ -1622,16 +1622,25 @@ function evalComptimeTypeTrait(prog: AstNode, kind: i32, tyArg: AstNode?): i32 {
   // kind: 1 = comptimeIsClass, 2 = comptimeIsRefType, 3 = comptimeHasDestructor
   if (tyArg == null || tyArg.kind != NodeKind.TypeNamed) return 0;
   let ty = tyArg;
+  let isOpt = false;
   if (kind == 2 && ty.firstChild != null && ty.hasName(String.fromCString("opt" as usize))) {
     let inner = ty.firstChild;
     if (inner != null && inner.kind == NodeKind.TypeNamed) {
       ty = inner;
+      isOpt = true;
     } else {
       return 0;
     }
   }
   if (ty.firstChild != null) {
     let baseName = ty.nameView();
+    if (
+      kind == 2 &&
+      (baseName.equals(String.fromCString("Fn" as usize)) ||
+        (isOpt && baseName.equals(String.fromCString("ptr" as usize))))
+    ) {
+      return 1;
+    }
     if (
       baseName.equals(String.fromCString("ptr" as usize)) ||
       baseName.equals(String.fromCString("opt" as usize)) ||
@@ -1643,6 +1652,10 @@ function evalComptimeTypeTrait(prog: AstNode, kind: i32, tyArg: AstNode?): i32 {
       return 0;
     }
   }
+  // Zero-arg closure types `() => R` are `TypeNamed("Fn")` with `firstChild == null`.
+  if (kind == 2 && ty.hasName(String.fromCString("Fn" as usize))) {
+    return 1;
+  }
   let tyName = mangledOrPlainTypeName(ty);
   if (tyName.len <= 0 || isBuiltinPrimTypeName(tyName)) return 0;
   let d = findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, tyName.data as usize, tyName.len as i32);
@@ -1652,7 +1665,8 @@ function evalComptimeTypeTrait(prog: AstNode, kind: i32, tyArg: AstNode?): i32 {
   }
   if (kind == 2) {
     if (d.kind == NodeKind.Class) return 1;
-    if (d.kind == NodeKind.Struct && hasDeclAnnotationNamed(d, String.fromCString("reference" as usize))) {
+    // Value structs inside `opt<Struct>` are boxed pointers `(Struct?)*`.
+    if (d.kind == NodeKind.Struct && (isOpt || hasDeclAnnotationNamed(d, String.fromCString("reference" as usize)))) {
       return 1;
     }
     return 0;
