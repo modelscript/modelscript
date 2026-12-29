@@ -101,3 +101,47 @@ export function renderToString(node: VNode): String {
   renderNodeInto(out, node);
   return out.toView();
 }
+
+function renderNodeHydratableInto(out: ByteBuffer, node: VNode, nextId: i32): i32 {
+  if (node.kind == VNodeKind.Fragment) {
+    let curId = nextId;
+    let ch: MsxChild? = node.children;
+    while (ch != null) {
+      curId = renderNodeHydratableInto(out, ch.node, curId);
+      ch = ch.next;
+    }
+    return curId;
+  }
+  let myId = nextId;
+  let curId = nextId + 1;
+  if (node.kind == VNodeKind.Text) {
+    writeEscapedHtml(out, node.text);
+    return curId;
+  }
+  out.writeByte(60);
+  out.writeView(node.tag);
+  out.writeString(" data-ms-id=\"" as u8*);
+  out.writeDecimalI32(myId);
+  out.writeByte(34);
+  renderProps(out, node.props);
+  if (isVoidTag(node.tag)) {
+    out.writeByte(62);
+    return curId;
+  }
+  out.writeByte(62);
+  let ch: MsxChild? = node.children;
+  while (ch != null) {
+    curId = renderNodeHydratableInto(out, ch.node, curId);
+    ch = ch.next;
+  }
+  out.writeString("</" as u8*);
+  out.writeView(node.tag);
+  out.writeByte(62);
+  return curId;
+}
+
+export function renderToStringHydratable(node: VNode): String {
+  let out = new ByteBuffer(256);
+  renderNodeHydratableInto(out, node, 1);
+  return out.toView();
+}

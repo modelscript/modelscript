@@ -390,7 +390,7 @@ export extend CstLoweringContext {
       }
     }
 
-    let childrenList = newNode(NodeKind.Int, 1, 1);
+    let childrenList = newNode(NodeKind.Null, 1, 1);
     let cc = childTail;
     while (cc != null) {
       childrenList = makeMsxCall3("msxChild" as usize, 8, cc.node, childrenList, null, 2);
@@ -403,7 +403,7 @@ export extend CstLoweringContext {
       return fragCall;
     }
 
-    let propsList = newNode(NodeKind.Int, 1, 1);
+    let propsList = newNode(NodeKind.Null, 1, 1);
     let pc = propTail;
     while (pc != null) {
       let ks = newNode(NodeKind.Str, 1, 1);

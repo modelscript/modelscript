@@ -2,10 +2,22 @@
 // Macro expansion pass: collects `macro function` declarations, unlinks them from the program,
 // and expands `@macro(...)` / `macro(...)` calls by unwrapping `quote { ... }` AST templates
 // with parameter substitution and hygienic local variable renaming before elaboration.
-import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
+import { alloc } from "@modelscript/std/mem/arena";
+import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { AstNode, NodeKind, appendChild, makeIdent, newNode } from "../ir/ast";
+import {
+  AstNode,
+  DECL_FLAG_EXPORT,
+  DECL_FLAG_STATIC,
+  NodeKind,
+  appendChild,
+  makeBlock,
+  makeIdent,
+  makeInt,
+  makeType,
+  newNode,
+} from "../ir/ast";
 import { copyAstNodeScalars } from "../ir/clone";
 
 const MAX_MACRO_DEPTH: i32 = 64;
@@ -97,6 +109,262 @@ function unwrapMacroTemplate(body: AstNode?): AstNode? {
     }
   }
   return body;
+}
+
+class SchemaFieldEntry {
+  namePtr: usize;
+  nameLen: i32;
+  typeNode: AstNode?;
+  next: SchemaFieldEntry?;
+}
+
+class SchemaFieldList {
+  head: SchemaFieldEntry?;
+  tail: SchemaFieldEntry?;
+}
+
+function findDeriveTypeDecl(prog: AstNode, name: String): AstNode? {
+  let cur = prog.firstChild;
+  while (cur != null) {
+    if ((cur.kind == NodeKind.Struct || cur.kind == NodeKind.Class) && cur.left == null && cur.hasName(name)) {
+      return cur;
+    }
+    cur = cur.next;
+  }
+  return null;
+}
+
+function declHasDirectMethod(decl: AstNode, methodName: String): bool {
+  let ch = decl.firstChild;
+  while (ch != null) {
+    if (ch.kind == NodeKind.Fn && ch.hasName(methodName)) return true;
+    ch = ch.next;
+  }
+  return false;
+}
+
+function isDeriveOptType(ty: AstNode?): bool {
+  return ty != null && ty.kind == NodeKind.TypeNamed && ty.hasName(String.fromCString("opt" as usize)) && ty.firstChild != null;
+}
+
+function collectSchemaFieldsRec(prog: AstNode, decl: AstNode, depth: i32, outList: SchemaFieldList): void {
+  if (depth > 16) return;
+  if (decl.kind == NodeKind.Class && decl.right != null) {
+    let baseRef = decl.right;
+    if (baseRef != null && (baseRef.kind == NodeKind.Ident || baseRef.kind == NodeKind.TypeNamed)) {
+      let baseDecl = findDeriveTypeDecl(prog, baseRef.nameView());
+      if (baseDecl != null) {
+        collectSchemaFieldsRec(prog, baseDecl, depth + 1, outList);
+      }
+    }
+  }
+  let ch = decl.firstChild;
+  while (ch != null) {
+    if (ch.kind == NodeKind.Field && (ch.op & DECL_FLAG_STATIC) == 0) {
+      let entry = SchemaFieldEntry {
+        namePtr: ch.namePtr,
+        nameLen: ch.nameLen,
+        typeNode: ch.typeNode,
+        next: null,
+      };
+      if (outList.tail == null) {
+        outList.head = entry;
+        outList.tail = entry;
+      } else {
+        outList.tail.next = entry;
+        outList.tail = entry;
+      }
+    }
+    ch = ch.next;
+  }
+}
+
+function schemaHexDigit(v: i32): i32 {
+  let d = v & 15;
+  if (d < 10) return 48 + d;
+  return 87 + d;
+}
+
+function writeJsonEscapedString(buf: ByteBuffer, s: String): void {
+  buf.writeByte(34);
+  let i: isize = 0;
+  while (i < s.len) {
+    let c = 0;
+    unsafe { c = s.data[i] as i32; }
+    if (c == 34) {
+      buf.writeString("\\\"" as u8*);
+    } else if (c == 92) {
+      buf.writeString("\\\\" as u8*);
+    } else if (c == 10) {
+      buf.writeString("\\n" as u8*);
+    } else if (c == 13) {
+      buf.writeString("\\r" as u8*);
+    } else if (c == 9) {
+      buf.writeString("\\t" as u8*);
+    } else if (c == 8) {
+      buf.writeString("\\b" as u8*);
+    } else if (c == 12) {
+      buf.writeString("\\f" as u8*);
+    } else if (c >= 0 && c < 32) {
+      buf.writeString("\\u00" as u8*);
+      buf.writeByte(schemaHexDigit(c >> 4));
+      buf.writeByte(schemaHexDigit(c));
+    } else {
+      buf.writeByte(c);
+    }
+    i += 1;
+  }
+  buf.writeByte(34);
+}
+
+function writeJsonSchemaType(buf: ByteBuffer, tyNode: AstNode?, depth: i32): void {
+  if (depth > 8 || tyNode == null) {
+    buf.writeString("{\"type\":\"object\"}" as u8*);
+    return;
+  }
+  let ty = tyNode;
+  if (isDeriveOptType(ty)) {
+    writeJsonSchemaType(buf, ty.firstChild, depth + 1);
+    return;
+  }
+  if (ty.kind != NodeKind.TypeNamed) {
+    buf.writeString("{\"type\":\"object\"}" as u8*);
+    return;
+  }
+  let nm = ty.nameView();
+  if (
+    nm.equals(String.fromCString("String" as usize)) ||
+    nm.equals(String.fromCString("ByteBuffer" as usize)) ||
+    nm.equals(String.fromCString("char" as usize))
+  ) {
+    buf.writeString("{\"type\":\"string\"}" as u8*);
+    return;
+  }
+  if (nm.equals(String.fromCString("bool" as usize))) {
+    buf.writeString("{\"type\":\"boolean\"}" as u8*);
+    return;
+  }
+  if (
+    nm.equals(String.fromCString("i8" as usize)) ||
+    nm.equals(String.fromCString("i16" as usize)) ||
+    nm.equals(String.fromCString("i32" as usize)) ||
+    nm.equals(String.fromCString("i64" as usize)) ||
+    nm.equals(String.fromCString("u8" as usize)) ||
+    nm.equals(String.fromCString("u16" as usize)) ||
+    nm.equals(String.fromCString("u32" as usize)) ||
+    nm.equals(String.fromCString("u64" as usize)) ||
+    nm.equals(String.fromCString("isize" as usize)) ||
+    nm.equals(String.fromCString("usize" as usize))
+  ) {
+    buf.writeString("{\"type\":\"integer\"}" as u8*);
+    return;
+  }
+  if (nm.equals(String.fromCString("f32" as usize)) || nm.equals(String.fromCString("f64" as usize))) {
+    buf.writeString("{\"type\":\"number\"}" as u8*);
+    return;
+  }
+  if (
+    nm.equals(String.fromCString("Vector" as usize)) ||
+    nm.equals(String.fromCString("Array" as usize)) ||
+    nm.equals(String.fromCString("slice" as usize)) ||
+    nm.equals(String.fromCString("array" as usize))
+  ) {
+    if (ty.firstChild != null) {
+      buf.writeString("{\"type\":\"array\",\"items\":" as u8*);
+      writeJsonSchemaType(buf, ty.firstChild, depth + 1);
+      buf.writeByte(125);
+    } else {
+      buf.writeString("{\"type\":\"array\"}" as u8*);
+    }
+    return;
+  }
+  if (nm.equals(String.fromCString("ptr" as usize))) {
+    let elem = ty.firstChild;
+    if (elem != null && elem.kind == NodeKind.TypeNamed && elem.hasName(String.fromCString("u8" as usize))) {
+      buf.writeString("{\"type\":\"string\"}" as u8*);
+      return;
+    }
+  }
+  buf.writeString("{\"type\":\"object\"}" as u8*);
+}
+
+function buildJsonSchemaText(prog: AstNode, decl: AstNode): String {
+  let fieldList = SchemaFieldList { head: null, tail: null };
+  collectSchemaFieldsRec(prog, decl, 0, fieldList);
+
+  let buf = new ByteBuffer(128);
+  buf.writeString("{\"type\":\"object\",\"properties\":{" as u8*);
+  let fc = fieldList.head;
+  let firstProp = true;
+  while (fc != null) {
+    if (!firstProp) buf.writeByte(44);
+    let fName = String.new(fc.namePtr, fc.nameLen as isize);
+    writeJsonEscapedString(buf, fName);
+    buf.writeByte(58);
+    writeJsonSchemaType(buf, fc.typeNode, 0);
+    firstProp = false;
+    fc = fc.next;
+  }
+  buf.writeString("},\"required\":[" as u8*);
+  fc = fieldList.head;
+  let firstReq = true;
+  while (fc != null) {
+    if (!isDeriveOptType(fc.typeNode)) {
+      if (!firstReq) buf.writeByte(44);
+      let fName = String.new(fc.namePtr, fc.nameLen as isize);
+      writeJsonEscapedString(buf, fName);
+      firstReq = false;
+    }
+    fc = fc.next;
+  }
+  buf.writeString("]}" as u8*);
+  return buf.toView();
+}
+
+function makeDeriveStringLitExpr(text: String, fileId: i32, ln: i32, cl: i32): AstNode {
+  let len = text.len as i32;
+  let copyBuf = alloc((len + 1) as usize);
+  if (len > 0) copyBytes(copyBuf, text.data as usize, len as usize);
+  unsafe { (copyBuf as u8*)[len] = 0 as u8; }
+
+  let sNode = newNode(NodeKind.Str, ln, cl);
+  sNode.fileId = fileId;
+  sNode.namePtr = copyBuf;
+  sNode.nameLen = len;
+
+  let ptrTy = makeType("ptr" as usize, 3, ln, cl);
+  ptrTy.fileId = fileId;
+  let u8Ty = makeType("u8" as usize, 2, ln, cl);
+  u8Ty.fileId = fileId;
+  appendChild(ptrTy, u8Ty);
+
+  let castN = newNode(NodeKind.Cast, ln, cl);
+  castN.fileId = fileId;
+  castN.left = sNode;
+  castN.typeNode = ptrTy;
+
+  let pData = newNode(NodeKind.Prop, ln, cl);
+  pData.fileId = fileId;
+  pData.namePtr = "data" as usize;
+  pData.nameLen = 4;
+  pData.right = castN;
+
+  let lenNode = makeInt(len, ln, cl);
+  lenNode.fileId = fileId;
+  let pLen = newNode(NodeKind.Prop, ln, cl);
+  pLen.fileId = fileId;
+  pLen.namePtr = "len" as usize;
+  pLen.nameLen = 3;
+  pLen.right = lenNode;
+
+  let strIdent = makeIdent("String" as usize, 6, ln, cl);
+  strIdent.fileId = fileId;
+  let rec = newNode(NodeKind.RecordLit, ln, cl);
+  rec.fileId = fileId;
+  rec.left = strIdent;
+  appendChild(rec, pData);
+  appendChild(rec, pLen);
+  return rec;
 }
 
 class MacroPass {
@@ -918,8 +1186,78 @@ class MacroPass {
     }
   }
 
+  // Synthesizes `static jsonSchema(): String` returning a compile-time constant JSON Schema string.
+  private synthesizeSchemaMethod(decl: AstNode): void {
+    let methodName = String.fromCString("jsonSchema" as usize);
+    if (declHasDirectMethod(decl, methodName)) return;
+
+    let ln = decl.line;
+    let cl = decl.col;
+    let fileId = decl.fileId;
+    let schemaText = buildJsonSchemaText(this.prog, decl);
+
+    let fnNode = newNode(NodeKind.Fn, ln, cl);
+    fnNode.fileId = fileId;
+    fnNode.setNameView(methodName);
+    fnNode.op = (decl.op & DECL_FLAG_EXPORT) | DECL_FLAG_STATIC;
+
+    let retTy = makeType("String" as usize, 6, ln, cl);
+    retTy.fileId = fileId;
+    fnNode.extra = retTy;
+
+    let blk = makeBlock(ln, cl);
+    blk.fileId = fileId;
+
+    let ret = newNode(NodeKind.Return, ln, cl);
+    ret.fileId = fileId;
+    ret.left = makeDeriveStringLitExpr(schemaText, fileId, ln, cl);
+    appendChild(blk, ret);
+
+    fnNode.right = blk;
+    appendChild(decl, fnNode);
+  }
+
+  // Expands `@derive(Schema)` on top-level non-generic structs/classes directly in the macro pass.
+  // `@derive(Eq, Clone, Json)` (plus `Hash`, `Display`, `Cbor`, `FromJson`) remain in `decl.extra`
+  // so `elaborate/decls.ms` (`synthesizeDerivesForStructOrClass`) emits their full implementations
+  // (including inheritance, nested derives, optionals, NaN/Inf, RFC 8259 escaping, and `Eq` impls)
+  // without duplication or override conflicts.
+  private expandDeriveForDecl(decl: AstNode): void {
+    if ((decl.kind != NodeKind.Struct && decl.kind != NodeKind.Class) || decl.left != null) return;
+    let deriveName = String.fromCString("derive" as usize);
+    let schemaName = String.fromCString("Schema" as usize);
+    let hasSchema = false;
+
+    let ann = decl.extra;
+    while (ann != null) {
+      if (ann.kind == NodeKind.Annotation && ann.hasName(deriveName)) {
+        let arg = ann.firstChild;
+        while (arg != null) {
+          if (arg.kind == NodeKind.Ident && arg.nameView().equals(schemaName)) {
+            hasSchema = true;
+          }
+          arg = arg.next;
+        }
+      }
+      ann = ann.next;
+    }
+
+    if (hasSchema) {
+      this.synthesizeSchemaMethod(decl);
+    }
+  }
+
+  private expandDerives(): void {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      this.expandDeriveForDecl(cur);
+      cur = cur.next;
+    }
+  }
+
   public run(): void {
     this.collectAndUnlinkMacros();
+    this.expandDerives();
     if (this.macros == null) return;
 
     let cur = this.prog.firstChild;

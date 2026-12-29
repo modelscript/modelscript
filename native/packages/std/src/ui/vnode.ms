@@ -63,54 +63,24 @@ export class VNode {
   }
 }
 
-// Note: `lowerMsxElemCst` in `syntax/queries.ms` emits integer `0` as the empty
-// list sentinel for `propsList` and `childrenList`. Using `usize` handles keeps
-// `.msx` lowering non-overloaded (so `ptr<u8>` string literals coerce to `String`)
-// and accepts `0` directly in both runtime helpers and PascalCase components.
-// If `queries.ms` is updated to emit `NodeKind.Null`, these parameters can be
-// tightened to `MsxProp?` / `MsxChild?`.
-function propFromHandle(h: usize): MsxProp? {
-  if (h == 0) return null;
-  unsafe {
-    return h as MsxProp?;
-  }
+// Typed `.msx` JSX runtime helpers (`lowerMsxElemCst` emits `NodeKind.Null`
+// as the empty sentinel for `propsList` and `childrenList`).
+export function msxProp(key: String, val: String, next: MsxProp?): MsxProp {
+  return new MsxProp(key, val, next);
 }
 
-function childFromHandle(h: usize): MsxChild? {
-  if (h == 0) return null;
-  unsafe {
-    return h as MsxChild?;
-  }
-}
-
-export function msxProp(key: String, val: String, next: usize): usize {
-  let node = new MsxProp(key, val, propFromHandle(next));
-  unsafe {
-    return node as usize;
-  }
-}
-
-export function msxChild(node: VNode, next: usize): usize {
-  let item = new MsxChild(node, childFromHandle(next));
-  unsafe {
-    return item as usize;
-  }
+export function msxChild(node: VNode, next: MsxChild?): MsxChild {
+  return new MsxChild(node, next);
 }
 
 export function msxText(text: String): VNode {
   return new VNode(VNodeKind.Text, "", null, null, text);
 }
 
-export function msxFragment(children: usize): VNode {
-  return new VNode(VNodeKind.Fragment, "", null, childFromHandle(children), "");
+export function msxFragment(children: MsxChild?): VNode {
+  return new VNode(VNodeKind.Fragment, "", null, children, "");
 }
 
-export function msx(tag: String, props: usize, children: usize): VNode {
-  return new VNode(
-    VNodeKind.Element,
-    tag,
-    propFromHandle(props),
-    childFromHandle(children),
-    ""
-  );
+export function msx(tag: String, props: MsxProp?, children: MsxChild?): VNode {
+  return new VNode(VNodeKind.Element, tag, props, children, "");
 }

@@ -4,6 +4,7 @@ import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { Vector } from "@modelscript/std/coll/vector";
 import { allocUninit } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import {
   SQLITE_DONE,
@@ -305,6 +306,21 @@ export class SqliteDatabase {
     this.exec(String.fromCString("PRAGMA journal_mode=WAL;" as usize));
   }
 
+  setBusyTimeout(ms: i32): void throws Error {
+    let buf = new ByteBuffer(32);
+    buf.writeString("PRAGMA busy_timeout=" as u8*);
+    buf.writeDecimalI32(ms);
+    buf.writeByte(59); // ';'
+    this.exec(buf.toView());
+  }
+
+  configureServerDefaults(busyTimeoutMs: i32): void throws Error {
+    this.enableWal();
+    this.exec(String.fromCString("PRAGMA synchronous=NORMAL;" as usize));
+    this.exec(String.fromCString("PRAGMA foreign_keys=ON;" as usize));
+    this.setBusyTimeout(busyTimeoutMs);
+  }
+
   exec(sql: String): void throws Error {
     this.ensureOpen();
     let cSql = toCString(sql);
@@ -347,6 +363,23 @@ export class SqliteDatabase {
 
   rollback(): void throws Error {
     this.exec(String.fromCString("ROLLBACK;" as usize));
+  }
+
+  runInTransaction(fn: (SqliteDatabase) => bool): bool throws Error {
+    this.beginTransaction();
+    let shouldCommit = false;
+    try {
+      shouldCommit = fn(this);
+    } catch (e) {
+      this.rollback() catch (_rbErr) {};
+      throw e;
+    }
+    if (shouldCommit) {
+      this.commit();
+      return true;
+    }
+    this.rollback();
+    return false;
   }
 
   // Creates `_ms_schema_migrations` if needed and applies each unapplied migration in its own transaction.

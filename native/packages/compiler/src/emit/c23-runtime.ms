@@ -231,6 +231,7 @@ export function emitC23RuntimePreamble(
   out.writeString("#if !defined(__APPLE__) && !defined(__FreeBSD__) && !defined(__OpenBSD__)\n#include <sys/random.h>\n#endif\n" as u8*);
   out.writeString("#include <sys/wait.h>\n#include <spawn.h>\n#include <poll.h>\n" as u8*);
   out.writeString("#include <pthread.h>\n#include <sched.h>\n#include <sys/socket.h>\n#include <netinet/in.h>\n#include <arpa/inet.h>\n#include <netdb.h>\n" as u8*);
+  out.writeString("#if !defined(_WIN32)\n#include <dlfcn.h>\n#endif\n" as u8*);
   out.writeString("#if defined(__unix__) || defined(__APPLE__)\n#include <sys/mman.h>\n" as u8*);
   out.writeString("#ifdef MAP_NORESERVE\n#define MS_MAP_NORESERVE MAP_NORESERVE\n#else\n#define MS_MAP_NORESERVE 0\n#endif\n" as u8*);
   out.writeString("#ifdef MAP_ANONYMOUS\n#define MS_MAP_ANON MAP_ANONYMOUS\n#elif defined(MAP_ANON)\n#define MS_MAP_ANON MAP_ANON\n#else\n#define MS_MAP_ANON 0\n#endif\n#endif\n" as u8*);
@@ -1174,6 +1175,250 @@ export function emitC23RuntimePreamble(
   out.writeString("  uint32_t al = (sz + (align - 1u)) & ~(align - 1u); if (al < align) al = align;\n" as u8*);
   out.writeString("  if ((MS_STACK_ALLOC_LIMIT == 0u || sz <= MS_STACK_ALLOC_LIMIT) && __ms_sp + al <= __ms_sp_limit) { uint32_t p = __ms_sp; __ms_sp += al; ms_mem_fill_raw(__ms_mem + p, 0u, (size_t)al); return p; }\n" as u8*);
   out.writeString("  return ms_bump_alloc_zero(al);\n}\n\n" as u8*);
+
+  // Hosted POSIX dynamic loader (dlopen/dlsym/dlclose) & lazy sqlite3 FFI bridge
+  out.writeString("#if !defined(MS_FREESTANDING) && !defined(_WIN32)\n" as u8*);
+  out.writeString("static void *__ms_dl_handles[64];\n" as u8*);
+  out.writeString("static uint8_t __ms_dl_is_sym[64];\n" as u8*);
+  out.writeString("static int __ms_dl_next = 1;\n" as u8*);
+  out.writeString("static pthread_mutex_t __ms_dl_mu = PTHREAD_MUTEX_INITIALIZER;\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) uint32_t __ms_dl_put(void *p) {\n" as u8*);
+  out.writeString("  if (p == NULL) return 0u;\n" as u8*);
+  out.writeString("  pthread_mutex_lock(&__ms_dl_mu);\n" as u8*);
+  out.writeString("  int idx = 0;\n" as u8*);
+  out.writeString("  if (__ms_dl_next < 64 && __ms_dl_handles[__ms_dl_next] == NULL) {\n" as u8*);
+  out.writeString("    idx = __ms_dl_next++;\n" as u8*);
+  out.writeString("  } else {\n" as u8*);
+  out.writeString("    for (int i = 1; i < 64; i++) { if (__ms_dl_handles[i] == NULL) { idx = i; break; } }\n" as u8*);
+  out.writeString("  }\n" as u8*);
+  out.writeString("  if (idx != 0) { __ms_dl_handles[idx] = p; __ms_dl_is_sym[idx] = 0u; }\n" as u8*);
+  out.writeString("  pthread_mutex_unlock(&__ms_dl_mu);\n" as u8*);
+  out.writeString("  return (uint32_t)idx;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) uint32_t __ms_dl_put_sym(void *p) {\n" as u8*);
+  out.writeString("  if (p == NULL) return 0u;\n" as u8*);
+  out.writeString("  pthread_mutex_lock(&__ms_dl_mu);\n" as u8*);
+  out.writeString("  for (int i = 1; i < 64; i++) { if (__ms_dl_is_sym[i] != 0u && __ms_dl_handles[i] == p) { pthread_mutex_unlock(&__ms_dl_mu); return (uint32_t)i; } }\n" as u8*);
+  out.writeString("  int idx = 0;\n" as u8*);
+  out.writeString("  if (__ms_dl_next < 64 && __ms_dl_handles[__ms_dl_next] == NULL) {\n" as u8*);
+  out.writeString("    idx = __ms_dl_next++;\n" as u8*);
+  out.writeString("  } else {\n" as u8*);
+  out.writeString("    for (int i = 1; i < 64; i++) { if (__ms_dl_handles[i] == NULL) { idx = i; break; } }\n" as u8*);
+  out.writeString("  }\n" as u8*);
+  out.writeString("  if (idx != 0) { __ms_dl_handles[idx] = p; __ms_dl_is_sym[idx] = 1u; }\n" as u8*);
+  out.writeString("  pthread_mutex_unlock(&__ms_dl_mu);\n" as u8*);
+  out.writeString("  return (uint32_t)idx;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) void *__ms_dl_get(uint32_t hIdx) {\n" as u8*);
+  out.writeString("  if (hIdx == 0u || hIdx >= 64u) return NULL;\n" as u8*);
+  out.writeString("  pthread_mutex_lock(&__ms_dl_mu);\n" as u8*);
+  out.writeString("  void *p = (__ms_dl_is_sym[hIdx] == 0u) ? __ms_dl_handles[hIdx] : NULL;\n" as u8*);
+  out.writeString("  pthread_mutex_unlock(&__ms_dl_mu);\n" as u8*);
+  out.writeString("  return p;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) void *__ms_dl_take(uint32_t hIdx) {\n" as u8*);
+  out.writeString("  if (hIdx == 0u || hIdx >= 64u) return NULL;\n" as u8*);
+  out.writeString("  pthread_mutex_lock(&__ms_dl_mu);\n" as u8*);
+  out.writeString("  void *p = NULL;\n" as u8*);
+  out.writeString("  if (__ms_dl_is_sym[hIdx] == 0u) { p = __ms_dl_handles[hIdx]; __ms_dl_handles[hIdx] = NULL; }\n" as u8*);
+  out.writeString("  pthread_mutex_unlock(&__ms_dl_mu);\n" as u8*);
+  out.writeString("  return p;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) uint32_t __ms_dl_copy_cstr(const char *s) {\n" as u8*);
+  out.writeString("  if (s == NULL) return 0u;\n" as u8*);
+  out.writeString("  size_t n = strlen(s);\n" as u8*);
+  out.writeString("  uint32_t off = ms_bump_alloc((uint32_t)(n + 1u));\n" as u8*);
+  out.writeString("  memcpy(__ms_mem + off, s, n + 1u);\n" as u8*);
+  out.writeString("  return off;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) uint32_t __ms_dl_open(uint32_t pathOff, int32_t flags) {\n" as u8*);
+  out.writeString("  const char *path = (pathOff != 0u) ? (const char *)(__ms_mem + pathOff) : NULL;\n" as u8*);
+  out.writeString("  int pflags = (flags == 0 || flags == 1) ? RTLD_LAZY : (int)flags;\n" as u8*);
+  out.writeString("  void *h = dlopen(path, pflags);\n" as u8*);
+  out.writeString("  if (h == NULL) return 0u;\n" as u8*);
+  out.writeString("  uint32_t idx = __ms_dl_put(h);\n" as u8*);
+  out.writeString("  if (idx == 0u) { (void)dlclose(h); return 0u; }\n" as u8*);
+  out.writeString("  return idx;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) uint32_t __ms_dl_sym(uint32_t hIdx, uint32_t symOff) {\n" as u8*);
+  out.writeString("  if (symOff == 0u) return 0u;\n" as u8*);
+  out.writeString("  void *h = __ms_dl_get(hIdx);\n" as u8*);
+  out.writeString("  if (h == NULL) return 0u;\n" as u8*);
+  out.writeString("  void *sym = dlsym(h, (const char *)(__ms_mem + symOff));\n" as u8*);
+  out.writeString("  return __ms_dl_put_sym(sym);\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t __ms_dl_close(uint32_t hIdx) {\n" as u8*);
+  out.writeString("  void *h = __ms_dl_take(hIdx);\n" as u8*);
+  out.writeString("  if (h == NULL) return -1;\n" as u8*);
+  out.writeString("  return (int32_t)dlclose(h);\n}\n" as u8*);
+  out.writeString("typedef struct {\n" as u8*);
+  out.writeString("  void *lib;\n" as u8*);
+  out.writeString("  int (*open_v2)(const char *, void **, int, const char *);\n" as u8*);
+  out.writeString("  int (*close_v2)(void *);\n" as u8*);
+  out.writeString("  int (*exec)(void *, const char *, int (*)(void *, int, char **, char **), void *, char **);\n" as u8*);
+  out.writeString("  int (*prepare_v2)(void *, const char *, int, void **, const char **);\n" as u8*);
+  out.writeString("  int (*step)(void *);\n" as u8*);
+  out.writeString("  int (*reset)(void *);\n" as u8*);
+  out.writeString("  int (*finalize)(void *);\n" as u8*);
+  out.writeString("  int (*bind_int64)(void *, int, int64_t);\n" as u8*);
+  out.writeString("  int (*bind_double)(void *, int, double);\n" as u8*);
+  out.writeString("  int (*bind_text)(void *, int, const char *, int, void (*)(void *));\n" as u8*);
+  out.writeString("  int (*bind_null)(void *, int);\n" as u8*);
+  out.writeString("  int (*column_count)(void *);\n" as u8*);
+  out.writeString("  int (*column_type)(void *, int);\n" as u8*);
+  out.writeString("  int64_t (*column_int64)(void *, int);\n" as u8*);
+  out.writeString("  double (*column_double)(void *, int);\n" as u8*);
+  out.writeString("  const unsigned char *(*column_text)(void *, int);\n" as u8*);
+  out.writeString("  const char *(*errmsg)(void *);\n" as u8*);
+  out.writeString("  int (*changes)(void *);\n" as u8*);
+  out.writeString("  void (*free_mem)(void *);\n" as u8*);
+  out.writeString("} ms_sqlite_api_t;\n" as u8*);
+  out.writeString("static ms_sqlite_api_t __ms_sql_api;\n" as u8*);
+  out.writeString("static int __ms_sql_state = 0;\n" as u8*);
+  out.writeString("static pthread_mutex_t __ms_sql_mu = PTHREAD_MUTEX_INITIALIZER;\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) void __ms_dl_bind_sym(void *h, const char *name, void *dst) {\n" as u8*);
+  out.writeString("  void *p = dlsym(h, name);\n" as u8*);
+  out.writeString("  memcpy(dst, &p, sizeof(void *));\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int __ms_sqlite_load(void) {\n" as u8*);
+  out.writeString("  pthread_mutex_lock(&__ms_sql_mu);\n" as u8*);
+  out.writeString("  if (__ms_sql_state == 1) { pthread_mutex_unlock(&__ms_sql_mu); return 1; }\n" as u8*);
+  out.writeString("  if (__ms_sql_state == -1) { pthread_mutex_unlock(&__ms_sql_mu); return 0; }\n" as u8*);
+  out.writeString("  static const char *const libs[3] = { \"libsqlite3.so.0\", \"libsqlite3.so\", \"libsqlite3.dylib\" };\n" as u8*);
+  out.writeString("  void *h = NULL;\n" as u8*);
+  out.writeString("  for (int i = 0; i < 3; i++) { h = dlopen(libs[i], RTLD_LAZY); if (h != NULL) break; }\n" as u8*);
+  out.writeString("  if (h == NULL) { __ms_sql_state = -1; pthread_mutex_unlock(&__ms_sql_mu); return 0; }\n" as u8*);
+  out.writeString("  memset(&__ms_sql_api, 0, sizeof(__ms_sql_api));\n" as u8*);
+  out.writeString("  __ms_sql_api.lib = h;\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_open_v2\", &__ms_sql_api.open_v2);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_close_v2\", &__ms_sql_api.close_v2);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_exec\", &__ms_sql_api.exec);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_prepare_v2\", &__ms_sql_api.prepare_v2);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_step\", &__ms_sql_api.step);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_reset\", &__ms_sql_api.reset);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_finalize\", &__ms_sql_api.finalize);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_bind_int64\", &__ms_sql_api.bind_int64);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_bind_double\", &__ms_sql_api.bind_double);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_bind_text\", &__ms_sql_api.bind_text);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_bind_null\", &__ms_sql_api.bind_null);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_column_count\", &__ms_sql_api.column_count);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_column_type\", &__ms_sql_api.column_type);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_column_int64\", &__ms_sql_api.column_int64);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_column_double\", &__ms_sql_api.column_double);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_column_text\", &__ms_sql_api.column_text);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_errmsg\", &__ms_sql_api.errmsg);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_changes\", &__ms_sql_api.changes);\n" as u8*);
+  out.writeString("  __ms_dl_bind_sym(h, \"sqlite3_free\", &__ms_sql_api.free_mem);\n" as u8*);
+  out.writeString("  int ok = __ms_sql_api.open_v2 && __ms_sql_api.close_v2 && __ms_sql_api.exec &&\n" as u8*);
+  out.writeString("    __ms_sql_api.prepare_v2 && __ms_sql_api.step && __ms_sql_api.reset &&\n" as u8*);
+  out.writeString("    __ms_sql_api.finalize && __ms_sql_api.bind_int64 && __ms_sql_api.bind_double &&\n" as u8*);
+  out.writeString("    __ms_sql_api.bind_text && __ms_sql_api.bind_null && __ms_sql_api.column_count &&\n" as u8*);
+  out.writeString("    __ms_sql_api.column_type && __ms_sql_api.column_int64 && __ms_sql_api.column_double &&\n" as u8*);
+  out.writeString("    __ms_sql_api.column_text && __ms_sql_api.errmsg && __ms_sql_api.changes;\n" as u8*);
+  out.writeString("  if (!ok) { (void)dlclose(h); memset(&__ms_sql_api, 0, sizeof(__ms_sql_api)); __ms_sql_state = -1; pthread_mutex_unlock(&__ms_sql_mu); return 0; }\n" as u8*);
+  out.writeString("  __ms_sql_state = 1;\n" as u8*);
+  out.writeString("  pthread_mutex_unlock(&__ms_sql_mu);\n" as u8*);
+  out.writeString("  return 1;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_open_v2(uint32_t pathOff, uint32_t ppDbOff, int32_t flags, uint32_t vfsOff) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 1;\n" as u8*);
+  out.writeString("  const char *path = (pathOff != 0u) ? (const char *)(__ms_mem + pathOff) : NULL;\n" as u8*);
+  out.writeString("  const char *vfs = (vfsOff != 0u) ? (const char *)(__ms_mem + vfsOff) : NULL;\n" as u8*);
+  out.writeString("  void *db = NULL;\n" as u8*);
+  out.writeString("  int rc = __ms_sql_api.open_v2(path, &db, (int)flags, vfs);\n" as u8*);
+  out.writeString("  uint32_t h = (db != NULL) ? __ms_dl_put(db) : 0u;\n" as u8*);
+  out.writeString("  if (db != NULL && h == 0u) { (void)__ms_sql_api.close_v2(db); rc = 1; }\n" as u8*);
+  out.writeString("  if (ppDbOff != 0u) memcpy(__ms_mem + ppDbOff, &h, 4u);\n" as u8*);
+  out.writeString("  return (int32_t)rc;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_close_v2(uint32_t dbH) {\n" as u8*);
+  out.writeString("  if (dbH == 0u) return 0;\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 1;\n" as u8*);
+  out.writeString("  void *db = __ms_dl_take(dbH);\n" as u8*);
+  out.writeString("  if (db == NULL) return 0;\n" as u8*);
+  out.writeString("  return (int32_t)__ms_sql_api.close_v2(db);\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_exec(uint32_t dbH, uint32_t sqlOff, uint32_t cb, uint32_t arg, uint32_t errmsgOff) {\n" as u8*);
+  out.writeString("  (void)cb; (void)arg;\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 1;\n" as u8*);
+  out.writeString("  void *db = __ms_dl_get(dbH);\n" as u8*);
+  out.writeString("  if (db == NULL) return 1;\n" as u8*);
+  out.writeString("  const char *sql = (sqlOff != 0u) ? (const char *)(__ms_mem + sqlOff) : \"\";\n" as u8*);
+  out.writeString("  char *hostErr = NULL;\n" as u8*);
+  out.writeString("  int rc = __ms_sql_api.exec(db, sql, NULL, NULL, (errmsgOff != 0u) ? &hostErr : NULL);\n" as u8*);
+  out.writeString("  if (errmsgOff != 0u) {\n" as u8*);
+  out.writeString("    uint32_t eo = (hostErr != NULL) ? __ms_dl_copy_cstr(hostErr) : 0u;\n" as u8*);
+  out.writeString("    memcpy(__ms_mem + errmsgOff, &eo, 4u);\n" as u8*);
+  out.writeString("  }\n" as u8*);
+  out.writeString("  if (hostErr != NULL && __ms_sql_api.free_mem != NULL) __ms_sql_api.free_mem(hostErr);\n" as u8*);
+  out.writeString("  return (int32_t)rc;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_prepare_v2(uint32_t dbH, uint32_t sqlOff, int32_t nByte, uint32_t ppStmtOff, uint32_t pzTailOff) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 1;\n" as u8*);
+  out.writeString("  void *db = __ms_dl_get(dbH);\n" as u8*);
+  out.writeString("  if (db == NULL) return 1;\n" as u8*);
+  out.writeString("  const char *sql = (sqlOff != 0u) ? (const char *)(__ms_mem + sqlOff) : \"\";\n" as u8*);
+  out.writeString("  void *stmt = NULL;\n" as u8*);
+  out.writeString("  const char *tail = NULL;\n" as u8*);
+  out.writeString("  int rc = __ms_sql_api.prepare_v2(db, sql, (int)nByte, &stmt, (pzTailOff != 0u) ? &tail : NULL);\n" as u8*);
+  out.writeString("  uint32_t sh = (stmt != NULL) ? __ms_dl_put(stmt) : 0u;\n" as u8*);
+  out.writeString("  if (stmt != NULL && sh == 0u) { (void)__ms_sql_api.finalize(stmt); rc = 1; }\n" as u8*);
+  out.writeString("  if (ppStmtOff != 0u) memcpy(__ms_mem + ppStmtOff, &sh, 4u);\n" as u8*);
+  out.writeString("  if (pzTailOff != 0u) {\n" as u8*);
+  out.writeString("    uint32_t toff = (tail != NULL && sqlOff != 0u && tail >= sql) ? (sqlOff + (uint32_t)(tail - sql)) : 0u;\n" as u8*);
+  out.writeString("    memcpy(__ms_mem + pzTailOff, &toff, 4u);\n  }\n" as u8*);
+  out.writeString("  return (int32_t)rc;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_step(uint32_t stmtH) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 1;\n" as u8*);
+  out.writeString("  void *stmt = __ms_dl_get(stmtH);\n" as u8*);
+  out.writeString("  return (stmt != NULL) ? (int32_t)__ms_sql_api.step(stmt) : 1;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_reset(uint32_t stmtH) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 1;\n" as u8*);
+  out.writeString("  void *stmt = __ms_dl_get(stmtH);\n" as u8*);
+  out.writeString("  return (stmt != NULL) ? (int32_t)__ms_sql_api.reset(stmt) : 1;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_finalize(uint32_t stmtH) {\n" as u8*);
+  out.writeString("  if (stmtH == 0u) return 0;\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 1;\n" as u8*);
+  out.writeString("  void *stmt = __ms_dl_take(stmtH);\n" as u8*);
+  out.writeString("  return (stmt != NULL) ? (int32_t)__ms_sql_api.finalize(stmt) : 0;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_bind_int64(uint32_t stmtH, int32_t idx, int64_t val) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 1;\n" as u8*);
+  out.writeString("  void *stmt = __ms_dl_get(stmtH);\n" as u8*);
+  out.writeString("  return (stmt != NULL) ? (int32_t)__ms_sql_api.bind_int64(stmt, (int)idx, val) : 1;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_bind_double(uint32_t stmtH, int32_t idx, double val) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 1;\n" as u8*);
+  out.writeString("  void *stmt = __ms_dl_get(stmtH);\n" as u8*);
+  out.writeString("  return (stmt != NULL) ? (int32_t)__ms_sql_api.bind_double(stmt, (int)idx, val) : 1;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_bind_text(uint32_t stmtH, int32_t idx, uint32_t valOff, int32_t nBytes, uint32_t dtorOff) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 1;\n" as u8*);
+  out.writeString("  void *stmt = __ms_dl_get(stmtH);\n" as u8*);
+  out.writeString("  if (stmt == NULL) return 1;\n" as u8*);
+  out.writeString("  const char *txt = (valOff != 0u) ? (const char *)(__ms_mem + valOff) : ((nBytes == 0) ? \"\" : NULL);\n" as u8*);
+  out.writeString("  void (*dtor)(void *) = (dtorOff == 0u) ? (void (*)(void *))0 : (void (*)(void *))(intptr_t)-1;\n" as u8*);
+  out.writeString("  return (int32_t)__ms_sql_api.bind_text(stmt, (int)idx, txt, (int)nBytes, dtor);\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_bind_null(uint32_t stmtH, int32_t idx) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 1;\n" as u8*);
+  out.writeString("  void *stmt = __ms_dl_get(stmtH);\n" as u8*);
+  out.writeString("  return (stmt != NULL) ? (int32_t)__ms_sql_api.bind_null(stmt, (int)idx) : 1;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_column_count(uint32_t stmtH) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 0;\n" as u8*);
+  out.writeString("  void *stmt = __ms_dl_get(stmtH);\n" as u8*);
+  out.writeString("  return (stmt != NULL) ? (int32_t)__ms_sql_api.column_count(stmt) : 0;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_column_type(uint32_t stmtH, int32_t col) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 0;\n" as u8*);
+  out.writeString("  void *stmt = __ms_dl_get(stmtH);\n" as u8*);
+  out.writeString("  return (stmt != NULL) ? (int32_t)__ms_sql_api.column_type(stmt, (int)col) : 0;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int64_t ms_sqlite3_column_int64(uint32_t stmtH, int32_t col) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 0;\n" as u8*);
+  out.writeString("  void *stmt = __ms_dl_get(stmtH);\n" as u8*);
+  out.writeString("  return (stmt != NULL) ? (int64_t)__ms_sql_api.column_int64(stmt, (int)col) : 0;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) double ms_sqlite3_column_double(uint32_t stmtH, int32_t col) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 0.0;\n" as u8*);
+  out.writeString("  void *stmt = __ms_dl_get(stmtH);\n" as u8*);
+  out.writeString("  return (stmt != NULL) ? (double)__ms_sql_api.column_double(stmt, (int)col) : 0.0;\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) uint32_t ms_sqlite3_column_text(uint32_t stmtH, int32_t col) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 0u;\n" as u8*);
+  out.writeString("  void *stmt = __ms_dl_get(stmtH);\n" as u8*);
+  out.writeString("  if (stmt == NULL) return 0u;\n" as u8*);
+  out.writeString("  return __ms_dl_copy_cstr((const char *)__ms_sql_api.column_text(stmt, (int)col));\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) uint32_t ms_sqlite3_errmsg(uint32_t dbH) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 0u;\n" as u8*);
+  out.writeString("  void *db = __ms_dl_get(dbH);\n" as u8*);
+  out.writeString("  if (db == NULL) return 0u;\n" as u8*);
+  out.writeString("  return __ms_dl_copy_cstr(__ms_sql_api.errmsg(db));\n}\n" as u8*);
+  out.writeString("static inline __attribute__((unused)) int32_t ms_sqlite3_changes(uint32_t dbH) {\n" as u8*);
+  out.writeString("  if (!__ms_sqlite_load()) return 0;\n" as u8*);
+  out.writeString("  void *db = __ms_dl_get(dbH);\n" as u8*);
+  out.writeString("  return (db != NULL) ? (int32_t)__ms_sql_api.changes(db) : 0;\n}\n" as u8*);
+  out.writeString("#endif\n\n" as u8*);
 }
 
 export function emitC23ThreadPool(out: ByteBuffer): void {
@@ -1263,6 +1508,35 @@ function rtEmitBridgeCall(
   out.writeString(");\n#endif\n}\n" as u8*);
 }
 
+function rtEmitDlBridgeCall(
+  out: ByteBuffer,
+  ensureMem: bool,
+  fallbackRet: u8*,
+  callee: u8*,
+  argCount: i32,
+  retTypeStr: u8*,
+  argPrefix: u8*
+): void {
+  out.writeString("#if defined(MS_FREESTANDING) || defined(_WIN32)\n" as u8*);
+  rtWriteUnusedArgs(out, argPrefix, argCount);
+  out.writeString("  " as u8*);
+  out.writeString(fallbackRet);
+  out.writeString("\n#else\n  " as u8*);
+  if (ensureMem) out.writeString("__ms_ensure_mem(); " as u8*);
+  out.writeString("return (" as u8*);
+  out.writeString(retTypeStr);
+  out.writeString(")" as u8*);
+  out.writeString(callee);
+  out.writeByte(40 as u8);
+  let i = 0;
+  while (i < argCount) {
+    if (i > 0) out.writeString(", " as u8*);
+    rtWriteArg(out, argPrefix, i);
+    i += 1;
+  }
+  out.writeString(");\n#endif\n}\n" as u8*);
+}
+
 export function emitC23ExternBridge(
   out: ByteBuffer,
   modPtr: usize,
@@ -1278,6 +1552,8 @@ export function emitC23ExternBridge(
   let isWasi = rtMatch(modPtr, modLen, "wasi_snapshot_preview1" as u8*);
   let isLibc = rtMatch(modPtr, modLen, "libc" as u8*);
   let isEnv = rtMatch(modPtr, modLen, "env" as u8*);
+  let isDl = rtMatch(modPtr, modLen, "dl" as u8*);
+  let isSqlite3 = rtMatch(modPtr, modLen, "sqlite3" as u8*);
   let noMod = modLen <= 0;
 
   out.writeString(" {\n" as u8*);
@@ -1541,6 +1817,96 @@ export function emitC23ExternBridge(
     }
     if (rtMatch(symPtr, symLen, "eprint" as u8*) && paramCount >= 2) {
       rtEmitBridgeCall(out, true, "(void)0;" as u8*, "ms_env_eprint" as u8*, 2, true, retTypeStr, argPrefix);
+      return;
+    }
+  }
+
+  if (isDl) {
+    if (rtMatch(symPtr, symLen, "dlopen" as u8*) && paramCount >= 2) {
+      rtEmitDlBridgeCall(out, true, "return 0u;" as u8*, "__ms_dl_open" as u8*, 2, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "dlsym" as u8*) && paramCount >= 2) {
+      rtEmitDlBridgeCall(out, true, "return 0u;" as u8*, "__ms_dl_sym" as u8*, 2, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "dlclose" as u8*) && paramCount >= 1) {
+      rtEmitDlBridgeCall(out, false, "return -1;" as u8*, "__ms_dl_close" as u8*, 1, retTypeStr, argPrefix);
+      return;
+    }
+  }
+
+  if (isSqlite3) {
+    if (rtMatch(symPtr, symLen, "sqlite3_open_v2" as u8*) && paramCount >= 4) {
+      rtEmitDlBridgeCall(out, true, "return 1;" as u8*, "ms_sqlite3_open_v2" as u8*, 4, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_close_v2" as u8*) && paramCount >= 1) {
+      rtEmitDlBridgeCall(out, false, "return 1;" as u8*, "ms_sqlite3_close_v2" as u8*, 1, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_exec" as u8*) && paramCount >= 5) {
+      rtEmitDlBridgeCall(out, true, "return 1;" as u8*, "ms_sqlite3_exec" as u8*, 5, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_prepare_v2" as u8*) && paramCount >= 5) {
+      rtEmitDlBridgeCall(out, true, "return 1;" as u8*, "ms_sqlite3_prepare_v2" as u8*, 5, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_step" as u8*) && paramCount >= 1) {
+      rtEmitDlBridgeCall(out, false, "return 1;" as u8*, "ms_sqlite3_step" as u8*, 1, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_reset" as u8*) && paramCount >= 1) {
+      rtEmitDlBridgeCall(out, false, "return 1;" as u8*, "ms_sqlite3_reset" as u8*, 1, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_finalize" as u8*) && paramCount >= 1) {
+      rtEmitDlBridgeCall(out, false, "return 1;" as u8*, "ms_sqlite3_finalize" as u8*, 1, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_bind_int64" as u8*) && paramCount >= 3) {
+      rtEmitDlBridgeCall(out, false, "return 1;" as u8*, "ms_sqlite3_bind_int64" as u8*, 3, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_bind_double" as u8*) && paramCount >= 3) {
+      rtEmitDlBridgeCall(out, false, "return 1;" as u8*, "ms_sqlite3_bind_double" as u8*, 3, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_bind_text" as u8*) && paramCount >= 5) {
+      rtEmitDlBridgeCall(out, true, "return 1;" as u8*, "ms_sqlite3_bind_text" as u8*, 5, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_bind_null" as u8*) && paramCount >= 2) {
+      rtEmitDlBridgeCall(out, false, "return 1;" as u8*, "ms_sqlite3_bind_null" as u8*, 2, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_column_count" as u8*) && paramCount >= 1) {
+      rtEmitDlBridgeCall(out, false, "return 0;" as u8*, "ms_sqlite3_column_count" as u8*, 1, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_column_type" as u8*) && paramCount >= 2) {
+      rtEmitDlBridgeCall(out, false, "return 0;" as u8*, "ms_sqlite3_column_type" as u8*, 2, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_column_int64" as u8*) && paramCount >= 2) {
+      rtEmitDlBridgeCall(out, false, "return 0;" as u8*, "ms_sqlite3_column_int64" as u8*, 2, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_column_double" as u8*) && paramCount >= 2) {
+      rtEmitDlBridgeCall(out, false, "return 0.0;" as u8*, "ms_sqlite3_column_double" as u8*, 2, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_column_text" as u8*) && paramCount >= 2) {
+      rtEmitDlBridgeCall(out, true, "return 0u;" as u8*, "ms_sqlite3_column_text" as u8*, 2, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_errmsg" as u8*) && paramCount >= 1) {
+      rtEmitDlBridgeCall(out, true, "return 0u;" as u8*, "ms_sqlite3_errmsg" as u8*, 1, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "sqlite3_changes" as u8*) && paramCount >= 1) {
+      rtEmitDlBridgeCall(out, false, "return 0;" as u8*, "ms_sqlite3_changes" as u8*, 1, retTypeStr, argPrefix);
       return;
     }
   }

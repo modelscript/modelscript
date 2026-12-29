@@ -14,6 +14,7 @@ import { closeDescriptor } from "@modelscript/std/sys/pal";
 import { FileKind, openDirectory, pathKind, readDirectoryRaw } from "@modelscript/std/sys/pal/wasi-fs";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
+import { getPkgNativeDepCount, getPkgNativeDepLinkFlagAt, loadPackageDefaultsFromDir } from "./module/package";
 
 @external("env", "ms_posix_spawn_io")
 @alloc(NoRetain)
@@ -955,6 +956,15 @@ function spawnStage(
     argc = pushArg(argv, argc, "-DMS_TEST_MAIN");
     argc = pushArg(argv, argc, cPath);
     argc = pushArg(argv, argc, "-lm");
+    loadPackageDefaultsFromDir(filePath);
+    let depCount = getPkgNativeDepCount();
+    for (let di = 0; di < depCount; di += 1) {
+      if (argc + 2 >= MAX_ARGS_CAP) break;
+      let linkFlag = getPkgNativeDepLinkFlagAt(di);
+      if (linkFlag.isValid() && linkFlag.len > 0) {
+        argc = pushArg(argv, argc, linkFlag);
+      }
+    }
     argc = pushArg(argv, argc, "-o");
     argc = pushArg(argv, argc, binPath);
     return msPosixSpawnIo(

@@ -47,3 +47,8 @@ export {
   parseXml,
   stringifyXml,
 } from "./xml";
+export {
+  buildSignedInfoXml,
+  canonicalizeXml,
+  xmlDigestSha256Base64,
+} from "./c14n";

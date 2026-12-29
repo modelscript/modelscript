@@ -482,9 +482,90 @@ export function getManifestNativeDepAt(manifest: String, index: i32): String {
   return emptyStr();
 }
 
+export function getManifestNativeDepLinkModeAt(manifest: String, index: i32): String {
+  let defMode: String = "dynamic";
+  if (index < 0 || !manifest.isValid() || manifest.len <= 0) return defMode;
+  let depPos = findManifestNativeDeps(manifest);
+  if (depPos < 0) return defMode;
+  let pos = skipJsonWs(manifest, depPos);
+  if (pos >= manifest.len) return defMode;
+  let cur: i32 = 0;
+  unsafe {
+    let openCh = manifest.data[pos] as i32;
+    if (openCh == '{') {
+      pos += 1;
+      while (pos < manifest.len) {
+        pos = skipJsonWs(manifest, pos);
+        if (pos >= manifest.len) break;
+        let ch = manifest.data[pos] as i32;
+        if (ch == '}') break;
+        if (ch == ',') {
+          pos += 1;
+          continue;
+        }
+        let keySpan = readJsonKeyAt(manifest, pos);
+        if (keySpan.nextPos < 0) break;
+        pos = skipJsonWs(manifest, keySpan.nextPos);
+        if (pos >= manifest.len || (manifest.data[pos] as i32) != ':') break;
+        pos = skipJsonWs(manifest, pos + 1);
+        if (cur == index) {
+          if (pos < manifest.len && (manifest.data[pos] as i32) == '{') {
+            let linkPos = findJsonObjKey(manifest, pos, "link");
+            if (linkPos >= 0) {
+              let linkVal = readJsonStringAt(manifest, linkPos);
+              if (linkVal.isValid() && linkVal.len > 0) return linkVal;
+            }
+          }
+          return defMode;
+        }
+        cur += 1;
+        pos = skipJsonValue(manifest, pos);
+      }
+    }
+  }
+  return defMode;
+}
+
+export function formatNativeDepLinkFlag(depName: String): String {
+  if (!depName.isValid() || depName.len <= 0) return emptyStr();
+  let startOff: isize = 0;
+  unsafe {
+    let b0 = depName.data[0] as i32;
+    if (b0 == '/' || b0 == '.') return copyStrToArena(depName);
+    if (depName.len >= 2 && b0 == '-' && (depName.data[1] as i32) == 'l') {
+      return copyStrToArena(depName);
+    }
+    if (
+      depName.len > 3 &&
+      b0 == 'l' &&
+      (depName.data[1] as i32) == 'i' &&
+      (depName.data[2] as i32) == 'b'
+    ) {
+      startOff = 3;
+    }
+    let tailLen = depName.len - startOff;
+    let total = 2 + tailLen;
+    let out = alloc(total + 1) as u8*;
+    out[0] = '-' as u8;
+    out[1] = 'l' as u8;
+    copyBytes((out as usize) + 2, (depName.data as usize) + (startOff as usize), tailLen);
+    out[total] = 0 as u8;
+    return String.fromBytes(out, total);
+  }
+}
+
+export function getPkgNativeDepCount(): i32 {
+  return getManifestNativeDepCount(getLoadedManifest());
+}
+
+export function getPkgNativeDepLinkFlagAt(index: i32): String {
+  return formatNativeDepLinkFlag(getManifestNativeDepAt(getLoadedManifest(), index));
+}
+
 // Walk up from entryFile's directory looking for the nearest package.mson or package.json
 // and populate target/memory/verify defaults without overriding already-set CLI values.
 export function loadPackageDefaultsFromDir(entryFile: String): void {
+  getPackageTargetState().manifestContent = emptyStr();
   if (!entryFile.isValid() || entryFile.len <= 0) return;
   let dirLen = entryFile.len;
   while (dirLen > 0) {

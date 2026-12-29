@@ -5,7 +5,8 @@
 // constant-time helpers, SecretBytes, UUID (RFC 9562),
 // AES-128/256 & AES-256-GCM (FIPS 197 / NIST SP 800-38D), BLAKE3, X25519 (RFC 7748),
 // Ed25519 (RFC 8032), SHA3-256 / SHA3-512 (FIPS 202), scrypt (RFC 7914), Argon2id (RFC 9106),
-// PEM (RFC 7468), and ASN.1 DER / X.509 certificate parsing (RFC 5280).
+// PEM (RFC 7468), ASN.1 DER / X.509 certificate parsing (RFC 5280),
+// JWT / JWS HS256 & EdDSA (RFC 7515 / RFC 7519 / RFC 8037), and optional OpenSSL FFI.
 export { constantTimeEqual, ctSelectU32, memZeroize, secureZeroBytes } from "./subtle";
 export { SecretBytes } from "./secret";
 export { Sha256, paddedBlockLen, sha256, sha256Hex, sha256View } from "./sha256";
@@ -51,4 +52,39 @@ export {
   verifyX509Chain,
   verifyX509Ed25519,
 } from "./x509";
+export {
+  JwtHeader,
+  JwtToken,
+  jwtCheckExpiry,
+  jwtDecodeUnverified,
+  jwtSignEdDsa,
+  jwtSignHs256,
+  jwtVerifyEdDsa,
+  jwtVerifyHs256,
+} from "./jwt";
+export {
+  OPENSSL_LIB_LINUX_SO11,
+  OPENSSL_LIB_LINUX_SO3,
+  OPENSSL_LIB_MACOS_DYLIB,
+  OPENSSL_RTLD_LAZY,
+  OpenSslFfi,
+  OpenSslKeyKind,
+  loadOpenSslFfi,
+  openSslDlclose,
+  openSslDlopen,
+  openSslEvpDigestSign,
+  openSslEvpDigestSignInit,
+  openSslEvpDigestVerify,
+  openSslEvpDigestVerifyInit,
+  openSslEvpMdCtxFree,
+  openSslEvpMdCtxNew,
+  openSslEvpPkeyFree,
+  openSslEvpSha256,
+  openSslFindSymbol,
+  openSslIsAvailable,
+  openSslVersionNum,
+  openSslX509ReqFree,
+  openSslX509ReqNew,
+  openSslX509ReqSign,
+} from "./openssl-ffi";
 export { Uuid } from "./uuid";

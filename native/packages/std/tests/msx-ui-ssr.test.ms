@@ -32,10 +32,10 @@ function unwrapOr(opt: String?, fallback: String): String {
   return opt if opt != null else fallback;
 }
 
-function Badge(props: usize, children: usize): VNode {
+function Badge(props: MsxProp?, children: MsxChild?): VNode {
   let wrapper = msx("span", props, children);
   let label = unwrapOr(wrapper.getProp("label"), "default");
-  let badgeProps = msxProp("class", "badge", 0);
+  let badgeProps = msxProp("class", "badge", null);
   let badgeChildren = msxChild(msxText(label), children);
   return msx("span", badgeProps, badgeChildren);
 }

@@ -48,3 +48,39 @@ export {
 } from "./sqlite-ffi";
 export { Migration, SqliteDatabase, SqliteRow, SqliteStatement, SqliteValue } from "./sqlite";
 export { InsertBuilder, SelectBuilder, SqlQuery, UpdateBuilder } from "./query-builder";
+export {
+  PG_AUTH_CLEARTEXT_PASSWORD,
+  PG_AUTH_MD5_PASSWORD,
+  PG_AUTH_OK,
+  PG_AUTH_SASL,
+  PG_PROTOCOL_VERSION,
+  PgCell,
+  PgColumnDesc,
+  PgDataRow,
+  PgDecodeResult,
+  PgErrorInfo,
+  PgMessage,
+  PgMessageKind,
+  pgDecodeMessage,
+  pgEncodeBind,
+  pgEncodeExecute,
+  pgEncodeParse,
+  pgEncodePassword,
+  pgEncodeQuery,
+  pgEncodeStartup,
+  pgEncodeSync,
+  pgEncodeTerminate,
+  pgParseAuthCode,
+  pgParseDataRow,
+  pgParseErrorResponse,
+  pgParseRowDescription,
+  pgScramClientFirst,
+  pgScramComputeProof,
+} from "./postgres";
+export {
+  PgConfig,
+  PgConnection,
+  PgPool,
+  PgQueryResult,
+  pgCollectQueryResult,
+} from "./pg-client";

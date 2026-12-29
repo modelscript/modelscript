@@ -9,6 +9,7 @@
 // Uses arena-backed `Vector` and `Deque`; zero GC and zero manual scratch management.
 import { Deque } from "@modelscript/std/coll/deque";
 import { Vector } from "@modelscript/std/coll/vector";
+import { regionCreateDetached, regionDestroyDetached, regionSwapCurrent } from "@modelscript/std/mem/region";
 
 const TASK_FLAG_QUEUED: i32 = 1;
 const TASK_FLAG_DONE: i32 = 2;
@@ -18,11 +19,13 @@ class TaskEntry {
   pollFn: (usize) => bool;
   ctx: usize;
   flags: i32;
+  regionPool: usize;
 
-  constructor(pollFn: (usize) => bool, ctx: usize, flags: i32) {
+  constructor(pollFn: (usize) => bool, ctx: usize, flags: i32, regionPool: usize) {
     this.pollFn = pollFn;
     this.ctx = ctx;
     this.flags = flags;
+    this.regionPool = regionPool;
   }
 }
 
@@ -63,11 +66,11 @@ export class Executor {
     return exec;
   }
 
-  private enqueue(pollFn: (usize) => bool, ctx: usize, autoYield: bool): u32 {
+  private enqueue(pollFn: (usize) => bool, ctx: usize, autoYield: bool, regionPool: usize): u32 {
     let id = this.tasks.len as u32;
     let flags = TASK_FLAG_QUEUED;
     if (autoYield) flags = flags | TASK_FLAG_AUTO_YIELD;
-    this.tasks.push(new TaskEntry(pollFn, ctx, flags));
+    this.tasks.push(new TaskEntry(pollFn, ctx, flags, regionPool));
     this.ready.pushBack(id);
     this.liveCount += 1;
     return id;
@@ -75,12 +78,46 @@ export class Executor {
 
   // Spawn a cooperative round-robin task (re-queued automatically whenever `pollFn` returns `false`).
   spawn(pollFn: (usize) => bool, ctx: usize): u32 {
-    return this.enqueue(pollFn, ctx, true);
+    return this.enqueue(pollFn, ctx, true, 0);
   }
 
   // Spawn a waker-driven task (stays parked after returning `false` until `wake(id)` / `waker.wake()`).
   spawnParked(pollFn: (usize) => bool, ctx: usize): u32 {
-    return this.enqueue(pollFn, ctx, false);
+    return this.enqueue(pollFn, ctx, false, 0);
+  }
+
+  // Spawn a cooperative round-robin task with its own detached bump-region pool.
+  // The region is swapped in during each poll, restored on yield, and destroyed on completion.
+  spawnWithRegion(pollFn: (usize) => bool, ctx: usize): u32 {
+    return this.enqueue(pollFn, ctx, true, regionCreateDetached());
+  }
+
+  // Spawn a waker-driven task with its own detached bump-region pool.
+  // The region stays isolated across park/wake cycles and is destroyed on completion.
+  spawnParkedWithRegion(pollFn: (usize) => bool, ctx: usize): u32 {
+    return this.enqueue(pollFn, ctx, false, regionCreateDetached());
+  }
+
+  // Return the detached region pool pointer attached to `taskId`, or `0` if none, completed, or invalid.
+  taskRegionPool(taskId: u32): usize {
+    let idx = taskId as isize;
+    if (idx < 0 || idx >= this.tasks.len) return 0;
+    let task = this.tasks.getUnchecked(idx);
+    if ((task.flags & TASK_FLAG_DONE) != 0) return 0;
+    return task.regionPool;
+  }
+
+  // Destroy detached regions attached to any unfinished tasks (e.g. when discarding an executor early).
+  destroyTaskRegions(): void {
+    let i: isize = 0;
+    while (i < this.tasks.len) {
+      let task = this.tasks.getUnchecked(i);
+      if (task.regionPool != 0) {
+        regionDestroyDetached(task.regionPool);
+        task.regionPool = 0;
+      }
+      i += 1;
+    }
   }
 
   waker(taskId: u32): Waker {
@@ -130,9 +167,21 @@ export class Executor {
     task.flags = task.flags & (~TASK_FLAG_QUEUED);
     if ((task.flags & TASK_FLAG_DONE) != 0) return true;
 
-    let finished = invokeTaskPoll(task.pollFn, task.ctx);
+    let finished = false;
+    let taskPool = task.regionPool;
+    if (taskPool != 0) {
+      let prevRegion = regionSwapCurrent(taskPool);
+      finished = invokeTaskPoll(task.pollFn, task.ctx);
+      regionSwapCurrent(prevRegion);
+    } else {
+      finished = invokeTaskPoll(task.pollFn, task.ctx);
+    }
     if (finished) {
       task.flags = task.flags | TASK_FLAG_DONE;
+      if (task.regionPool != 0) {
+        regionDestroyDetached(task.regionPool);
+        task.regionPool = 0;
+      }
       this.liveCount -= 1;
     } else if ((task.flags & TASK_FLAG_AUTO_YIELD) != 0 && (task.flags & TASK_FLAG_QUEUED) == 0) {
       task.flags = task.flags | TASK_FLAG_QUEUED;

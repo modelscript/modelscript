@@ -12,6 +12,7 @@ export const OP_APPEND_CHILD: i32 = 5;
 export const OP_SET_TEXT: i32 = 6;
 export const OP_REMOVE_NODE: i32 = 7;
 export const OP_BIND_EVENT: i32 = 8;
+export const OP_HYDRATE_BIND: i32 = 9;
 
 export class DomPatchBuffer {
   buf: ByteBuffer;
@@ -85,6 +86,12 @@ export class DomPatchBuffer {
     this.opCount += 1;
   }
 
+  hydrateBind(nodeId: i32): void {
+    this.buf.writeByte(OP_HYDRATE_BIND);
+    this.buf.writeU32(nodeId);
+    this.opCount += 1;
+  }
+
   toBytes(): String {
     return this.buf.toView();
   }
@@ -130,5 +137,39 @@ function mountNodeRecursive(
 export function encodeVNodeMount(node: VNode, parentId: i32): DomPatchBuffer {
   let patch = new DomPatchBuffer(256);
   mountNodeRecursive(patch, node, parentId, parentId + 1);
+  return patch;
+}
+
+function hydrateNodeRecursive(
+  patch: DomPatchBuffer,
+  node: VNode,
+  nextId: i32
+): i32 {
+  if (node.kind == VNodeKind.Fragment) {
+    let curId = nextId;
+    let ch: MsxChild? = node.children;
+    while (ch != null) {
+      curId = hydrateNodeRecursive(patch, ch.node, curId);
+      ch = ch.next;
+    }
+    return curId;
+  }
+  let myId = nextId;
+  let curId = nextId + 1;
+  if (node.kind == VNodeKind.Text) {
+    return curId;
+  }
+  patch.hydrateBind(myId);
+  let ch: MsxChild? = node.children;
+  while (ch != null) {
+    curId = hydrateNodeRecursive(patch, ch.node, curId);
+    ch = ch.next;
+  }
+  return curId;
+}
+
+export function encodeVNodeHydrate(node: VNode, startId: i32): DomPatchBuffer {
+  let patch = new DomPatchBuffer(128);
+  hydrateNodeRecursive(patch, node, startId + 1);
   return patch;
 }

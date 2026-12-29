@@ -43,7 +43,7 @@ import {
   diagSetFormat,
   diagSetWarningsAsErrors,
 } from "./diag";
-import { getPkgMemory, getPkgTarget, getPkgVerify, loadPackageDefaultsFromDir, setPkgTarget } from "./module/package";
+import { getPkgMemory, getPkgNativeDepCount, getPkgNativeDepLinkFlagAt, getPkgTarget, getPkgVerify, loadPackageDefaultsFromDir, setPkgTarget } from "./module/package";
 import {
   canonicalizeLoaderPath,
   computeModuleGraphHash,
@@ -514,6 +514,7 @@ export function main(): i32 {
   let memoryModeExplicit = false;
   let targetExplicit = false;
   let verifyModeExplicit = false;
+  let printLinkFlagsMode = false;
   let outPathExplicit = false;
   let outPath: String = "out.wasm";
 
@@ -737,6 +738,10 @@ export function main(): i32 {
       }
       case "--emit-header": {
         emitHeaderMode = true;
+        break;
+      }
+      case "--print-link-flags": {
+        printLinkFlagsMode = true;
         break;
       }
       case "--sanitize=overflow": {
@@ -1025,6 +1030,18 @@ export function main(): i32 {
   // Load package.mson / package.json defaults without overriding explicit CLI flags.
   let savedCliTarget = getPkgTarget() if targetExplicit else String.new(0, 0);
   loadPackageDefaultsFromDir(inPath);
+  if (printLinkFlagsMode) {
+    let depCount = getPkgNativeDepCount();
+    let nl: String = "\n";
+    for (let di = 0; di < depCount; di += 1) {
+      let lf = getPkgNativeDepLinkFlagAt(di);
+      if (lf.isValid() && lf.len > 0) {
+        print(lf.data as usize, lf.len as usize);
+        print(nl.data as usize, nl.len as usize);
+      }
+    }
+    return 0;
+  }
   if (targetExplicit) {
     setPkgTarget(savedCliTarget);
   }
