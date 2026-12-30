@@ -179,3 +179,74 @@ export function collectVector<It, T>(it: It): Vector<T> {
   }
   return out;
 }
+
+// Value-struct iterator wrapper with terminal sinks (non-recursive so eager
+// monomorphization never explodes). Pair with `filterIter` / `mapIter` /
+// `takeIter` / `skipIter` / `enumerateIter` combinators below.
+export struct Iter<It, T> {
+  src: It;
+
+  next(): T? {
+    return this.src.next();
+  }
+
+  filter(pred: (T) => bool): FilterIter<It, T> {
+    return new FilterIter<It, T>(this.src, pred);
+  }
+
+  take(count: isize): TakeIter<It, T> {
+    return new TakeIter<It, T>(this.src, count);
+  }
+
+  skip(count: isize): SkipIter<It, T> {
+    return new SkipIter<It, T>(this.src, count);
+  }
+
+  enumerate(): EnumerateIter<It, T> {
+    return new EnumerateIter<It, T>(this.src);
+  }
+
+  count(): isize {
+    return countIter<It>(this.src);
+  }
+
+  any(pred: (T) => bool): bool rethrows {
+    return anyIter<It, T>(this.src, pred);
+  }
+
+  all(pred: (T) => bool): bool rethrows {
+    return allIter<It, T>(this.src, pred);
+  }
+
+  find(pred: (T) => bool): T? rethrows {
+    return findIter<It, T>(this.src, pred);
+  }
+
+  collect(): Vector<T> {
+    return collectVector<It, T>(this.src);
+  }
+}
+
+export function iterOf<It, T>(src: It): Iter<It, T> {
+  return Iter<It, T> { src: src };
+}
+
+export function filterIter<It, T>(it: Iter<It, T>, pred: (T) => bool): Iter<FilterIter<It, T>, T> {
+  return Iter<FilterIter<It, T>, T> { src: new FilterIter<It, T>(it.src, pred) };
+}
+
+export function takeIter<It, T>(it: Iter<It, T>, count: isize): Iter<TakeIter<It, T>, T> {
+  return Iter<TakeIter<It, T>, T> { src: new TakeIter<It, T>(it.src, count) };
+}
+
+export function skipIter<It, T>(it: Iter<It, T>, count: isize): Iter<SkipIter<It, T>, T> {
+  return Iter<SkipIter<It, T>, T> { src: new SkipIter<It, T>(it.src, count) };
+}
+
+export function enumerateIter<It, T>(it: Iter<It, T>): Iter<EnumerateIter<It, T>, EnumerateItem<T>> {
+  return Iter<EnumerateIter<It, T>, EnumerateItem<T>> { src: new EnumerateIter<It, T>(it.src) };
+}
+
+export function mapIter<It, T, U>(it: Iter<It, T>, fn: (T) => U): Iter<MapIter<It, T, U>, U> {
+  return Iter<MapIter<It, T, U>, U> { src: new MapIter<It, T, U>(it.src, fn) };
+}

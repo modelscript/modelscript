@@ -137,6 +137,7 @@ import {
   AS_GENERIC,
   AS_GLOBAL,
   AS_STACK,
+  AS_THREAD_LOCAL,
   AS_WORKGROUP,
   CAST_BITCAST,
   CAST_FPEXT,
@@ -971,6 +972,8 @@ class HirToMirLowerer {
                 initKind = 0;
                 initBits = 256 as i64;
               }
+            } else if (gan.kind == NodeKind.Annotation && gan.hasName(String.fromCString("threadLocal" as usize))) {
+              gAddrSpace = AS_THREAD_LOCAL;
             }
             gan = gan.next;
           }

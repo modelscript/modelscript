@@ -4,6 +4,7 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { panic } from "@modelscript/std/core/panic";
 import { Mutex, MutexGuard } from "./mutex";
+import { TaskContext } from "./waker";
 
 // Stage0 / bootstrap fallback: compilers supporting Track 2C type traits fold
 // `comptimeIsRefType<T>()` to a boolean literal in `passes/monomorph.ms` before checking.
@@ -56,6 +57,9 @@ export class CancellationSource {
 export class Future<T> {
   private stateVal: i32;
   private slot: T*;
+  private waiterData: TaskContext*;
+  private waiterLen: i32;
+  private waiterCap: i32;
   private lock: Mutex;
 
   constructor() {
@@ -63,6 +67,9 @@ export class Future<T> {
     unsafe {
       this.slot = alloc(esz) as T*;
     }
+    this.waiterData = 0 as TaskContext*;
+    this.waiterLen = 0;
+    this.waiterCap = 0;
     this.lock = new Mutex();
     atomicStore(&this.stateVal, FutureState.Pending as i32, 0);
   }
@@ -89,6 +96,61 @@ export class Future<T> {
     }
   }
 
+  registerWaker(cx: TaskContext): void {
+    let wakeNow = false;
+    {
+      let _guard = new MutexGuard(this.lock);
+      if (atomicLoad(&this.stateVal, 0) != (FutureState.Pending as i32)) {
+        wakeNow = true;
+      } else {
+        if (this.waiterLen >= this.waiterCap) {
+          let newCap: i32 = 4 if this.waiterCap == 0 else this.waiterCap * 2;
+          let elemBytes: usize = sizeof(TaskContext) as usize;
+          unsafe {
+            let newBuf = alloc((newCap as usize) * elemBytes) as TaskContext*;
+            let i: i32 = 0;
+            while (i < this.waiterLen) {
+              newBuf[i] = this.waiterData[i];
+              i += 1;
+            }
+            this.waiterData = newBuf;
+            this.waiterCap = newCap;
+          }
+        }
+        unsafe {
+          this.waiterData[this.waiterLen] = cx;
+        }
+        this.waiterLen += 1;
+      }
+    }
+    if (wakeNow) {
+      cx.wake();
+    }
+  }
+
+  pollWithContext(cx: TaskContext*): bool {
+    if (atomicLoad(&this.stateVal, 0) != (FutureState.Pending as i32)) return true;
+    unsafe {
+      this.registerWaker(cx[0]);
+    }
+    return atomicLoad(&this.stateVal, 0) != (FutureState.Pending as i32);
+  }
+
+  wait(): FutureState {
+    while (true) {
+      let s = atomicLoad(&this.stateVal, 0);
+      if (s == (FutureState.Ready as i32)) return FutureState.Ready;
+      if (s == (FutureState.Cancelled as i32)) return FutureState.Cancelled;
+      atomicWait32(&this.stateVal, FutureState.Pending as i32, -1);
+    }
+    return FutureState.Cancelled;
+  }
+
+  blockOn(): T {
+    let _s = this.wait();
+    return this.unwrap();
+  }
+
   unwrap(): T {
     let s = atomicLoad(&this.stateVal, 0);
     if (s == (FutureState.Cancelled as i32)) {
@@ -105,6 +167,8 @@ export class Future<T> {
   // Internal state transition called by `Promise<T>.resolve`.
   completeResolve(val: T): void {
     let changed = false;
+    let wakeBuf: TaskContext* = 0 as TaskContext*;
+    let wakeCount: i32 = 0;
     {
       let _guard = new MutexGuard(this.lock);
       if (atomicLoad(&this.stateVal, 0) == (FutureState.Pending as i32)) {
@@ -113,25 +177,61 @@ export class Future<T> {
         }
         atomicStore(&this.stateVal, FutureState.Ready as i32, 0);
         changed = true;
+        if (this.waiterLen > 0) {
+          wakeBuf = this.waiterData;
+          wakeCount = this.waiterLen;
+          this.waiterData = 0 as TaskContext*;
+          this.waiterLen = 0;
+          this.waiterCap = 0;
+        }
       }
     }
     if (changed) {
       atomicNotify(&this.stateVal, -1);
+      if (wakeCount > 0) {
+        let i: i32 = 0;
+        while (i < wakeCount) {
+          unsafe {
+            let cx = wakeBuf[i];
+            cx.wake();
+          }
+          i += 1;
+        }
+      }
     }
   }
 
   // Internal state transition called by `Promise<T>.cancel`.
   completeCancel(): void {
     let changed = false;
+    let wakeBuf: TaskContext* = 0 as TaskContext*;
+    let wakeCount: i32 = 0;
     {
       let _guard = new MutexGuard(this.lock);
       if (atomicLoad(&this.stateVal, 0) == (FutureState.Pending as i32)) {
         atomicStore(&this.stateVal, FutureState.Cancelled as i32, 0);
         changed = true;
+        if (this.waiterLen > 0) {
+          wakeBuf = this.waiterData;
+          wakeCount = this.waiterLen;
+          this.waiterData = 0 as TaskContext*;
+          this.waiterLen = 0;
+          this.waiterCap = 0;
+        }
       }
     }
     if (changed) {
       atomicNotify(&this.stateVal, -1);
+      if (wakeCount > 0) {
+        let i: i32 = 0;
+        while (i < wakeCount) {
+          unsafe {
+            let cx = wakeBuf[i];
+            cx.wake();
+          }
+          i += 1;
+        }
+      }
     }
   }
 }

@@ -22,6 +22,7 @@ export enum TomlKind {
   Float = 2,
   Bool = 3,
   Array = 4,
+  DateTime = 5,
 }
 
 export struct TomlValue {
@@ -86,6 +87,17 @@ export struct TomlValue {
       arrVal: items,
     };
   }
+
+  fromDateTime(s: String): TomlValue {
+    return TomlValue {
+      kind: TomlKind.DateTime,
+      strVal: s,
+      intVal: 0 as i64,
+      floatVal: 0.0,
+      boolVal: false,
+      arrVal: 0 as Vector<TomlValue>,
+    };
+  }
 }
 
 class TomlTable {
@@ -119,10 +131,34 @@ class TomlTable {
 export class TomlDocument {
   private tableIndex: HashMap<String, isize>;
   private tableList: Vector<usize>;
+  private arrayTableCounts: HashMap<String, i32>;
 
   constructor() {
     this.tableIndex = new<Arena> HashMap<String, isize>(8);
     this.tableList = new<Arena> Vector<usize>(8);
+    this.arrayTableCounts = new<Arena> HashMap<String, i32>(4);
+  }
+
+  // Returns the number of `[[name]]` array-of-tables entries parsed.
+  arrayTableCount(name: String): i32 {
+    return this.arrayTableCounts.getOr(name, 0);
+  }
+
+  // Returns the internal table name (`"name#idx"`) for the `idx`-th `[[name]]` entry.
+  arrayTableName(name: String, idx: i32): String {
+    let b = new ByteBuffer(name.len + 16);
+    b.writeView(name);
+    b.writeByte(35); // '#'
+    b.writeDecimalI32(idx);
+    return b.toView();
+  }
+
+  registerArrayTable(name: String): String {
+    let n = this.arrayTableCounts.getOr(name, 0);
+    this.arrayTableCounts.put(name, n + 1);
+    let indexed = this.arrayTableName(name, n);
+    let _ = this.getOrCreateTable(indexed);
+    return indexed;
   }
 
   // All fields are arena-backed; explicit no-op prevents auto-synthesized destructor
@@ -229,6 +265,23 @@ export class TomlDocument {
     let tbl = this.tableAt(this.tableIndex.getOr(table, 0));
     tbl.kinds.set(slot, TomlKind.Array as i32);
     tbl.arrs.set(slot, v as usize);
+  }
+
+  setDateTime(table: String, key: String, v: String): void {
+    let slot = this.ensureSlot(table, key);
+    let tbl = this.tableAt(this.tableIndex.getOr(table, 0));
+    tbl.kinds.set(slot, TomlKind.DateTime as i32);
+    tbl.strs.set(slot, v);
+  }
+
+  getDateTime(table: String, key: String): String? {
+    let idx = this.tableIndex.getOr(table, -1);
+    if (idx < 0) return null;
+    let tbl = this.tableAt(idx);
+    let slot = tbl.keyIndex.getOr(key, -1);
+    if (slot < 0) return null;
+    if (tbl.kinds.get(slot) != (TomlKind.DateTime as i32)) return null;
+    return tbl.strs.get(slot);
   }
 
   get(table: String, key: String): TomlValue? {
@@ -430,8 +483,92 @@ class TomlParser {
     throw tomlErr(this.line, "toml: unexpected trailing characters" as u8*);
   }
 
+  private parseMultilineBasicString(): String throws Error {
+    // caller positioned at opening '"""'
+    this.pos += 3;
+    if (this.pos < this.len && byteAt(this.data, this.pos) == 13u8) {
+      this.pos += 1;
+      if (this.pos < this.len && byteAt(this.data, this.pos) == 10u8) this.pos += 1;
+      this.line += 1;
+    } else if (this.pos < this.len && byteAt(this.data, this.pos) == 10u8) {
+      this.pos += 1;
+      this.line += 1;
+    }
+    let out = new StringBuffer(32);
+    while (this.pos < this.len) {
+      let c = byteAt(this.data, this.pos);
+      if (c == 34u8 && this.pos + 2 < this.len && byteAt(this.data, this.pos + 1) == 34u8 && byteAt(this.data, this.pos + 2) == 34u8) {
+        this.pos += 3;
+        return out.toString();
+      }
+      if (c == 13u8 || c == 10u8) {
+        this.consumeNewline();
+        out.appendByte(10);
+      } else if (c == 92u8) {
+        this.pos += 1;
+        if (this.pos >= this.len) throw tomlErr(this.line, "toml: unterminated escape sequence" as u8*);
+        let esc = byteAt(this.data, this.pos);
+        if (esc == 13u8 || esc == 10u8) {
+          this.consumeNewline();
+          while (this.pos < this.len) {
+            let wc = byteAt(this.data, this.pos);
+            if (wc == 32u8 || wc == 9u8) this.pos += 1;
+            else if (wc == 13u8 || wc == 10u8) this.consumeNewline();
+            else break;
+          }
+        } else {
+          this.pos += 1;
+          if (esc == 34u8) out.appendByte(34);
+          else if (esc == 92u8) out.appendByte(92);
+          else if (esc == 98u8) out.appendByte(8);
+          else if (esc == 102u8) out.appendByte(12);
+          else if (esc == 110u8) out.appendByte(10);
+          else if (esc == 114u8) out.appendByte(13);
+          else if (esc == 116u8) out.appendByte(9);
+          else throw tomlErr(this.line, "toml: invalid escape sequence" as u8*);
+        }
+      } else {
+        out.appendByte(c as i32);
+        this.pos += 1;
+      }
+    }
+    throw tomlErr(this.line, "toml: unterminated multiline basic string" as u8*);
+  }
+
+  private parseMultilineLiteralString(): String throws Error {
+    // caller positioned at opening "'''"
+    this.pos += 3;
+    if (this.pos < this.len && byteAt(this.data, this.pos) == 13u8) {
+      this.pos += 1;
+      if (this.pos < this.len && byteAt(this.data, this.pos) == 10u8) this.pos += 1;
+      this.line += 1;
+    } else if (this.pos < this.len && byteAt(this.data, this.pos) == 10u8) {
+      this.pos += 1;
+      this.line += 1;
+    }
+    let out = new StringBuffer(32);
+    while (this.pos < this.len) {
+      let c = byteAt(this.data, this.pos);
+      if (c == 39u8 && this.pos + 2 < this.len && byteAt(this.data, this.pos + 1) == 39u8 && byteAt(this.data, this.pos + 2) == 39u8) {
+        this.pos += 3;
+        return out.toString();
+      }
+      if (c == 13u8 || c == 10u8) {
+        this.consumeNewline();
+        out.appendByte(10);
+      } else {
+        out.appendByte(c as i32);
+        this.pos += 1;
+      }
+    }
+    throw tomlErr(this.line, "toml: unterminated multiline literal string" as u8*);
+  }
+
   private parseBasicString(): String throws Error {
     // caller positioned at '"'
+    if (this.pos + 2 < this.len && byteAt(this.data, this.pos + 1) == 34u8 && byteAt(this.data, this.pos + 2) == 34u8) {
+      return this.parseMultilineBasicString();
+    }
     this.pos += 1;
     let start = this.pos;
     let hasEscape = false;
@@ -490,6 +627,9 @@ class TomlParser {
 
   private parseLiteralString(): String throws Error {
     // caller positioned at '\''
+    if (this.pos + 2 < this.len && byteAt(this.data, this.pos + 1) == 39u8 && byteAt(this.data, this.pos + 2) == 39u8) {
+      return this.parseMultilineLiteralString();
+    }
     this.pos += 1;
     let start = this.pos;
     while (this.pos < this.len) {
@@ -524,6 +664,11 @@ class TomlParser {
   private parseTableHeader(): String throws Error {
     // caller positioned at '['
     this.pos += 1;
+    let isArrayTable = false;
+    if (this.peek() == 91) {
+      isArrayTable = true;
+      this.pos += 1;
+    }
     let rawStart = this.pos;
     let simple = true;
     let acc = String.new(0, 0);
@@ -554,11 +699,18 @@ class TomlParser {
       }
       if (c == 93) {
         this.pos += 1;
-        this.expectLineEndOrComment();
-        if (simple && segStart >= rawStart) {
-          return String.new((this.data as usize) + (rawStart as usize), segEnd - rawStart);
+        if (isArrayTable) {
+          if (this.peek() != 93) {
+            throw tomlErr(this.line, "toml: expected ']]' to close array of tables" as u8*);
+          }
+          this.pos += 1;
         }
-        return acc;
+        this.expectLineEndOrComment();
+        let name = String.new((this.data as usize) + (rawStart as usize), segEnd - rawStart) if (simple && segStart >= rawStart) else acc;
+        if (isArrayTable) {
+          return this.doc.registerArrayTable(name);
+        }
+        return name;
       }
       throw tomlErr(this.line, "toml: expected '.' or ']' in table header" as u8*);
     }
@@ -721,6 +873,91 @@ class TomlParser {
     }
   }
 
+  private looksLikeDateTime(): bool {
+    // Check YYYY-MM-DD pattern (10 chars minimum) at this.pos.
+    if (this.pos + 10 > this.len) return false;
+    return isDigitByte(byteAt(this.data, this.pos)) &&
+      isDigitByte(byteAt(this.data, this.pos + 1)) &&
+      isDigitByte(byteAt(this.data, this.pos + 2)) &&
+      isDigitByte(byteAt(this.data, this.pos + 3)) &&
+      byteAt(this.data, this.pos + 4) == 45u8 &&
+      isDigitByte(byteAt(this.data, this.pos + 5)) &&
+      isDigitByte(byteAt(this.data, this.pos + 6)) &&
+      byteAt(this.data, this.pos + 7) == 45u8 &&
+      isDigitByte(byteAt(this.data, this.pos + 8)) &&
+      isDigitByte(byteAt(this.data, this.pos + 9));
+  }
+
+  private parseDateTime(): String {
+    let start = this.pos;
+    this.pos += 10;
+    if (this.pos < this.len) {
+      let sep = byteAt(this.data, this.pos);
+      if (sep == 84u8 || sep == 116u8 || sep == 32u8) {
+        // Only consume space separator if followed by HH:MM.
+        if (sep != 32u8 || (this.pos + 3 < this.len && isDigitByte(byteAt(this.data, this.pos + 1)) && byteAt(this.data, this.pos + 3) == 58u8)) {
+          this.pos += 1;
+          while (this.pos < this.len) {
+            let ch = byteAt(this.data, this.pos);
+            if (isDigitByte(ch) || ch == 58u8 || ch == 46u8 || ch == 43u8 || ch == 45u8 || ch == 90u8 || ch == 122u8) {
+              this.pos += 1;
+            } else {
+              break;
+            }
+          }
+        }
+      }
+    }
+    return String.new((this.data as usize) + (start as usize), this.pos - start);
+  }
+
+  private parseInlineTable(tableName: String): void throws Error {
+    // caller positioned at '{'
+    this.depth += 1;
+    if (this.depth > MAX_TOML_DEPTH) {
+      throw tomlErr(this.line, "toml: inline table nesting depth exceeded" as u8*);
+    }
+    this.pos += 1;
+    this.skipInlineWs();
+    if (this.peek() == 125) {
+      this.pos += 1;
+      this.depth -= 1;
+      return;
+    }
+    let dot = String.fromCString("." as usize);
+    while (true) {
+      this.skipInlineWs();
+      let subTable = tableName;
+      let leafKey = this.parseKey();
+      this.skipInlineWs();
+      while (this.peek() == 46) {
+        this.pos += 1;
+        this.skipInlineWs();
+        subTable = leafKey if subTable.isEmpty() else subTable.add(dot).add(leafKey);
+        leafKey = this.parseKey();
+        this.skipInlineWs();
+      }
+      if (this.peek() != 61) {
+        throw tomlErr(this.line, "toml: expected '=' in inline table" as u8*);
+      }
+      this.pos += 1;
+      this.skipInlineWs();
+      this.parseEntryValue(subTable, leafKey);
+      this.skipInlineWs();
+      let c = this.peek();
+      if (c == 44) {
+        this.pos += 1;
+        continue;
+      }
+      if (c == 125) {
+        this.pos += 1;
+        this.depth -= 1;
+        return;
+      }
+      throw tomlErr(this.line, "toml: expected ',' or '}' in inline table" as u8*);
+    }
+  }
+
   private parseValue(): TomlValue throws Error {
     let c = this.peek();
     if (c < 0) throw tomlErr(this.line, "toml: expected value" as u8*);
@@ -734,6 +971,9 @@ class TomlParser {
     if (c == 102) {
       if (this.matchKeyword("false" as u8*, 5)) return TomlValue.fromBool(false);
       throw tomlErr(this.line, "toml: invalid boolean literal" as u8*);
+    }
+    if (c >= 48 && c <= 57 && this.looksLikeDateTime()) {
+      return TomlValue.fromDateTime(this.parseDateTime());
     }
     if (c == 43 || c == 45 || (c >= 48 && c <= 57)) {
       return this.parseNumber();
@@ -757,6 +997,12 @@ class TomlParser {
       this.doc.setArray(table, key, arr.arrVal);
       return;
     }
+    if (c == 123) {
+      let dot = String.fromCString("." as usize);
+      let nested = key if table.isEmpty() else table.add(dot).add(key);
+      this.parseInlineTable(nested);
+      return;
+    }
     if (c == 116) {
       if (this.matchKeyword("true" as u8*, 4)) {
         this.doc.setBool(table, key, true);
@@ -771,6 +1017,10 @@ class TomlParser {
       }
       throw tomlErr(this.line, "toml: invalid boolean literal" as u8*);
     }
+    if (c >= 48 && c <= 57 && this.looksLikeDateTime()) {
+      this.doc.setDateTime(table, key, this.parseDateTime());
+      return;
+    }
     if (c == 43 || c == 45 || (c >= 48 && c <= 57)) {
       let num = this.parseNumber();
       if (num.kind == TomlKind.Float) this.doc.setFloat(table, key, num.floatVal);
@@ -782,6 +1032,7 @@ class TomlParser {
 
   parse(): TomlDocument throws Error {
     let currentTable = String.new(0, 0);
+    let dot = String.fromCString("." as usize);
     while (true) {
       this.skipWsAndComments();
       if (this.pos >= this.len) break;
@@ -790,17 +1041,25 @@ class TomlParser {
         currentTable = this.parseTableHeader();
         continue;
       }
+      let targetTable = currentTable;
       let key = this.parseKey();
       this.skipInlineWs();
+      while (this.peek() == 46) {
+        this.pos += 1;
+        this.skipInlineWs();
+        targetTable = key if targetTable.isEmpty() else targetTable.add(dot).add(key);
+        key = this.parseKey();
+        this.skipInlineWs();
+      }
       if (this.peek() != 61) {
         throw tomlErr(this.line, "toml: expected '=' after key" as u8*);
       }
       this.pos += 1;
       this.skipInlineWs();
-      if (this.doc.has(currentTable, key)) {
+      if (this.doc.has(targetTable, key)) {
         throw tomlErr(this.line, "toml: duplicate key in table" as u8*);
       }
-      this.parseEntryValue(currentTable, key);
+      this.parseEntryValue(targetTable, key);
       this.expectLineEndOrComment();
     }
     return this.doc;

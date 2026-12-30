@@ -18,6 +18,12 @@ export function formatF64(value: f64, digits: i32): String {
   return f.toView();
 }
 
+export function fmtShortest(value: f64): String {
+  let f = new Formatter();
+  f.f64Shortest(value);
+  return f.toView();
+}
+
 export function fmtInt(value: i64, spec: String): String {
   let f = new Formatter();
   f.intSpec(value, spec);

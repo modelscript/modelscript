@@ -90,8 +90,21 @@ export class Path {
     return buf.toView();
   }
 
+  static isWindowsDrivePath(path: String): bool {
+    if (path.len < 3) return false;
+    let c = strByteAt(path, 0);
+    let isAlpha = (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8);
+    if (!isAlpha) return false;
+    if (strByteAt(path, 1) != 58u8) return false;
+    let sep = strByteAt(path, 2);
+    return sep == ASCII_SLASH || sep == 92u8;
+  }
+
   static isAbsolute(path: String): bool {
-    return path.len > 0 && strByteAt(path, 0) == ASCII_SLASH;
+    if (path.len <= 0) return false;
+    let first = strByteAt(path, 0);
+    if (first == ASCII_SLASH || first == 92u8) return true;
+    return Path.isWindowsDrivePath(path);
   }
 
   static isRelative(path: String): bool {
@@ -143,8 +156,11 @@ export class Path {
 
   // Lexically collapses repeated `/`, `.`, and `..` segments.
   static normalize(path: String): String {
-    let abs = Path.isAbsolute(path);
-    let raw = Path.split(path);
+    let hasDrive = Path.isWindowsDrivePath(path);
+    let drivePrefix = path.slice(0, 2) if hasDrive else String.new(0, 0);
+    let work = Path.fromWindows(path.slice(2, path.len)) if hasDrive else path;
+    let abs = true if hasDrive else Path.isAbsolute(work);
+    let raw = Path.split(work);
     let stack = new Vector<String>(raw.len if raw.len > 4 else 4);
     for (let i: isize = 0; i < raw.len; i += 1) {
       let seg = raw.get(i);
@@ -164,10 +180,21 @@ export class Path {
       stack.push(seg);
     }
     if (stack.len == 0) {
+      if (hasDrive) {
+        let rootBuf = new ByteBuffer(4);
+        rootBuf.writeView(drivePrefix);
+        rootBuf.writeByte(ASCII_SLASH as i32);
+        return rootBuf.toView();
+      }
       return "/" if abs else ".";
     }
-    let buf = new ByteBuffer(path.len + 2);
-    if (abs) buf.writeByte(ASCII_SLASH as i32);
+    let buf = new ByteBuffer(path.len + 4);
+    if (hasDrive) {
+      buf.writeView(drivePrefix);
+      buf.writeByte(ASCII_SLASH as i32);
+    } else if (abs) {
+      buf.writeByte(ASCII_SLASH as i32);
+    }
     for (let i: isize = 0; i < stack.len; i += 1) {
       if (i > 0) buf.writeByte(ASCII_SLASH as i32);
       buf.writeView(stack.get(i));

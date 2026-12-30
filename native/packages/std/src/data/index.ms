@@ -39,6 +39,7 @@ export {
   YamlKind,
   YamlValue,
   parseYaml,
+  stringifyYaml,
 } from "./yaml";
 export {
   XmlAttr,

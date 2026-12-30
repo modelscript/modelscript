@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // msc-flags: --target=posix
-// Verifies POSIX SCRATCH_PATH (576..1023, max len 447) does not collide with
-// arena/heap/region/rc low-memory slots (512..551).
+// Verifies POSIX openPath rejects paths > 4095 bytes with -ENAMETOOLONG and
+// leaves allocator control slots 512..551 intact (shadow-stack staging).
 import { SCRATCH_RECORD, openPath, readDirectoryRaw } from "@modelscript/std/sys/pal";
 
 // Uncalled helper keeps libc-backed `openPath` typechecked without pulling `libc` imports into WASM.
 function verifyLongOpenPath(buf: usize): i32 {
-  if (openPath(buf, 448, 0) != -36) return 1;
+  if (openPath(buf, 4096, 0) != -36) return 1;
   let _r = openPath(buf, 300, 0);
   return 0;
 }

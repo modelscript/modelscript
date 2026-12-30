@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Mutual-exclusion lock backed by an inline atomic i32 state (`0 = unlocked`, `1 = locked`).
-// Uses `atomicCas` with bounded spinning (`threadYield`) and `atomicWait32` fallback on contention,
-// and `atomicExchange` + `atomicNotify` on unlock.
+// Mutual-exclusion lock backed by a 3-state inline atomic i32 (`0 = unlocked`, `1 = locked`, `2 = contended`).
+// Uncontended lock/unlock performs zero futex wake syscalls; slow path spins briefly then parks on `atomicWait32`.
 import { panic } from "@modelscript/std/core/panic";
 
 enum MutexState {
   Unlocked = 0,
   Locked = 1,
+  Contended = 2,
 }
 
-const MUTEX_SPIN_LIMIT: i32 = 64;
+const MUTEX_SPIN_LIMIT: i32 = 40;
 
 export class Mutex {
   state: i32;
@@ -29,22 +29,26 @@ export class Mutex {
   lock(): void {
     if (atomicCas(&this.state, MutexState.Unlocked as i32, MutexState.Locked as i32, 0) == (MutexState.Unlocked as i32)) return;
     let spins: i32 = 0;
-    while (atomicCas(&this.state, MutexState.Unlocked as i32, MutexState.Locked as i32, 0) != (MutexState.Unlocked as i32)) {
-      if (spins < MUTEX_SPIN_LIMIT) {
-        spins += 1;
-        threadYield();
-      } else {
-        atomicWait32(&this.state, MutexState.Locked as i32, -1);
-        spins = 0;
+    while (spins < MUTEX_SPIN_LIMIT) {
+      if (atomicLoad(&this.state, 0) == (MutexState.Unlocked as i32)) {
+        if (atomicCas(&this.state, MutexState.Unlocked as i32, MutexState.Locked as i32, 0) == (MutexState.Unlocked as i32)) return;
       }
+      spins += 1;
+      threadYield();
+    }
+    while (atomicExchange(&this.state, MutexState.Contended as i32, 0) != (MutexState.Unlocked as i32)) {
+      atomicWait32(&this.state, MutexState.Contended as i32, -1);
     }
   }
 
   unlock(): void {
-    if (atomicExchange(&this.state, MutexState.Unlocked as i32, 0) == (MutexState.Unlocked as i32)) {
+    let prev = atomicExchange(&this.state, MutexState.Unlocked as i32, 0);
+    if (prev == (MutexState.Unlocked as i32)) {
       panic("Mutex.unlock: not locked" as u8*);
     }
-    atomicNotify(&this.state, 1);
+    if (prev == (MutexState.Contended as i32)) {
+      atomicNotify(&this.state, 1);
+    }
   }
 
   withLock<R>(f: () => R): R rethrows {

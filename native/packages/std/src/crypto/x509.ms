@@ -2,11 +2,14 @@
 // ASN.1 DER decoder and X.509 certificate parser (`@modelscript/std/crypto/x509`).
 import { Vector } from "@modelscript/std/coll/vector";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
+import { File } from "@modelscript/std/fs/file";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { ED25519_PUBLIC_KEY_SIZE, ED25519_SIGNATURE_SIZE, ed25519Verify } from "./ed25519";
+import { decodeEcdsaDerSig, p256Verify } from "./p256";
 import { parsePem } from "./pem";
-import { bytesToLowerHex } from "./sha256";
+import { parseRsaPublicKeyDer, rsaVerifyPkcs1v15Sha256, rsaVerifyPssSha256 } from "./rsa";
+import { bytesToLowerHex, sha256 } from "./sha256";
 
 export enum DerTag {
   Boolean = 0x01,
@@ -50,6 +53,9 @@ export struct X509Cert {
   publicKey: ByteBuffer;
   tbsBytes: ByteBuffer;
   signatureBytes: ByteBuffer;
+  isCa: bool;
+  hasBasicConstraints: bool;
+  sanDnsNames: Vector<String>;
 }
 
 function byteAt(p: u8*, idx: isize): u8 {
@@ -329,6 +335,60 @@ export function parseX509Der(data: u8*, len: isize): X509Cert throws Error {
   if (pkLen > 0) {
     publicKey.writeBytes(ptrAdd(pkBitDer.data, 1), pkLen);
   }
+  off += spkiDer.totalLen;
+
+  // Scan optional issuerUniqueID [1], subjectUniqueID [2], and v3 extensions [3].
+  let isCa = false;
+  let hasBasicConstraints = false;
+  let sanDnsNames = new Vector<String>(0);
+  let bcOid = String.fromCString("2.5.29.19" as usize);
+  let sanOid = String.fromCString("2.5.29.17" as usize);
+  while (off < tbs.len) {
+    let optField = parseDer(ptrAdd(tbs.data, off), tbs.len - off);
+    if (optField.tag == (DerTag.Context3 as i32)) {
+      let extSeq = expectTag(optField.data, optField.len, DerTag.Sequence as i32, "x509: expected extensions SEQUENCE" as u8*);
+      let eOff: isize = 0;
+      while (eOff < extSeq.len) {
+        let ext = expectTag(ptrAdd(extSeq.data, eOff), extSeq.len - eOff, DerTag.Sequence as i32, "x509: expected Extension SEQUENCE" as u8*);
+        let xOff: isize = 0;
+        let oidDer = expectTag(ext.data, ext.len, DerTag.Oid as i32, "x509: expected extension OID" as u8*);
+        let extOid = decodeOid(oidDer.data, oidDer.len);
+        xOff += oidDer.totalLen;
+        if (xOff < ext.len) {
+          let next = parseDer(ptrAdd(ext.data, xOff), ext.len - xOff);
+          if (next.tag == (DerTag.Boolean as i32)) {
+            xOff += next.totalLen;
+          }
+        }
+        if (xOff < ext.len) {
+          let valOct = expectTag(ptrAdd(ext.data, xOff), ext.len - xOff, DerTag.OctetString as i32, "x509: expected extnValue OCTET STRING" as u8*);
+          if (extOid.equals(bcOid)) {
+            hasBasicConstraints = true;
+            let bcSeq = expectTag(valOct.data, valOct.len, DerTag.Sequence as i32, "x509: expected BasicConstraints SEQUENCE" as u8*);
+            if (bcSeq.len > 0) {
+              let bcFirst = parseDer(bcSeq.data, bcSeq.len);
+              if (bcFirst.tag == (DerTag.Boolean as i32) && bcFirst.len == 1 && byteAt(bcFirst.data, 0) != 0u8) {
+                isCa = true;
+              }
+            }
+          } else if (extOid.equals(sanOid)) {
+            let sanSeq = expectTag(valOct.data, valOct.len, DerTag.Sequence as i32, "x509: expected SAN SEQUENCE" as u8*);
+            let sOff: isize = 0;
+            while (sOff < sanSeq.len) {
+              let gn = parseDer(ptrAdd(sanSeq.data, sOff), sanSeq.len - sOff);
+              // GeneralName dNSName [2] IMPLICIT IA5String = 0x82
+              if (gn.tag == 0x82 && gn.len > 0) {
+                sanDnsNames.push(String.fromBytes(gn.data, gn.len));
+              }
+              sOff += gn.totalLen;
+            }
+          }
+        }
+        eOff += ext.totalLen;
+      }
+    }
+    off += optField.totalLen;
+  }
 
   let tbsBytes = new ByteBuffer(tbs.totalLen if tbs.totalLen > 0 else 1);
   if (tbs.totalLen > 0) {
@@ -378,6 +438,9 @@ export function parseX509Der(data: u8*, len: isize): X509Cert throws Error {
     publicKey: publicKey,
     tbsBytes: tbsBytes,
     signatureBytes: signatureBytes,
+    isCa: isCa,
+    hasBasicConstraints: hasBasicConstraints,
+    sanDnsNames: sanDnsNames,
   };
 }
 
@@ -406,18 +469,231 @@ export function verifyX509Ed25519(cert: X509Cert, issuerPub32: u8*): bool {
   return ed25519Verify(issuerPub32, cert.tbsBytes.data, cert.tbsBytes.len, cert.signatureBytes.data);
 }
 
-// Verifies a leaf-to-issuer Ed25519 certificate chain anchored at a self-signed `trustedRoot`.
+function parseTwoDigits(s: String, off: isize): i32 {
+  if (off < 0 || off + 2 > s.len) return -1;
+  let d0 = byteAt(s.data, off) as i32;
+  let d1 = byteAt(s.data, off + 1) as i32;
+  if (d0 < 48 || d0 > 57 || d1 < 48 || d1 > 57) return -1;
+  return (d0 - 48) * 10 + (d1 - 48);
+}
+
+// Howard Hinnant civil date -> days since 1970-01-01.
+function daysFromCivil(year: i64, month: i64, day: i64): i64 {
+  let y = year - (1 as i64) if month <= (2 as i64) else year;
+  let era = (y if y >= (0 as i64) else y - (399 as i64)) / (400 as i64);
+  let yoe = y - era * (400 as i64);
+  let mOff = month + (-3 as i64 if month > (2 as i64) else 9 as i64);
+  let doy = ((153 as i64) * mOff + (2 as i64)) / (5 as i64) + day - (1 as i64);
+  let doe = yoe * (365 as i64) + yoe / (4 as i64) - yoe / (100 as i64) + doy;
+  return era * (146097 as i64) + doe - (719468 as i64);
+}
+
+// Parses ASN.1 UTCTime (`YYMMDDHHMMSSZ`) or GeneralizedTime (`YYYYMMDDHHMMSSZ`) to Unix seconds.
+// Returns `-1` on malformed input.
+export function parseX509TimeUnix(raw: String): i64 {
+  let year: i32 = 0;
+  let pos: isize = 0;
+  if (raw.len == 13 && byteAt(raw.data, 12) == 90u8) {
+    let yy = parseTwoDigits(raw, 0);
+    if (yy < 0) return -1 as i64;
+    year = (1900 + yy) if yy >= 50 else (2000 + yy);
+    pos = 2;
+  } else if (raw.len == 15 && byteAt(raw.data, 14) == 90u8) {
+    let hi = parseTwoDigits(raw, 0);
+    let lo = parseTwoDigits(raw, 2);
+    if (hi < 0 || lo < 0) return -1 as i64;
+    year = hi * 100 + lo;
+    pos = 4;
+  } else {
+    return -1 as i64;
+  }
+  let month = parseTwoDigits(raw, pos);
+  let day = parseTwoDigits(raw, pos + 2);
+  let hour = parseTwoDigits(raw, pos + 4);
+  let minute = parseTwoDigits(raw, pos + 6);
+  let second = parseTwoDigits(raw, pos + 8);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return -1 as i64;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60) return -1 as i64;
+  let days = daysFromCivil(year as i64, month as i64, day as i64);
+  return days * (86400 as i64) + (hour as i64) * (3600 as i64) + (minute as i64) * (60 as i64) + (second as i64);
+}
+
+// Verifies `cert.notBefore <= nowUnixSec <= cert.notAfter`.
+export function verifyX509Validity(cert: X509Cert, nowUnixSec: i64): bool {
+  let nb = parseX509TimeUnix(cert.notBefore);
+  let na = parseX509TimeUnix(cert.notAfter);
+  if (nb < (0 as i64) || na < (0 as i64)) return false;
+  return nowUnixSec >= nb && nowUnixSec <= na;
+}
+
+function asciiLower(b: u8): u8 {
+  if (b >= 65u8 && b <= 90u8) return ((b as i32) + 32) as u8;
+  return b;
+}
+
+function dnsNameMatches(pattern: String, hostname: String): bool {
+  if (pattern.len == 0 || hostname.len == 0) return false;
+  if (pattern.len >= 3 && byteAt(pattern.data, 0) == 42u8 && byteAt(pattern.data, 1) == 46u8) {
+    // RFC 6125 single-label left-most wildcard `*.suffix`.
+    let suffix = pattern.slice(1, pattern.len); // includes leading '.'
+    if (hostname.len <= suffix.len) return false;
+    let firstDot = hostname.indexOf(46u8);
+    // Reject bare domain, multi-label prefix, or suffix mismatch.
+    if (firstDot <= 0 || firstDot != hostname.len - suffix.len) return false;
+    for (let i: isize = 0; i < suffix.len; i += 1) {
+      if (asciiLower(byteAt(hostname.data, firstDot + i)) != asciiLower(byteAt(suffix.data, i))) return false;
+    }
+    return true;
+  }
+  if (pattern.len != hostname.len) return false;
+  for (let i: isize = 0; i < pattern.len; i += 1) {
+    if (asciiLower(byteAt(pattern.data, i)) != asciiLower(byteAt(hostname.data, i))) return false;
+  }
+  return true;
+}
+
+// Verifies `hostname` against SAN `dNSName` entries when present, falling back to `subjectCn`.
+export function verifyX509Hostname(cert: X509Cert, hostname: String): bool {
+  if (hostname.isEmpty()) return false;
+  if (cert.sanDnsNames.len > 0) {
+    for (let i: isize = 0; i < cert.sanDnsNames.len; i += 1) {
+      if (dnsNameMatches(cert.sanDnsNames.get(i), hostname)) return true;
+    }
+    return false;
+  }
+  return dnsNameMatches(cert.subjectCn, hostname);
+}
+
+// Verifies an X.509 certificate signed with RSASSA-PKCS1-v1_5 + SHA-256 (`1.2.840.113549.1.1.11`).
+export function verifyX509RsaSha256(cert: X509Cert, issuerSpkiKeyDer: u8*, issuerKeyLen: isize): bool {
+  if ((issuerSpkiKeyDer as usize) == 0 || issuerKeyLen < 16 || cert.tbsBytes.len <= 0 || cert.signatureBytes.len < 64) {
+    return false;
+  }
+  if (!cert.signatureOid.equals(String.fromCString("1.2.840.113549.1.1.11" as usize))) return false;
+  let pk = parseRsaPublicKeyDer(issuerSpkiKeyDer, issuerKeyLen);
+  if (!pk.ok) return false;
+  let digest = new ByteBuffer(32);
+  unsafe {
+    sha256(cert.tbsBytes.data, cert.tbsBytes.len, digest.data);
+  }
+  return rsaVerifyPkcs1v15Sha256(pk.n.data, pk.n.len, pk.e.data, pk.e.len, digest.data, cert.signatureBytes.data, cert.signatureBytes.len);
+}
+
+// Verifies an X.509 certificate signed with RSASSA-PSS (`1.2.840.113549.1.1.10`) using SHA-256 + MGF1-SHA256.
+export function verifyX509RsaPssSha256(cert: X509Cert, issuerSpkiKeyDer: u8*, issuerKeyLen: isize): bool {
+  if ((issuerSpkiKeyDer as usize) == 0 || issuerKeyLen < 16 || cert.tbsBytes.len <= 0 || cert.signatureBytes.len < 64) {
+    return false;
+  }
+  if (!cert.signatureOid.equals(String.fromCString("1.2.840.113549.1.1.10" as usize))) return false;
+  let pk = parseRsaPublicKeyDer(issuerSpkiKeyDer, issuerKeyLen);
+  if (!pk.ok) return false;
+  let digest = new ByteBuffer(32);
+  unsafe {
+    sha256(cert.tbsBytes.data, cert.tbsBytes.len, digest.data);
+  }
+  return rsaVerifyPssSha256(pk.n.data, pk.n.len, pk.e.data, pk.e.len, digest.data, cert.signatureBytes.data, cert.signatureBytes.len, -1);
+}
+
+// Verifies `cert`'s signature against `issuer`'s public key, dispatching Ed25519, ECDSA P-256,
+// RSA-PKCS#1 v1.5 SHA-256, or RSA-PSS SHA-256.
+export function verifyX509Signature(cert: X509Cert, issuer: X509Cert): bool {
+  if (cert.signatureOid.equals(String.fromCString("1.3.101.112" as usize))) {
+    return issuer.publicKey.len == ED25519_PUBLIC_KEY_SIZE && verifyX509Ed25519(cert, issuer.publicKey.data);
+  }
+  if (cert.signatureOid.equals(String.fromCString("1.2.840.10045.4.3.2" as usize))) {
+    return issuer.publicKey.len == 65 && verifyX509EcdsaP256(cert, issuer.publicKey.data);
+  }
+  if (cert.signatureOid.equals(String.fromCString("1.2.840.113549.1.1.11" as usize))) {
+    return verifyX509RsaSha256(cert, issuer.publicKey.data, issuer.publicKey.len);
+  }
+  if (cert.signatureOid.equals(String.fromCString("1.2.840.113549.1.1.10" as usize))) {
+    return verifyX509RsaPssSha256(cert, issuer.publicKey.data, issuer.publicKey.len);
+  }
+  return false;
+}
+
+// Verifies a leaf-to-issuer Ed25519 or ECDSA P-256 certificate chain anchored at a self-signed `trustedRoot`.
+// Enforces `BasicConstraints cA: TRUE` on issuers whenever the v3 extension is present.
 export function verifyX509Chain(chain: Vector<X509Cert>, trustedRoot: X509Cert): bool {
   if (chain.len <= 0) return false;
+  if (trustedRoot.hasBasicConstraints && !trustedRoot.isCa) return false;
   // Trusted root must be self-signed.
-  if (!verifyX509Ed25519(trustedRoot, trustedRoot.publicKey.data)) return false;
+  if (!verifyX509Signature(trustedRoot, trustedRoot)) return false;
   for (let i: isize = 0; i < chain.len - 1; i += 1) {
     let cert = chain.get(i);
     let issuer = chain.get(i + 1);
-    if (!issuer.spkiOid.equals(String.fromCString("1.3.101.112" as usize))) return false;
-    if (issuer.publicKey.len != ED25519_PUBLIC_KEY_SIZE) return false;
-    if (!verifyX509Ed25519(cert, issuer.publicKey.data)) return false;
+    if (issuer.hasBasicConstraints && !issuer.isCa) return false;
+    if (!verifyX509Signature(cert, issuer)) return false;
   }
   let top = chain.get(chain.len - 1);
-  return verifyX509Ed25519(top, trustedRoot.publicKey.data);
+  return verifyX509Signature(top, trustedRoot);
+}
+
+// Verifies a certificate chain against any trusted root in `roots` (e.g. `loadSystemCaRoots()`).
+export function verifyX509AgainstBundle(chain: Vector<X509Cert>, roots: Vector<X509Cert>): bool {
+  if (chain.len <= 0 || roots.len <= 0) return false;
+  for (let i: isize = 0; i < roots.len; i += 1) {
+    if (verifyX509Chain(chain, roots.get(i))) return true;
+  }
+  return false;
+}
+
+// Verifies an X.509 certificate signed with ECDSA P-256 + SHA-256 (`1.2.840.10045.4.3.2`)
+// against an uncompressed 65-byte SEC1 issuer public key (`0x04 || X || Y`).
+export function verifyX509EcdsaP256(cert: X509Cert, issuerPub65: u8*): bool {
+  if ((issuerPub65 as usize) == 0 || cert.tbsBytes.len <= 0 || cert.signatureBytes.len < 8) return false;
+  if (!cert.signatureOid.equals(String.fromCString("1.2.840.10045.4.3.2" as usize))) return false;
+  let digest = new ByteBuffer(32);
+  let rBuf = new ByteBuffer(32);
+  let sBuf = new ByteBuffer(32);
+  unsafe {
+    sha256(cert.tbsBytes.data, cert.tbsBytes.len, digest.data);
+    if (!decodeEcdsaDerSig(cert.signatureBytes.data, cert.signatureBytes.len, rBuf.data, sBuf.data)) {
+      return false;
+    }
+    return p256Verify(issuerPub65, digest.data, rBuf.data, sBuf.data);
+  }
+}
+
+// Parses all `CERTIFICATE` PEM blocks from a CA bundle string, skipping unparseable entries.
+export function parseX509PemBundle(pemText: String): Vector<X509Cert> {
+  let out = new Vector<X509Cert>(8);
+  let blocks = parsePem(pemText) catch (_e) {
+    return out;
+  };
+  let certLabel = String.fromCString("CERTIFICATE" as usize);
+  for (let i: isize = 0; i < blocks.len; i += 1) {
+    let blk = blocks.get(i);
+    if (!blk.label.equals(certLabel)) continue;
+    let cert = parseX509Der(blk.data.data, blk.data.len) catch (_e) {
+      continue;
+    };
+    out.push(cert);
+  }
+  return out;
+}
+
+// Loads trusted root CA certificates from standard OS certificate bundle locations.
+export function loadSystemCaRoots(): Vector<X509Cert> throws Error {
+  let paths = new Vector<String>(4);
+  paths.push(String.fromCString("/etc/ssl/certs/ca-certificates.crt" as usize));
+  paths.push(String.fromCString("/etc/pki/tls/certs/ca-bundle.crt" as usize));
+  paths.push(String.fromCString("/etc/ssl/cert.pem" as usize));
+  paths.push(String.fromCString("/etc/ssl/ca-bundle.pem" as usize));
+
+  for (let i: isize = 0; i < paths.len; i += 1) {
+    let p = paths.get(i);
+    let content: String = "";
+    let ok = false;
+    try {
+      content = File.readAll(p);
+      ok = true;
+    } catch (_e) {
+      ok = false;
+    }
+    if (ok && content.len > 0) {
+      return parseX509PemBundle(content);
+    }
+  }
+  throw Error.withMessage(ErrorKind.NotFound, 44, String.fromCString("x509: no system CA bundle found" as usize));
 }

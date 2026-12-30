@@ -7,6 +7,33 @@ import { Heap } from "@modelscript/std/mem/heap";
 import { rcHasDtor, rcRetain, rcRelease, rcStrongCount } from "@modelscript/std/mem/rc";
 import { hashInteger } from "@modelscript/std/core/hash";
 import { Iterable, Iterator } from "@modelscript/std/core/iter";
+import { fillRandomBytes } from "@modelscript/std/sys/pal/random";
+
+let gHashMapSeedInit: bool = false;
+let gHashMapSeed: u64 = 0 as u64;
+
+function ensureHashMapSeed(): u64 {
+  if (gHashMapSeedInit) return gHashMapSeed;
+  let seed: u64 = 0x9e3779b97f4a7c15 as u64;
+  let buf = alloc(8);
+  if (fillRandomBytes(buf, 8) == 0) {
+    let raw: u64 = 0 as u64;
+    unsafe {
+      raw = (buf as u64*)[0];
+    }
+    if (raw != (0 as u64)) seed = raw;
+  }
+  gHashMapSeed = seed;
+  gHashMapSeedInit = true;
+  return seed;
+}
+
+function mixHashKey(rawHash: u64, seed: u64): u64 {
+  let x = rawHash ^ seed;
+  x = (x ^ (x >> (30 as u64))) * (0xbf58476d1ce4e5b9 as u64);
+  x = (x ^ (x >> (27 as u64))) * (0x94d049bb133111eb as u64);
+  return x ^ (x >> (31 as u64));
+}
 
 export struct HashMapEntry<K, V> {
   key: K;
@@ -71,6 +98,7 @@ function initHashMapHeap<K, V>(m: HashMap<K, V>, cap: isize): HashMap<K, V> {
   m.len = 0;
   m.used = 0;
   m.cap = cap;
+  m.seed = ensureHashMapSeed();
   m.valOwner = ElemOwner.None;
   m.valDtor = null;
   m.backingHeap = true;
@@ -90,6 +118,7 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
   len: isize;
   used: isize;
   cap: isize;
+  seed: u64;
   valOwner: ElemOwner;
   valDtor: ((usize) => void)?;
   backingHeap: bool;
@@ -103,6 +132,7 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
       this.len = 0;
       this.used = 0;
       this.cap = 0;
+      this.seed = ensureHashMapSeed();
       this.valOwner = ElemOwner.None;
       this.valDtor = null;
       this.backingHeap = true;
@@ -120,6 +150,7 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
     this.len = 0;
     this.used = 0;
     this.cap = cap;
+    this.seed = ensureHashMapSeed();
     this.valOwner = ElemOwner.None;
     this.valDtor = null;
     this.backingHeap = false;
@@ -149,6 +180,7 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
     m.len = 0;
     m.used = 0;
     m.cap = cap;
+    m.seed = ensureHashMapSeed();
     m.valOwner = ElemOwner.None;
     m.valDtor = null;
     return m;
@@ -257,7 +289,7 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
 
   find(key: K): isize {
     let mask = this.cap - 1;
-    let i = (key.hash() & (mask as u64)) as isize;
+    let i = (mixHashKey(key.hash(), this.seed) & (mask as u64)) as isize;
     unsafe {
       for (let probes: isize = 0; probes < this.cap; probes += 1) {
         let s = this.states[i];
@@ -363,7 +395,7 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
       return;
     }
     let mask = this.cap - 1;
-    let i = (key.hash() & (mask as u64)) as isize;
+    let i = (mixHashKey(key.hash(), this.seed) & (mask as u64)) as isize;
     unsafe {
       while (this.states[i] == (SlotState.Used as u8)) i = (i + 1) & mask;
       if (this.states[i] == (SlotState.Empty as u8)) this.used += 1;

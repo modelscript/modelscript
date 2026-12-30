@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Raw RFC 1951 DEFLATE encoder and INFLATE decoder (`@modelscript/std/compress/deflate`).
 import { Error, ErrorKind } from "@modelscript/std/core/error";
+import { InputStream } from "@modelscript/std/io/stream";
 import { alloc } from "@modelscript/std/mem/arena";
+import { copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 
@@ -267,14 +269,14 @@ function hash3(data: u8*, pos: isize): i32 {
   }
 }
 
-function encodeStoredBlocks(data: u8*, len: isize): ByteBuffer {
+function encodeStoredBlocks(data: u8*, len: isize, isFinal: bool): ByteBuffer {
   let numBlocks: isize = 1;
   if (len > 0) {
     numBlocks = (len + MAX_STORED_BLOCK - 1) / MAX_STORED_BLOCK;
   }
   let out = new ByteBuffer(len + numBlocks * 5);
   if (len <= 0) {
-    out.writeByte(1); // BFINAL=1, BTYPE=00
+    out.writeByte(1 if isFinal else 0); // BFINAL, BTYPE=00
     writeU16LE(out, 0 as u32);
     writeU16LE(out, 0xFFFF as u32);
     return out;
@@ -283,8 +285,8 @@ function encodeStoredBlocks(data: u8*, len: isize): ByteBuffer {
   while (pos < len) {
     let chunk = len - pos;
     if (chunk > MAX_STORED_BLOCK) chunk = MAX_STORED_BLOCK;
-    let isFinal = (pos + chunk) >= len;
-    out.writeByte(1 if isFinal else 0);
+    let lastChunk = isFinal && (pos + chunk) >= len;
+    out.writeByte(1 if lastChunk else 0);
     let clen = chunk as u32;
     writeU16LE(out, clen);
     writeU16LE(out, clen ^ (0xFFFF as u32));
@@ -294,16 +296,16 @@ function encodeStoredBlocks(data: u8*, len: isize): ByteBuffer {
   return out;
 }
 
-// Raw RFC 1951 DEFLATE encoder: LZ77 + fixed Huffman, falling back to stored block(s) if larger.
-export function deflateRaw(data: u8*, len: isize): ByteBuffer {
+// Emits a single RFC 1951 DEFLATE block (LZ77 + fixed Huffman, falling back to stored block(s) if larger).
+export function deflateBlock(data: u8*, len: isize, isFinal: bool): ByteBuffer {
   if ((data as usize) == 0 || len <= 0) {
-    return encodeStoredBlocks(data, 0);
+    return encodeStoredBlocks(data, 0, isFinal);
   }
 
   let estCap = len / 2 + 16;
   if (estCap < 32) estCap = 32;
   let bw = new BitWriter(estCap);
-  bw.writeBits(1 as u32, 1);
+  bw.writeBits((1 as u32) if isFinal else (0 as u32), 1);
   bw.writeBits(1 as u32, 2);
 
   let head = allocI32(HASH_SIZE);
@@ -365,14 +367,30 @@ export function deflateRaw(data: u8*, len: isize): ByteBuffer {
   }
 
   writeFixedLitLen(bw, 256);
-  bw.flush();
+  if (!isFinal) {
+    // Append RFC 1951 empty stored block (Z_SYNC_FLUSH) so subsequent blocks start byte-aligned.
+    bw.writeBits(0 as u32, 1);
+    bw.writeBits(0 as u32, 2);
+    bw.flush();
+    bw.buf.writeByte(0);
+    bw.buf.writeByte(0);
+    bw.buf.writeByte(0xFF);
+    bw.buf.writeByte(0xFF);
+  } else {
+    bw.flush();
+  }
 
   let numStoredBlocks = (len + MAX_STORED_BLOCK - 1) / MAX_STORED_BLOCK;
   let storedSize = len + numStoredBlocks * 5;
   if (bw.buf.len >= storedSize) {
-    return encodeStoredBlocks(data, len);
+    return encodeStoredBlocks(data, len, isFinal);
   }
   return bw.buf;
+}
+
+// Raw RFC 1951 DEFLATE encoder: LZ77 + fixed Huffman, falling back to stored block(s) if larger.
+export function deflateRaw(data: u8*, len: isize): ByteBuffer {
+  return deflateBlock(data, len, true);
 }
 
 class BitReader {
@@ -660,6 +678,378 @@ export function inflateRawWithLimit(data: u8*, len: isize, maxOutputBytes: isize
 // Full RFC 1951 INFLATE decoder (stored, fixed Huffman, and dynamic Huffman blocks).
 export function inflateRaw(data: u8*, len: isize): ByteBuffer throws Error {
   return inflateRawWithLimit(data, len, DEFAULT_MAX_INFLATE_BYTES);
+}
+
+const STREAM_INFLATE_IN_BUF_SIZE: usize = 4096;
+const STREAM_INFLATE_COMPACT_AT: isize = 65536;
+
+// Pull-streaming RFC 1951 INFLATE decoder reading input lazily in 4 KiB chunks and decoding
+// one DEFLATE block at a time while preserving a 32 KiB LZ77 sliding window.
+export class StreamInflateState {
+  private input: InputStream;
+  private inBuf: u8*;
+  private inPos: isize;
+  private inLen: isize;
+  private inEof: bool;
+  private bitBuf: u32;
+  private bitCount: i32;
+  private window: ByteBuffer;
+  private readPos: isize;
+  private totalOut: isize;
+  private maxOutputBytes: isize;
+  private done: bool;
+  private started: bool;
+  private litLengths: i32*;
+  private distLengths: i32*;
+  private clLengths: i32*;
+  private allLengths: i32*;
+  private litTree: HuffmanTable;
+  private distTree: HuffmanTable;
+  private clTree: HuffmanTable;
+
+  constructor(input: InputStream, maxOutputBytes: isize = DEFAULT_MAX_INFLATE_BYTES) {
+    this.input = input;
+    unsafe {
+      this.inBuf = alloc(STREAM_INFLATE_IN_BUF_SIZE) as u8*;
+    }
+    this.inPos = 0;
+    this.inLen = 0;
+    this.inEof = false;
+    this.bitBuf = 0 as u32;
+    this.bitCount = 0;
+    this.window = new ByteBuffer(4096);
+    this.readPos = 0;
+    this.totalOut = 0;
+    this.maxOutputBytes = maxOutputBytes;
+    this.done = false;
+    this.started = false;
+    this.litLengths = allocI32(320);
+    this.distLengths = allocI32(32);
+    this.clLengths = allocI32(19);
+    this.allLengths = allocI32(320);
+    this.litTree = new HuffmanTable(288);
+    this.distTree = new HuffmanTable(32);
+    this.clTree = new HuffmanTable(19);
+  }
+
+  isDone(): bool {
+    return this.done;
+  }
+
+  private refill(): bool throws Error {
+    if (this.inEof) return false;
+    let n = this.input.read(this.inBuf, STREAM_INFLATE_IN_BUF_SIZE);
+    if (n <= 0) {
+      this.inPos = 0;
+      this.inLen = 0;
+      this.inEof = true;
+      return false;
+    }
+    this.inPos = 0;
+    this.inLen = n as isize;
+    return true;
+  }
+
+  private pullByte(): i32 throws Error {
+    if (this.inPos >= this.inLen) {
+      if (!this.refill()) return -1;
+    }
+    let b = byteAt(this.inBuf, this.inPos) as i32;
+    this.inPos += 1;
+    return b;
+  }
+
+  private ensureBits(n: i32): void throws Error {
+    while (this.bitCount < n) {
+      let b = this.pullByte();
+      if (b < 0) break;
+      this.bitBuf = this.bitBuf | ((b as u32) << (this.bitCount as u32));
+      this.bitCount += 8;
+    }
+  }
+
+  private readBits(n: i32): u32 throws Error {
+    if (n == 0) return 0 as u32;
+    this.ensureBits(n);
+    if (this.bitCount < n) {
+      throw compressErr(ErrorKind.UnexpectedEof, "deflate: unexpected end of bitstream" as u8*);
+    }
+    let mask = ((1 as u32) << (n as u32)) - (1 as u32);
+    let val = this.bitBuf & mask;
+    this.bitBuf = this.bitBuf >> (n as u32);
+    this.bitCount -= n;
+    return val;
+  }
+
+  private alignToByte(): void {
+    let discard = this.bitCount & 7;
+    if (discard > 0) {
+      this.bitBuf = this.bitBuf >> (discard as u32);
+      this.bitCount -= discard;
+    }
+  }
+
+  private readAlignedByte(): i32 throws Error {
+    if (this.bitCount >= 8) {
+      let b = (this.bitBuf & (255 as u32)) as i32;
+      this.bitBuf = this.bitBuf >> (8 as u32);
+      this.bitCount -= 8;
+      return b;
+    }
+    return this.pullByte();
+  }
+
+  private readAlignedU16LE(): u32 throws Error {
+    let lo = this.readAlignedByte();
+    if (lo < 0) {
+      throw compressErr(ErrorKind.UnexpectedEof, "deflate: truncated stored block header" as u8*);
+    }
+    let hi = this.readAlignedByte();
+    if (hi < 0) {
+      throw compressErr(ErrorKind.UnexpectedEof, "deflate: truncated stored block header" as u8*);
+    }
+    return (lo as u32) | ((hi as u32) << (8 as u32));
+  }
+
+  private readAlignedBytesToWindow(count: isize): void throws Error {
+    if (count <= 0) return;
+    if (this.totalOut + count > this.maxOutputBytes) {
+      throw compressErr(ErrorKind.OutOfBounds, "deflate: decompressed output exceeds limit" as u8*);
+    }
+    this.window.ensure(count);
+    let rem = count;
+    while (rem > 0 && this.bitCount >= 8) {
+      let b = this.readAlignedByte();
+      this.window.writeByte(b);
+      this.totalOut += 1;
+      rem -= 1;
+    }
+    while (rem > 0) {
+      if (this.inPos >= this.inLen) {
+        if (!this.refill()) {
+          throw compressErr(ErrorKind.UnexpectedEof, "deflate: truncated stored block" as u8*);
+        }
+      }
+      let avail = this.inLen - this.inPos;
+      let take = rem;
+      if (avail < take) take = avail;
+      this.window.writeBytes(ptrAdd(this.inBuf, this.inPos), take);
+      this.inPos += take;
+      this.totalOut += take;
+      rem -= take;
+    }
+  }
+
+  private decodeSymbol(tree: HuffmanTable): i32 throws Error {
+    let code = 0;
+    let first = 0;
+    let index = 0;
+    for (let l = 1; l <= MAX_CODE_BITS; l += 1) {
+      let bit = this.readBits(1) as i32;
+      code = code | bit;
+      let count = i32At(tree.counts, l);
+      if (code - count < first) {
+        return i32At(tree.symbols, index + (code - first));
+      }
+      index += count;
+      first = (first + count) << 1;
+      code = code << 1;
+    }
+    throw compressErr(ErrorKind.InvalidInput, "deflate: invalid Huffman code" as u8*);
+  }
+
+  private decodeHuffmanBlockStream(): void throws Error {
+    while (true) {
+      let sym = this.decodeSymbol(this.litTree);
+      if (sym < 256) {
+        if (this.totalOut + 1 > this.maxOutputBytes) {
+          throw compressErr(ErrorKind.OutOfBounds, "deflate: decompressed output exceeds limit" as u8*);
+        }
+        this.window.writeByte(sym);
+        this.totalOut += 1;
+      } else if (sym == 256) {
+        break;
+      } else if (sym <= 285) {
+        let lIdx = sym - 257;
+        let extraBits = lengthExtra(lIdx);
+        let extra = this.readBits(extraBits) as i32;
+        let matchLen = (lengthBase(lIdx) + extra) as isize;
+
+        let distSym = this.decodeSymbol(this.distTree);
+        if (distSym < 0 || distSym >= 30) {
+          throw compressErr(ErrorKind.InvalidInput, "deflate: invalid distance symbol" as u8*);
+        }
+        let dExtraBits = distExtra(distSym);
+        let dExtra = this.readBits(dExtraBits) as i32;
+        let matchDist = (distBase(distSym) + dExtra) as isize;
+        if (matchDist <= 0 || matchDist > this.window.len) {
+          throw compressErr(ErrorKind.InvalidInput, "deflate: distance exceeds output window" as u8*);
+        }
+        if (this.totalOut + matchLen > this.maxOutputBytes) {
+          throw compressErr(ErrorKind.OutOfBounds, "deflate: decompressed output exceeds limit" as u8*);
+        }
+
+        this.window.ensure(matchLen);
+        unsafe {
+          for (let i: isize = 0; i < matchLen; i += 1) {
+            let srcIdx = this.window.len - matchDist;
+            let b = this.window.data[srcIdx];
+            this.window.data[this.window.len] = b;
+            this.window.len += 1;
+          }
+        }
+        this.totalOut += matchLen;
+      } else {
+        throw compressErr(ErrorKind.InvalidInput, "deflate: invalid literal/length symbol" as u8*);
+      }
+    }
+  }
+
+  private stepBlock(): bool throws Error {
+    if (this.done) return false;
+    if (!this.started) {
+      if (this.maxOutputBytes < 0) {
+        throw compressErr(ErrorKind.InvalidInput, "deflate: negative output limit" as u8*);
+      }
+      this.started = true;
+      this.ensureBits(1);
+      if (this.bitCount < 1) {
+        throw compressErr(ErrorKind.UnexpectedEof, "deflate: empty input stream" as u8*);
+      }
+    }
+
+    let bfinal = this.readBits(1);
+    let btype = this.readBits(2) as i32;
+
+    if (btype == 0) {
+      this.alignToByte();
+      let bLen = this.readAlignedU16LE();
+      let bNLen = this.readAlignedU16LE();
+      if ((bLen ^ (0xFFFF as u32)) != bNLen) {
+        throw compressErr(ErrorKind.InvalidInput, "deflate: stored block length mismatch" as u8*);
+      }
+      this.readAlignedBytesToWindow(bLen as isize);
+    } else if (btype == 1) {
+      for (let i = 0; i <= 143; i += 1) setI32At(this.litLengths, i, 8);
+      for (let i = 144; i <= 255; i += 1) setI32At(this.litLengths, i, 9);
+      for (let i = 256; i <= 279; i += 1) setI32At(this.litLengths, i, 7);
+      for (let i = 280; i <= 287; i += 1) setI32At(this.litLengths, i, 8);
+      for (let i = 0; i < 32; i += 1) setI32At(this.distLengths, i, 5);
+      this.litTree.build(this.litLengths, 288);
+      this.distTree.build(this.distLengths, 32);
+      this.decodeHuffmanBlockStream();
+    } else if (btype == 2) {
+      let hlit = (this.readBits(5) as i32) + 257;
+      let hdist = (this.readBits(5) as i32) + 1;
+      let hclen = (this.readBits(4) as i32) + 4;
+      if (hlit > 286 || hdist > 30) {
+        throw compressErr(ErrorKind.InvalidInput, "deflate: invalid dynamic Huffman header counts" as u8*);
+      }
+
+      for (let i = 0; i < 19; i += 1) setI32At(this.clLengths, i, 0);
+      for (let i = 0; i < hclen; i += 1) {
+        setI32At(this.clLengths, codeLenOrder(i), this.readBits(3) as i32);
+      }
+      this.clTree.build(this.clLengths, 19);
+
+      let total = hlit + hdist;
+      let idx = 0;
+      while (idx < total) {
+        let sym = this.decodeSymbol(this.clTree);
+        if (sym < 16) {
+          setI32At(this.allLengths, idx, sym);
+          idx += 1;
+        } else {
+          let repeatVal = 0;
+          let repeatCount = 0;
+          if (sym == 16) {
+            if (idx == 0) {
+              throw compressErr(ErrorKind.InvalidInput, "deflate: repeat code with no previous length" as u8*);
+            }
+            repeatVal = i32At(this.allLengths, idx - 1);
+            repeatCount = 3 + (this.readBits(2) as i32);
+          } else if (sym == 17) {
+            repeatVal = 0;
+            repeatCount = 3 + (this.readBits(3) as i32);
+          } else if (sym == 18) {
+            repeatVal = 0;
+            repeatCount = 11 + (this.readBits(7) as i32);
+          } else {
+            throw compressErr(ErrorKind.InvalidInput, "deflate: invalid code length symbol" as u8*);
+          }
+          if (idx + repeatCount > total) {
+            throw compressErr(ErrorKind.InvalidInput, "deflate: dynamic code lengths overflow" as u8*);
+          }
+          for (let r = 0; r < repeatCount; r += 1) {
+            setI32At(this.allLengths, idx, repeatVal);
+            idx += 1;
+          }
+        }
+      }
+
+      for (let i = 0; i < hlit; i += 1) setI32At(this.litLengths, i, i32At(this.allLengths, i));
+      if (i32At(this.litLengths, 256) == 0) {
+        throw compressErr(ErrorKind.InvalidInput, "deflate: missing end-of-block code" as u8*);
+      }
+      for (let i = 0; i < hdist; i += 1) setI32At(this.distLengths, i, i32At(this.allLengths, hlit + i));
+      this.litTree.build(this.litLengths, hlit);
+      this.distTree.build(this.distLengths, hdist);
+      this.decodeHuffmanBlockStream();
+    } else {
+      throw compressErr(ErrorKind.InvalidInput, "deflate: invalid block type 3" as u8*);
+    }
+
+    if (bfinal != (0 as u32)) {
+      this.done = true;
+    }
+    return true;
+  }
+
+  private compactWindow(): void {
+    if (this.readPos < STREAM_INFLATE_COMPACT_AT) return;
+    let keepStart = this.readPos - WINDOW_SIZE;
+    let keepLen = this.window.len - keepStart;
+    if (keepLen > 0) {
+      copyBytes(this.window.data as usize, (this.window.data as usize) + (keepStart as usize), keepLen as usize);
+    }
+    this.window.len = keepLen;
+    this.readPos -= keepStart;
+  }
+
+  read(out: u8*, len: usize): i32 throws Error {
+    if (len == 0 || (out as usize) == 0) return 0;
+    while (this.readPos >= this.window.len && !this.done) {
+      this.compactWindow();
+      let _stepped = this.stepBlock();
+    }
+    let avail = this.window.len - this.readPos;
+    if (avail <= 0) return 0;
+    let take = avail;
+    if ((len as isize) < take) take = len as isize;
+    copyBytes(out as usize, (this.window.data as usize) + (this.readPos as usize), take as usize);
+    this.readPos += take;
+    if (this.readPos >= STREAM_INFLATE_COMPACT_AT) {
+      this.compactWindow();
+    }
+    return take as i32;
+  }
+
+  // Reads `count` byte-aligned trailing bytes after the final DEFLATE block (e.g. gzip CRC32/ISIZE).
+  readTrailingBytes(dst: u8*, count: isize): bool throws Error {
+    if (count <= 0) return true;
+    if ((dst as usize) == 0) return false;
+    this.alignToByte();
+    let got: isize = 0;
+    while (got < count) {
+      let b = this.readAlignedByte();
+      if (b < 0) return false;
+      unsafe {
+        dst[got] = b as u8;
+      }
+      got += 1;
+    }
+    return true;
+  }
 }
 
 export class Deflate {

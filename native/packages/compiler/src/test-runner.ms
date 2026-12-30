@@ -1137,6 +1137,9 @@ export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
   let backendC23 = false;
   let jsonMode = false;
   let verbose = false;
+  let fuzzSchedule = false;
+  let fuzzIters = 1;
+  let fuzzSeed = 1337;
   let verifyFlag: String = "";
 
   let extraFlagsPtr = alloc((MAX_EXTRA_FLAGS * sizeof(usize)) as usize) as usize*;
@@ -1152,6 +1155,8 @@ export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
   let mscFlagPrefix: String = "--msc-flag=";
   let backendPrefix: String = "--backend=";
   let formatPrefix: String = "--format=";
+  let fuzzItersPrefix: String = "--fuzz-iters=";
+  let fuzzSeedPrefix: String = "--fuzz-seed=";
 
   let i = startArgIdx;
   while (i < argc) {
@@ -1161,6 +1166,24 @@ export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
     } else if (arg.equals("--freestanding")) {
       forceFreestanding = true;
       backendC23 = true;
+    } else if (arg.equals("--fuzz-schedule")) {
+      fuzzSchedule = true;
+      if (fuzzIters < 3) fuzzIters = 3;
+    } else if (arg.startsWith(fuzzItersPrefix)) {
+      let fi = parsePosInt(arg.slice(fuzzItersPrefix.len, arg.len));
+      if (fi < 1) {
+        printErrStr("error: invalid --fuzz-iters value\n");
+        return 1;
+      }
+      fuzzSchedule = true;
+      fuzzIters = fi;
+    } else if (arg.startsWith(fuzzSeedPrefix)) {
+      let fsVal = parsePosInt(arg.slice(fuzzSeedPrefix.len, arg.len));
+      if (fsVal < 0) {
+        printErrStr("error: invalid --fuzz-seed value\n");
+        return 1;
+      }
+      fuzzSeed = fsVal;
     } else if (arg.startsWith(backendPrefix)) {
       let bv = arg.slice(backendPrefix.len, arg.len);
       if (bv.equals("elf-x64")) {
@@ -1184,7 +1207,7 @@ export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
     } else if (arg.equals("--verbose") || arg.equals("-v")) {
       verbose = true;
     } else if (arg.equals("--help") || arg.equals("-h")) {
-      printOutStr("usage: msc test [--jobs=N] [--backend=elf-x64|c23] [--format=text|json] [--release] [--freestanding] [--verify=<mode>] [--msc-flag=<f>] [--verbose] [paths...]\n");
+      printOutStr("usage: msc test [--jobs=N] [--backend=elf-x64|c23] [--format=text|json] [--release] [--freestanding] [--fuzz-schedule] [--fuzz-iters=N] [--fuzz-seed=S] [--verify=<mode>] [--msc-flag=<f>] [--verbose] [paths...]\n");
       return 0;
     } else if (arg.startsWith(jobsPrefix)) {
       let j = parsePosInt(arg.slice(jobsPrefix.len, arg.len));
@@ -1214,128 +1237,157 @@ export function runNativeTests(argc: i32, startArgIdx: i32): i32 {
   if (jobs > MAX_ACTIVE_SLOTS) jobs = MAX_ACTIVE_SLOTS;
 
   let tStart = nowNs();
-  let st = new TestRunnerState();
-
-  if (targetCount > 0) {
-    for (let ti = 0; ti < targetCount; ti += 1) {
-      discoverRecursive(st, String.new(targetsPtr[ti], targetsLen[ti] as isize), 0);
-    }
-  } else {
-    discoverRecursive(st, "testsuite/modelscript/operators", 0);
-    discoverRecursive(st, "testsuite/modelscript/control-flow", 0);
-    discoverRecursive(st, "testsuite/modelscript/functions", 0);
-    discoverRecursive(st, "testsuite/modelscript/generics", 0);
-    discoverRecursive(st, "testsuite/modelscript/syntax", 0);
-    discoverRecursive(st, "testsuite/modelscript/simd", 0);
-    discoverRecursive(st, "testsuite/modelscript/memory", 0);
-    discoverRecursive(st, "testsuite/modelscript/pointers", 0);
-    discoverRecursive(st, "testsuite/modelscript/types", 0);
-    discoverRecursive(st, "testsuite/modelscript/contracts", 0);
-    discoverRecursive(st, "testsuite/modelscript/baremetal", 0);
-    discoverRecursive(st, "packages/std/tests", 0);
-    discoverRecursive(st, "tools/bootstrap/tests", 0);
-  }
-
+  let pair = alloc(8) as i32*;
+  let statusSlot = alloc(4) as i32*;
   let tmpDir: String = "dist/.msc-test-tmp";
   let runRootDir: String = "dist/.msc-test-tmp/run";
-  let _ = runRmRf(tmpDir);
-  if (runMkdirP(runRootDir) != 0) {
-    printErrStr("error: failed to create dist/.msc-test-tmp/run\n");
-    return 1;
-  }
-
+  let skipExpectErr = verifyFlag.equals("--verify=off");
   if (forceFreestanding) {
     backendC23 = true;
   }
 
-  let skipExpectErr = verifyFlag.equals("--verify=off");
-  for (let ti = 0; ti < st.testCount; ti += 1) {
-    parseTestDirectives(st, ti, tmpDir, runRootDir, backendC23, forceFreestanding, verifyFlag);
-    if (skipExpectErr && st.testExpectErr[ti] != 0u8) {
-      st.skipped += 1;
-      st.testOutcome[ti] = OUTCOME_SKIPPED;
+  let fuzzIter = 0;
+  let lastFailed = 0;
+  while (fuzzIter < fuzzIters) {
+    let curSeed = fuzzSeed + fuzzIter;
+    if (fuzzSchedule && !jsonMode) {
+      let fb = new ByteBuffer(96);
+      fb.writeString("[msc test] fuzz-schedule iter " as u8*);
+      fb.writeDecimalI32(fuzzIter + 1);
+      fb.writeString("/" as u8*);
+      fb.writeDecimalI32(fuzzIters);
+      fb.writeString(" (seed=" as u8*);
+      fb.writeDecimalI32(curSeed);
+      fb.writeString(")\n" as u8*);
+      printOutStr(fb.toView());
+    }
+
+    let st = new TestRunnerState();
+
+    if (targetCount > 0) {
+      for (let ti = 0; ti < targetCount; ti += 1) {
+        discoverRecursive(st, String.new(targetsPtr[ti], targetsLen[ti] as isize), 0);
+      }
     } else {
-      st.enqueue(ti, STAGE_EMIT);
+      discoverRecursive(st, "testsuite/modelscript/operators", 0);
+      discoverRecursive(st, "testsuite/modelscript/control-flow", 0);
+      discoverRecursive(st, "testsuite/modelscript/functions", 0);
+      discoverRecursive(st, "testsuite/modelscript/generics", 0);
+      discoverRecursive(st, "testsuite/modelscript/syntax", 0);
+      discoverRecursive(st, "testsuite/modelscript/simd", 0);
+      discoverRecursive(st, "testsuite/modelscript/memory", 0);
+      discoverRecursive(st, "testsuite/modelscript/pointers", 0);
+      discoverRecursive(st, "testsuite/modelscript/types", 0);
+      discoverRecursive(st, "testsuite/modelscript/contracts", 0);
+      discoverRecursive(st, "testsuite/modelscript/baremetal", 0);
+      discoverRecursive(st, "packages/std/tests", 0);
+      discoverRecursive(st, "tools/bootstrap/tests", 0);
     }
-  }
 
-  let pair = alloc(8) as i32*;
-  let statusSlot = alloc(4) as i32*;
+    let _ = runRmRf(tmpDir);
+    if (runMkdirP(runRootDir) != 0) {
+      printErrStr("error: failed to create dist/.msc-test-tmp/run\n");
+      return 1;
+    }
 
-  while (st.qCount > 0 || st.activeCount > 0) {
-    while (st.activeCount < jobs && st.dequeue(pair)) {
-      let tidx = pair[0];
-      let tstage = pair[1];
-      let slot = -1;
-      for (let s = 0; s < jobs; s += 1) {
-        if (st.slotPid[s] < 0) {
-          slot = s;
-          break;
-        }
-      }
-      if (slot < 0) break;
-      if (tstage == STAGE_EMIT) {
-        st.testStartNs[tidx] = nowNs();
-      }
-      let pid = spawnStage(st, selfExe, tidx, tstage, releaseMode, extraFlagsPtr, extraFlagsLen, extraFlagCount);
-      if (pid < 0) {
-        let fp = String.new(st.testPathPtr[tidx], st.testPathLen[tidx] as isize);
-        let msg: String = "ms_posix_spawn_io failed";
-        st.recordFailure("spawn", fp, msg);
-        st.setTestResult(tidx, OUTCOME_FAILED, -1, msg);
+    for (let ti = 0; ti < st.testCount; ti += 1) {
+      parseTestDirectives(st, ti, tmpDir, runRootDir, backendC23, forceFreestanding, verifyFlag);
+      if (skipExpectErr && st.testExpectErr[ti] != 0u8) {
+        st.skipped += 1;
+        st.testOutcome[ti] = OUTCOME_SKIPPED;
       } else {
-        st.slotPid[slot] = pid;
-        st.slotTestIdx[slot] = tidx;
-        st.slotStage[slot] = tstage;
-        st.activeCount += 1;
+        st.enqueue(ti, STAGE_EMIT);
       }
     }
 
-    if (st.activeCount > 0) {
-      statusSlot[0] = 0;
-      let reaped = msPosixWaitpid(-1, statusSlot as usize);
-      if (reaped == -4) continue; // EINTR
-      if (reaped < 0) break;
-      for (let s = 0; s < jobs; s += 1) {
-        if (st.slotPid[s] == reaped) {
-          let tidx = st.slotTestIdx[s];
-          let tstage = st.slotStage[s];
-          st.slotPid[s] = -1;
-          st.slotTestIdx[s] = -1;
-          st.slotStage[s] = STAGE_DONE;
-          st.activeCount -= 1;
-          handleStageComplete(st, tidx, tstage, statusSlot[0], verbose, jsonMode);
-          break;
+    while (st.qCount > 0 || st.activeCount > 0) {
+      while (st.activeCount < jobs && st.dequeue(pair)) {
+        let tidx = pair[0];
+        let tstage = pair[1];
+        let slot = -1;
+        for (let s = 0; s < jobs; s += 1) {
+          if (st.slotPid[s] < 0) {
+            slot = s;
+            break;
+          }
+        }
+        if (slot < 0) break;
+        if (tstage == STAGE_EMIT) {
+          st.testStartNs[tidx] = nowNs();
+        }
+        let pid = spawnStage(st, selfExe, tidx, tstage, releaseMode, extraFlagsPtr, extraFlagsLen, extraFlagCount);
+        if (pid < 0) {
+          let fp = String.new(st.testPathPtr[tidx], st.testPathLen[tidx] as isize);
+          let msg: String = "ms_posix_spawn_io failed";
+          st.recordFailure("spawn", fp, msg);
+          st.setTestResult(tidx, OUTCOME_FAILED, -1, msg);
+        } else {
+          st.slotPid[slot] = pid;
+          st.slotTestIdx[slot] = tidx;
+          st.slotStage[slot] = tstage;
+          st.activeCount += 1;
+        }
+      }
+
+      if (st.activeCount > 0) {
+        statusSlot[0] = 0;
+        let reaped = msPosixWaitpid(-1, statusSlot as usize);
+        if (reaped == -4) continue; // EINTR
+        if (reaped < 0) break;
+        for (let s = 0; s < jobs; s += 1) {
+          if (st.slotPid[s] == reaped) {
+            let tidx = st.slotTestIdx[s];
+            let tstage = st.slotStage[s];
+            st.slotPid[s] = -1;
+            st.slotTestIdx[s] = -1;
+            st.slotStage[s] = STAGE_DONE;
+            st.activeCount -= 1;
+            handleStageComplete(st, tidx, tstage, statusSlot[0], verbose, jsonMode);
+            break;
+          }
         }
       }
     }
-  }
 
-  let _ = runRmRf(tmpDir);
+    let _ = runRmRf(tmpDir);
 
-  let elapsedMs = ((nowNs() - tStart) / (1000000 as i64)) as i32;
-  if (jsonMode) {
-    st.emitJsonSummary(elapsedMs);
-  } else {
-    if (st.failures.len > 0) {
-      printError(st.failures.data as usize, st.failures.len as usize);
+    let elapsedMs = ((nowNs() - tStart) / (1000000 as i64)) as i32;
+    if (jsonMode) {
+      st.emitJsonSummary(elapsedMs);
+    } else {
+      if (st.failures.len > 0) {
+        printError(st.failures.data as usize, st.failures.len as usize);
+      }
+      let sum = new ByteBuffer(128);
+      sum.writeString("[msc test] " as u8*);
+      sum.writeDecimalI32(st.passed);
+      sum.writeString(" passed, " as u8*);
+      sum.writeDecimalI32(st.failed);
+      sum.writeString(" failed, " as u8*);
+      sum.writeDecimalI32(st.skipped);
+      sum.writeString(" skipped across " as u8*);
+      sum.writeDecimalI32(st.testCount);
+      sum.writeString(" file(s) in " as u8*);
+      sum.writeDecimalI32(elapsedMs);
+      sum.writeString("ms (jobs=" as u8*);
+      sum.writeDecimalI32(jobs);
+      sum.writeString(")\n" as u8*);
+      printOutStr(sum.toView());
     }
-    let sum = new ByteBuffer(128);
-    sum.writeString("[msc test] " as u8*);
-    sum.writeDecimalI32(st.passed);
-    sum.writeString(" passed, " as u8*);
-    sum.writeDecimalI32(st.failed);
-    sum.writeString(" failed, " as u8*);
-    sum.writeDecimalI32(st.skipped);
-    sum.writeString(" skipped across " as u8*);
-    sum.writeDecimalI32(st.testCount);
-    sum.writeString(" file(s) in " as u8*);
-    sum.writeDecimalI32(elapsedMs);
-    sum.writeString("ms (jobs=" as u8*);
-    sum.writeDecimalI32(jobs);
-    sum.writeString(")\n" as u8*);
-    printOutStr(sum.toView());
+
+    if (st.failed > 0) {
+      if (fuzzSchedule && !jsonMode) {
+        let fbErr = new ByteBuffer(64);
+        fbErr.writeString("[msc test] fuzz-schedule FAILED at seed=" as u8*);
+        fbErr.writeDecimalI32(curSeed);
+        fbErr.writeString("\n" as u8*);
+        printErrStr(fbErr.toView());
+      }
+      lastFailed = 1;
+      break;
+    }
+    fuzzIter += 1;
   }
 
-  return 1 if st.failed > 0 else 0; }
+  return lastFailed; }
 }

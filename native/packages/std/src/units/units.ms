@@ -216,7 +216,8 @@ export function unitPow(uPtr: usize, exp: i32): usize {
   if (uPtr == 0) return 0;
   unsafe {
     let u: UnitSpec = (uPtr as UnitSpec);
-    return unitNewDim(u.m * exp, u.kg * exp, u.s * exp, u.a * exp, u.k * exp, u.mol * exp, u.cd * exp, 1.0);
+    let sc: f64 = powInteger(u.scale, exp);
+    return unitNewDim(u.m * exp, u.kg * exp, u.s * exp, u.a * exp, u.k * exp, u.mol * exp, u.cd * exp, sc);
   }
 }
 

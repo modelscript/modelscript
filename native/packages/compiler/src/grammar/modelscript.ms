@@ -337,6 +337,7 @@ language modelscript {
       optional(contextual("unsafe")),
       optional(contextual("async")),
       semanticToken("keyword", "function"),
+      optional("*"),
       field("name", ident),
       optional(field("type_params", type_params)),
       "(",
@@ -567,6 +568,7 @@ language modelscript {
       derived_stmt,
       effect_stmt,
       return_stmt,
+      yield_stmt,
       throw_stmt,
       try_block_stmt,
       delete_stmt,
@@ -741,6 +743,12 @@ language modelscript {
       ";"
     );
 
+    yield_stmt = seq(
+      contextual("yield"),
+      field("value", expr),
+      ";"
+    );
+
     if_stmt = choice(
       prec_right(1, seq(
         semanticToken("keyword", "if"),
@@ -780,6 +788,7 @@ language modelscript {
 
     for_stmt = seq(
       semanticToken("keyword", "for"),
+      optional(contextual("await")),
       "(",
       choice(
         seq(optional(semanticToken("keyword", "let")), field("pattern", choice(ident, pattern_destructure)), semanticToken("keyword", "in"), field("iter", expr)),

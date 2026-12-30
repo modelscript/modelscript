@@ -16,6 +16,8 @@ const SECONDS_PER_DAY: i64 = 86400 as i64;
 const SECONDS_PER_HOUR: i64 = 3600 as i64;
 const SECONDS_PER_MINUTE: i64 = 60 as i64;
 const MILLIS_PER_SECOND: i64 = 1000 as i64;
+const NANOS_PER_SECOND: i64 = 1000000000 as i64;
+const NANOS_PER_MILLI: i32 = 1000000;
 
 function dtErr(msg: u8*): Error {
   return Error.withMessage(ErrorKind.InvalidInput, 0, String.fromCString(msg as usize));
@@ -46,7 +48,7 @@ function daysFromCivil(year: i32, month: i32, day: i32): i64 {
 }
 
 // Howard Hinnant's O(1) proleptic Gregorian date from days-since-1970-01-01.
-function civilFromDays(z: i64, hour: i32, minute: i32, second: i32, millisecond: i32): DateTime {
+function civilFromDays(z: i64, hour: i32, minute: i32, second: i32, millisecond: i32, nanosecond: i32 = 0): DateTime {
   let zz = z + (719468 as i64);
   let era = (zz if zz >= (0 as i64) else zz - (146096 as i64)) / (146097 as i64);
   let doe = zz - era * (146097 as i64); // [0, 146096]
@@ -65,6 +67,7 @@ function civilFromDays(z: i64, hour: i32, minute: i32, second: i32, millisecond:
     minute: minute,
     second: second,
     millisecond: millisecond,
+    nanosecond: nanosecond,
   };
 }
 
@@ -105,15 +108,34 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
   minute: i32;
   second: i32;
   millisecond: i32;
+  nanosecond: i32;
 
-  static utc(year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32 = 0): DateTime throws Error {
+  static utc(
+    year: i32,
+    month: i32,
+    day: i32,
+    hour: i32,
+    minute: i32,
+    second: i32,
+    millisecond: i32 = 0,
+    nanosecond: i32 = -1
+  ): DateTime throws Error {
     if (month < 1 || month > 12) throw dtErr("datetime: month out of range (1..12)" as u8*);
     let maxDay = daysInMonth(year, month);
     if (day < 1 || day > maxDay) throw dtErr("datetime: day out of range for month" as u8*);
     if (hour < 0 || hour > 23) throw dtErr("datetime: hour out of range (0..23)" as u8*);
     if (minute < 0 || minute > 59) throw dtErr("datetime: minute out of range (0..59)" as u8*);
     if (second < 0 || second > 59) throw dtErr("datetime: second out of range (0..59)" as u8*);
-    if (millisecond < 0 || millisecond > 999) throw dtErr("datetime: millisecond out of range (0..999)" as u8*);
+    let ms = millisecond;
+    let ns = 0;
+    if (nanosecond < 0) {
+      if (millisecond < 0 || millisecond > 999) throw dtErr("datetime: millisecond out of range (0..999)" as u8*);
+      ns = millisecond * NANOS_PER_MILLI;
+    } else {
+      if (nanosecond > 999999999) throw dtErr("datetime: nanosecond out of range (0..999999999)" as u8*);
+      ns = nanosecond;
+      ms = nanosecond / NANOS_PER_MILLI;
+    }
     return DateTime {
       year: year,
       month: month,
@@ -121,7 +143,8 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
       hour: hour,
       minute: minute,
       second: second,
-      millisecond: millisecond,
+      millisecond: ms,
+      nanosecond: ns,
     };
   }
 
@@ -136,7 +159,7 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
     let remMin = rem % SECONDS_PER_HOUR;
     let minute = (remMin / SECONDS_PER_MINUTE) as i32;
     let second = (remMin % SECONDS_PER_MINUTE) as i32;
-    return civilFromDays(days, hour, minute, second, 0);
+    return civilFromDays(days, hour, minute, second, 0, 0);
   }
 
   static fromUnixMillis(ms: i64): DateTime {
@@ -148,6 +171,20 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
     }
     let dt = DateTime.fromUnixSeconds(secs);
     dt.millisecond = millis as i32;
+    dt.nanosecond = dt.millisecond * NANOS_PER_MILLI;
+    return dt;
+  }
+
+  static fromUnixNanos(ns: i64): DateTime {
+    let secs = ns / NANOS_PER_SECOND;
+    let rem = ns % NANOS_PER_SECOND;
+    if (rem < (0 as i64)) {
+      rem = rem + NANOS_PER_SECOND;
+      secs = secs - (1 as i64);
+    }
+    let dt = DateTime.fromUnixSeconds(secs);
+    dt.nanosecond = rem as i32;
+    dt.millisecond = dt.nanosecond / NANOS_PER_MILLI;
     return dt;
   }
 
@@ -189,15 +226,15 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
     let second = parseDigits(s, pos, 2);
     pos += 2;
 
-    let millisecond = 0;
+    let nanosecond = 0;
     if (pos < s.len && strByteAt(s, pos) == 46u8) {
       pos += 1;
       let fracCount = 0;
-      let scale = 100;
+      let scale = 100000000;
       while (pos < s.len && strByteAt(s, pos) >= 48u8 && strByteAt(s, pos) <= 57u8) {
         let d = (strByteAt(s, pos) as i32) - 48;
         if (scale > 0) {
-          millisecond += d * scale;
+          nanosecond += d * scale;
           scale = scale / 10;
         }
         fracCount += 1;
@@ -205,6 +242,7 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
       }
       if (fracCount == 0) throw dtErr("datetime: expected fractional digits after '.'" as u8*);
     }
+    let millisecond = nanosecond / NANOS_PER_MILLI;
 
     if (pos >= s.len) throw dtErr("datetime: missing timezone offset" as u8*);
     let offsetSeconds: i64 = 0 as i64;
@@ -230,10 +268,13 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
 
     if (pos != s.len) throw dtErr("datetime: unexpected trailing characters" as u8*);
 
-    let local = DateTime.utc(year, month, day, hour, minute, second, millisecond);
+    let local = DateTime.utc(year, month, day, hour, minute, second, millisecond, nanosecond);
     if (offsetSeconds == (0 as i64)) return local;
-    let utcMs = local.toUnixMillis() - offsetSeconds * MILLIS_PER_SECOND;
-    return DateTime.fromUnixMillis(utcMs);
+    let utcSec = local.toUnixSeconds() - offsetSeconds;
+    let dt = DateTime.fromUnixSeconds(utcSec);
+    dt.nanosecond = nanosecond;
+    dt.millisecond = millisecond;
+    return dt;
   }
 
   // Parses using strftime-like specifiers: %Y (4-digit year, optional '-'), %m (01..12),
@@ -312,7 +353,7 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
       this.hour == other.hour &&
       this.minute == other.minute &&
       this.second == other.second &&
-      this.millisecond == other.millisecond;
+      this.nanosecond == other.nanosecond;
   }
 
   compare(other: DateTime): i32 {
@@ -322,7 +363,7 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
     if (this.hour != other.hour) return -1 if this.hour < other.hour else 1;
     if (this.minute != other.minute) return -1 if this.minute < other.minute else 1;
     if (this.second != other.second) return -1 if this.second < other.second else 1;
-    if (this.millisecond != other.millisecond) return -1 if this.millisecond < other.millisecond else 1;
+    if (this.nanosecond != other.nanosecond) return -1 if this.nanosecond < other.nanosecond else 1;
     return 0;
   }
 
@@ -338,6 +379,10 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
     return this.toUnixSeconds() * MILLIS_PER_SECOND + (this.millisecond as i64);
   }
 
+  toUnixNanos(): i64 {
+    return this.toUnixSeconds() * NANOS_PER_SECOND + (this.nanosecond as i64);
+  }
+
   // Returns 0 = Sunday, 1 = Monday, ..., 6 = Saturday.
   dayOfWeek(): i32 {
     let days = daysFromCivil(this.year, this.month, this.day);
@@ -347,13 +392,15 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
   }
 
   addSeconds(delta: i64): DateTime {
-    let ms = this.toUnixMillis() + delta * MILLIS_PER_SECOND;
-    return DateTime.fromUnixMillis(ms);
+    let dt = DateTime.fromUnixSeconds(this.toUnixSeconds() + delta);
+    dt.nanosecond = this.nanosecond;
+    dt.millisecond = this.millisecond;
+    return dt;
   }
 
   addDays(days: i64): DateTime {
     let newDays = daysFromCivil(this.year, this.month, this.day) + days;
-    return civilFromDays(newDays, this.hour, this.minute, this.second, this.millisecond);
+    return civilFromDays(newDays, this.hour, this.minute, this.second, this.millisecond, this.nanosecond);
   }
 
   // Adds `months` (positive or negative), clamping `day` to the target month's last valid day.
@@ -377,6 +424,7 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
       minute: this.minute,
       second: this.second,
       millisecond: this.millisecond,
+      nanosecond: this.nanosecond,
     };
   }
 
@@ -393,6 +441,7 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
       minute: this.minute,
       second: this.second,
       millisecond: this.millisecond,
+      nanosecond: this.nanosecond,
     };
   }
 
@@ -444,6 +493,33 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
     writePadded(buf, this.second, 2);
     buf.writeByte(46);
     writePadded(buf, this.millisecond, 3);
+    buf.writeByte(90);
+    return buf.toView();
+  }
+
+  formatIso8601Nanos(): String {
+    let buf = new ByteBuffer(34);
+    if (this.year < 0) {
+      buf.writeByte(45);
+      let y = -this.year;
+      if (y < 10000) writePadded(buf, y, 4);
+      else buf.writeDecimalI32(y);
+    } else {
+      if (this.year < 10000) writePadded(buf, this.year, 4);
+      else buf.writeDecimalI32(this.year);
+    }
+    buf.writeByte(45);
+    writePadded(buf, this.month, 2);
+    buf.writeByte(45);
+    writePadded(buf, this.day, 2);
+    buf.writeByte(84);
+    writePadded(buf, this.hour, 2);
+    buf.writeByte(58);
+    writePadded(buf, this.minute, 2);
+    buf.writeByte(58);
+    writePadded(buf, this.second, 2);
+    buf.writeByte(46);
+    writePadded(buf, this.nanosecond, 9);
     buf.writeByte(90);
     return buf.toView();
   }

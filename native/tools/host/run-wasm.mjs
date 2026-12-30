@@ -420,9 +420,26 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
 
   // --- Threading & Legacy `env` imports (for tools/bootstrap `bootstrap.wasm`, `--shared-memory`, and `abort`) ---
   const threadId = (opts.threadId ?? 0) | 0;
-  let nextThreadId = 1;
-  const workers = opts.workers || null;
+  const activeWorkers = opts.activeWorkers || null;
   let threadDone = opts.threadDone || null;
+  const fuzzSchedule = opts.fuzzSchedule && opts.fuzzSchedule.enabled ? opts.fuzzSchedule : null;
+  let fuzzState = ((fuzzSchedule ? fuzzSchedule.seed : 0) ^ (threadId * 0x9e3779b9)) >>> 0;
+  if (fuzzSchedule && fuzzState === 0) fuzzState = 0x6d2b79f5;
+  const fuzzNext = () => {
+    let x = fuzzState;
+    x ^= (x << 13) >>> 0;
+    x ^= x >>> 17;
+    x ^= (x << 5) >>> 0;
+    fuzzState = x >>> 0;
+    return fuzzState;
+  };
+  const fuzzJitter = () => {
+    if (!fuzzSchedule) return;
+    const spins = fuzzNext() % 64;
+    let sink = 0;
+    for (let k = 0; k < spins; k++) sink = (sink + k) | 0;
+    return sink;
+  };
 
   const env = {
     abort(_m, _f, line, col) {
@@ -526,9 +543,50 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
     ms_posix_spawn_io() {
       return -38;
     },
+    ms_posix_spawn_piped() {
+      return -38;
+    },
+    ms_posix_kill() {
+      return -38;
+    },
+    ms_posix_try_waitpid() {
+      return -38;
+    },
     ms_posix_waitpid() {
       return -38;
     },
+    ms_posix_epoll_create() {
+      return -38;
+    },
+    ms_posix_epoll_ctl() {
+      return -38;
+    },
+    ms_posix_epoll_wait() {
+      return -38;
+    },
+    ms_posix_shm_alloc() {
+      return -38;
+    },
+    ms_posix_shm_write() {
+      return -38;
+    },
+    ms_posix_shm_read() {
+      return -38;
+    },
+    ms_posix_shm_close() {
+      return -38;
+    },
+    ms_native_fiber_supported() {
+      return 0;
+    },
+    ms_native_fiber_create() {
+      return -38;
+    },
+    ms_native_fiber_resume() {
+      return -38;
+    },
+    ms_native_fiber_yield() {},
+    ms_native_fiber_destroy() {},
     ms_posix_self_exe() {
       return -38;
     },
@@ -538,7 +596,11 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
     host_thread_id() {
       return threadId;
     },
+    host_thread_yield() {
+      fuzzJitter();
+    },
     host_thread_spawn(fnTableIdx, argPtr) {
+      fuzzJitter();
       const mod = opts.wasmModule;
       const sharedMem = opts.sharedMemory;
       if (
@@ -551,21 +613,28 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
       if (!threadDone) {
         threadDone = new Int32Array(new SharedArrayBuffer(64 * 4));
       }
-      const tid = nextThreadId++;
-      if (tid <= 0 || tid >= threadDone.length) {
+      // Recycle free slots in 1..63 (0 = free, 1 = running, 2 = exited, 3 = joining)
+      let tid = -1;
+      for (let slot = 1; slot < threadDone.length; slot++) {
+        if (Atomics.compareExchange(threadDone, slot, 0, 1) === 0) {
+          tid = slot;
+          break;
+        }
+      }
+      if (tid <= 0) {
         return -1;
       }
-      Atomics.store(threadDone, tid, 1);
       const workerCode = `
         import { workerData } from "node:worker_threads";
         import { createHostImports } from ${JSON.stringify(import.meta.url)};
-        const { wasmModule, memory, tid, fnTableIdx, argPtr, threadDone } = workerData;
+        const { wasmModule, memory, tid, fnTableIdx, argPtr, threadDone, fuzzSchedule } = workerData;
         try {
           const imports = createHostImports(() => memory, [], {
             sharedMemory: memory,
             threadId: tid,
             wasmModule,
             threadDone,
+            fuzzSchedule,
           });
           const instance = new WebAssembly.Instance(wasmModule, imports);
           const tbl = instance.exports.__indirect_function_table;
@@ -585,19 +654,28 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
           fnTableIdx: fnTableIdx | 0,
           argPtr: argPtr | 0,
           threadDone,
+          fuzzSchedule,
         },
       });
-      if (workers) workers.push(worker);
+      if (activeWorkers) activeWorkers.set(tid, worker);
       return tid;
     },
     host_thread_join(tid) {
+      fuzzJitter();
       const id = tid | 0;
       if (!threadDone || id <= 0 || id >= threadDone.length) return -1;
       while (true) {
         const st = Atomics.load(threadDone, id);
         if (st === 0 || st === 3) return -1;
         if (st === 2) {
-          return Atomics.compareExchange(threadDone, id, 2, 3) === 2 ? 0 : -1;
+          if (Atomics.compareExchange(threadDone, id, 2, 3) !== 2) return -1;
+          const w = activeWorkers ? activeWorkers.get(id) : null;
+          if (w) {
+            activeWorkers.delete(id);
+            w.terminate();
+          }
+          Atomics.store(threadDone, id, 0);
+          return 0;
         }
         Atomics.wait(threadDone, id, 1, 50);
       }
@@ -616,11 +694,11 @@ export async function runWasmFile(wasmPath, cliArgs) {
   const mod = await WebAssembly.compile(wasmBytes);
   const sharedMem = createImportedMemory(wasmBytes, mod);
   let mem = sharedMem;
-  const workers = [];
+  const activeWorkers = new Map();
   const imports = createHostImports(() => mem, cliArgs, {
     sharedMemory: sharedMem,
     wasmModule: mod,
-    workers,
+    activeWorkers,
   });
   const instance = await WebAssembly.instantiate(mod, imports);
   mem = sharedMem || instance.exports.memory;
@@ -632,7 +710,7 @@ export async function runWasmFile(wasmPath, cliArgs) {
     }
     return 0;
   } finally {
-    for (const w of workers) w.terminate();
+    for (const w of activeWorkers.values()) w.terminate();
   }
 }
 

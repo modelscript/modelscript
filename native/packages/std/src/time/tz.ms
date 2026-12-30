@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // IANA TimeZone lookup and rule-based DST offset calculation (`@modelscript/std/time/tz`).
 // Handles US/Canada, EU/UK, Australia, and New Zealand DST transitions plus fixed-offset zones.
+import { Vector } from "@modelscript/std/coll/vector";
+import { Error, ErrorKind } from "@modelscript/std/core/error";
+import { File } from "@modelscript/std/fs/file";
 import { String } from "@modelscript/std/text/string";
 import { DateTime, UtcOffset, ZonedDateTime, daysInMonth } from "./datetime";
 
@@ -25,6 +28,7 @@ function nthSundayOfMonth(year: i32, month: i32, n: i32): i32 {
     minute: 0,
     second: 0,
     millisecond: 0,
+    nanosecond: 0,
   };
   let dow1 = first.dayOfWeek(); // 0 = Sunday .. 6 = Saturday
   let firstSun = 1 + ((7 - dow1) % 7);
@@ -41,6 +45,7 @@ function lastSundayOfMonth(year: i32, month: i32): i32 {
     minute: 0,
     second: 0,
     millisecond: 0,
+    nanosecond: 0,
   };
   return lastDay - last.dayOfWeek();
 }
@@ -54,6 +59,7 @@ function localToUtcSeconds(year: i32, month: i32, day: i32, hour: i32, minute: i
     minute: minute,
     second: 0,
     millisecond: 0,
+    nanosecond: 0,
   };
   return local.toUnixSeconds() - (offsetMinutes as i64) * SECONDS_PER_MINUTE;
 }
@@ -122,6 +128,12 @@ export struct TimeZone {
     if (ianaName.equals(cstr("Asia/Singapore" as u8*))) return makeTz("Asia/Singapore" as u8*, 480, 480, false);
     if (ianaName.equals(cstr("Asia/Kolkata" as u8*))) return makeTz("Asia/Kolkata" as u8*, 330, 330, false);
     if (ianaName.equals(cstr("Asia/Dubai" as u8*))) return makeTz("Asia/Dubai" as u8*, 240, 240, false);
+    if (ianaName.equals(cstr("Asia/Riyadh" as u8*))) return makeTz("Asia/Riyadh" as u8*, 180, 180, false);
+    if (ianaName.equals(cstr("Asia/Amman" as u8*))) return makeTz("Asia/Amman" as u8*, 180, 180, false);
+    if (ianaName.equals(cstr("Asia/Baghdad" as u8*))) return makeTz("Asia/Baghdad" as u8*, 180, 180, false);
+    if (ianaName.equals(cstr("Europe/Istanbul" as u8*))) return makeTz("Europe/Istanbul" as u8*, 180, 180, false);
+    if (ianaName.equals(cstr("Africa/Cairo" as u8*))) return makeTz("Africa/Cairo" as u8*, 120, 120, false);
+    if (ianaName.equals(cstr("America/Sao_Paulo" as u8*))) return makeTz("America/Sao_Paulo" as u8*, -180, -180, false);
 
     // Australia / Pacific
     if (ianaName.equals(cstr("Australia/Sydney" as u8*))) return makeTz("Australia/Sydney" as u8*, 600, 660, true);
@@ -189,5 +201,174 @@ export struct TimeZone {
   // Converts a UTC instant into a `ZonedDateTime` in this timezone.
   toZoned(utc: DateTime): ZonedDateTime {
     return ZonedDateTime.fromUtc(utc, this.offsetAt(utc));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// RFC 8536 TZif v1 / v2 / v3 / v4 Binary Timezone Parser (`/usr/share/zoneinfo`)
+// ---------------------------------------------------------------------------
+
+function tzErr(msg: u8*): Error {
+  return Error.withMessage(ErrorKind.InvalidInput, 0, cstr(msg));
+}
+
+function readBeU32(data: u8*, off: isize): u32 {
+  unsafe {
+    return ((data[off] as u32) << (24 as u32))
+      | ((data[off + 1] as u32) << (16 as u32))
+      | ((data[off + 2] as u32) << (8 as u32))
+      | (data[off + 3] as u32);
+  }
+}
+
+function readBeI32(data: u8*, off: isize): i32 {
+  return readBeU32(data, off) as i32;
+}
+
+function readBeI64(data: u8*, off: isize): i64 {
+  let hi = readBeU32(data, off) as u64;
+  let lo = readBeU32(data, off + 4) as u64;
+  return ((hi << (32 as u64)) | lo) as i64;
+}
+
+export struct TzifZone {
+  name: String;
+  transitions: Vector<i64>;
+  typeIndices: Vector<u8>;
+  utcOffsetsSec: Vector<i32>;
+  isDstFlags: Vector<bool>;
+
+  // Parses an RFC 8536 TZif v1/v2/v3/v4 binary buffer.
+  // For v2/v3/v4 files, skips the legacy 32-bit v1 block and reads the 64-bit block.
+  static parse(data: u8*, len: isize, name: String): TzifZone throws Error {
+    if ((data as usize) == 0 || len < 44) {
+      throw tzErr("tzif: buffer too short" as u8*);
+    }
+    unsafe {
+      if (data[0] != 84u8 || data[1] != 90u8 || data[2] != 105u8 || data[3] != 102u8) {
+        throw tzErr("tzif: invalid magic header" as u8*);
+      }
+    }
+    let version: u8 = 0u8;
+    unsafe { version = data[4]; }
+    if (version != 0u8 && version != 50u8 && version != 51u8 && version != 52u8) {
+      throw tzErr("tzif: unsupported version" as u8*);
+    }
+
+    let hdrOff: isize = 0;
+    let timeSize: isize = 4;
+
+    if (version != 0u8) {
+      // Skip v1 header + 32-bit data block to reach v2+ 64-bit header.
+      let v1IsUtCnt = readBeU32(data, 20) as isize;
+      let v1IsStdCnt = readBeU32(data, 24) as isize;
+      let v1LeapCnt = readBeU32(data, 28) as isize;
+      let v1TimeCnt = readBeU32(data, 32) as isize;
+      let v1TypeCnt = readBeU32(data, 36) as isize;
+      let v1CharCnt = readBeU32(data, 40) as isize;
+      let v1DataBytes =
+        v1TimeCnt * 4 +
+        v1TimeCnt +
+        v1TypeCnt * 6 +
+        v1CharCnt +
+        v1LeapCnt * 8 +
+        v1IsStdCnt +
+        v1IsUtCnt;
+      hdrOff = 44 + v1DataBytes;
+      timeSize = 8;
+      if (hdrOff + 44 > len) {
+        throw tzErr("tzif: truncated v2+ header" as u8*);
+      }
+      unsafe {
+        if (data[hdrOff] != 84u8 || data[hdrOff + 1] != 90u8 || data[hdrOff + 2] != 105u8 || data[hdrOff + 3] != 102u8) {
+          throw tzErr("tzif: invalid v2+ magic header" as u8*);
+        }
+      }
+    }
+
+    let timeCnt = readBeU32(data, hdrOff + 32) as isize;
+    let typeCnt = readBeU32(data, hdrOff + 36) as isize;
+    if (typeCnt <= 0) {
+      throw tzErr("tzif: missing ttinfo records" as u8*);
+    }
+
+    let transOff = hdrOff + 44;
+    let idxOff = transOff + timeCnt * timeSize;
+    let typeOff = idxOff + timeCnt;
+    let endOff = typeOff + typeCnt * 6;
+    if (endOff > len || transOff < 0 || idxOff < transOff || typeOff < idxOff) {
+      throw tzErr("tzif: truncated data block" as u8*);
+    }
+
+    let transitions = new Vector<i64>(timeCnt if timeCnt > 0 else 1);
+    let typeIndices = new Vector<u8>(timeCnt if timeCnt > 0 else 1);
+    for (let i: isize = 0; i < timeCnt; i += 1) {
+      let t: i64 = (readBeI32(data, transOff + i * 4) as i64) if timeSize == 4 else readBeI64(data, transOff + i * 8);
+      transitions.push(t);
+      let ti: u8 = 0u8;
+      unsafe { ti = data[idxOff + i]; }
+      if ((ti as isize) >= typeCnt) {
+        throw tzErr("tzif: type index out of range" as u8*);
+      }
+      typeIndices.push(ti);
+    }
+
+    let utcOffsetsSec = new Vector<i32>(typeCnt);
+    let isDstFlags = new Vector<bool>(typeCnt);
+    for (let j: isize = 0; j < typeCnt; j += 1) {
+      let base = typeOff + j * 6;
+      utcOffsetsSec.push(readBeI32(data, base));
+      let dstByte: u8 = 0u8;
+      unsafe { dstByte = data[base + 4]; }
+      isDstFlags.push(dstByte != 0u8);
+    }
+
+    return TzifZone {
+      name: name,
+      transitions: transitions,
+      typeIndices: typeIndices,
+      utcOffsetsSec: utcOffsetsSec,
+      isDstFlags: isDstFlags,
+    };
+  }
+
+  // Binary search for the active UTC offset at `unixSec`.
+  offsetAtUnix(unixSec: i64): UtcOffset {
+    let n = this.transitions.len;
+    if (n == 0 || unixSec < this.transitions.getUnchecked(0)) {
+      return UtcOffset { totalMinutes: this.utcOffsetsSec.getUnchecked(0) / 60 };
+    }
+    let lo: isize = 0;
+    let hi: isize = n - 1;
+    let best: isize = 0;
+    while (lo <= hi) {
+      let mid = lo + (hi - lo) / 2;
+      if (this.transitions.getUnchecked(mid) <= unixSec) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    let typeIdx = this.typeIndices.getUnchecked(best) as isize;
+    return UtcOffset { totalMinutes: this.utcOffsetsSec.getUnchecked(typeIdx) / 60 };
+  }
+
+  offsetAt(utc: DateTime): UtcOffset {
+    return this.offsetAtUnix(utc.toUnixSeconds());
+  }
+
+  toZoned(utc: DateTime): ZonedDateTime {
+    return ZonedDateTime.fromUtc(utc, this.offsetAt(utc));
+  }
+
+  // Loads an IANA timezone file from `/usr/share/zoneinfo/<ianaName>`.
+  static loadSystem(ianaName: String): TzifZone throws Error {
+    if (ianaName.isEmpty() || ianaName.startsWith("/") || ianaName.contains("..")) {
+      throw tzErr("tzif: invalid timezone name" as u8*);
+    }
+    let path = "/usr/share/zoneinfo/" + ianaName;
+    let bytes = File.readAll(path);
+    return TzifZone.parse(bytes.data, bytes.len, ianaName);
   }
 }

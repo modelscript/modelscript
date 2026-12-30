@@ -155,6 +155,7 @@ import {
   BUILTIN_WORKGROUP_STORE_F32,
 } from "../ir/types";
 import {
+  AS_THREAD_LOCAL,
   CAST_BITCAST,
   CAST_FPEXT,
   CAST_FPTOSI,
@@ -632,6 +633,15 @@ class MirSigTable {
 }
 
 // ─── Per-Function Codegen State ──────────────────────────────────────────────
+function isSharedLinearGlobal(mod: MirModule, structToGcTypeIdx: i32*, sharedMem: bool, gIdx: i32): bool {
+  if (!sharedMem || gIdx < 0 || gIdx >= mod.globalCount) return false;
+  unsafe {
+    if ((mod.globalAddrSpace[gIdx] as i32) == AS_THREAD_LOCAL) return false;
+    let wtCode = mirWasmValTypeCode(mod, structToGcTypeIdx, mod.globalTy[gIdx]);
+    return wtCode == WT_I32 || wtCode == WT_I64 || wtCode == WT_F32 || wtCode == WT_F64;
+  }
+}
+
 class WasmMirFnCtx {
   mod: MirModule;
   fn: MirFunc;
@@ -647,6 +657,9 @@ class WasmMirFnCtx {
   bumpStart: i32;
   bumpMemAddr: i32;
   sharedMem: bool;
+  sharedGlobalsBase: i32;
+  sharedGlobalsInitFlagAddr: i32;
+  hasNonZeroSharedGlobal: bool;
   spawnFnIdx: i32;
   tidFnIdx: i32;
   joinFnIdx: i32;
@@ -729,6 +742,9 @@ class WasmMirFnCtx {
     bumpStart: i32,
     bumpMemAddr: i32,
     sharedMem: bool,
+    sharedGlobalsBase: i32,
+    sharedGlobalsInitFlagAddr: i32,
+    hasNonZeroSharedGlobal: bool,
     spawnFnIdx: i32,
     tidFnIdx: i32,
     joinFnIdx: i32,
@@ -755,6 +771,9 @@ class WasmMirFnCtx {
     this.bumpStart = bumpStart;
     this.bumpMemAddr = bumpMemAddr;
     this.sharedMem = sharedMem;
+    this.sharedGlobalsBase = sharedGlobalsBase;
+    this.sharedGlobalsInitFlagAddr = sharedGlobalsInitFlagAddr;
+    this.hasNonZeroSharedGlobal = hasNonZeroSharedGlobal;
     this.spawnFnIdx = spawnFnIdx;
     this.tidFnIdx = tidFnIdx;
     this.joinFnIdx = joinFnIdx;
@@ -1885,6 +1904,65 @@ class WasmMirFnCtx {
       b.writeByte(0x6a); // i32.add
       this.globalSet(this.spLimitGlobalIdx);
       b.writeByte(0x0b); // end if
+    }
+    if (this.sharedMem && this.sharedGlobalsInitFlagAddr >= 0 && this.hasNonZeroSharedGlobal && fn.linkage == LINK_EXPORT) {
+      let b = this.b;
+      let flagAddr = this.sharedGlobalsInitFlagAddr;
+      // Fast check: i32.atomic.load(flagAddr) != 2
+      this.i32Const(flagAddr);
+      b.writeByte(0xfe); b.writeByte(0x10); b.writeByte(0x02); b.writeByte(0x00);
+      this.i32Const(2);
+      b.writeByte(0x47); // i32.ne
+      b.writeByte(0x04); b.writeByte(0x40); // if (void)
+      // Try claiming init ownership: cmpxchg(flagAddr, 0, 1) == 0
+      this.i32Const(flagAddr);
+      this.i32Const(0);
+      this.i32Const(1);
+      b.writeByte(0xfe); b.writeByte(0x48); b.writeByte(0x02); b.writeByte(0x00);
+      b.writeByte(0x45); // i32.eqz
+      b.writeByte(0x04); b.writeByte(0x40); // if (won init)
+      for (let gi = 0; gi < mod.globalCount; gi += 1) {
+        if (isSharedLinearGlobal(mod, this.structToGcTypeIdx, this.sharedMem, gi)) {
+          unsafe {
+            let initK = mod.globalInitKind[gi] as i32;
+            let initB = mod.globalInitBits[gi];
+            if (initK != 0 && initB != (0 as i64)) {
+              let wtCode = mirWasmValTypeCode(mod, this.structToGcTypeIdx, mod.globalTy[gi]);
+              this.i32Const(this.sharedGlobalsBase + gi * 8);
+              if (wtCode == WT_F64) {
+                b.writeByte(0x44);
+                b.writeF64(bitsToF64(initB) if initK == 2 else (initB as f64));
+                b.writeByte(0x39); b.writeByte(0x03); b.writeByte(0x00); // f64.store align=8
+              } else if (wtCode == WT_F32) {
+                b.writeByte(0x43);
+                b.writeF32(bitsToF64(initB) if initK == 2 else (initB as f64));
+                b.writeByte(0x38); b.writeByte(0x02); b.writeByte(0x00); // f32.store align=4
+              } else if (wtCode == WT_I64) {
+                b.writeByte(0x42);
+                emitI64(b, initB if initK == 1 else (0 as i64));
+                b.writeByte(0x37); b.writeByte(0x03); b.writeByte(0x00); // i64.store align=8
+              } else {
+                this.i32Const((initB as i32) if initK == 1 else 0);
+                b.writeByte(0x36); b.writeByte(0x02); b.writeByte(0x00); // i32.store align=4
+              }
+            }
+          }
+        }
+      }
+      // Publish done state: i32.atomic.store(flagAddr, 2)
+      this.i32Const(flagAddr);
+      this.i32Const(2);
+      b.writeByte(0xfe); b.writeByte(0x17); b.writeByte(0x02); b.writeByte(0x00);
+      b.writeByte(0x05); // else (wait until winner finishes)
+      b.writeByte(0x03); b.writeByte(0x40); // loop
+      this.i32Const(flagAddr);
+      b.writeByte(0xfe); b.writeByte(0x10); b.writeByte(0x02); b.writeByte(0x00);
+      this.i32Const(2);
+      b.writeByte(0x47); // i32.ne
+      b.writeByte(0x0d); emitU32(b, 0); // br_if loop
+      b.writeByte(0x0b); // end loop
+      b.writeByte(0x0b); // end if (won init)
+      b.writeByte(0x0b); // end if (!= 2)
     }
     if (this.usesShadowStack) {
       this.globalGet(this.spGlobalIdx);
@@ -3170,13 +3248,36 @@ class WasmMirFnCtx {
         return;
       }
       case MIR_OP_GLOBAL_LOAD: {
-        this.globalGet(ex);
+        if (isSharedLinearGlobal(this.mod, this.structToGcTypeIdx, this.sharedMem, ex)) {
+          unsafe {
+            let wtCode = mirWasmValTypeCode(this.mod, this.structToGcTypeIdx, this.mod.globalTy[ex]);
+            this.i32Const(this.sharedGlobalsBase + ex * 8);
+            if (wtCode == WT_I64) { b.writeByte(0x29); b.writeByte(0x03); b.writeByte(0x00); }
+            else if (wtCode == WT_F32) { b.writeByte(0x2a); b.writeByte(0x02); b.writeByte(0x00); }
+            else if (wtCode == WT_F64) { b.writeByte(0x2b); b.writeByte(0x03); b.writeByte(0x00); }
+            else { b.writeByte(0x28); b.writeByte(0x02); b.writeByte(0x00); }
+          }
+        } else {
+          this.globalGet(ex);
+        }
         this.emitStoreVal(dst);
         return;
       }
       case MIR_OP_GLOBAL_STORE: {
-        this.emitLoadVal(fn.argPool[ast]);
-        this.globalSet(ex);
+        if (isSharedLinearGlobal(this.mod, this.structToGcTypeIdx, this.sharedMem, ex)) {
+          unsafe {
+            let wtCode = mirWasmValTypeCode(this.mod, this.structToGcTypeIdx, this.mod.globalTy[ex]);
+            this.i32Const(this.sharedGlobalsBase + ex * 8);
+            this.emitLoadVal(fn.argPool[ast]);
+            if (wtCode == WT_I64) { b.writeByte(0x37); b.writeByte(0x03); b.writeByte(0x00); }
+            else if (wtCode == WT_F32) { b.writeByte(0x38); b.writeByte(0x02); b.writeByte(0x00); }
+            else if (wtCode == WT_F64) { b.writeByte(0x39); b.writeByte(0x03); b.writeByte(0x00); }
+            else { b.writeByte(0x36); b.writeByte(0x02); b.writeByte(0x00); }
+          }
+        } else {
+          this.emitLoadVal(fn.argPool[ast]);
+          this.globalSet(ex);
+        }
         return;
       }
       case MIR_OP_MEM_COPY: {
@@ -4987,6 +5088,28 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
     wgMemBase = staticDataCursor;
     staticDataCursor += 4096; // 1024 * f32 workgroup shared fallback buffer (zero-init linear memory)
   }
+  let sharedGlobalsInitFlagAddr = -1;
+  let sharedGlobalsBase = -1;
+  let hasNonZeroSharedGlobal = false;
+  if (sharedMem && mod.globalCount > 0) {
+    staticDataCursor = (staticDataCursor + 15) & ~15;
+    sharedGlobalsInitFlagAddr = staticDataCursor;
+    staticDataCursor += 8;
+    sharedGlobalsBase = staticDataCursor;
+    staticDataCursor += mod.globalCount * 8;
+    for (let gi = 0; gi < mod.globalCount; gi += 1) {
+      if (isSharedLinearGlobal(mod, structToGcTypeIdx, sharedMem, gi)) {
+        unsafe {
+          let ik = mod.globalInitKind[gi] as i32;
+          let ib = mod.globalInitBits[gi];
+          if (ik != 0 && ib != (0 as i64)) {
+            hasNonZeroSharedGlobal = true;
+            break;
+          }
+        }
+      }
+    }
+  }
   let staticSlotCursor = scratchAllocPool(1, 4) as i32*;
   staticSlotCursor[0] = staticSlotStart;
   let effectiveDataEnd = staticDataCursor if staticDataCursor > mod.dataLen else mod.dataLen;
@@ -5310,6 +5433,9 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
         bumpStart,
         bumpMemAddr,
         sharedMem,
+        sharedGlobalsBase,
+        sharedGlobalsInitFlagAddr,
+        hasNonZeroSharedGlobal,
         spawnFnIdx,
         tidFnIdx,
         joinFnIdx,

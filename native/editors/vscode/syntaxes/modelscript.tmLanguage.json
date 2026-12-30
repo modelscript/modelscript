@@ -125,7 +125,7 @@
       "patterns": [
         {
           "name": "keyword.control.modelscript",
-          "match": "\\b(?:throws|rethrows|join|jump|when|elsewhen|else|throw|try|catch|finally|if|comptime|with|critical|return|do|while|for|in|switch|case|default|break|continue|await)\\b"
+          "match": "\\b(?:throws|rethrows|join|jump|when|elsewhen|else|throw|try|catch|finally|if|comptime|with|critical|return|do|while|for|await|in|switch|case|default|break|continue)\\b"
         },
         { "name": "keyword.operator.word.modelscript", "match": "\\b(?:as|unsafe|new|delete|is|sizeof)\\b" },
         { "name": "keyword.other.import.modelscript", "match": "\\b(?:export|from|import)\\b" },
@@ -139,7 +139,7 @@
         },
         {
           "name": "keyword.other.modelscript",
-          "match": "\\b(?:require|ensure|invariant|decreases|using|process|test|equation|rule|rules|signal|derived|effect|quote)\\b"
+          "match": "\\b(?:require|ensure|invariant|decreases|using|process|test|equation|rule|rules|signal|derived|effect|yield|quote)\\b"
         }
       ]
     },

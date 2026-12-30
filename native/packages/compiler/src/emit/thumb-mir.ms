@@ -9,12 +9,21 @@ import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { MirFunc, MirModule } from "../ir/mir";
 import {
+  BUILTIN_ATOMIC_ADD,
+  BUILTIN_ATOMIC_AND,
+  BUILTIN_ATOMIC_MAX,
+  BUILTIN_ATOMIC_MIN,
+  BUILTIN_ATOMIC_OR,
+  BUILTIN_ATOMIC_SUB,
+  BUILTIN_ATOMIC_XCHG,
+  BUILTIN_ATOMIC_XOR,
   BUILTIN_CLZ32,
   BUILTIN_CLZ64,
   BUILTIN_CTZ32,
   BUILTIN_CTZ64,
   BUILTIN_F32_ABS,
   BUILTIN_F32_SQRT,
+  BUILTIN_FENCE,
   BUILTIN_POPCNT32,
   BUILTIN_POPCNT64,
   BUILTIN_ROTL32,
@@ -43,6 +52,10 @@ import {
   MIR_OP_ADD,
   MIR_OP_AND,
   MIR_OP_ASHR,
+  MIR_OP_ATOMIC_CAS,
+  MIR_OP_ATOMIC_LOAD,
+  MIR_OP_ATOMIC_RMW,
+  MIR_OP_ATOMIC_STORE,
   MIR_OP_BITNOT,
   MIR_OP_BUILTIN,
   MIR_OP_CALL,
@@ -549,6 +562,91 @@ function thEmitFunc(enc: ThumbEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, 
           let sz = ((extra if extra > 0 else 4) + 3) & (-4);
           localOff += sz;
           if (dst >= 0) { enc.movImm32(0, localOff); thStoreVal(enc, dst, 0); }
+        } else if (op == MIR_OP_ATOMIC_LOAD) {
+          if (dst >= 0) {
+            if (a0 >= 0) thLoadVal(enc, a0, 1);
+            else enc.movImm32(1, 0);
+            enc.addRR(1, 6, 1);
+            let b = thTyBits(mod, ty);
+            enc.dmbSy();
+            if (b <= 8) enc.h16(0x7808); // ldrb r0, [r1]
+            else if (b <= 16) enc.h16(0x8808); // ldrh r0, [r1]
+            else enc.ldrOff(0, 1, 0);
+            enc.dmbSy();
+            thStoreVal(enc, dst, 0);
+          }
+        } else if (op == MIR_OP_ATOMIC_STORE) {
+          if (ac >= 2) {
+            thLoadVal(enc, a0, 1); enc.addRR(1, 6, 1); thLoadVal(enc, a1, 0);
+            let b = thTyBits(mod, fn.valTy[a1]);
+            enc.dmbSy();
+            if (b <= 8) enc.h16(0x7008);
+            else if (b <= 16) enc.h16(0x8008);
+            else enc.strOff(0, 1, 0);
+            enc.dmbSy();
+          }
+        } else if (op == MIR_OP_ATOMIC_CAS) {
+          if (ac >= 3 && dst >= 0) {
+            thLoadVal(enc, a0, 1); enc.addRR(1, 6, 1); // r1 = addr
+            thLoadVal(enc, a1, 2); // r2 = expected
+            thLoadVal(enc, a2, 3); // r3 = desired
+            let lLoop = enc.newLabel();
+            let lDone = enc.newLabel();
+            enc.dmbSy();
+            enc.bindLabel(lLoop);
+            enc.h32(0xe850 | (1 & 15), ((0 & 15) << 12) | 0x0f00); // ldrex r0, [r1]
+            enc.cmpRR(0, 2);
+            enc.bCondLbl(1, lDone); // bne done
+            enc.h32(0xe840 | (1 & 15), ((3 & 15) << 12) | ((12 & 15) << 8)); // strex r12, r3, [r1]
+            enc.h32(0xf1bc, 0x0f00); // cmp r12, #0
+            enc.bCondLbl(1, lLoop); // bne loop
+            enc.bindLabel(lDone);
+            enc.dmbSy();
+            thStoreVal(enc, dst, 0);
+          }
+        } else if (op == MIR_OP_ATOMIC_RMW) {
+          if (ac >= 2 && dst >= 0) {
+            thLoadVal(enc, a0, 1); enc.addRR(1, 6, 1); // r1 = addr
+            thLoadVal(enc, a1, 2); // r2 = val
+            let lLoop = enc.newLabel();
+            enc.dmbSy();
+            enc.bindLabel(lLoop);
+            enc.h32(0xe850 | (1 & 15), ((0 & 15) << 12) | 0x0f00); // ldrex r0, [r1]
+            if (extra == BUILTIN_ATOMIC_ADD) enc.addRR(3, 0, 2);
+            else if (extra == BUILTIN_ATOMIC_SUB) enc.subRR(3, 0, 2);
+            else if (extra == BUILTIN_ATOMIC_AND) enc.andRR(3, 0, 2);
+            else if (extra == BUILTIN_ATOMIC_OR) enc.orrRR(3, 0, 2);
+            else if (extra == BUILTIN_ATOMIC_XOR) enc.eorRR(3, 0, 2);
+            else if (extra == BUILTIN_ATOMIC_XCHG) enc.movRR(3, 2);
+            else if (extra == BUILTIN_ATOMIC_MIN) {
+              let lKeep = enc.newLabel();
+              let lSc = enc.newLabel();
+              enc.cmpRR(0, 2);
+              enc.bCondLbl(11, lKeep); // blt keep
+              enc.movRR(3, 2);
+              enc.bLbl(lSc);
+              enc.bindLabel(lKeep);
+              enc.movRR(3, 0);
+              enc.bindLabel(lSc);
+            } else if (extra == BUILTIN_ATOMIC_MAX) {
+              let lKeep = enc.newLabel();
+              let lSc = enc.newLabel();
+              enc.cmpRR(0, 2);
+              enc.bCondLbl(12, lKeep); // bgt keep
+              enc.movRR(3, 2);
+              enc.bLbl(lSc);
+              enc.bindLabel(lKeep);
+              enc.movRR(3, 0);
+              enc.bindLabel(lSc);
+            } else {
+              enc.movRR(3, 0);
+            }
+            enc.h32(0xe840 | (1 & 15), ((3 & 15) << 12) | ((12 & 15) << 8)); // strex r12, r3, [r1]
+            enc.h32(0xf1bc, 0x0f00); // cmp r12, #0
+            enc.bCondLbl(1, lLoop); // bne loop
+            enc.dmbSy();
+            thStoreVal(enc, dst, 0);
+          }
         } else if (op == MIR_OP_STACK_LOAD || op == MIR_OP_LOAD || op == MIR_OP_GLOBAL_LOAD) {
           if (dst >= 0) {
             if (op == MIR_OP_GLOBAL_LOAD) enc.movImm32(1, extra * 4);
@@ -601,6 +699,7 @@ function thEmitFunc(enc: ThumbEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, 
           if (dst >= 0) thStoreVal(enc, dst, 0);
         } else if (op == MIR_OP_BUILTIN) {
           if (extra == BUILTIN_TRAP) enc.bkpt();
+          else if (extra == BUILTIN_FENCE) enc.dmbSy();
           else if (extra == BUILTIN_F32_SQRT && a0 >= 0 && dst >= 0) {
             thLoadVal(enc, a0, 0); enc.vmovGprToS(0, 0); enc.vsqrtS(0, 0); enc.vmovSToGpr(0, 0); thStoreVal(enc, dst, 0);
           } else if (extra == BUILTIN_F32_ABS && a0 >= 0 && dst >= 0) {

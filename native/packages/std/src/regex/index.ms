@@ -12,10 +12,12 @@
 //   - Escapes: `\d`, `\D`, `\w`, `\W`, `\s`, `\S`, `\n`, `\r`, `\t`, and escaped metacharacters
 export {
   CharClass,
+  CodepointRange,
   CompiledNfa,
   MAX_CAPTURE_GROUPS,
   NfaState,
   RegexFlags,
+  Utf8CharClass,
   compileNfa,
   compileNfaWithFlags,
 } from "./compiler";

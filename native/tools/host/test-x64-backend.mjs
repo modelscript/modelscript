@@ -160,7 +160,11 @@ async function runWasmGroundTruth(wasmBytes) {
   let mem = null;
   const mod = await WebAssembly.compile(wasmBytes);
   const importedMem = createImportedMemory(wasmBytes, mod);
+  const activeWorkers = new Map();
   const imports = createHostImports(() => mem, [], {
+    sharedMemory: importedMem,
+    wasmModule: mod,
+    activeWorkers,
     onPrint() {},
     onEprint() {},
     onExit(code) {
@@ -197,6 +201,8 @@ async function runWasmGroundTruth(wasmBytes) {
   } catch (e) {
     if (e instanceof HostExit) return { trapped: false, code: e.code | 0 };
     return { trapped: true, code: -1, error: String(e) };
+  } finally {
+    for (const w of activeWorkers.values()) w.terminate();
   }
 }
 
@@ -221,6 +227,10 @@ function generateWasiStubsC() {
       "  return 0;",
       "}",
       "__attribute__((weak)) int32_t fd_close(int32_t fd) { return close(fd) == 0 ? 0 : 8; }",
+      "__attribute__((weak)) int32_t clock_time_get(int32_t clock_id, int64_t precision, int32_t out_ptr) {",
+      "  (void)clock_id; (void)precision; (void)out_ptr;",
+      "  return 0;",
+      "}",
       "__attribute__((weak)) void proc_exit(int32_t code) { _exit(code); }",
       "__attribute__((weak)) int32_t ms_net_tcp_connect(void) { return -52; }",
       "__attribute__((weak)) int32_t ms_net_tcp_bind(void) { return -52; }",

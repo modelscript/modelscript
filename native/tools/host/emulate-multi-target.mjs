@@ -1321,6 +1321,69 @@ export function emulateAArch64(elfBufOrLoaded, options = {}) {
       continue;
     }
 
+    // DMB (barriers are no-ops in single-threaded emulator)
+    if ((word & 0xfffff0ff) >>> 0 === 0xd50330bf) {
+      pc = nextPc;
+      continue;
+    }
+
+    // LDARB / LDARH / LDAR
+    if ((word & 0x3ffffc00) >>> 0 === 0x08dffc00) {
+      const size = (word >>> 30) & 3;
+      const rn = (word >>> 5) & 31;
+      const rt = word & 31;
+      const addr = mask64(getXSp(rn));
+      let val;
+      if (size === 0) val = BigInt(mem.readU8(addr));
+      else if (size === 1) val = BigInt(mem.readU16(addr));
+      else if (size === 2) val = BigInt(mem.readU32(addr));
+      else val = mem.readU64(addr);
+      setX(rt, val);
+      pc = nextPc;
+      continue;
+    }
+
+    // STLRB / STLRH / STLR
+    if ((word & 0x3ffffc00) >>> 0 === 0x089ffc00) {
+      const size = (word >>> 30) & 3;
+      const rn = (word >>> 5) & 31;
+      const rt = word & 31;
+      const addr = mask64(getXSp(rn));
+      const val = getX(rt);
+      if (size === 0) mem.writeU8(addr, val);
+      else if (size === 1) mem.writeU16(addr, val);
+      else if (size === 2) mem.writeU32(addr, val);
+      else mem.writeU64(addr, val);
+      pc = nextPc;
+      continue;
+    }
+
+    // LDAXR (32/64-bit)
+    if ((word & 0xbffffc00) >>> 0 === 0x885ffc00) {
+      const size = (word >>> 30) & 3;
+      const rn = (word >>> 5) & 31;
+      const rt = word & 31;
+      const addr = mask64(getXSp(rn));
+      setX(rt, size === 3 ? mem.readU64(addr) : BigInt(mem.readU32(addr)));
+      pc = nextPc;
+      continue;
+    }
+
+    // STLXR (32/64-bit)
+    if ((word & 0xbfe0fc00) >>> 0 === 0x8800fc00) {
+      const size = (word >>> 30) & 3;
+      const rs = (word >>> 16) & 31;
+      const rn = (word >>> 5) & 31;
+      const rt = word & 31;
+      const addr = mask64(getXSp(rn));
+      const val = getX(rt);
+      if (size === 3) mem.writeU64(addr, val);
+      else mem.writeU32(addr, val);
+      setX(rs, 0n);
+      pc = nextPc;
+      continue;
+    }
+
     throw unimplError("aarch64", pc, word, steps);
   }
 
@@ -1608,6 +1671,24 @@ export function emulateRiscv64(elfBufOrLoaded, options = {}) {
       }
       case 0x0f: // FENCE / FENCE.I
         break;
+      case 0x2f: {
+        // AMO (RV-A: LR/SC)
+        const funct5 = (word >>> 27) & 0x1f;
+        const addr = mask64(getX(rs1));
+        if (funct5 === 0x02) {
+          if (f3 === 2) setX(rd, sextBig(BigInt(mem.readU32(addr)), 32));
+          else if (f3 === 3) setX(rd, mem.readU64(addr));
+          else throw unimplError("riscv64", pc, word, steps, `LR f3=${f3}`);
+        } else if (funct5 === 0x03) {
+          if (f3 === 2) mem.writeU32(addr, getX(rs2));
+          else if (f3 === 3) mem.writeU64(addr, getX(rs2));
+          else throw unimplError("riscv64", pc, word, steps, `SC f3=${f3}`);
+          setX(rd, 0n);
+        } else {
+          throw unimplError("riscv64", pc, word, steps, `AMO funct5=${hex(funct5, 2)} f3=${f3}`);
+        }
+        break;
+      }
       case 0x73: {
         // SYSTEM
         if (word === 0x00000073) {

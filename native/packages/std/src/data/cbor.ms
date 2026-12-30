@@ -363,7 +363,45 @@ export class CborReader {
         return (load<f32>(s as usize)) as f64;
       }
     }
-    throw cborErr(ErrorKind.InvalidInput, this.pos, "cbor: expected float64 or float32" as u8*);
+    if (ib == 0xf9) {
+      if (rem < 3) {
+        throw cborErr(ErrorKind.UnexpectedEof, this.pos, "cbor: truncated float16" as u8*);
+      }
+      let p = this.pos + 1;
+      unsafe {
+        let d = this.data;
+        let h = ((d[p] as u32) << (8 as u32)) | (d[p + 1] as u32);
+        this.pos += 3;
+        let sign = ((h >> (15 as u32)) & (1 as u32)) as u64;
+        let exp = ((h >> (10 as u32)) & (0x1f as u32)) as i32;
+        let frac = (h & (0x3ff as u32)) as u64;
+        let bits: u64 = 0 as u64;
+        if (exp == 0) {
+          if (frac == (0 as u64)) {
+            bits = sign << (63 as u64);
+          } else {
+            let e = -14;
+            let f = frac;
+            while ((f & (0x400 as u64)) == (0 as u64)) {
+              f = f << (1 as u64);
+              e -= 1;
+            }
+            f = f & (0x3ff as u64);
+            let fExp = ((e + 1023) as u64) << (52 as u64);
+            bits = (sign << (63 as u64)) | fExp | (f << (42 as u64));
+          }
+        } else if (exp == 31) {
+          let fFrac = (0x0008000000000000 as u64) if frac != (0 as u64) else (0 as u64);
+          bits = (sign << (63 as u64)) | (0x7ff0000000000000 as u64) | fFrac;
+        } else {
+          let fExp = ((exp + 1008) as u64) << (52 as u64);
+          bits = (sign << (63 as u64)) | fExp | (frac << (42 as u64));
+        }
+        store<u64>(this.scratch as usize, bits);
+        return load<f64>(this.scratch as usize);
+      }
+    }
+    throw cborErr(ErrorKind.InvalidInput, this.pos, "cbor: expected float64, float32, or float16" as u8*);
   }
 
   readBool(): bool throws Error {

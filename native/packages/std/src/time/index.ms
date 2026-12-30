@@ -3,7 +3,7 @@
 export { DateTime, UtcOffset, ZonedDateTime, daysInMonth, isLeapYear } from "./datetime";
 export { HijriDate, formatHijri, gregorianToHijri, hijriMonthNameAr, hijriMonthNameEn, hijriToGregorian } from "./hijri";
 export { Duration } from "./duration";
-export { TimeZone } from "./tz";
+export { TimeZone, TzifZone } from "./tz";
 export {
   Instant,
   monotonicNowMs,

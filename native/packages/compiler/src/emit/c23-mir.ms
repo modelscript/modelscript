@@ -253,6 +253,7 @@ import {
   MIR_TY_PTR,
   MIR_TY_VEC,
   MIR_TY_VOID,
+  AS_THREAD_LOCAL,
   SG_BALLOT,
   TERM_BR,
   TERM_JMP,
@@ -858,7 +859,10 @@ class C23MirWriter {
     let stPrefix = ("" if this.splitMode else "static ") as u8*;
     for (let i = 0; i < mod.globalCount; i += 1) {
       unsafe { let gTy = mod.globalTy[i];
+      let isTls = (mod.globalAddrSpace[i] as i32) == AS_THREAD_LOCAL;
+      if (isTls) this.w("#ifndef MS_FREESTANDING\n" as u8*);
       this.w(stPrefix);
+      if (isTls) this.w("_Thread_local " as u8*);
       this.w(mirCTypeStr(mod, gTy));
       this.wb(32);
       this.wGlob(i);
@@ -866,8 +870,19 @@ class C23MirWriter {
       let ik = mod.globalInitKind[i] as i32;
       let ib = mod.globalInitBits[i];
       if (ik == 1) this.wIntLit(gTy, ib);
-      else this.w(mirCZeroExpr(mod, gTy)); }
+      else this.w(mirCZeroExpr(mod, gTy));
       this.w(";\n" as u8*);
+      if (isTls) {
+        this.w("#else\n" as u8*);
+        this.w(stPrefix);
+        this.w(mirCTypeStr(mod, gTy));
+        this.wb(32);
+        this.wGlob(i);
+        this.w(" = " as u8*);
+        if (ik == 1) this.wIntLit(gTy, ib);
+        else this.w(mirCZeroExpr(mod, gTy));
+        this.w(";\n#endif\n" as u8*);
+      } }
     }
     this.w("\n" as u8*);
   }

@@ -2,8 +2,29 @@
 // OS/worker thread wrapper (`Thread`) and cooperative / worker task pool queue (`TaskPool`).
 import { Deque } from "@modelscript/std/coll/deque";
 import { Vector } from "@modelscript/std/coll/vector";
+import { Send } from "@modelscript/std/core/ops";
 import { Atomic } from "./atomic";
+import { Condvar } from "./condvar";
 import { Locked, MutexGuard } from "./mutex";
+
+class ClosurePoolEntry implements Send {
+  fn: () => void;
+
+  constructor(fn: () => void) {
+    this.fn = fn;
+  }
+}
+
+function invokeZeroArgClosure(fn: () => void): void {
+  fn();
+}
+
+function closurePoolTrampoline(ctx: usize): void {
+  unsafe {
+    let entry = ctx as ClosurePoolEntry;
+    invokeZeroArgClosure(entry.fn);
+  }
+}
 
 class PoolTask {
   fn: (usize) => void;
@@ -27,13 +48,25 @@ class ThreadStart {
 
 class PoolShared {
   queue: Locked<Deque<PoolTask>>;
+  cv: Condvar;
   completedCount: Atomic<i64>;
   stopped: Atomic<i32>;
 
   constructor() {
     this.queue = new Locked<Deque<PoolTask>>(new Deque<PoolTask>(16));
+    this.cv = new Condvar();
     this.completedCount = new Atomic<i64>(0);
     this.stopped = new Atomic<i32>(0);
+  }
+
+  waitAndPop(): PoolTask? {
+    this.queue.mutex.lock();
+    while (this.queue.value.len == 0 && !this.isShutdown()) {
+      this.cv.wait(this.queue.mutex);
+    }
+    let maybeTask = this.queue.value.popFront();
+    this.queue.mutex.unlock();
+    return maybeTask;
   }
 
   runNext(): bool {
@@ -69,9 +102,10 @@ function poolWorkerEntry(arg: usize): void {
   unsafe {
     let shared = arg as PoolShared;
     while (true) {
-      if (shared.runNext()) continue;
-      if (shared.isShutdown()) break;
-      threadYield();
+      let maybeTask = shared.waitAndPop();
+      if (maybeTask == null) break;
+      invokePoolTask(maybeTask.fn, maybeTask.ctx);
+      shared.completedCount.fetchAdd(1);
     }
   }
 }
@@ -91,6 +125,13 @@ export class Thread {
   static spawn(fn: (usize) => void, arg: usize): Thread {
     let start = new ThreadStart(fn, arg);
     let tid = threadSpawn(threadEntry, 0, start as usize);
+    if (tid <= 0) return new Thread(-1);
+    return new Thread(tid);
+  }
+
+  static spawnClosure(fn: () => void): Thread {
+    let entry = new ClosurePoolEntry(fn);
+    let tid = threadSpawn(closurePoolTrampoline, 0, entry as usize);
     if (tid <= 0) return new Thread(-1);
     return new Thread(tid);
   }
@@ -172,7 +213,13 @@ export class TaskPool {
     let _guard = new MutexGuard(this.shared.queue.mutex);
     if (this.shared.stopped.load() != 0) return false;
     this.shared.queue.value.pushBack(new PoolTask(fn, ctx));
+    this.shared.cv.notifyOne();
     return true;
+  }
+
+  submitClosure(fn: () => void): bool {
+    let entry = new ClosurePoolEntry(fn);
+    return this.submit(closurePoolTrampoline, entry as usize);
   }
 
   runNext(): bool {
@@ -193,7 +240,9 @@ export class TaskPool {
   }
 
   shutdown(): void {
+    let _guard = new MutexGuard(this.shared.queue.mutex);
     this.shared.stopped.store(1);
+    this.shared.cv.notifyAll();
   }
 
   isShutdown(): bool {

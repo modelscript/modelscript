@@ -10,6 +10,14 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { MirFunc, MirModule } from "../ir/mir";
 import { bitsToF64 } from "../ir/mir-builder";
 import {
+  BUILTIN_ATOMIC_ADD,
+  BUILTIN_ATOMIC_AND,
+  BUILTIN_ATOMIC_MAX,
+  BUILTIN_ATOMIC_MIN,
+  BUILTIN_ATOMIC_OR,
+  BUILTIN_ATOMIC_SUB,
+  BUILTIN_ATOMIC_XCHG,
+  BUILTIN_ATOMIC_XOR,
   BUILTIN_CLZ32,
   BUILTIN_CLZ64,
   BUILTIN_CTZ32,
@@ -22,6 +30,7 @@ import {
   BUILTIN_F64_MAX,
   BUILTIN_F64_MIN,
   BUILTIN_F64_SQRT,
+  BUILTIN_FENCE,
   BUILTIN_POPCNT32,
   BUILTIN_POPCNT64,
   BUILTIN_ROTL32,
@@ -55,7 +64,9 @@ import {
   MIR_OP_ADD,
   MIR_OP_AND,
   MIR_OP_ASHR,
+  MIR_OP_ATOMIC_CAS,
   MIR_OP_ATOMIC_LOAD,
+  MIR_OP_ATOMIC_RMW,
   MIR_OP_ATOMIC_STORE,
   MIR_OP_BITNOT,
   MIR_OP_BUILTIN,
@@ -1272,7 +1283,19 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
           let sz = ((extra if extra > 0 else 8) + 7) & (-8);
           localOff += sz;
           if (dst >= 0) { enc.li32(RV_T0, localOff); rvStoreVal(enc, ra, savedBytes, dst, RV_T0); }
-        } else if (op == MIR_OP_STACK_LOAD || op == MIR_OP_LOAD || op == MIR_OP_ATOMIC_LOAD || op == MIR_OP_GLOBAL_LOAD) {
+        } else if (op == MIR_OP_ATOMIC_LOAD) {
+          if (dst >= 0) {
+            if (a0 >= 0) rvLoadVal(enc, ra, savedBytes, a0, RV_T1);
+            else enc.mv(RV_T1, RV_ZERO);
+            enc.insn(encR(0x33, RV_T1, 0, RV_S1, RV_T1, 0));
+            let b = rvTyBits(mod, ty);
+            let f3 = 4 if b <= 8 else (5 if b <= 16 else (2 if (b <= 32 || !enc.is64) else 3));
+            enc.fence();
+            enc.insn(encI(0x03, RV_T0, f3, RV_T1, 0));
+            enc.fence();
+            rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
+          }
+        } else if (op == MIR_OP_STACK_LOAD || op == MIR_OP_LOAD || op == MIR_OP_GLOBAL_LOAD) {
           if (dst >= 0) {
             if (op == MIR_OP_GLOBAL_LOAD) enc.li32(RV_T1, extra * 8);
             else if (a0 >= 0) rvLoadVal(enc, ra, savedBytes, a0, RV_T1);
@@ -1283,7 +1306,101 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
             enc.insn(encI(0x03, RV_T0, f3, RV_T1, 0));
             rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
           }
-        } else if (op == MIR_OP_STACK_STORE || op == MIR_OP_STORE || op == MIR_OP_ATOMIC_STORE || op == MIR_OP_GLOBAL_STORE) {
+        } else if (op == MIR_OP_ATOMIC_STORE) {
+          if (ac >= 2) {
+            rvLoadVal(enc, ra, savedBytes, a0, RV_T1);
+            enc.insn(encR(0x33, RV_T1, 0, RV_S1, RV_T1, 0));
+            rvLoadVal(enc, ra, savedBytes, a1, RV_T0);
+            let b = rvTyBits(mod, fn.valTy[a1]);
+            let f3 = 0 if b <= 8 else (1 if b <= 16 else (2 if (b <= 32 || !enc.is64) else 3));
+            enc.fence();
+            enc.insn(encS(0x23, f3, RV_T1, RV_T0, 0));
+            enc.fence();
+          }
+        } else if (op == MIR_OP_ATOMIC_CAS) {
+          if (ac >= 3 && dst >= 0) {
+            let b = rvTyBits(mod, ty);
+            let is64 = enc.is64 && b > 32;
+            let f3 = 3 if is64 else 2;
+            rvLoadVal(enc, ra, savedBytes, a0, RV_T1);
+            enc.insn(encR(0x33, RV_T1, 0, RV_S1, RV_T1, 0));
+            rvLoadVal(enc, ra, savedBytes, a1, RV_T2);
+            if (enc.is64 && !is64) {
+              enc.insn(encI(0x13, RV_T2, 1, RV_T2, 32));
+              enc.insn(encI(0x13, RV_T2, 5, RV_T2, 32 | 0x400));
+            }
+            rvLoadVal(enc, ra, savedBytes, a2, RV_T4);
+            let lLoop = enc.newLabel();
+            let lDone = enc.newLabel();
+            enc.bindLabel(lLoop);
+            enc.insn(encR(0x2f, RV_T0, f3, RV_T1, RV_ZERO, 0x0b)); // lr.{w,d}.aqrl t0, (t1)
+            enc.bLbl(1, RV_T0, RV_T2, lDone); // bne t0, t2, done
+            enc.insn(encR(0x2f, RV_T3, f3, RV_T1, RV_T4, 0x0f));   // sc.{w,d}.aqrl t3, t4, (t1)
+            enc.bLbl(1, RV_T3, RV_ZERO, lLoop); // bne t3, x0, loop
+            enc.bindLabel(lDone);
+            rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
+          }
+        } else if (op == MIR_OP_ATOMIC_RMW) {
+          if (ac >= 2 && dst >= 0) {
+            let b = rvTyBits(mod, ty);
+            let is64 = enc.is64 && b > 32;
+            let f3 = 3 if is64 else 2;
+            rvLoadVal(enc, ra, savedBytes, a0, RV_T1);
+            enc.insn(encR(0x33, RV_T1, 0, RV_S1, RV_T1, 0));
+            rvLoadVal(enc, ra, savedBytes, a1, RV_T2);
+            let lLoop = enc.newLabel();
+            enc.bindLabel(lLoop);
+            enc.insn(encR(0x2f, RV_T0, f3, RV_T1, RV_ZERO, 0x0b)); // lr.{w,d}.aqrl t0, (t1)
+            if (extra == BUILTIN_ATOMIC_ADD) {
+              enc.insn(encR(0x33, RV_T4, 0, RV_T0, RV_T2, 0));
+            } else if (extra == BUILTIN_ATOMIC_SUB) {
+              enc.insn(encR(0x33, RV_T4, 0, RV_T0, RV_T2, 0x20));
+            } else if (extra == BUILTIN_ATOMIC_AND) {
+              enc.insn(encR(0x33, RV_T4, 7, RV_T0, RV_T2, 0));
+            } else if (extra == BUILTIN_ATOMIC_OR) {
+              enc.insn(encR(0x33, RV_T4, 6, RV_T0, RV_T2, 0));
+            } else if (extra == BUILTIN_ATOMIC_XOR) {
+              enc.insn(encR(0x33, RV_T4, 4, RV_T0, RV_T2, 0));
+            } else if (extra == BUILTIN_ATOMIC_XCHG) {
+              enc.mv(RV_T4, RV_T2);
+            } else if (extra == BUILTIN_ATOMIC_MIN) {
+              let lKeep = enc.newLabel();
+              let lDoSc = enc.newLabel();
+              if (enc.is64 && !is64) {
+                enc.insn(encI(0x13, RV_T3, 1, RV_T2, 32));
+                enc.insn(encI(0x13, RV_T3, 5, RV_T3, 32 | 0x400));
+                enc.bLbl(4, RV_T0, RV_T3, lKeep); // blt t0, sext(t2), keep
+              } else {
+                enc.bLbl(4, RV_T0, RV_T2, lKeep); // blt t0, t2, keep
+              }
+              enc.mv(RV_T4, RV_T2);
+              enc.bLbl(0, RV_ZERO, RV_ZERO, lDoSc);
+              enc.bindLabel(lKeep);
+              enc.mv(RV_T4, RV_T0);
+              enc.bindLabel(lDoSc);
+            } else if (extra == BUILTIN_ATOMIC_MAX) {
+              let lKeep = enc.newLabel();
+              let lDoSc = enc.newLabel();
+              if (enc.is64 && !is64) {
+                enc.insn(encI(0x13, RV_T3, 1, RV_T2, 32));
+                enc.insn(encI(0x13, RV_T3, 5, RV_T3, 32 | 0x400));
+                enc.bLbl(5, RV_T0, RV_T3, lKeep); // bge t0, sext(t2), keep
+              } else {
+                enc.bLbl(5, RV_T0, RV_T2, lKeep); // bge t0, t2, keep
+              }
+              enc.mv(RV_T4, RV_T2);
+              enc.bLbl(0, RV_ZERO, RV_ZERO, lDoSc);
+              enc.bindLabel(lKeep);
+              enc.mv(RV_T4, RV_T0);
+              enc.bindLabel(lDoSc);
+            } else {
+              enc.mv(RV_T4, RV_T0);
+            }
+            enc.insn(encR(0x2f, RV_T3, f3, RV_T1, RV_T4, 0x0f));   // sc.{w,d}.aqrl t3, t4, (t1)
+            enc.bLbl(1, RV_T3, RV_ZERO, lLoop); // bne t3, x0, loop
+            rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
+          }
+        } else if (op == MIR_OP_STACK_STORE || op == MIR_OP_STORE || op == MIR_OP_GLOBAL_STORE) {
           if (op == MIR_OP_GLOBAL_STORE && a0 >= 0) {
             enc.li32(RV_T1, extra * 8);
             enc.insn(encR(0x33, RV_T1, 0, RV_S1, RV_T1, 0));
@@ -1437,6 +1554,7 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
           }
         } else if (op == MIR_OP_BUILTIN) {
           if (extra == BUILTIN_TRAP) enc.ebreak();
+          else if (extra == BUILTIN_FENCE) enc.fence();
           else if (extra == BUILTIN_F64_SQRT || extra == BUILTIN_F32_SQRT) {
             let is64 = (extra == BUILTIN_F64_SQRT) && enc.is64;
             if (a0 >= 0 && dst >= 0) { rvLoadF(enc, savedBytes, a0, RV_FT0, is64); enc.insn(encR(0x53, RV_FT0, 7, RV_FT0, 0, 0x2d if is64 else 0x2c)); rvStoreF(enc, savedBytes, dst, RV_FT0, is64); }

@@ -10,6 +10,14 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { MirFunc, MirModule } from "../ir/mir";
 import { bitsToF64 } from "../ir/mir-builder";
 import {
+  BUILTIN_ATOMIC_ADD,
+  BUILTIN_ATOMIC_AND,
+  BUILTIN_ATOMIC_MAX,
+  BUILTIN_ATOMIC_MIN,
+  BUILTIN_ATOMIC_OR,
+  BUILTIN_ATOMIC_SUB,
+  BUILTIN_ATOMIC_XCHG,
+  BUILTIN_ATOMIC_XOR,
   BUILTIN_CLZ32,
   BUILTIN_CLZ64,
   BUILTIN_CTZ32,
@@ -30,6 +38,7 @@ import {
   BUILTIN_F64_NEAREST,
   BUILTIN_F64_SQRT,
   BUILTIN_F64_TRUNC,
+  BUILTIN_FENCE,
   BUILTIN_POPCNT32,
   BUILTIN_POPCNT64,
   BUILTIN_ROTL32,
@@ -64,7 +73,9 @@ import {
   MIR_OP_ADD,
   MIR_OP_AND,
   MIR_OP_ASHR,
+  MIR_OP_ATOMIC_CAS,
   MIR_OP_ATOMIC_LOAD,
+  MIR_OP_ATOMIC_RMW,
   MIR_OP_ATOMIC_STORE,
   MIR_OP_BITNOT,
   MIR_OP_BUILTIN,
@@ -574,6 +585,22 @@ class A64Enc {
   blr(reg: i32): void { this.insn((0xd63f0000 as i32) | ((reg & 31) << 5)); }
   ret(): void { this.insn(0xd65f03c0 as i32); }
   dmbIsh(): void { this.insn(0xd5033bbf as i32); }
+  ldar8(d: i32, n: i32): void { this.insn((0x08dffc00 as i32) | ((n & 31) << 5) | (d & 31)); }
+  ldar16(d: i32, n: i32): void { this.insn((0x48dffc00 as i32) | ((n & 31) << 5) | (d & 31)); }
+  ldar32(d: i32, n: i32): void { this.insn((0x88dffc00 as i32) | ((n & 31) << 5) | (d & 31)); }
+  ldar64(d: i32, n: i32): void { this.insn((0xc8dffc00 as i32) | ((n & 31) << 5) | (d & 31)); }
+  stlr8(s: i32, n: i32): void { this.insn((0x089ffc00 as i32) | ((n & 31) << 5) | (s & 31)); }
+  stlr16(s: i32, n: i32): void { this.insn((0x489ffc00 as i32) | ((n & 31) << 5) | (s & 31)); }
+  stlr32(s: i32, n: i32): void { this.insn((0x889ffc00 as i32) | ((n & 31) << 5) | (s & 31)); }
+  stlr64(s: i32, n: i32): void { this.insn((0xc89ffc00 as i32) | ((n & 31) << 5) | (s & 31)); }
+  ldaxr32(d: i32, n: i32): void { this.insn((0x885ffc00 as i32) | ((n & 31) << 5) | (d & 31)); }
+  ldaxr64(d: i32, n: i32): void { this.insn((0xc85ffc00 as i32) | ((n & 31) << 5) | (d & 31)); }
+  stlxr32(s: i32, t: i32, n: i32): void {
+    this.insn((0x8800fc00 as i32) | ((s & 31) << 16) | ((n & 31) << 5) | (t & 31));
+  }
+  stlxr64(s: i32, t: i32, n: i32): void {
+    this.insn((0xc800fc00 as i32) | ((s & 31) << 16) | ((n & 31) << 5) | (t & 31));
+  }
   brk(imm: i32): void { this.insn((0xd4200000 as i32) | ((imm & 0xffff) << 5)); }
   svc(imm: i32): void { this.insn((0xd4000001 as i32) | ((imm & 0xffff) << 5)); }
 }
@@ -1428,7 +1455,19 @@ function a64EmitFunc(
             enc.movImm64(A64_TMP0, localStackOff as i64);
             a64StoreVal(enc, ra, savedBytes, dst, A64_TMP0);
           }
-        } else if (op == MIR_OP_STACK_LOAD || op == MIR_OP_LOAD || op == MIR_OP_ATOMIC_LOAD || op == MIR_OP_GLOBAL_LOAD) {
+        } else if (op == MIR_OP_ATOMIC_LOAD) {
+          if (dst >= 0) {
+            if (a0 >= 0) a64LoadVal(enc, ra, savedBytes, a0, A64_TMP1);
+            else enc.movz(A64_TMP1, 0, 0);
+            enc.addRR(A64_TMP1, A64_MEM_BASE, A64_TMP1);
+            let bits = a64TyBits(mod, ty);
+            if (bits <= 8) enc.ldar8(A64_TMP0, A64_TMP1);
+            else if (bits <= 16) enc.ldar16(A64_TMP0, A64_TMP1);
+            else if (bits <= 32) enc.ldar32(A64_TMP0, A64_TMP1);
+            else enc.ldar64(A64_TMP0, A64_TMP1);
+            a64StoreVal(enc, ra, savedBytes, dst, A64_TMP0);
+          }
+        } else if (op == MIR_OP_STACK_LOAD || op == MIR_OP_LOAD || op == MIR_OP_GLOBAL_LOAD) {
           if (dst >= 0) {
             if (op == MIR_OP_GLOBAL_LOAD) {
               enc.movImm64(A64_TMP1, (extra * 8) as i64);
@@ -1445,7 +1484,93 @@ function a64EmitFunc(
             else enc.ldr64(A64_TMP0, A64_TMP1, 0);
             a64StoreVal(enc, ra, savedBytes, dst, A64_TMP0);
           }
-        } else if (op == MIR_OP_STACK_STORE || op == MIR_OP_STORE || op == MIR_OP_ATOMIC_STORE || op == MIR_OP_GLOBAL_STORE) {
+        } else if (op == MIR_OP_ATOMIC_STORE) {
+          if (ac >= 2) {
+            a64LoadVal(enc, ra, savedBytes, a0, A64_TMP1);
+            enc.addRR(A64_TMP1, A64_MEM_BASE, A64_TMP1);
+            a64LoadVal(enc, ra, savedBytes, a1, A64_TMP0);
+            let bits = a64TyBits(mod, fn.valTy[a1]);
+            if (bits <= 8) enc.stlr8(A64_TMP0, A64_TMP1);
+            else if (bits <= 16) enc.stlr16(A64_TMP0, A64_TMP1);
+            else if (bits <= 32) enc.stlr32(A64_TMP0, A64_TMP1);
+            else enc.stlr64(A64_TMP0, A64_TMP1);
+          }
+        } else if (op == MIR_OP_ATOMIC_CAS) {
+          if (ac >= 3 && dst >= 0) {
+            let bits = a64TyBits(mod, ty);
+            let is64 = bits > 32;
+            a64LoadVal(enc, ra, savedBytes, a0, A64_TMP1);
+            enc.addRR(A64_TMP1, A64_MEM_BASE, A64_TMP1);
+            a64LoadVal(enc, ra, savedBytes, a1, A64_TMP2);
+            if (!is64) enc.uxtw(A64_TMP2, A64_TMP2);
+            a64LoadVal(enc, ra, savedBytes, a2, A64_TMP4);
+            let lLoop = enc.newLabel();
+            let lDone = enc.newLabel();
+            enc.bindLabel(lLoop);
+            if (is64) enc.ldaxr64(A64_TMP0, A64_TMP1);
+            else enc.ldaxr32(A64_TMP0, A64_TMP1);
+            enc.cmpRR(A64_TMP0, A64_TMP2);
+            enc.bCondLbl(A64_NE, lDone);
+            if (is64) enc.stlxr64(A64_TMP3, A64_TMP4, A64_TMP1);
+            else enc.stlxr32(A64_TMP3, A64_TMP4, A64_TMP1);
+            enc.cmpImm(A64_TMP3, 0);
+            enc.bCondLbl(A64_NE, lLoop);
+            enc.bindLabel(lDone);
+            enc.dmbIsh();
+            a64StoreVal(enc, ra, savedBytes, dst, A64_TMP0);
+          }
+        } else if (op == MIR_OP_ATOMIC_RMW) {
+          if (ac >= 2 && dst >= 0) {
+            let bits = a64TyBits(mod, ty);
+            let is64 = bits > 32;
+            a64LoadVal(enc, ra, savedBytes, a0, A64_TMP1);
+            enc.addRR(A64_TMP1, A64_MEM_BASE, A64_TMP1);
+            a64LoadVal(enc, ra, savedBytes, a1, A64_TMP2);
+            let lLoop = enc.newLabel();
+            enc.bindLabel(lLoop);
+            if (is64) enc.ldaxr64(A64_TMP0, A64_TMP1);
+            else enc.ldaxr32(A64_TMP0, A64_TMP1);
+            if (extra == BUILTIN_ATOMIC_ADD) {
+              enc.addRR(A64_TMP4, A64_TMP0, A64_TMP2);
+            } else if (extra == BUILTIN_ATOMIC_SUB) {
+              enc.subRR(A64_TMP4, A64_TMP0, A64_TMP2);
+            } else if (extra == BUILTIN_ATOMIC_AND) {
+              enc.andRR(A64_TMP4, A64_TMP0, A64_TMP2);
+            } else if (extra == BUILTIN_ATOMIC_OR) {
+              enc.orrRR(A64_TMP4, A64_TMP0, A64_TMP2);
+            } else if (extra == BUILTIN_ATOMIC_XOR) {
+              enc.eorRR(A64_TMP4, A64_TMP0, A64_TMP2);
+            } else if (extra == BUILTIN_ATOMIC_XCHG) {
+              enc.movRR(A64_TMP4, A64_TMP2);
+            } else if (extra == BUILTIN_ATOMIC_MIN) {
+              if (!is64) {
+                enc.sxtw(A64_TMP3, A64_TMP0);
+                enc.sxtw(A64_TMP4, A64_TMP2);
+                enc.cmpRR(A64_TMP3, A64_TMP4);
+              } else {
+                enc.cmpRR(A64_TMP0, A64_TMP2);
+              }
+              enc.csel(A64_TMP4, A64_TMP0, A64_TMP2, A64_LT);
+            } else if (extra == BUILTIN_ATOMIC_MAX) {
+              if (!is64) {
+                enc.sxtw(A64_TMP3, A64_TMP0);
+                enc.sxtw(A64_TMP4, A64_TMP2);
+                enc.cmpRR(A64_TMP3, A64_TMP4);
+              } else {
+                enc.cmpRR(A64_TMP0, A64_TMP2);
+              }
+              enc.csel(A64_TMP4, A64_TMP0, A64_TMP2, A64_GT);
+            } else {
+              enc.movRR(A64_TMP4, A64_TMP0);
+            }
+            if (is64) enc.stlxr64(A64_TMP3, A64_TMP4, A64_TMP1);
+            else enc.stlxr32(A64_TMP3, A64_TMP4, A64_TMP1);
+            enc.cmpImm(A64_TMP3, 0);
+            enc.bCondLbl(A64_NE, lLoop);
+            enc.dmbIsh();
+            a64StoreVal(enc, ra, savedBytes, dst, A64_TMP0);
+          }
+        } else if (op == MIR_OP_STACK_STORE || op == MIR_OP_STORE || op == MIR_OP_GLOBAL_STORE) {
           if (op == MIR_OP_GLOBAL_STORE && a0 >= 0) {
             enc.movImm64(A64_TMP1, (extra * 8) as i64);
             enc.addRR(A64_TMP1, A64_MEM_BASE, A64_TMP1);
@@ -1613,6 +1738,8 @@ function a64EmitFunc(
         } else if (op == MIR_OP_BUILTIN) {
           if (extra == BUILTIN_TRAP) {
             enc.brk(1);
+          } else if (extra == BUILTIN_FENCE) {
+            enc.dmbIsh();
           } else if (extra == BUILTIN_F64_SQRT || extra == BUILTIN_F32_SQRT) {
             let is64 = extra == BUILTIN_F64_SQRT;
             if (a0 >= 0 && dst >= 0) { a64LoadFVal(enc, mod, fn, ra, savedBytes, a0, 16); enc.fsqrt(16, 16, is64); a64StoreFVal(enc, mod, fn, ra, savedBytes, dst, 16); }

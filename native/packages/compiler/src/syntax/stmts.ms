@@ -9,6 +9,7 @@ import {
   CONTRACT_ENSURE,
   CONTRACT_INVARIANT,
   CONTRACT_REQUIRE,
+  FOR_FLAG_AWAIT,
   LET_FLAG_USING,
   NodeKind,
   appendChild,
@@ -51,6 +52,7 @@ import {
   CST_R_PREFIX_DECL,
   CST_R_REQUIRE_STMT,
   CST_R_RETURN_STMT,
+  CST_R_YIELD_STMT,
   CST_R_SIG_CONTRACT_CLAUSE,
   CST_R_THROW_STMT,
   CST_R_TRY_BLOCK_STMT,
@@ -443,6 +445,13 @@ export extend CstLoweringContext {
         if (valId >= 0) p.left = this.lowerExprCst(valId);
         return p;
       }
+      case CST_R_YIELD_STMT: {
+        let p = newNode(NodeKind.Yield, 1, 1);
+        this.setNodeSpan(p, id);
+        let valId = this.childByField(id, CST_F_VALUE);
+        if (valId >= 0) p.left = this.lowerExprCst(valId);
+        return p;
+      }
       case CST_R_DO_WHILE_STMT: {
         let bodyId = this.childByField(id, CST_F_BODY);
         let condId = this.childByField(id, CST_F_CONDITION);
@@ -532,6 +541,18 @@ export extend CstLoweringContext {
         if (patId >= 0) {
           let fn2 = newNode(NodeKind.ForIn, 1, 1);
           this.setNodeSpan(fn2, id);
+          let fv = this.children(id);
+          let fci = 0;
+          unsafe {
+            while (fci < fv.count) {
+              if (this.litEq(fv.items[fci], "await" as usize)) {
+                fn2.op = fn2.op | FOR_FLAG_AWAIT;
+                break;
+              }
+              if (this.litEq(fv.items[fci], "(" as usize)) break;
+              fci += 1;
+            }
+          }
           let pk2 = this.node(patId).kind;
           if (pk2 == CST_R_PATTERN || pk2 == CST_R_PATTERN_DESTRUCTURE) {
             this.lowerPatternDestructureInto(patId, fn2);

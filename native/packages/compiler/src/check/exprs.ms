@@ -1358,6 +1358,7 @@ export extend CheckContext {
     return TY_ERROR;
   }
 
+  @alloc(ManualScratch)
   checkExprIs(node: AstNode): i32 {
     let k = node.kind;
     let lt = this.unwrapNewtype(this.checkExpr(node.left));
@@ -2153,6 +2154,7 @@ export extend CheckContext {
     return resTy;
   }
 
+  @alloc(ManualScratch)
   checkExprAssign(node: AstNode): i32 {
     let k = node.kind;
     let lhsNode = node.left;
@@ -2986,6 +2988,7 @@ export extend CheckContext {
     return TY_ERROR;
   }
 
+  @alloc(ManualScratch)
   checkExprCall(node: AstNode): i32 {
     let k = node.kind;
     let callee = node.left;
@@ -3647,6 +3650,7 @@ export extend CheckContext {
     return TY_ERROR;
   }
 
+  @alloc(ManualScratch)
   checkExpr(expr: AstNode?): i32 {
     if (expr == null) return TY_VOID;
     let node = expr;

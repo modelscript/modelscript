@@ -4,6 +4,7 @@ export { Formatter } from "./formatter";
 export {
   fmtFloat,
   fmtInt,
+  fmtShortest,
   fmtStr,
   fmtU64,
   format,

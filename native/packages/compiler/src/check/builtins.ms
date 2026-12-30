@@ -1479,6 +1479,10 @@ export extend CheckContext {
     if (l == 5 && bytesSliceEqual(p, l, "Mutex" as usize, 5)) return true;
     if (l == 6 && bytesSliceEqual(p, l, "RwLock" as usize, 6)) return true;
     if (l == 4 && bytesSliceEqual(p, l, "Once" as usize, 4)) return true;
+    if (l == 6 && bytesSliceEqual(p, l, "Parker" as usize, 6)) return true;
+    if (l == 7 && bytesSliceEqual(p, l, "Barrier" as usize, 7)) return true;
+    if (l == 7 && bytesSliceEqual(p, l, "Condvar" as usize, 7)) return true;
+    if (l == 9 && bytesSliceEqual(p, l, "Semaphore" as usize, 9)) return true;
     // Generic sync primitive base or monomorphized (`Name` or `Name__*`).
     if (l == 6 && bytesSliceEqual(p, l, "Atomic" as usize, 6)) return true;
     if (l > 8 && bytesSliceEqual(p, 8, "Atomic__" as usize, 8)) return true;
@@ -1490,6 +1494,14 @@ export extend CheckContext {
     if (l > 9 && bytesSliceEqual(p, 9, "Channel__" as usize, 9)) return true;
     if (l == 8 && bytesSliceEqual(p, l, "SpscRing" as usize, 8)) return true;
     if (l > 10 && bytesSliceEqual(p, 10, "SpscRing__" as usize, 10)) return true;
+    if (l == 8 && bytesSliceEqual(p, l, "OnceLock" as usize, 8)) return true;
+    if (l > 10 && bytesSliceEqual(p, 10, "OnceLock__" as usize, 10)) return true;
+    if (l == 6 && bytesSliceEqual(p, l, "Future" as usize, 6)) return true;
+    if (l > 8 && bytesSliceEqual(p, 8, "Future__" as usize, 8)) return true;
+    if (l == 7 && bytesSliceEqual(p, l, "Promise" as usize, 7)) return true;
+    if (l > 9 && bytesSliceEqual(p, 9, "Promise__" as usize, 9)) return true;
+    if (l == 17 && bytesSliceEqual(p, l, "ConcurrentHashMap" as usize, 17)) return true;
+    if (l > 19 && bytesSliceEqual(p, 19, "ConcurrentHashMap__" as usize, 19)) return true;
     return false;
   }
 

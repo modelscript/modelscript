@@ -35,6 +35,7 @@ export enum OpenFlags {
   Truncate = 8,
   Append = 16,
   Directory = 32,
+  Exclusive = 64,
 }
 
 const ERR_ENOSYS: i32 = 38;

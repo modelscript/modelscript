@@ -3,6 +3,8 @@
 import { Vector } from "@modelscript/std/coll/vector";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { formatF64Ecma } from "@modelscript/std/text/float-fmt";
+import { parseF64 } from "@modelscript/std/text/parse";
 import { String, utf8DecodeAt, utf8EncodeChar, utf8SeqLen } from "@modelscript/std/text/string";
 
 const MAX_JCS_DEPTH: i32 = 128;
@@ -255,19 +257,15 @@ class JcsParser {
   }
 
   private parseNumberCanonical(out: ByteBuffer): void throws Error {
-    let negative = false;
+    let startPos = this.pos;
     if (this.peek() == 45) {
-      negative = true;
       this.pos += 1;
     }
 
-    let rawDigits = new ByteBuffer(24);
     let first = this.peek();
     if (first < 0) throw jcsErr(this.pos, "jcs: expected digit in number" as u8*);
 
-    let fracLen: i64 = 0 as i64;
     if (first == 48) {
-      rawDigits.writeByte(48);
       this.pos += 1;
       let afterZero = this.peek();
       if (afterZero >= 48 && afterZero <= 57) {
@@ -275,7 +273,6 @@ class JcsParser {
       }
     } else if (first >= 49 && first <= 57) {
       while (this.pos < this.len && isDigit(byteAt(this.data, this.pos))) {
-        rawDigits.writeByte(byteAt(this.data, this.pos) as i32);
         this.pos += 1;
       }
     } else {
@@ -286,97 +283,43 @@ class JcsParser {
       this.pos += 1;
       let fracStart = this.pos;
       while (this.pos < this.len && isDigit(byteAt(this.data, this.pos))) {
-        rawDigits.writeByte(byteAt(this.data, this.pos) as i32);
         this.pos += 1;
-        fracLen += (1 as i64);
       }
       if (this.pos == fracStart) {
         throw jcsErr(this.pos, "jcs: missing fractional digits" as u8*);
       }
     }
 
-    let expVal: i64 = 0 as i64;
     let eChar = this.peek();
     if (eChar == 101 || eChar == 69) {
       this.pos += 1;
-      let expNeg = false;
       let signChar = this.peek();
-      if (signChar == 43) {
-        this.pos += 1;
-      } else if (signChar == 45) {
-        expNeg = true;
+      if (signChar == 43 || signChar == 45) {
         this.pos += 1;
       }
       let expStart = this.pos;
       while (this.pos < this.len && isDigit(byteAt(this.data, this.pos))) {
-        let d = (byteAt(this.data, this.pos) - 48u8) as i64;
-        if (expVal < (1000000 as i64)) {
-          expVal = expVal * (10 as i64) + d;
-        }
         this.pos += 1;
       }
       if (this.pos == expStart) {
         throw jcsErr(this.pos, "jcs: missing exponent digits" as u8*);
       }
-      if (expNeg) expVal = -expVal;
     }
 
-    // Trim leading and trailing zeros from significant digits.
-    let lo: isize = 0;
-    while (lo < rawDigits.len && byteAt(rawDigits.data, lo) == 48u8) {
-      lo += 1;
+    // RFC 8785 §3.2.2.3: round-trip through IEEE-754 binary64 and emit ECMA-262 Number::toString.
+    let tokPtr: u8* = 0 as u8*;
+    unsafe {
+      tokPtr = ((this.data as usize) + (startPos as usize)) as u8*;
     }
-    if (lo == rawDigits.len) {
-      // Zero (normalizes -0, -0.0, 0e5 -> "0").
-      out.writeByte(48);
-      return;
+    let token = String.fromBytes(tokPtr, this.pos - startPos);
+    let val = parseF64(token) catch (_e) {
+      throw jcsErr(startPos, "jcs: number out of IEEE-754 range" as u8*);
+    };
+    let inf = 1.0 / 0.0;
+    if (val != val || val == inf || val == -inf) {
+      throw jcsErr(startPos, "jcs: number out of IEEE-754 range" as u8*);
     }
-    let hi: isize = rawDigits.len;
-    while (hi > lo && byteAt(rawDigits.data, hi - 1) == 48u8) {
-      hi -= 1;
-    }
-
-    let trimmedTrailing: i64 = (rawDigits.len - hi) as i64;
-    let k: isize = hi - lo;
-    // Value = sig * 10^(expVal - fracLen + trimmedTrailing)
-    // n = position of decimal point from left of `sig` (ECMA-262 Number::toString).
-    let n: i64 = (k as i64) + expVal - fracLen + trimmedTrailing;
-
-    if (negative) out.writeByte(45); // '-'
-
-    if ((k as i64) <= n && n <= (21 as i64)) {
-      writeBufSlice(out, rawDigits, lo, k);
-      let zeros = n - (k as i64);
-      for (let z: i64 = 0 as i64; z < zeros; z += (1 as i64)) {
-        out.writeByte(48);
-      }
-    } else if (n > (0 as i64) && n <= (21 as i64)) {
-      let split = n as isize;
-      writeBufSlice(out, rawDigits, lo, split);
-      out.writeByte(46); // '.'
-      writeBufSlice(out, rawDigits, lo + split, k - split);
-    } else if (n > (-6 as i64) && n <= (0 as i64)) {
-      out.writeString("0." as u8*);
-      let zeros = -n;
-      for (let z: i64 = 0 as i64; z < zeros; z += (1 as i64)) {
-        out.writeByte(48);
-      }
-      writeBufSlice(out, rawDigits, lo, k);
-    } else {
-      out.writeByte(byteAt(rawDigits.data, lo) as i32);
-      if (k > 1) {
-        out.writeByte(46); // '.'
-        writeBufSlice(out, rawDigits, lo + 1, k - 1);
-      }
-      out.writeByte(101); // 'e'
-      let sciExp = n - (1 as i64);
-      if (sciExp >= (0 as i64)) {
-        out.writeByte(43); // '+'
-        out.writeDecimalI64(sciExp);
-      } else {
-        out.writeDecimalI64(sciExp);
-      }
-    }
+    out.writeView(formatF64Ecma(val));
   }
 
   private parseArrayCanonical(out: ByteBuffer): void throws Error {

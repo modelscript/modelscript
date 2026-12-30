@@ -7,6 +7,7 @@ import { Arena } from "@modelscript/std/mem/arena";
 import { Vector } from "@modelscript/std/coll/vector";
 import { HashMap } from "@modelscript/std/coll/hash-map";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { formatF64Ecma } from "@modelscript/std/text/float-fmt";
 import { String } from "@modelscript/std/text/string";
 import { parseF64, parseI64 } from "@modelscript/std/text/parse";
 
@@ -559,16 +560,136 @@ function parseFlowValue(raw: String, lineNum: i32, depth: i32): YamlValue throws
   return parseScalar(s, lineNum);
 }
 
+function isBlockScalarHeader(s: String): bool {
+  if (s.len == 0) return false;
+  let c0 = byteAt(s.data, 0);
+  if (c0 != 124u8 && c0 != 62u8) return false; // '|' or '>'
+  if (s.len == 1) return true;
+  if (s.len == 2) {
+    let c1 = byteAt(s.data, 1);
+    return c1 == 45u8 || c1 == 43u8; // '-' or '+'
+  }
+  return false;
+}
+
+function isAnchorChar(c: u8): bool {
+  return (c >= 48u8 && c <= 57u8) ||
+    (c >= 65u8 && c <= 90u8) ||
+    (c >= 97u8 && c <= 122u8) ||
+    c == 95u8 || c == 45u8;
+}
+
+struct AnchorParts {
+  anchor: String;
+  rest: String;
+}
+
+function extractAnchor(raw: String): AnchorParts {
+  let s = raw.trim();
+  if (s.len >= 2 && byteAt(s.data, 0) == 38u8) { // '&'
+    let i: isize = 1;
+    while (i < s.len && isAnchorChar(byteAt(s.data, i))) {
+      i += 1;
+    }
+    if (i > 1 && (i == s.len || isWs(byteAt(s.data, i)))) {
+      return AnchorParts {
+        anchor: s.slice(1, i),
+        rest: s.slice(i, s.len).trim(),
+      };
+    }
+  }
+  return AnchorParts { anchor: String.new(0, 0), rest: s };
+}
+
 class YamlParser {
   lines: Vector<YamlLine>;
   idx: isize;
+  anchors: HashMap<String, YamlValue>;
 
   constructor(lines: Vector<YamlLine>) {
     this.lines = lines;
     this.idx = 0;
+    this.anchors = new<Arena> HashMap<String, YamlValue>(8);
   }
 
   destructor(): void {}
+
+  parseBlockScalar(parentIndent: i32, header: String): YamlValue {
+    let folded = byteAt(header.data, 0) == 62u8; // '>'
+    let chomp: i32 = 0; // 0=clip, -1=strip, 1=keep
+    if (header.len >= 2) {
+      let c1 = byteAt(header.data, 1);
+      if (c1 == 45u8) chomp = -1;
+      else if (c1 == 43u8) chomp = 1;
+    }
+
+    let out = new ByteBuffer(64);
+    let blockIndent: i32 = -1;
+    let prevLineNum: i32 = -1;
+    let hasContent = false;
+
+    while (this.idx < this.lines.len) {
+      let ln = this.lines.get(this.idx);
+      if (ln.indent <= parentIndent) break;
+      if (blockIndent < 0) {
+        blockIndent = ln.indent;
+      }
+      if (prevLineNum >= 0) {
+        let gap = ln.lineNum - prevLineNum - 1;
+        if (gap > 0) {
+          for (let g: i32 = 0; g < gap; g += 1) {
+            out.writeByte(10);
+          }
+          if (folded) out.writeByte(10);
+        } else if (folded) {
+          out.writeByte(32); // ' '
+        } else {
+          out.writeByte(10);
+        }
+      }
+      let relIndent = ln.indent - blockIndent;
+      for (let s: i32 = 0; s < relIndent; s += 1) {
+        out.writeByte(32);
+      }
+      out.writeView(ln.content);
+      prevLineNum = ln.lineNum;
+      hasContent = true;
+      this.idx += 1;
+    }
+
+    if (hasContent && chomp >= 0) {
+      out.writeByte(10);
+    }
+    return YamlValue.fromStr(out.toView());
+  }
+
+  parseAliasOrFlow(valText: String, lineNum: i32, parentIndent: i32, depth: i32): YamlValue throws Error {
+    let parts = extractAnchor(valText);
+    let rest = parts.rest;
+    let result: YamlValue;
+    if (rest.len == 0) {
+      if (this.idx < this.lines.len && this.lines.get(this.idx).indent > parentIndent) {
+        result = this.parseNode(this.lines.get(this.idx).indent, depth + 1);
+      } else {
+        result = YamlValue.nullVal();
+      }
+    } else if (isBlockScalarHeader(rest)) {
+      result = this.parseBlockScalar(parentIndent, rest);
+    } else if (byteAt(rest.data, 0) == 42u8 && rest.len >= 2) { // '*alias'
+      let name = rest.slice(1, rest.len).trim();
+      let found = this.anchors.get(name);
+      if (found == null) {
+        throw yamlErr(lineNum, "yaml: unknown alias reference" as u8*);
+      }
+      result = found;
+    } else {
+      result = parseFlowValue(rest, lineNum, depth + 1);
+    }
+    if (!parts.anchor.isEmpty()) {
+      this.anchors.put(parts.anchor, result);
+    }
+    return result;
+  }
 
   parseNode(expectedIndent: i32, depth: i32): YamlValue throws Error {
     if (depth > MAX_YAML_DEPTH) {
@@ -675,7 +796,7 @@ class YamlParser {
         continue;
       }
 
-      seq.push(parseFlowValue(rest, line.lineNum, depth + 1));
+      seq.push(this.parseAliasOrFlow(rest, line.lineNum, seqIndent, depth));
     }
     return seq;
   }
@@ -700,7 +821,7 @@ class YamlParser {
       let key = unquoteKey(line.content.slice(0, colon), line.lineNum);
       let valText = line.content.slice(colon + 1, line.content.len).trim();
       if (valText.len > 0) {
-        map.set(key, parseFlowValue(valText, line.lineNum, depth + 1));
+        map.set(key, this.parseAliasOrFlow(valText, line.lineNum, mapIndent, depth));
       } else if (this.idx < this.lines.len) {
         let next = this.lines.get(this.idx);
         if (next.indent > mapIndent) {
@@ -776,4 +897,111 @@ export function parseYaml(text: String): YamlValue throws Error {
     throw yamlErr(extra.lineNum, "yaml: unexpected trailing content" as u8*);
   }
   return root;
+}
+
+function yamlNeedsQuotes(s: String): bool {
+  if (s.len == 0) return true;
+  if (equalsCstr(s, "true" as u8*) || equalsCstr(s, "false" as u8*) || equalsCstr(s, "null" as u8*)) return true;
+  if (looksLikeInt(s) || looksLikeFloat(s)) return true;
+  let c0 = byteAt(s.data, 0);
+  if (c0 == 32u8 || c0 == 45u8 || c0 == 91u8 || c0 == 123u8 || c0 == 38u8 || c0 == 42u8 || c0 == 35u8 || c0 == 34u8 || c0 == 39u8 || c0 == 124u8 || c0 == 62u8) {
+    return true;
+  }
+  for (let i: isize = 0; i < s.len; i += 1) {
+    let c = byteAt(s.data, i);
+    if (c == 58u8 || c == 35u8 || c == 10u8 || c == 13u8 || c == 34u8 || c == 92u8) return true;
+  }
+  return false;
+}
+
+function writeYamlString(out: ByteBuffer, s: String): void {
+  if (!yamlNeedsQuotes(s)) {
+    out.writeView(s);
+    return;
+  }
+  out.writeByte(34); // '"'
+  for (let i: isize = 0; i < s.len; i += 1) {
+    let c = byteAt(s.data, i);
+    if (c == 34u8) out.writeString("\\\"" as u8*);
+    else if (c == 92u8) out.writeString("\\\\" as u8*);
+    else if (c == 10u8) out.writeString("\\n" as u8*);
+    else if (c == 13u8) out.writeString("\\r" as u8*);
+    else if (c == 9u8) out.writeString("\\t" as u8*);
+    else out.writeByte(c as i32);
+  }
+  out.writeByte(34);
+}
+
+function writeYamlIndent(out: ByteBuffer, spaces: i32): void {
+  for (let i: i32 = 0; i < spaces; i += 1) {
+    out.writeByte(32);
+  }
+}
+
+function writeYamlNode(out: ByteBuffer, val: YamlValue, indent: i32): void {
+  if (val.kind == YamlKind.Null) {
+    out.writeString("null" as u8*);
+  } else if (val.kind == YamlKind.Bool) {
+    out.writeString(("true" as u8*) if val.boolVal else ("false" as u8*));
+  } else if (val.kind == YamlKind.Int) {
+    out.writeDecimalI64(val.intVal);
+  } else if (val.kind == YamlKind.Float) {
+    out.writeView(formatF64Ecma(val.floatVal));
+  } else if (val.kind == YamlKind.Str) {
+    writeYamlString(out, val.strVal);
+  } else if (val.kind == YamlKind.Seq) {
+    let n = val.seqVal.len;
+    if (n == 0) {
+      out.writeString("[]" as u8*);
+      return;
+    }
+    for (let i: isize = 0; i < n; i += 1) {
+      if (i > 0) {
+        out.writeByte(10);
+        writeYamlIndent(out, indent);
+      }
+      let item = val.seqVal.get(i);
+      if (item.kind == YamlKind.Map && item.mapKeys.len > 0) {
+        out.writeString("- " as u8*);
+        writeYamlNode(out, item, indent + 2);
+      } else if (item.kind == YamlKind.Seq && item.seqVal.len > 0) {
+        out.writeString("-\n" as u8*);
+        writeYamlIndent(out, indent + 2);
+        writeYamlNode(out, item, indent + 2);
+      } else {
+        out.writeString("- " as u8*);
+        writeYamlNode(out, item, indent + 2);
+      }
+    }
+  } else if (val.kind == YamlKind.Map) {
+    let n = val.mapKeys.len;
+    if (n == 0) {
+      out.writeString("{}" as u8*);
+      return;
+    }
+    for (let i: isize = 0; i < n; i += 1) {
+      if (i > 0) {
+        out.writeByte(10);
+        writeYamlIndent(out, indent);
+      }
+      let k = val.mapKeys.get(i);
+      let v = val.mapVals.get(i);
+      writeYamlString(out, k);
+      if ((v.kind == YamlKind.Map && v.mapKeys.len > 0) || (v.kind == YamlKind.Seq && v.seqVal.len > 0)) {
+        out.writeString(":\n" as u8*);
+        writeYamlIndent(out, indent + 2);
+        writeYamlNode(out, v, indent + 2);
+      } else {
+        out.writeString(": " as u8*);
+        writeYamlNode(out, v, indent + 2);
+      }
+    }
+  }
+}
+
+// Serializes a `YamlValue` tree to indentation-based YAML text.
+export function stringifyYaml(val: YamlValue): String {
+  let out = new ByteBuffer(128);
+  writeYamlNode(out, val, 0);
+  return out.toView();
 }

@@ -25,8 +25,9 @@ function reserveEnvironmentBuffer(bytes: usize): usize {
 
 export function countEnvironmentEntries(): i32 {
   unsafe {
-    let sizes = SCRATCH_SIZES as i32*;
-    if (wasiEnvironSizesGet(SCRATCH_SIZES, SCRATCH_SIZES + 4) != 0) return 0;
+    let sizesAddr = __stackAlloc(8);
+    let sizes = sizesAddr as i32*;
+    if (wasiEnvironSizesGet(sizesAddr, sizesAddr + 4) != 0) return 0;
     return sizes[0];
   }
 }
@@ -37,8 +38,9 @@ export function copyEnvironmentEntry(index: i32, outPtr: usize, maxLen: usize): 
   let count: i32 = 0;
   let bufSize: i32 = 0;
   unsafe {
-    let sizes = SCRATCH_SIZES as i32*;
-    if (wasiEnvironSizesGet(SCRATCH_SIZES, SCRATCH_SIZES + 4) != 0) return -1;
+    let sizesAddr = __stackAlloc(8);
+    let sizes = sizesAddr as i32*;
+    if (wasiEnvironSizesGet(sizesAddr, sizesAddr + 4) != 0) return -1;
     count = sizes[0];
     bufSize = sizes[1];
   }

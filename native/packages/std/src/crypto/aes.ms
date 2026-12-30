@@ -420,6 +420,132 @@ function gcmCtrXor(rk: u32*, nr: i32, nonce12: u8*, input: u8*, output: u8*, len
   }
 }
 
+// Stateful NIST SP 800-38D AES-128-GCM AEAD holding a zeroizable key schedule and hash subkey.
+export class Aes128Gcm {
+  private rk: u32*;
+  private hHi: u64;
+  private hLo: u64;
+  private nr: i32;
+  private wiped: bool;
+
+  constructor(key16: u8*) {
+    unsafe {
+      this.rk = alloc(60 * 4) as u32*;
+    }
+    zeroBytes(this.rk as usize, 60 * 4);
+    this.hHi = 0 as u64;
+    this.hLo = 0 as u64;
+    this.nr = 0;
+    this.wiped = false;
+    if ((key16 as usize) != 0) {
+      this.nr = expandKey(key16, 16, this.rk);
+      let z: u8* = 0 as u8*;
+      let h: u8* = 0 as u8*;
+      unsafe {
+        z = alloc(16) as u8*;
+        h = alloc(16) as u8*;
+      }
+      zeroBytes(z as usize, 16);
+      encryptBlockExpanded(this.rk, this.nr, z, h);
+      this.hHi = loadBe64(h, 0);
+      this.hLo = loadBe64(h, 8);
+      memZeroize(h, 16);
+    }
+  }
+
+  seal(
+    nonce12: u8*,
+    aad: u8*,
+    aadLen: isize,
+    plaintext: u8*,
+    len: isize,
+    ciphertextOut: u8*,
+    tagOut16: u8*
+  ): void {
+    if (this.wiped || this.nr == 0) return;
+    if ((nonce12 as usize) == 0 || (tagOut16 as usize) == 0) return;
+    gcmCtrXor(this.rk, this.nr, nonce12, plaintext, ciphertextOut, len);
+    computeGcmTag(this.rk, this.nr, this.hHi, this.hLo, nonce12, aad, aadLen, ciphertextOut, len, tagOut16);
+  }
+
+  open(
+    nonce12: u8*,
+    aad: u8*,
+    aadLen: isize,
+    ciphertext: u8*,
+    len: isize,
+    tag16: u8*,
+    plaintextOut: u8*
+  ): bool {
+    if (this.wiped || this.nr == 0) return false;
+    if ((nonce12 as usize) == 0 || (tag16 as usize) == 0) return false;
+    let expected: u8* = 0 as u8*;
+    unsafe {
+      expected = alloc(16) as u8*;
+    }
+    computeGcmTag(this.rk, this.nr, this.hHi, this.hLo, nonce12, aad, aadLen, ciphertext, len, expected);
+    if (!constantTimeEqual(expected, tag16, 16)) {
+      memZeroize(expected, 16);
+      return false;
+    }
+    memZeroize(expected, 16);
+    gcmCtrXor(this.rk, this.nr, nonce12, ciphertext, plaintextOut, len);
+    return true;
+  }
+
+  zeroize(): void {
+    if (!this.wiped) {
+      unsafe {
+        memZeroize(this.rk as u8*, 60 * 4);
+      }
+      this.hHi = 0 as u64;
+      this.hLo = 0 as u64;
+      this.nr = 0;
+      this.wiped = true;
+    }
+  }
+
+  close(): void {
+    this.zeroize();
+  }
+}
+
+// One-shot AES-128-GCM authenticated encryption (96-bit nonce, 128-bit tag).
+// Safe in-place when `ciphertextOut == plaintext`.
+export function aes128GcmSeal(
+  key16: u8*,
+  nonce12: u8*,
+  aad: u8*,
+  aadLen: isize,
+  plaintext: u8*,
+  len: isize,
+  ciphertextOut: u8*,
+  tagOut16: u8*
+): void {
+  let gcm = new Aes128Gcm(key16);
+  gcm.seal(nonce12, aad, aadLen, plaintext, len, ciphertextOut, tagOut16);
+  gcm.zeroize();
+}
+
+// One-shot AES-128-GCM authenticated decryption.
+// Verifies the 16-byte tag in constant time BEFORE decrypting; returns `false` on tamper
+// without modifying `plaintextOut`. Safe in-place when `plaintextOut == ciphertext`.
+export function aes128GcmOpen(
+  key16: u8*,
+  nonce12: u8*,
+  aad: u8*,
+  aadLen: isize,
+  ciphertext: u8*,
+  len: isize,
+  tag16: u8*,
+  plaintextOut: u8*
+): bool {
+  let gcm = new Aes128Gcm(key16);
+  let ok = gcm.open(nonce12, aad, aadLen, ciphertext, len, tag16, plaintextOut);
+  gcm.zeroize();
+  return ok;
+}
+
 // Stateful NIST SP 800-38D AES-256-GCM AEAD holding a zeroizable key schedule and hash subkey.
 export class Aes256Gcm {
   private rk: u32*;

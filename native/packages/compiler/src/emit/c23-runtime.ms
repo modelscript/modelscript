@@ -219,9 +219,26 @@ export function emitC23RuntimePreamble(
   out.writeString("static inline int32_t ms_posix_args_get(int32_t idx, uint32_t bp, int32_t cap) { (void)idx; (void)bp; (void)cap; return 0; }\n" as u8*);
   out.writeString("static inline int32_t ms_posix_spawn(uint32_t path_ptr, int32_t path_len, uint32_t argv_ptr, int32_t argc) { (void)path_ptr; (void)path_len; (void)argv_ptr; (void)argc; return -52; }\n" as u8*);
   out.writeString("static inline int32_t ms_posix_spawn_io(uint32_t path_ptr, int32_t path_len, uint32_t argv_ptr, int32_t argc, uint32_t cwd_ptr, int32_t cwd_len, uint32_t out_ptr, int32_t out_len, uint32_t err_ptr, int32_t err_len) { (void)path_ptr; (void)path_len; (void)argv_ptr; (void)argc; (void)cwd_ptr; (void)cwd_len; (void)out_ptr; (void)out_len; (void)err_ptr; (void)err_len; return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_spawn_piped(uint32_t path_ptr, int32_t path_len, uint32_t argv_ptr, int32_t argc, uint32_t cwd_ptr, int32_t cwd_len, uint32_t out_fds_ptr) { (void)path_ptr; (void)path_len; (void)argv_ptr; (void)argc; (void)cwd_ptr; (void)cwd_len; (void)out_fds_ptr; return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_kill(int32_t pid, int32_t sig) { (void)pid; (void)sig; return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_try_waitpid(int32_t pid, uint32_t out_status_ptr) { (void)pid; (void)out_status_ptr; return -52; }\n" as u8*);
   out.writeString("static inline int32_t ms_posix_waitpid(int32_t pid, uint32_t out_status_ptr) { (void)pid; (void)out_status_ptr; return -52; }\n" as u8*);
   out.writeString("static inline int32_t ms_posix_self_exe(uint32_t out_ptr, int32_t out_cap) { (void)out_ptr; (void)out_cap; return -52; }\n" as u8*);
   out.writeString("static inline int32_t ms_posix_cpu_count(void) { return 1; }\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_stat(uint32_t pp, int32_t pl, int32_t fl, uint32_t op) { (void)pp; (void)pl; (void)fl; (void)op; return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_poll_batch(uint32_t fds_ptr, int32_t nfds, int32_t timeout_ms) { (void)fds_ptr; (void)nfds; (void)timeout_ms; return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_epoll_create(void) { return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_epoll_ctl(int32_t epfd, int32_t op, int32_t fd, int32_t events) { (void)epfd; (void)op; (void)fd; (void)events; return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_epoll_wait(int32_t epfd, uint32_t out_ptr, int32_t max_events, int32_t timeout_ms) { (void)epfd; (void)out_ptr; (void)max_events; (void)timeout_ms; return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_shm_alloc(int32_t size) { (void)size; return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_shm_write(int32_t id, int32_t off, uint32_t src_ptr, int32_t len) { (void)id; (void)off; (void)src_ptr; (void)len; return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_shm_read(int32_t id, int32_t off, uint32_t dst_ptr, int32_t len) { (void)id; (void)off; (void)dst_ptr; (void)len; return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_shm_close(int32_t id) { (void)id; return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_native_fiber_supported(void) { return 0; }\n" as u8*);
+  out.writeString("static inline int32_t ms_native_fiber_create(int32_t stack_bytes, int32_t fn_idx, int32_t arg) { (void)stack_bytes; (void)fn_idx; (void)arg; return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_native_fiber_resume(int32_t id) { (void)id; return -52; }\n" as u8*);
+  out.writeString("static inline void ms_native_fiber_yield(void) {}\n" as u8*);
+  out.writeString("static inline void ms_native_fiber_destroy(int32_t id) { (void)id; }\n" as u8*);
   out.writeString("static inline void ms_env_print(uint32_t ptr, uint32_t len) { (void)ptr; (void)len; }\n" as u8*);
   out.writeString("static inline void ms_env_eprint(uint32_t ptr, uint32_t len) { (void)ptr; (void)len; }\n" as u8*);
 
@@ -229,7 +246,8 @@ export function emitC23RuntimePreamble(
   out.writeString("#include <stdlib.h>\n#include <stdio.h>\n#include <string.h>\n#include <math.h>\n" as u8*);
   out.writeString("#include <unistd.h>\n#include <fcntl.h>\n#include <dirent.h>\n#include <time.h>\n#include <errno.h>\n#include <sys/stat.h>\n" as u8*);
   out.writeString("#if !defined(__APPLE__) && !defined(__FreeBSD__) && !defined(__OpenBSD__)\n#include <sys/random.h>\n#endif\n" as u8*);
-  out.writeString("#include <sys/wait.h>\n#include <spawn.h>\n#include <poll.h>\n" as u8*);
+  out.writeString("#include <sys/wait.h>\n#include <signal.h>\n#include <spawn.h>\n#include <poll.h>\n" as u8*);
+  out.writeString("#if defined(__linux__)\n#include <sys/epoll.h>\n#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)\n#include <sys/event.h>\n#endif\n" as u8*);
   out.writeString("#include <pthread.h>\n#include <sched.h>\n#include <sys/socket.h>\n#include <netinet/in.h>\n#include <arpa/inet.h>\n#include <netdb.h>\n" as u8*);
   out.writeString("#if !defined(_WIN32)\n#include <dlfcn.h>\n#endif\n" as u8*);
   out.writeString("#if defined(__unix__) || defined(__APPLE__)\n#include <sys/mman.h>\n" as u8*);
@@ -544,14 +562,22 @@ export function emitC23RuntimePreamble(
   out.writeString("static inline int32_t ms_libc_read(int32_t fd, uint32_t buf, int32_t cnt) { return (int32_t)read(fd, __ms_mem + buf, (size_t)cnt); }\n" as u8*);
   out.writeString("static inline int32_t ms_libc_write(int32_t fd, uint32_t buf, int32_t cnt) { return (int32_t)write(fd, __ms_mem + buf, (size_t)cnt); }\n" as u8*);
   out.writeString("static inline int32_t ms_libc_close(int32_t fd) { return (int32_t)close(fd); }\n" as u8*);
-  out.writeString("static inline int32_t ms_libc_open(uint32_t path, int32_t flags, int32_t mode) { return (int32_t)open((const char *)(__ms_mem + path), flags, mode); }\n" as u8*);
+  out.writeString("static inline int32_t ms_libc_open(uint32_t path, int32_t flags, int32_t mode) {\n" as u8*);
+  out.writeString("  int hflags = ((flags & 3) == 2) ? O_RDWR : (((flags & 3) == 1) ? O_WRONLY : O_RDONLY);\n" as u8*);
+  out.writeString("  if (flags & 64) hflags |= O_CREAT;\n" as u8*);
+  out.writeString("  if (flags & 128) hflags |= O_EXCL;\n" as u8*);
+  out.writeString("  if (flags & 512) hflags |= O_TRUNC;\n" as u8*);
+  out.writeString("  if (flags & 1024) hflags |= O_APPEND;\n" as u8*);
+  out.writeString("  if (flags & 65536) hflags |= O_DIRECTORY;\n" as u8*);
+  out.writeString("  return (int32_t)open((const char *)(__ms_mem + path), hflags, mode);\n}\n" as u8*);
   out.writeString("static inline int64_t ms_libc_lseek(int32_t fd, int64_t off, int32_t wh) { return (int64_t)lseek(fd, (off_t)off, wh); }\n" as u8*);
   out.writeString("static inline int32_t ms_libc_unlink(uint32_t path) { return (int32_t)unlink((const char *)(__ms_mem + path)); }\n" as u8*);
   out.writeString("static inline int32_t ms_libc_mkdir(uint32_t path, int32_t mode) { return (int32_t)mkdir((const char *)(__ms_mem + path), (mode_t)mode); }\n" as u8*);
   out.writeString("static inline int32_t ms_libc_rmdir(uint32_t path) { return (int32_t)rmdir((const char *)(__ms_mem + path)); }\n" as u8*);
   out.writeString("static inline void ms_libc_exit(int32_t code) { _exit(code); }\n" as u8*);
   out.writeString("static inline int32_t ms_libc_clock_gettime(int32_t cid, uint32_t tsp) {\n" as u8*);
-  out.writeString("  struct timespec ts; int r = clock_gettime((clockid_t)cid, &ts);\n" as u8*);
+  out.writeString("  clockid_t hcid = (cid == 0) ? CLOCK_REALTIME : CLOCK_MONOTONIC;\n" as u8*);
+  out.writeString("  struct timespec ts; int r = clock_gettime(hcid, &ts);\n" as u8*);
   out.writeString("  if (r == 0) { int64_t s = ts.tv_sec, ns = ts.tv_nsec; memcpy(__ms_mem + tsp, &s, 8u); memcpy(__ms_mem + tsp + 8u, &ns, 8u); }\n" as u8*);
   out.writeString("  return (int32_t)r;\n}\n" as u8*);
   out.writeString("static inline int32_t ms_libc_getrandom(uint32_t buf, int32_t len, uint32_t fl) {\n" as u8*);
@@ -585,6 +611,84 @@ export function emitC23RuntimePreamble(
   out.writeString("    int16_t rev = (int16_t)pfds[i].revents; memcpy(__ms_mem + off + 6u, &rev, 2u);\n" as u8*);
   out.writeString("  }\n" as u8*);
   out.writeString("  int saved = errno; free(pfds); errno = saved; return (int32_t)r;\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_poll_batch(uint32_t fds_ptr, int32_t nfds, int32_t timeout_ms) {\n" as u8*);
+  out.writeString("  if (nfds < 0) return -28;\n" as u8*);
+  out.writeString("  if (nfds == 0) { int r0 = poll(NULL, 0u, timeout_ms); return (r0 < 0) ? -ms_errno_to_wasi(errno) : (int32_t)r0; }\n" as u8*);
+  out.writeString("#if defined(__linux__)\n" as u8*);
+  out.writeString("  int epfd = epoll_create1(EPOLL_CLOEXEC);\n" as u8*);
+  out.writeString("  if (epfd < 0) { int r = ms_libc_poll(fds_ptr, nfds, timeout_ms); return (r < 0) ? -ms_errno_to_wasi(errno) : r; }\n" as u8*);
+  out.writeString("  int fallback = 0;\n" as u8*);
+  out.writeString("  for (int32_t i = 0; i < nfds; i++) {\n" as u8*);
+  out.writeString("    uint32_t off = fds_ptr + (uint32_t)(i * 8);\n" as u8*);
+  out.writeString("    int32_t fd = 0; int16_t ev = 0;\n" as u8*);
+  out.writeString("    memcpy(&fd, __ms_mem + off, 4u); memcpy(&ev, __ms_mem + off + 4u, 2u);\n" as u8*);
+  out.writeString("    uint32_t eev = 0u;\n" as u8*);
+  out.writeString("    if ((ev & POLLIN) != 0) eev |= (uint32_t)EPOLLIN;\n" as u8*);
+  out.writeString("    if ((ev & POLLOUT) != 0) eev |= (uint32_t)EPOLLOUT;\n" as u8*);
+  out.writeString("    struct epoll_event e; memset(&e, 0, sizeof(e)); e.events = eev; e.data.u32 = (uint32_t)i;\n" as u8*);
+  out.writeString("    if (epoll_ctl(epfd, EPOLL_CTL_ADD, (int)fd, &e) < 0) { if (errno == EPERM) { fallback = 1; break; } }\n" as u8*);
+  out.writeString("  }\n" as u8*);
+  out.writeString("  if (fallback) { close(epfd); int r = ms_libc_poll(fds_ptr, nfds, timeout_ms); return (r < 0) ? -ms_errno_to_wasi(errno) : r; }\n" as u8*);
+  out.writeString("  struct epoll_event evs_stack[64];\n" as u8*);
+  out.writeString("  struct epoll_event *evs = (nfds <= 64) ? evs_stack : (struct epoll_event *)malloc((size_t)nfds * sizeof(struct epoll_event));\n" as u8*);
+  out.writeString("  if (!evs) { close(epfd); int r = ms_libc_poll(fds_ptr, nfds, timeout_ms); return (r < 0) ? -ms_errno_to_wasi(errno) : r; }\n" as u8*);
+  out.writeString("  int nr = epoll_wait(epfd, evs, (int)nfds, (int)timeout_ms);\n" as u8*);
+  out.writeString("  int saved = errno;\n" as u8*);
+  out.writeString("  for (int32_t i = 0; i < nfds; i++) { uint32_t off = fds_ptr + (uint32_t)(i * 8); int16_t z = 0; memcpy(__ms_mem + off + 6u, &z, 2u); }\n" as u8*);
+  out.writeString("  if (nr > 0) {\n" as u8*);
+  out.writeString("    for (int i = 0; i < nr; i++) {\n" as u8*);
+  out.writeString("      uint32_t idx = evs[i].data.u32;\n" as u8*);
+  out.writeString("      if ((int32_t)idx >= 0 && (int32_t)idx < nfds) {\n" as u8*);
+  out.writeString("        uint32_t off = fds_ptr + idx * 8u; int16_t rev = 0; uint32_t re = evs[i].events;\n" as u8*);
+  out.writeString("        if ((re & (uint32_t)EPOLLIN) != 0u) rev |= (int16_t)POLLIN;\n" as u8*);
+  out.writeString("        if ((re & (uint32_t)EPOLLOUT) != 0u) rev |= (int16_t)POLLOUT;\n" as u8*);
+  out.writeString("        if ((re & (uint32_t)EPOLLERR) != 0u) rev |= (int16_t)POLLERR;\n" as u8*);
+  out.writeString("        if ((re & (uint32_t)EPOLLHUP) != 0u) rev |= (int16_t)POLLHUP;\n" as u8*);
+  out.writeString("        memcpy(__ms_mem + off + 6u, &rev, 2u);\n" as u8*);
+  out.writeString("      }\n" as u8*);
+  out.writeString("    }\n" as u8*);
+  out.writeString("  }\n" as u8*);
+  out.writeString("  if (evs != evs_stack) free(evs);\n" as u8*);
+  out.writeString("  close(epfd);\n" as u8*);
+  out.writeString("  return (nr < 0) ? -ms_errno_to_wasi(saved) : (int32_t)nr;\n" as u8*);
+  out.writeString("#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)\n" as u8*);
+  out.writeString("  int kq = kqueue();\n" as u8*);
+  out.writeString("  if (kq < 0) { int r = ms_libc_poll(fds_ptr, nfds, timeout_ms); return (r < 0) ? -ms_errno_to_wasi(errno) : r; }\n" as u8*);
+  out.writeString("  int cap = (int)nfds * 2;\n" as u8*);
+  out.writeString("  struct kevent *ch = (struct kevent *)calloc((size_t)cap, sizeof(struct kevent));\n" as u8*);
+  out.writeString("  struct kevent *ev = (struct kevent *)calloc((size_t)cap, sizeof(struct kevent));\n" as u8*);
+  out.writeString("  if (!ch || !ev) { if (ch) free(ch); if (ev) free(ev); close(kq); int r = ms_libc_poll(fds_ptr, nfds, timeout_ms); return (r < 0) ? -ms_errno_to_wasi(errno) : r; }\n" as u8*);
+  out.writeString("  int nch = 0;\n" as u8*);
+  out.writeString("  for (int32_t i = 0; i < nfds; i++) {\n" as u8*);
+  out.writeString("    uint32_t off = fds_ptr + (uint32_t)(i * 8); int32_t fd = 0; int16_t fev = 0; int16_t z = 0;\n" as u8*);
+  out.writeString("    memcpy(&fd, __ms_mem + off, 4u); memcpy(&fev, __ms_mem + off + 4u, 2u); memcpy(__ms_mem + off + 6u, &z, 2u);\n" as u8*);
+  out.writeString("    if ((fev & POLLIN) != 0) { EV_SET(&ch[nch++], (uintptr_t)fd, EVFILT_READ, EV_ADD | EV_ENABLE, 0, 0, (void *)(uintptr_t)i); }\n" as u8*);
+  out.writeString("    if ((fev & POLLOUT) != 0) { EV_SET(&ch[nch++], (uintptr_t)fd, EVFILT_WRITE, EV_ADD | EV_ENABLE, 0, 0, (void *)(uintptr_t)i); }\n" as u8*);
+  out.writeString("  }\n" as u8*);
+  out.writeString("  struct timespec ts; struct timespec *tsp = NULL;\n" as u8*);
+  out.writeString("  if (timeout_ms >= 0) { ts.tv_sec = timeout_ms / 1000; ts.tv_nsec = (long)(timeout_ms % 1000) * 1000000L; tsp = &ts; }\n" as u8*);
+  out.writeString("  int nr = kevent(kq, ch, nch, ev, cap, tsp);\n" as u8*);
+  out.writeString("  int saved = errno; int ready = 0;\n" as u8*);
+  out.writeString("  if (nr > 0) {\n" as u8*);
+  out.writeString("    for (int i = 0; i < nr; i++) {\n" as u8*);
+  out.writeString("      int32_t idx = (int32_t)(uintptr_t)ev[i].udata;\n" as u8*);
+  out.writeString("      if (idx >= 0 && idx < nfds) {\n" as u8*);
+  out.writeString("        uint32_t off = fds_ptr + (uint32_t)(idx * 8); int16_t rev = 0; memcpy(&rev, __ms_mem + off + 6u, 2u);\n" as u8*);
+  out.writeString("        int16_t prev = rev;\n" as u8*);
+  out.writeString("        if (ev[i].filter == EVFILT_READ) rev |= (int16_t)POLLIN;\n" as u8*);
+  out.writeString("        if (ev[i].filter == EVFILT_WRITE) rev |= (int16_t)POLLOUT;\n" as u8*);
+  out.writeString("        if ((ev[i].flags & EV_EOF) != 0) rev |= (int16_t)POLLHUP;\n" as u8*);
+  out.writeString("        if ((ev[i].flags & EV_ERROR) != 0) rev |= (int16_t)POLLERR;\n" as u8*);
+  out.writeString("        if (prev == 0 && rev != 0) ready++;\n" as u8*);
+  out.writeString("        memcpy(__ms_mem + off + 6u, &rev, 2u);\n" as u8*);
+  out.writeString("      }\n" as u8*);
+  out.writeString("    }\n" as u8*);
+  out.writeString("  }\n" as u8*);
+  out.writeString("  free(ch); free(ev); close(kq);\n" as u8*);
+  out.writeString("  return (nr < 0) ? -ms_errno_to_wasi(saved) : (int32_t)ready;\n" as u8*);
+  out.writeString("#else\n" as u8*);
+  out.writeString("  int r = ms_libc_poll(fds_ptr, nfds, timeout_ms); return (r < 0) ? -ms_errno_to_wasi(errno) : r;\n" as u8*);
+  out.writeString("#endif\n}\n" as u8*);
 
   // env network helpers
   out.writeString("static inline int32_t ms_net_tcp_connect(uint32_t ip, int32_t port) {\n" as u8*);
@@ -643,7 +747,7 @@ export function emitC23RuntimePreamble(
   out.writeString("  freeaddrinfo(res); return (int64_t)(uint64_t)ip;\n}\n" as u8*);
 
   // env POSIX / stdio helpers
-  out.writeString("static inline int32_t ms_posix_errno(void) { return (int32_t)errno; }\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_errno(void) { return ms_errno_to_wasi(errno); }\n" as u8*);
   out.writeString("static inline int32_t ms_posix_readdir(int32_t fd, uint32_t bp, int32_t blen, int64_t cookie) {\n" as u8*);
   out.writeString("  uint32_t used = 0u; int rc = ms_readdir_fill(fd, bp, blen, cookie, &used);\n" as u8*);
   out.writeString("  if (rc != 0) return -(int32_t)rc;\n" as u8*);
@@ -693,11 +797,196 @@ export function emitC23RuntimePreamble(
   out.writeString("  if (rc != 0) return -(int32_t)rc;\n" as u8*);
   out.writeString("  return (int32_t)pid;\n}\n" as u8*);
   out.writeString("static inline int32_t ms_posix_waitpid(int32_t pid, uint32_t out_status_ptr) {\n" as u8*);
+  out.writeString("#if defined(_WIN32)\n" as u8*);
+  out.writeString("  HANDLE h = (HANDLE)(intptr_t)pid;\n" as u8*);
+  out.writeString("  if (WaitForSingleObject(h, INFINITE) != WAIT_OBJECT_0) return -1;\n" as u8*);
+  out.writeString("  DWORD ec = 0; GetExitCodeProcess(h, &ec); CloseHandle(h);\n" as u8*);
+  out.writeString("  int32_t code = (int32_t)ec;\n" as u8*);
+  out.writeString("  if (out_status_ptr != 0u) memcpy(__ms_mem + out_status_ptr, &code, 4u);\n" as u8*);
+  out.writeString("  return pid;\n#else\n" as u8*);
   out.writeString("  int status = 0; pid_t r = waitpid((pid_t)pid, &status, 0);\n" as u8*);
   out.writeString("  if (r < 0) return -(int32_t)errno;\n" as u8*);
   out.writeString("  int32_t code = WIFEXITED(status) ? (int32_t)WEXITSTATUS(status) : (WIFSIGNALED(status) ? (int32_t)(128 + WTERMSIG(status)) : (int32_t)status);\n" as u8*);
   out.writeString("  if (out_status_ptr != 0u) memcpy(__ms_mem + out_status_ptr, &code, 4u);\n" as u8*);
-  out.writeString("  return (int32_t)r;\n}\n" as u8*);
+  out.writeString("  return (int32_t)r;\n#endif\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_try_waitpid(int32_t pid, uint32_t out_status_ptr) {\n" as u8*);
+  out.writeString("#if defined(_WIN32)\n" as u8*);
+  out.writeString("  HANDLE h = (HANDLE)(intptr_t)pid;\n" as u8*);
+  out.writeString("  DWORD w = WaitForSingleObject(h, 0);\n" as u8*);
+  out.writeString("  if (w == WAIT_TIMEOUT) return 0;\n" as u8*);
+  out.writeString("  if (w != WAIT_OBJECT_0) return -1;\n" as u8*);
+  out.writeString("  DWORD ec = 0; GetExitCodeProcess(h, &ec); CloseHandle(h);\n" as u8*);
+  out.writeString("  int32_t code = (int32_t)ec;\n" as u8*);
+  out.writeString("  if (out_status_ptr != 0u) memcpy(__ms_mem + out_status_ptr, &code, 4u);\n" as u8*);
+  out.writeString("  return pid;\n#else\n" as u8*);
+  out.writeString("  int status = 0; pid_t r = waitpid((pid_t)pid, &status, WNOHANG);\n" as u8*);
+  out.writeString("  if (r < 0) return -(int32_t)errno;\n" as u8*);
+  out.writeString("  if (r == 0) return 0;\n" as u8*);
+  out.writeString("  int32_t code = WIFEXITED(status) ? (int32_t)WEXITSTATUS(status) : (WIFSIGNALED(status) ? (int32_t)(128 + WTERMSIG(status)) : (int32_t)status);\n" as u8*);
+  out.writeString("  if (out_status_ptr != 0u) memcpy(__ms_mem + out_status_ptr, &code, 4u);\n" as u8*);
+  out.writeString("  return (int32_t)r;\n#endif\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_kill(int32_t pid, int32_t sig) {\n" as u8*);
+  out.writeString("#if defined(_WIN32)\n" as u8*);
+  out.writeString("  HANDLE h = (HANDLE)(intptr_t)pid;\n" as u8*);
+  out.writeString("  return TerminateProcess(h, (UINT)(sig ? sig : 1)) ? 0 : -1;\n#else\n" as u8*);
+  out.writeString("  if (kill((pid_t)pid, sig) == 0) return 0;\n" as u8*);
+  out.writeString("  return -(int32_t)errno;\n#endif\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_spawn_piped(uint32_t path_ptr, int32_t path_len, uint32_t argv_ptr, int32_t argc, uint32_t cwd_ptr, int32_t cwd_len, uint32_t out_fds_ptr) {\n" as u8*);
+  out.writeString("#if defined(_WIN32)\n" as u8*);
+  out.writeString("  (void)argv_ptr; (void)argc; (void)cwd_ptr; (void)cwd_len;\n" as u8*);
+  out.writeString("  if (path_len < 0 || path_len > 4096 || out_fds_ptr == 0u) return -EINVAL;\n" as u8*);
+  out.writeString("  char pbuf[4097]; memcpy(pbuf, __ms_mem + path_ptr, (size_t)path_len); pbuf[path_len] = 0;\n" as u8*);
+  out.writeString("  SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };\n" as u8*);
+  out.writeString("  HANDLE in_r = NULL, in_w = NULL, out_r = NULL, out_w = NULL, err_r = NULL, err_w = NULL;\n" as u8*);
+  out.writeString("  if (!CreatePipe(&in_r, &in_w, &sa, 0) || !CreatePipe(&out_r, &out_w, &sa, 0) || !CreatePipe(&err_r, &err_w, &sa, 0)) return -1;\n" as u8*);
+  out.writeString("  SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0);\n" as u8*);
+  out.writeString("  SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);\n" as u8*);
+  out.writeString("  SetHandleInformation(err_r, HANDLE_FLAG_INHERIT, 0);\n" as u8*);
+  out.writeString("  STARTUPINFOA si; ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si); si.dwFlags = STARTF_USESTDHANDLES;\n" as u8*);
+  out.writeString("  si.hStdInput = in_r; si.hStdOutput = out_w; si.hStdError = err_w;\n" as u8*);
+  out.writeString("  PROCESS_INFORMATION pi; ZeroMemory(&pi, sizeof(pi));\n" as u8*);
+  out.writeString("  if (!CreateProcessA(NULL, pbuf, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {\n" as u8*);
+  out.writeString("    CloseHandle(in_r); CloseHandle(in_w); CloseHandle(out_r); CloseHandle(out_w); CloseHandle(err_r); CloseHandle(err_w); return -1;\n  }\n" as u8*);
+  out.writeString("  CloseHandle(in_r); CloseHandle(out_w); CloseHandle(err_w); CloseHandle(pi.hThread);\n" as u8*);
+  out.writeString("  int32_t fds[3] = { _open_osfhandle((intptr_t)in_w, 0), _open_osfhandle((intptr_t)out_r, 0), _open_osfhandle((intptr_t)err_r, 0) };\n" as u8*);
+  out.writeString("  memcpy(__ms_mem + out_fds_ptr, fds, 12u);\n" as u8*);
+  out.writeString("  return (int32_t)(intptr_t)pi.hProcess;\n#else\n" as u8*);
+  out.writeString("  if (path_len < 0 || path_len > 4096 || argc < 0 || cwd_len < 0 || cwd_len > 4096 || out_fds_ptr == 0u) return -EINVAL;\n" as u8*);
+  out.writeString("  char pbuf[4097]; memcpy(pbuf, __ms_mem + path_ptr, (size_t)path_len); pbuf[path_len] = 0;\n" as u8*);
+  out.writeString("  char cwd_buf[4097]; if (cwd_len > 0) memcpy(cwd_buf, __ms_mem + cwd_ptr, (size_t)cwd_len); cwd_buf[cwd_len] = 0;\n" as u8*);
+  out.writeString("  char abs_buf[4097]; const char *exec_path = pbuf;\n" as u8*);
+  out.writeString("  if (cwd_len > 0 && pbuf[0] != '/' && strchr(pbuf, '/') != NULL) {\n" as u8*);
+  out.writeString("    if (realpath(pbuf, abs_buf) != NULL) exec_path = abs_buf;\n" as u8*);
+  out.writeString("  }\n" as u8*);
+  out.writeString("  char **cargv = (char **)calloc((size_t)(argc > 0 ? argc + 1 : 2), sizeof(char *));\n" as u8*);
+  out.writeString("  if (!cargv) return -ENOMEM;\n" as u8*);
+  out.writeString("  if (argc == 0) { cargv[0] = (char *)exec_path; cargv[1] = NULL; }\n" as u8*);
+  out.writeString("  else {\n" as u8*);
+  out.writeString("    for (int32_t i = 0; i < argc; i++) {\n" as u8*);
+  out.writeString("      uint32_t ap = 0u, al = 0u;\n" as u8*);
+  out.writeString("      memcpy(&ap, __ms_mem + argv_ptr + (uint32_t)(i * 8), 4u);\n" as u8*);
+  out.writeString("      memcpy(&al, __ms_mem + argv_ptr + (uint32_t)(i * 8 + 4), 4u);\n" as u8*);
+  out.writeString("      cargv[i] = (char *)malloc((size_t)al + 1u);\n" as u8*);
+  out.writeString("      if (!cargv[i]) { for (int32_t k = 0; k < i; k++) free(cargv[k]); free(cargv); return -ENOMEM; }\n" as u8*);
+  out.writeString("      if (al > 0u) memcpy(cargv[i], __ms_mem + ap, (size_t)al);\n" as u8*);
+  out.writeString("      cargv[i][al] = 0;\n    }\n" as u8*);
+  out.writeString("    cargv[argc] = NULL;\n  }\n" as u8*);
+  out.writeString("  int in_p[2] = {-1,-1}, out_p[2] = {-1,-1}, err_p[2] = {-1,-1};\n" as u8*);
+  out.writeString("  if (pipe(in_p) != 0 || pipe(out_p) != 0 || pipe(err_p) != 0) {\n" as u8*);
+  out.writeString("    int e = errno;\n" as u8*);
+  out.writeString("    if (in_p[0] >= 0) close(in_p[0]); if (in_p[1] >= 0) close(in_p[1]);\n" as u8*);
+  out.writeString("    if (out_p[0] >= 0) close(out_p[0]); if (out_p[1] >= 0) close(out_p[1]);\n" as u8*);
+  out.writeString("    if (err_p[0] >= 0) close(err_p[0]); if (err_p[1] >= 0) close(err_p[1]);\n" as u8*);
+  out.writeString("    if (argc > 0) { for (int32_t i = 0; i < argc; i++) free(cargv[i]); } free(cargv);\n" as u8*);
+  out.writeString("    return -(int32_t)e;\n  }\n" as u8*);
+  out.writeString("  pid_t pid = fork();\n" as u8*);
+  out.writeString("  if (pid < 0) {\n" as u8*);
+  out.writeString("    int e = errno;\n" as u8*);
+  out.writeString("    close(in_p[0]); close(in_p[1]); close(out_p[0]); close(out_p[1]); close(err_p[0]); close(err_p[1]);\n" as u8*);
+  out.writeString("    if (argc > 0) { for (int32_t i = 0; i < argc; i++) free(cargv[i]); } free(cargv);\n" as u8*);
+  out.writeString("    return -(int32_t)e;\n  }\n" as u8*);
+  out.writeString("  if (pid == 0) {\n" as u8*);
+  out.writeString("    dup2(in_p[0], STDIN_FILENO); dup2(out_p[1], STDOUT_FILENO); dup2(err_p[1], STDERR_FILENO);\n" as u8*);
+  out.writeString("    for (int _ms_fd = 3; _ms_fd < 128; _ms_fd++) (void)close(_ms_fd);\n" as u8*);
+  out.writeString("    if (cwd_len > 0 && chdir(cwd_buf) != 0) _exit(126);\n" as u8*);
+  out.writeString("    execvp(exec_path, cargv); _exit(127);\n  }\n" as u8*);
+  out.writeString("  close(in_p[0]); close(out_p[1]); close(err_p[1]);\n" as u8*);
+  out.writeString("  int32_t fds[3] = { (int32_t)in_p[1], (int32_t)out_p[0], (int32_t)err_p[0] };\n" as u8*);
+  out.writeString("  memcpy(__ms_mem + out_fds_ptr, fds, 12u);\n" as u8*);
+  out.writeString("  if (argc > 0) { for (int32_t i = 0; i < argc; i++) free(cargv[i]); } free(cargv);\n" as u8*);
+  out.writeString("  return (int32_t)pid;\n#endif\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_epoll_create(void) {\n" as u8*);
+  out.writeString("#if defined(__linux__)\n" as u8*);
+  out.writeString("  int fd = epoll_create1(EPOLL_CLOEXEC);\n" as u8*);
+  out.writeString("  return fd < 0 ? -ms_errno_to_wasi(errno) : (int32_t)fd;\n" as u8*);
+  out.writeString("#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)\n" as u8*);
+  out.writeString("  int fd = kqueue();\n" as u8*);
+  out.writeString("  return fd < 0 ? -ms_errno_to_wasi(errno) : (int32_t)fd;\n" as u8*);
+  out.writeString("#else\n  return -52;\n#endif\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_epoll_ctl(int32_t epfd, int32_t op, int32_t fd, int32_t events) {\n" as u8*);
+  out.writeString("#if defined(__linux__)\n" as u8*);
+  out.writeString("  int ctl_op = (op == 1) ? EPOLL_CTL_ADD : (op == 2 ? EPOLL_CTL_DEL : EPOLL_CTL_MOD);\n" as u8*);
+  out.writeString("  struct epoll_event ev; memset(&ev, 0, sizeof(ev));\n" as u8*);
+  out.writeString("  ev.data.fd = fd;\n" as u8*);
+  out.writeString("  if (events & 1) ev.events |= EPOLLIN;\n" as u8*);
+  out.writeString("  if (events & 2) ev.events |= EPOLLOUT;\n" as u8*);
+  out.writeString("  int rc = epoll_ctl(epfd, ctl_op, fd, ctl_op == EPOLL_CTL_DEL ? NULL : &ev);\n" as u8*);
+  out.writeString("  return rc < 0 ? -ms_errno_to_wasi(errno) : 0;\n" as u8*);
+  out.writeString("#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)\n" as u8*);
+  out.writeString("  struct kevent changes[2]; int nch = 0;\n" as u8*);
+  out.writeString("  if (op == 2) {\n" as u8*);
+  out.writeString("    EV_SET(&changes[nch++], (uintptr_t)fd, EVFILT_READ, EV_DELETE, 0, 0, NULL);\n" as u8*);
+  out.writeString("    EV_SET(&changes[nch++], (uintptr_t)fd, EVFILT_WRITE, EV_DELETE, 0, 0, NULL);\n" as u8*);
+  out.writeString("    (void)kevent(epfd, changes, nch, NULL, 0, NULL);\n" as u8*);
+  out.writeString("    return 0;\n" as u8*);
+  out.writeString("  }\n" as u8*);
+  out.writeString("  if (events & 1) { EV_SET(&changes[nch++], (uintptr_t)fd, EVFILT_READ, EV_ADD | EV_ENABLE, 0, 0, NULL); }\n" as u8*);
+  out.writeString("  else if (op == 3) { EV_SET(&changes[nch++], (uintptr_t)fd, EVFILT_READ, EV_DELETE, 0, 0, NULL); }\n" as u8*);
+  out.writeString("  if (events & 2) { EV_SET(&changes[nch++], (uintptr_t)fd, EVFILT_WRITE, EV_ADD | EV_ENABLE, 0, 0, NULL); }\n" as u8*);
+  out.writeString("  else if (op == 3) { EV_SET(&changes[nch++], (uintptr_t)fd, EVFILT_WRITE, EV_DELETE, 0, 0, NULL); }\n" as u8*);
+  out.writeString("  if (nch == 0) return 0;\n" as u8*);
+  out.writeString("  int rc = kevent(epfd, changes, nch, NULL, 0, NULL);\n" as u8*);
+  out.writeString("  return rc < 0 ? -ms_errno_to_wasi(errno) : 0;\n" as u8*);
+  out.writeString("#else\n  (void)epfd; (void)op; (void)fd; (void)events; return -52;\n#endif\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_epoll_wait(int32_t epfd, uint32_t out_ptr, int32_t max_events, int32_t timeout_ms) {\n" as u8*);
+  out.writeString("#if defined(__linux__)\n" as u8*);
+  out.writeString("  if (max_events <= 0) return 0;\n" as u8*);
+  out.writeString("  if (max_events > 128) max_events = 128;\n" as u8*);
+  out.writeString("  struct epoll_event evs[128];\n" as u8*);
+  out.writeString("  int n = epoll_wait(epfd, evs, max_events, timeout_ms);\n" as u8*);
+  out.writeString("  if (n < 0) return -ms_errno_to_wasi(errno);\n" as u8*);
+  out.writeString("  for (int i = 0; i < n; i++) {\n" as u8*);
+  out.writeString("    int32_t pair[2]; pair[0] = (int32_t)evs[i].data.fd; pair[1] = 0;\n" as u8*);
+  out.writeString("    if (evs[i].events & (EPOLLIN | EPOLLHUP | EPOLLERR)) pair[1] |= 1;\n" as u8*);
+  out.writeString("    if (evs[i].events & EPOLLOUT) pair[1] |= 2;\n" as u8*);
+  out.writeString("    memcpy(__ms_mem + out_ptr + (uint32_t)(i * 8), pair, 8u);\n" as u8*);
+  out.writeString("  }\n  return (int32_t)n;\n" as u8*);
+  out.writeString("#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)\n" as u8*);
+  out.writeString("  if (max_events <= 0) return 0;\n" as u8*);
+  out.writeString("  if (max_events > 128) max_events = 128;\n" as u8*);
+  out.writeString("  struct kevent kevs[128];\n" as u8*);
+  out.writeString("  struct timespec ts;\n" as u8*);
+  out.writeString("  struct timespec *tsp = NULL;\n" as u8*);
+  out.writeString("  if (timeout_ms >= 0) { ts.tv_sec = timeout_ms / 1000; ts.tv_nsec = (long)(timeout_ms % 1000) * 1000000L; tsp = &ts; }\n" as u8*);
+  out.writeString("  int n = kevent(epfd, NULL, 0, kevs, max_events, tsp);\n" as u8*);
+  out.writeString("  if (n < 0) return -ms_errno_to_wasi(errno);\n" as u8*);
+  out.writeString("  for (int i = 0; i < n; i++) {\n" as u8*);
+  out.writeString("    int32_t pair[2]; pair[0] = (int32_t)kevs[i].ident; pair[1] = 0;\n" as u8*);
+  out.writeString("    if (kevs[i].filter == EVFILT_READ || (kevs[i].flags & (EV_EOF | EV_ERROR))) pair[1] |= 1;\n" as u8*);
+  out.writeString("    if (kevs[i].filter == EVFILT_WRITE) pair[1] |= 2;\n" as u8*);
+  out.writeString("    memcpy(__ms_mem + out_ptr + (uint32_t)(i * 8), pair, 8u);\n" as u8*);
+  out.writeString("  }\n  return (int32_t)n;\n" as u8*);
+  out.writeString("#else\n  (void)epfd; (void)out_ptr; (void)max_events; (void)timeout_ms; return -52;\n#endif\n}\n" as u8*);
+  out.writeString("typedef struct { void *ptr; size_t len; } ms_shm_slot_t;\n" as u8*);
+  out.writeString("static ms_shm_slot_t __ms_shm_slots[32];\n" as u8*);
+  out.writeString("static pthread_mutex_t __ms_shm_mu = PTHREAD_MUTEX_INITIALIZER;\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_shm_alloc(int32_t size) {\n" as u8*);
+  out.writeString("  if (size <= 0) return -EINVAL;\n" as u8*);
+  out.writeString("  pthread_mutex_lock(&__ms_shm_mu);\n" as u8*);
+  out.writeString("  int slot = -1;\n" as u8*);
+  out.writeString("  for (int i = 0; i < 32; i++) { if (__ms_shm_slots[i].ptr == NULL) { slot = i; break; } }\n" as u8*);
+  out.writeString("  if (slot < 0) { pthread_mutex_unlock(&__ms_shm_mu); return -ENOMEM; }\n" as u8*);
+  out.writeString("  void *p = mmap(NULL, (size_t)size, PROT_READ | PROT_WRITE, MAP_SHARED | MS_MAP_ANON, -1, 0);\n" as u8*);
+  out.writeString("  if (p == MAP_FAILED) { pthread_mutex_unlock(&__ms_shm_mu); return -ENOMEM; }\n" as u8*);
+  out.writeString("  __ms_shm_slots[slot].ptr = p; __ms_shm_slots[slot].len = (size_t)size;\n" as u8*);
+  out.writeString("  pthread_mutex_unlock(&__ms_shm_mu);\n  return (int32_t)slot;\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_shm_write(int32_t id, int32_t off, uint32_t src_ptr, int32_t len) {\n" as u8*);
+  out.writeString("  if (id < 0 || id >= 32 || off < 0 || len < 0) return -EINVAL;\n" as u8*);
+  out.writeString("  pthread_mutex_lock(&__ms_shm_mu);\n" as u8*);
+  out.writeString("  if (__ms_shm_slots[id].ptr == NULL || (size_t)off + (size_t)len > __ms_shm_slots[id].len) { pthread_mutex_unlock(&__ms_shm_mu); return -EINVAL; }\n" as u8*);
+  out.writeString("  if (len > 0) memcpy((uint8_t *)__ms_shm_slots[id].ptr + (size_t)off, __ms_mem + src_ptr, (size_t)len);\n" as u8*);
+  out.writeString("  pthread_mutex_unlock(&__ms_shm_mu);\n  return len;\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_shm_read(int32_t id, int32_t off, uint32_t dst_ptr, int32_t len) {\n" as u8*);
+  out.writeString("  if (id < 0 || id >= 32 || off < 0 || len < 0) return -EINVAL;\n" as u8*);
+  out.writeString("  pthread_mutex_lock(&__ms_shm_mu);\n" as u8*);
+  out.writeString("  if (__ms_shm_slots[id].ptr == NULL || (size_t)off + (size_t)len > __ms_shm_slots[id].len) { pthread_mutex_unlock(&__ms_shm_mu); return -EINVAL; }\n" as u8*);
+  out.writeString("  if (len > 0) memcpy(__ms_mem + dst_ptr, (uint8_t *)__ms_shm_slots[id].ptr + (size_t)off, (size_t)len);\n" as u8*);
+  out.writeString("  pthread_mutex_unlock(&__ms_shm_mu);\n  return len;\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_shm_close(int32_t id) {\n" as u8*);
+  out.writeString("  if (id < 0 || id >= 32) return -EINVAL;\n" as u8*);
+  out.writeString("  pthread_mutex_lock(&__ms_shm_mu);\n" as u8*);
+  out.writeString("  if (__ms_shm_slots[id].ptr != NULL) { munmap(__ms_shm_slots[id].ptr, __ms_shm_slots[id].len); __ms_shm_slots[id].ptr = NULL; __ms_shm_slots[id].len = 0u; }\n" as u8*);
+  out.writeString("  pthread_mutex_unlock(&__ms_shm_mu);\n  return 0;\n}\n" as u8*);
   out.writeString("static inline int32_t ms_posix_spawn_io(uint32_t path_ptr, int32_t path_len, uint32_t argv_ptr, int32_t argc, uint32_t cwd_ptr, int32_t cwd_len, uint32_t out_ptr, int32_t out_len, uint32_t err_ptr, int32_t err_len) {\n" as u8*);
   out.writeString("  if (path_len < 0 || path_len > 4096 || argc < 0 || cwd_len < 0 || cwd_len > 4096 || out_len < 0 || out_len > 4096 || err_len < 0 || err_len > 4096) return -EINVAL;\n" as u8*);
   out.writeString("  char pbuf[4097]; memcpy(pbuf, __ms_mem + path_ptr, (size_t)path_len); pbuf[path_len] = 0;\n" as u8*);
@@ -756,6 +1045,28 @@ export function emitC23RuntimePreamble(
   out.writeString("static inline int32_t ms_posix_cpu_count(void) {\n" as u8*);
   out.writeString("  long n = sysconf(_SC_NPROCESSORS_ONLN);\n" as u8*);
   out.writeString("  if (n < 1) return 4;\n  if (n > 16) return 16;\n  return (int32_t)n;\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_posix_stat(uint32_t path_ptr, int32_t path_len, int32_t follow_symlinks, uint32_t out_ptr) {\n" as u8*);
+  out.writeString("  if (path_len <= 0 || path_len >= 4096) return -37;\n" as u8*);
+  out.writeString("  char pbuf[4096];\n" as u8*);
+  out.writeString("  memcpy(pbuf, __ms_mem + path_ptr, (size_t)path_len);\n" as u8*);
+  out.writeString("  pbuf[path_len] = '\\0';\n" as u8*);
+  out.writeString("  struct stat st;\n" as u8*);
+  out.writeString("  int r = follow_symlinks ? stat(pbuf, &st) : lstat(pbuf, &st);\n" as u8*);
+  out.writeString("  if (r != 0) return -ms_errno_to_wasi(errno);\n" as u8*);
+  out.writeString("  int64_t kind = S_ISDIR(st.st_mode) ? 3 : (S_ISLNK(st.st_mode) ? 7 : (S_ISREG(st.st_mode) ? 4 : 0));\n" as u8*);
+  out.writeString("  int64_t sz = (int64_t)st.st_size;\n" as u8*);
+  out.writeString("#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)\n" as u8*);
+  out.writeString("  int64_t at = (int64_t)st.st_atimespec.tv_sec * 1000000000LL + (int64_t)st.st_atimespec.tv_nsec;\n" as u8*);
+  out.writeString("  int64_t mt = (int64_t)st.st_mtimespec.tv_sec * 1000000000LL + (int64_t)st.st_mtimespec.tv_nsec;\n" as u8*);
+  out.writeString("  int64_t ct = (int64_t)st.st_ctimespec.tv_sec * 1000000000LL + (int64_t)st.st_ctimespec.tv_nsec;\n" as u8*);
+  out.writeString("#else\n" as u8*);
+  out.writeString("  int64_t at = (int64_t)st.st_atim.tv_sec * 1000000000LL + (int64_t)st.st_atim.tv_nsec;\n" as u8*);
+  out.writeString("  int64_t mt = (int64_t)st.st_mtim.tv_sec * 1000000000LL + (int64_t)st.st_mtim.tv_nsec;\n" as u8*);
+  out.writeString("  int64_t ct = (int64_t)st.st_ctim.tv_sec * 1000000000LL + (int64_t)st.st_ctim.tv_nsec;\n" as u8*);
+  out.writeString("#endif\n" as u8*);
+  out.writeString("  int64_t rec[5] = { kind, sz, at, mt, ct };\n" as u8*);
+  out.writeString("  memcpy(__ms_mem + out_ptr, rec, sizeof(rec));\n" as u8*);
+  out.writeString("  return 0;\n}\n" as u8*);
   out.writeString("static inline void ms_env_print(uint32_t ptr, uint32_t len) { if (len > 0u) (void)fwrite(__ms_mem + ptr, 1u, (size_t)len, stdout); }\n" as u8*);
   out.writeString("static inline void ms_env_eprint(uint32_t ptr, uint32_t len) { if (len > 0u) (void)fwrite(__ms_mem + ptr, 1u, (size_t)len, stderr); }\n" as u8*);
   out.writeString("#endif\n\n" as u8*);
@@ -1176,6 +1487,90 @@ export function emitC23RuntimePreamble(
   out.writeString("  if ((MS_STACK_ALLOC_LIMIT == 0u || sz <= MS_STACK_ALLOC_LIMIT) && __ms_sp + al <= __ms_sp_limit) { uint32_t p = __ms_sp; __ms_sp += al; ms_mem_fill_raw(__ms_mem + p, 0u, (size_t)al); return p; }\n" as u8*);
   out.writeString("  return ms_bump_alloc_zero(al);\n}\n\n" as u8*);
 
+  // Native callee-saved x86-64 fiber context switching (1000s of fibers per OS thread)
+  out.writeString("#if !defined(MS_FREESTANDING) && defined(__x86_64__) && !defined(_WIN32) && defined(__clang__)\n" as u8*);
+  out.writeString("static int32_t __ms_call_indirect1(int32_t fnIdx, int32_t a0);\n" as u8*);
+  out.writeString("typedef struct { uint8_t *c_stack; size_t c_stack_size; uint64_t saved_rsp; uint32_t saved_ms_sp; uint32_t saved_ms_sp_limit; uint32_t shadow_base; int32_t fn_idx; int32_t arg; int32_t state; } ms_native_fiber_t;\n" as u8*);
+  out.writeString("static ms_native_fiber_t __ms_native_fibers[1024];\n" as u8*);
+  out.writeString("static _Thread_local volatile int32_t __ms_cur_fiber_id = -1;\n" as u8*);
+  out.writeString("static _Thread_local volatile uint64_t __ms_fiber_caller_rsp = 0u;\n" as u8*);
+  out.writeString("__attribute__((naked, noinline)) static void ms_fiber_swap(uint64_t *from_rsp, uint64_t to_rsp) {\n" as u8*);
+  out.writeString("  __asm__ volatile(\n" as u8*);
+  out.writeString("    \"pushq %rbp\\n\\t\"\n" as u8*);
+  out.writeString("    \"pushq %rbx\\n\\t\"\n" as u8*);
+  out.writeString("    \"pushq %r12\\n\\t\"\n" as u8*);
+  out.writeString("    \"pushq %r13\\n\\t\"\n" as u8*);
+  out.writeString("    \"pushq %r14\\n\\t\"\n" as u8*);
+  out.writeString("    \"pushq %r15\\n\\t\"\n" as u8*);
+  out.writeString("    \"movq %rsp, (%rdi)\\n\\t\"\n" as u8*);
+  out.writeString("    \"movq %rsi, %rsp\\n\\t\"\n" as u8*);
+  out.writeString("    \"popq %r15\\n\\t\"\n" as u8*);
+  out.writeString("    \"popq %r14\\n\\t\"\n" as u8*);
+  out.writeString("    \"popq %r13\\n\\t\"\n" as u8*);
+  out.writeString("    \"popq %r12\\n\\t\"\n" as u8*);
+  out.writeString("    \"popq %rbx\\n\\t\"\n" as u8*);
+  out.writeString("    \"popq %rbp\\n\\t\"\n" as u8*);
+  out.writeString("    \"retq\\n\\t\"\n" as u8*);
+  out.writeString("  );\n}\n" as u8*);
+  out.writeString("__attribute__((noreturn)) static void ms_native_fiber_trampoline(void) {\n" as u8*);
+  out.writeString("  int32_t id = __ms_cur_fiber_id;\n" as u8*);
+  out.writeString("  ms_native_fiber_t *f = &__ms_native_fibers[id];\n" as u8*);
+  out.writeString("  (void)__ms_call_indirect1(f->fn_idx, f->arg);\n" as u8*);
+  out.writeString("  f->state = 2;\n" as u8*);
+  out.writeString("  uint64_t caller_rsp = __ms_fiber_caller_rsp;\n" as u8*);
+  out.writeString("  __ms_cur_fiber_id = -1;\n" as u8*);
+  out.writeString("  ms_fiber_swap(&f->saved_rsp, caller_rsp);\n" as u8*);
+  out.writeString("  __builtin_trap();\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_native_fiber_supported(void) { return 1; }\n" as u8*);
+  out.writeString("static inline int32_t ms_native_fiber_create(int32_t stack_bytes, int32_t fn_idx, int32_t arg) {\n" as u8*);
+  out.writeString("  int32_t slot = -1;\n" as u8*);
+  out.writeString("  for (int32_t i = 0; i < 1024; i++) { if (__ms_native_fibers[i].state == 0) { slot = i; break; } }\n" as u8*);
+  out.writeString("  if (slot < 0) return -12;\n" as u8*);
+  out.writeString("  size_t csz = (stack_bytes >= 16384) ? (size_t)stack_bytes : 32768u;\n" as u8*);
+  out.writeString("  csz = (csz + 15u) & ~(size_t)15u;\n" as u8*);
+  out.writeString("  uint8_t *stk = (uint8_t *)malloc(csz);\n" as u8*);
+  out.writeString("  if (!stk) return -12;\n" as u8*);
+  out.writeString("  uint32_t sh_base = ms_bump_alloc_zero(16384u);\n" as u8*);
+  out.writeString("  uint64_t *top = (uint64_t *)((uintptr_t)(stk + csz) & ~(uintptr_t)15u);\n" as u8*);
+  out.writeString("  top[-2] = (uint64_t)(uintptr_t)ms_native_fiber_trampoline;\n" as u8*);
+  out.writeString("  top[-3] = 0u; top[-4] = 0u; top[-5] = 0u; top[-6] = 0u; top[-7] = 0u; top[-8] = 0u;\n" as u8*);
+  out.writeString("  ms_native_fiber_t *f = &__ms_native_fibers[slot];\n" as u8*);
+  out.writeString("  f->c_stack = stk; f->c_stack_size = csz; f->saved_rsp = (uint64_t)(uintptr_t)&top[-8];\n" as u8*);
+  out.writeString("  f->shadow_base = sh_base; f->saved_ms_sp = sh_base; f->saved_ms_sp_limit = sh_base + 16384u;\n" as u8*);
+  out.writeString("  f->fn_idx = fn_idx; f->arg = arg; f->state = 1;\n" as u8*);
+  out.writeString("  return slot;\n}\n" as u8*);
+  out.writeString("__attribute__((noinline)) static int32_t ms_native_fiber_resume(int32_t id) {\n" as u8*);
+  out.writeString("  if (id < 0 || id >= 1024) return -1;\n" as u8*);
+  out.writeString("  ms_native_fiber_t *f = &__ms_native_fibers[id];\n" as u8*);
+  out.writeString("  if (f->state == 2) return 0;\n" as u8*);
+  out.writeString("  if (f->state != 1) return -1;\n" as u8*);
+  out.writeString("  uint32_t prev_sp = __ms_sp; uint32_t prev_lim = __ms_sp_limit;\n" as u8*);
+  out.writeString("  int32_t prev_id = __ms_cur_fiber_id; uint64_t prev_caller = __ms_fiber_caller_rsp;\n" as u8*);
+  out.writeString("  __ms_cur_fiber_id = id; __ms_sp = f->saved_ms_sp; __ms_sp_limit = f->saved_ms_sp_limit;\n" as u8*);
+  out.writeString("  ms_fiber_swap((uint64_t *)&__ms_fiber_caller_rsp, f->saved_rsp);\n" as u8*);
+  out.writeString("  __asm__ volatile(\"\" ::: \"memory\");\n" as u8*);
+  out.writeString("  __ms_sp = prev_sp; __ms_sp_limit = prev_lim;\n" as u8*);
+  out.writeString("  __ms_cur_fiber_id = prev_id; __ms_fiber_caller_rsp = prev_caller;\n" as u8*);
+  out.writeString("  return (f->state == 2) ? 0 : 1;\n}\n" as u8*);
+  out.writeString("__attribute__((noinline)) static void ms_native_fiber_yield(void) {\n" as u8*);
+  out.writeString("  int32_t id = __ms_cur_fiber_id; if (id < 0 || id >= 1024) return;\n" as u8*);
+  out.writeString("  ms_native_fiber_t *f = &__ms_native_fibers[id];\n" as u8*);
+  out.writeString("  f->saved_ms_sp = __ms_sp; f->saved_ms_sp_limit = __ms_sp_limit;\n" as u8*);
+  out.writeString("  ms_fiber_swap(&f->saved_rsp, __ms_fiber_caller_rsp);\n" as u8*);
+  out.writeString("  __asm__ volatile(\"\" ::: \"memory\");\n}\n" as u8*);
+  out.writeString("static inline void ms_native_fiber_destroy(int32_t id) {\n" as u8*);
+  out.writeString("  if (id < 0 || id >= 1024) return;\n" as u8*);
+  out.writeString("  ms_native_fiber_t *f = &__ms_native_fibers[id];\n" as u8*);
+  out.writeString("  if (f->c_stack) { free(f->c_stack); f->c_stack = NULL; }\n" as u8*);
+  out.writeString("  f->state = 0; f->saved_rsp = 0u;\n}\n" as u8*);
+  out.writeString("#else\n" as u8*);
+  out.writeString("static inline int32_t ms_native_fiber_supported(void) { return 0; }\n" as u8*);
+  out.writeString("static inline int32_t ms_native_fiber_create(int32_t stack_bytes, int32_t fn_idx, int32_t arg) { (void)stack_bytes; (void)fn_idx; (void)arg; return -52; }\n" as u8*);
+  out.writeString("static inline int32_t ms_native_fiber_resume(int32_t id) { (void)id; return -52; }\n" as u8*);
+  out.writeString("static inline void ms_native_fiber_yield(void) {}\n" as u8*);
+  out.writeString("static inline void ms_native_fiber_destroy(int32_t id) { (void)id; }\n" as u8*);
+  out.writeString("#endif\n\n" as u8*);
+
   // Hosted POSIX dynamic loader (dlopen/dlsym/dlclose) & lazy sqlite3 FFI bridge
   out.writeString("#if !defined(MS_FREESTANDING) && !defined(_WIN32)\n" as u8*);
   out.writeString("static void *__ms_dl_handles[64];\n" as u8*);
@@ -1424,8 +1819,8 @@ export function emitC23RuntimePreamble(
 export function emitC23ThreadPool(out: ByteBuffer): void {
   out.writeString("#ifndef MS_FREESTANDING\n" as u8*);
   out.writeString("static pthread_t __ms_threads[MS_MAX_WORKERS];\n" as u8*);
-  out.writeString("static bool __ms_thread_active[MS_MAX_WORKERS];\n" as u8*);
-  out.writeString("static uint32_t __ms_next_tid = 1u;\n" as u8*);
+  // 0 = free, 1 = running, 2 = joining (slot & shadow stack recycled only after pthread_join completes).
+  out.writeString("static uint8_t __ms_thread_state[MS_MAX_WORKERS];\n" as u8*);
   out.writeString("static pthread_mutex_t __ms_thread_mu = PTHREAD_MUTEX_INITIALIZER;\n" as u8*);
   out.writeString("typedef struct { uint32_t fn_idx; uint32_t arg; uint32_t sp_base; uint32_t sp_limit; int32_t tid; } ms_thread_start_t;\n" as u8*);
   out.writeString("static inline void *__ms_thread_trampoline(void *p) {\n" as u8*);
@@ -1440,11 +1835,12 @@ export function emitC23ThreadPool(out: ByteBuffer): void {
   out.writeString("static inline __attribute__((unused)) int32_t ms_thread_spawn(uint32_t fn_idx, uint32_t stack_top, uint32_t arg) {\n" as u8*);
   out.writeString("  __ms_ensure_mem();\n" as u8*);
   out.writeString("  pthread_mutex_lock(&__ms_thread_mu);\n" as u8*);
-  out.writeString("  uint32_t slot = __ms_next_tid - 1u;\n" as u8*);
+  out.writeString("  uint32_t slot = MS_MAX_WORKERS;\n" as u8*);
+  out.writeString("  for (uint32_t s = 0u; s < MS_MAX_WORKERS; s++) { if (__ms_thread_state[s] == 0u) { slot = s; break; } }\n" as u8*);
   out.writeString("  if (slot >= MS_MAX_WORKERS) { pthread_mutex_unlock(&__ms_thread_mu); return -1; }\n" as u8*);
   out.writeString("  ms_thread_start_t *cfg = (ms_thread_start_t *)malloc(sizeof(ms_thread_start_t));\n" as u8*);
   out.writeString("  if (cfg == NULL) { pthread_mutex_unlock(&__ms_thread_mu); return -1; }\n" as u8*);
-  out.writeString("  int32_t tid = (int32_t)__ms_next_tid++;\n" as u8*);
+  out.writeString("  int32_t tid = (int32_t)(slot + 1u);\n" as u8*);
   out.writeString("  cfg->fn_idx = fn_idx; cfg->arg = arg; cfg->tid = tid;\n" as u8*);
   out.writeString("  if (stack_top == 0u) {\n" as u8*);
   out.writeString("    cfg->sp_base = MS_STACK_LIMIT + slot * MS_WORKER_STACK_SIZE;\n" as u8*);
@@ -1452,9 +1848,9 @@ export function emitC23ThreadPool(out: ByteBuffer): void {
   out.writeString("  } else {\n" as u8*);
   out.writeString("    cfg->sp_limit = stack_top;\n" as u8*);
   out.writeString("    cfg->sp_base = (stack_top >= MS_WORKER_STACK_SIZE) ? (stack_top - MS_WORKER_STACK_SIZE) : 0u;\n  }\n" as u8*);
-  out.writeString("  __ms_thread_active[slot] = true;\n" as u8*);
+  out.writeString("  __ms_thread_state[slot] = 1u;\n" as u8*);
   out.writeString("  int rc = pthread_create(&__ms_threads[slot], NULL, __ms_thread_trampoline, cfg);\n" as u8*);
-  out.writeString("  if (rc != 0) { __ms_thread_active[slot] = false; free(cfg); pthread_mutex_unlock(&__ms_thread_mu); return -1; }\n" as u8*);
+  out.writeString("  if (rc != 0) { __ms_thread_state[slot] = 0u; free(cfg); pthread_mutex_unlock(&__ms_thread_mu); return -1; }\n" as u8*);
   out.writeString("  pthread_mutex_unlock(&__ms_thread_mu);\n" as u8*);
   out.writeString("  return tid;\n}\n" as u8*);
   out.writeString("static inline __attribute__((unused)) int32_t ms_thread_join(int32_t tid) {\n" as u8*);
@@ -1463,18 +1859,24 @@ export function emitC23ThreadPool(out: ByteBuffer): void {
   out.writeString("  pthread_t th;\n" as u8*);
   out.writeString("  bool active = false;\n" as u8*);
   out.writeString("  pthread_mutex_lock(&__ms_thread_mu);\n" as u8*);
-  out.writeString("  if (__ms_thread_active[slot]) { th = __ms_threads[slot]; __ms_thread_active[slot] = false; active = true; }\n" as u8*);
+  out.writeString("  if (__ms_thread_state[slot] == 1u) { th = __ms_threads[slot]; __ms_thread_state[slot] = 2u; active = true; }\n" as u8*);
   out.writeString("  pthread_mutex_unlock(&__ms_thread_mu);\n" as u8*);
   out.writeString("  if (!active) return -1;\n" as u8*);
-  out.writeString("  return pthread_join(th, NULL) == 0 ? 0 : -1;\n}\n" as u8*);
+  out.writeString("  int rc = pthread_join(th, NULL);\n" as u8*);
+  out.writeString("  pthread_mutex_lock(&__ms_thread_mu);\n" as u8*);
+  out.writeString("  __ms_thread_state[slot] = 0u;\n" as u8*);
+  out.writeString("  pthread_mutex_unlock(&__ms_thread_mu);\n" as u8*);
+  out.writeString("  return rc == 0 ? 0 : -1;\n}\n" as u8*);
   out.writeString("static inline __attribute__((unused)) void __ms_join_all_threads(void) {\n" as u8*);
-  out.writeString("  pthread_t to_join[MS_MAX_WORKERS]; uint32_t n = 0u;\n" as u8*);
+  out.writeString("  pthread_t to_join[MS_MAX_WORKERS]; uint32_t slots[MS_MAX_WORKERS]; uint32_t n = 0u;\n" as u8*);
   out.writeString("  pthread_mutex_lock(&__ms_thread_mu);\n" as u8*);
   out.writeString("  for (uint32_t i = 0u; i < MS_MAX_WORKERS; i++) {\n" as u8*);
-  out.writeString("    if (__ms_thread_active[i]) { to_join[n++] = __ms_threads[i]; __ms_thread_active[i] = false; }\n  }\n" as u8*);
-  out.writeString("  __ms_next_tid = 1u;\n" as u8*);
+  out.writeString("    if (__ms_thread_state[i] == 1u) { to_join[n] = __ms_threads[i]; slots[n++] = i; __ms_thread_state[i] = 2u; }\n  }\n" as u8*);
   out.writeString("  pthread_mutex_unlock(&__ms_thread_mu);\n" as u8*);
-  out.writeString("  for (uint32_t i = 0u; i < n; i++) (void)pthread_join(to_join[i], NULL);\n}\n" as u8*);
+  out.writeString("  for (uint32_t i = 0u; i < n; i++) (void)pthread_join(to_join[i], NULL);\n" as u8*);
+  out.writeString("  pthread_mutex_lock(&__ms_thread_mu);\n" as u8*);
+  out.writeString("  for (uint32_t i = 0u; i < n; i++) __ms_thread_state[slots[i]] = 0u;\n" as u8*);
+  out.writeString("  pthread_mutex_unlock(&__ms_thread_mu);\n}\n" as u8*);
   out.writeString("#endif\n\n" as u8*);
 }
 
@@ -1799,6 +2201,70 @@ export function emitC23ExternBridge(
       rtEmitBridgeCall(out, true, "return -52;" as u8*, "ms_posix_spawn_io" as u8*, 10, false, retTypeStr, argPrefix);
       return;
     }
+    if (rtMatch(symPtr, symLen, "ms_posix_spawn_piped" as u8*) && paramCount >= 7) {
+      rtEmitBridgeCall(out, true, "return -52;" as u8*, "ms_posix_spawn_piped" as u8*, 7, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_posix_poll_batch" as u8*) && paramCount >= 3) {
+      rtEmitBridgeCall(out, true, "return -52;" as u8*, "ms_posix_poll_batch" as u8*, 3, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_posix_epoll_create" as u8*)) {
+      rtEmitBridgeCall(out, false, "return -52;" as u8*, "ms_posix_epoll_create" as u8*, 0, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_posix_epoll_ctl" as u8*) && paramCount >= 4) {
+      rtEmitBridgeCall(out, false, "return -52;" as u8*, "ms_posix_epoll_ctl" as u8*, 4, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_posix_epoll_wait" as u8*) && paramCount >= 4) {
+      rtEmitBridgeCall(out, true, "return -52;" as u8*, "ms_posix_epoll_wait" as u8*, 4, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_posix_shm_alloc" as u8*) && paramCount >= 1) {
+      rtEmitBridgeCall(out, false, "return -52;" as u8*, "ms_posix_shm_alloc" as u8*, 1, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_posix_shm_write" as u8*) && paramCount >= 4) {
+      rtEmitBridgeCall(out, true, "return -52;" as u8*, "ms_posix_shm_write" as u8*, 4, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_posix_shm_read" as u8*) && paramCount >= 4) {
+      rtEmitBridgeCall(out, true, "return -52;" as u8*, "ms_posix_shm_read" as u8*, 4, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_posix_shm_close" as u8*) && paramCount >= 1) {
+      rtEmitBridgeCall(out, false, "return -52;" as u8*, "ms_posix_shm_close" as u8*, 1, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_native_fiber_supported" as u8*)) {
+      rtEmitBridgeCall(out, false, "return 0;" as u8*, "ms_native_fiber_supported" as u8*, 0, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_native_fiber_create" as u8*) && paramCount >= 3) {
+      rtEmitBridgeCall(out, false, "return -52;" as u8*, "ms_native_fiber_create" as u8*, 3, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_native_fiber_resume" as u8*) && paramCount >= 1) {
+      rtEmitBridgeCall(out, false, "return -52;" as u8*, "ms_native_fiber_resume" as u8*, 1, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_native_fiber_yield" as u8*)) {
+      rtEmitBridgeCall(out, false, "" as u8*, "ms_native_fiber_yield" as u8*, 0, true, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_native_fiber_destroy" as u8*) && paramCount >= 1) {
+      rtEmitBridgeCall(out, false, "" as u8*, "ms_native_fiber_destroy" as u8*, 1, true, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_posix_kill" as u8*) && paramCount >= 2) {
+      rtEmitBridgeCall(out, true, "return -52;" as u8*, "ms_posix_kill" as u8*, 2, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_posix_try_waitpid" as u8*) && paramCount >= 2) {
+      rtEmitBridgeCall(out, true, "return -52;" as u8*, "ms_posix_try_waitpid" as u8*, 2, false, retTypeStr, argPrefix);
+      return;
+    }
     if (rtMatch(symPtr, symLen, "ms_posix_waitpid" as u8*) && paramCount >= 2) {
       rtEmitBridgeCall(out, true, "return -52;" as u8*, "ms_posix_waitpid" as u8*, 2, false, retTypeStr, argPrefix);
       return;
@@ -1809,6 +2275,10 @@ export function emitC23ExternBridge(
     }
     if (rtMatch(symPtr, symLen, "ms_posix_cpu_count" as u8*)) {
       rtEmitBridgeCall(out, false, "return 1;" as u8*, "ms_posix_cpu_count" as u8*, 0, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "ms_posix_stat" as u8*) && paramCount >= 4) {
+      rtEmitBridgeCall(out, true, "return -52;" as u8*, "ms_posix_stat" as u8*, 4, false, retTypeStr, argPrefix);
       return;
     }
     if (rtMatch(symPtr, symLen, "print" as u8*) && paramCount >= 2) {

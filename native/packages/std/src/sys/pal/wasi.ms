@@ -71,6 +71,7 @@ export enum OpenFlags {
   Truncate = 8,
   Append = 16,
   Directory = 32,
+  Exclusive = 64,
 }
 
 const LOOKUPFLAGS_SYMLINK_FOLLOW: i32 = 1;
@@ -87,12 +88,14 @@ const RIGHT_SET_SIZE: i32 = 4194304;
 export function writeDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
   let written: usize = 0;
   unsafe {
-    let iov = SCRATCH_IOVEC as i32*;
-    let count = SCRATCH_COUNT as i32*;
+    let iovAddr = __stackAlloc(16);
+    let countAddr = iovAddr + 8;
+    let iov = iovAddr as i32*;
+    let count = countAddr as i32*;
     while (written < len) {
       iov[0] = (ptr + written) as i32;
       iov[1] = (len - written) as i32;
-      let err = wasiFdWrite(descriptor, SCRATCH_IOVEC, 1, SCRATCH_COUNT);
+      let err = wasiFdWrite(descriptor, iovAddr, 1, countAddr);
       if (err != 0) return -err;
       let n = count[0];
       if (n <= 0) break;
@@ -106,12 +109,14 @@ export function writeDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
 export function readDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
   if (len == 0) return 0;
   unsafe {
-    let iov = SCRATCH_IOVEC as i32*;
+    let iovAddr = __stackAlloc(16);
+    let countAddr = iovAddr + 8;
+    let iov = iovAddr as i32*;
     iov[0] = ptr as i32;
     iov[1] = len as i32;
-    let err = wasiFdRead(descriptor, SCRATCH_IOVEC, 1, SCRATCH_COUNT);
+    let err = wasiFdRead(descriptor, iovAddr, 1, countAddr);
     if (err != 0) return -err;
-    return (SCRATCH_COUNT as i32*)[0];
+    return (countAddr as i32*)[0];
   }
 }
 
@@ -129,6 +134,7 @@ export function openPath(pathPtr: usize, pathLen: usize, flags: i32): i32 {
   if ((flags & OpenFlags.Read) != 0) rights = rights | RIGHT_READ | RIGHT_SEEK | RIGHT_TELL;
   if ((flags & OpenFlags.Write) != 0) rights = rights | RIGHT_WRITE | RIGHT_SEEK | RIGHT_TELL;
   if ((flags & OpenFlags.Create) != 0) oflags = oflags | 1;
+  if ((flags & OpenFlags.Exclusive) != 0) oflags = oflags | 4;
   if ((flags & OpenFlags.Truncate) != 0) {
     oflags = oflags | 8;
     rights = rights | RIGHT_SET_SIZE;
@@ -139,6 +145,7 @@ export function openPath(pathPtr: usize, pathLen: usize, flags: i32): i32 {
     rights = rights | RIGHT_FD_READDIR;
   }
   unsafe {
+    let fdAddr = __stackAlloc(8);
     let err = wasiPathOpen(
       PREOPEN_DIRECTORY_DESCRIPTOR,
       LOOKUPFLAGS_SYMLINK_FOLLOW,
@@ -148,10 +155,10 @@ export function openPath(pathPtr: usize, pathLen: usize, flags: i32): i32 {
       rights as i64,
       0 as i64,
       fdflags,
-      SCRATCH_DESCRIPTOR
+      fdAddr
     );
     if (err != 0) return -err;
-    return (SCRATCH_DESCRIPTOR as i32*)[0];
+    return (fdAddr as i32*)[0];
   }
 }
 
@@ -180,8 +187,9 @@ function reserveArgumentBuffer(bytes: usize): usize {
 // Number of program arguments, excluding the program name.
 export function countArguments(): i32 {
   unsafe {
-    let sizes = SCRATCH_SIZES as i32*;
-    if (wasiArgsSizesGet(SCRATCH_SIZES, SCRATCH_SIZES + 4) != 0) return 0;
+    let sizesAddr = __stackAlloc(8);
+    let sizes = sizesAddr as i32*;
+    if (wasiArgsSizesGet(sizesAddr, sizesAddr + 4) != 0) return 0;
     let argc = sizes[0];
     return (argc - 1) if argc > 0 else 0;
   }
@@ -193,8 +201,9 @@ export function copyArgument(index: i32, outPtr: usize, maxLen: usize): i32 {
   let argc: i32 = 0;
   let bufSize: i32 = 0;
   unsafe {
-    let sizes = SCRATCH_SIZES as i32*;
-    if (wasiArgsSizesGet(SCRATCH_SIZES, SCRATCH_SIZES + 4) != 0) return 0;
+    let sizesAddr = __stackAlloc(8);
+    let sizes = sizesAddr as i32*;
+    if (wasiArgsSizesGet(sizesAddr, sizesAddr + 4) != 0) return 0;
     argc = sizes[0];
     bufSize = sizes[1];
   }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { setProcessHooks, setProcessIoBackend, setProcessPipedBackend } from "@modelscript/std/sys/process";
 // POSIX / Linux (`--target=posix`) Platform Abstraction Layer (PAL) over libc.
 // Selected via `@modelscript/std/sys/pal` when compiling with `--target=posix`.
 //
@@ -196,6 +197,62 @@ declare function msPosixSpawnIo(
 @alloc(NoRetain)
 declare function msPosixWaitpid(pid: i32, outStatusPtr: usize): i32;
 
+@external("env", "ms_posix_spawn_piped")
+@alloc(NoRetain)
+declare function msPosixSpawnPiped(
+  pathPtr: usize,
+  pathLen: i32,
+  argvPtr: usize,
+  argvCount: i32,
+  cwdPtr: usize,
+  cwdLen: i32,
+  outFdsPtr: usize
+): i32;
+
+@external("env", "ms_posix_kill")
+@alloc(NoRetain)
+declare function msPosixKill(pid: i32, sig: i32): i32;
+
+@external("env", "ms_posix_try_waitpid")
+@alloc(NoRetain)
+declare function msPosixTryWaitpid(pid: i32, outStatusPtr: usize): i32;
+
+@external("env", "ms_posix_stat")
+@alloc(NoRetain)
+declare function msPosixStat(pathPtr: usize, pathLen: i32, followSymlinks: i32, outPtr: usize): i32;
+
+@external("env", "ms_posix_poll_batch")
+@alloc(NoRetain)
+declare function msPosixPollBatch(fds: usize, count: i32, timeoutMs: i32): i32;
+
+@external("env", "ms_posix_epoll_create")
+@alloc(NoRetain)
+declare function msPosixEpollCreate(): i32;
+
+@external("env", "ms_posix_epoll_ctl")
+@alloc(NoRetain)
+declare function msPosixEpollCtl(epfd: i32, op: i32, fd: i32, events: i32): i32;
+
+@external("env", "ms_posix_epoll_wait")
+@alloc(NoRetain)
+declare function msPosixEpollWait(epfd: i32, outPtr: usize, maxEvents: i32, timeoutMs: i32): i32;
+
+@external("env", "ms_posix_shm_alloc")
+@alloc(NoRetain)
+declare function msPosixShmAlloc(size: i32): i32;
+
+@external("env", "ms_posix_shm_write")
+@alloc(NoRetain)
+declare function msPosixShmWrite(id: i32, off: i32, srcPtr: usize, len: i32): i32;
+
+@external("env", "ms_posix_shm_read")
+@alloc(NoRetain)
+declare function msPosixShmRead(id: i32, off: i32, dstPtr: usize, len: i32): i32;
+
+@external("env", "ms_posix_shm_close")
+@alloc(NoRetain)
+declare function msPosixShmClose(id: i32): i32;
+
 @external("env", "ms_net_resolve_ipv4")
 @alloc(NoRetain)
 declare function msNetResolveIpv4(hostPtr: usize, hostLen: i32): i64;
@@ -235,10 +292,9 @@ export const SCRATCH_SIZES: usize = 32;
 export const SCRATCH_WIDE: usize = 40;
 export const SCRATCH_RECORD: usize = 64;
 
-// Dedicated NUL-terminated path scratch buffer (addresses 576..1023, safely above
-// arena.ms 512..527, heap.ms 528..543, region.ms 544..547, rc.ms 548..551, and below data segment at 1024).
-const SCRATCH_PATH: usize = 576;
-const SCRATCH_PATH_MAX: usize = 447;
+// Legacy low-memory path scratch constants kept for backwards compatibility;
+// runtime PAL operations now stage paths and syscall structs on the caller shadow stack (`__stackAlloc`).
+const SCRATCH_PATH_MAX: usize = 4095;
 
 // ---------------------------------------------------------------------------
 // Core types, descriptors, and flags (matches `wasi.ms`)
@@ -258,6 +314,7 @@ export enum OpenFlags {
   Truncate = 8,
   Append = 16,
   Directory = 32,
+  Exclusive = 64,
 }
 
 export enum SeekWhence {
@@ -278,19 +335,20 @@ export enum ShutdownHow {
   Both = 3,
 }
 
-// POSIX/Linux errno values returned negated on failure.
-const ERR_ENOENT: i32 = 2;
-const ERR_EIO: i32 = 5;
-const ERR_EBADF: i32 = 9;
-const ERR_EINVAL: i32 = 22;
-const ERR_ENAMETOOLONG: i32 = 36;
-const ERR_ENOSYS: i32 = 38;
+// WASI errno values returned negated on failure (matching `ms_errno_to_wasi` and `Error.fromErrno`).
+const ERR_ENOENT: i32 = 44;
+const ERR_EIO: i32 = 29;
+const ERR_EBADF: i32 = 8;
+const ERR_EINVAL: i32 = 28;
+const ERR_ENAMETOOLONG: i32 = 37;
+const ERR_ENOSYS: i32 = 52;
 
 // POSIX open(2) flags (Linux values).
 const POSIX_O_RDONLY: i32 = 0;
 const POSIX_O_WRONLY: i32 = 1;
 const POSIX_O_RDWR: i32 = 2;
 const POSIX_O_CREAT: i32 = 64;
+const POSIX_O_EXCL: i32 = 128;
 const POSIX_O_TRUNC: i32 = 512;
 const POSIX_O_APPEND: i32 = 1024;
 const POSIX_O_DIRECTORY: i32 = 65536;
@@ -311,7 +369,7 @@ export const POSIX_POLLERR: i32 = 8;
 export const POSIX_POLLHUP: i32 = 16;
 export const POSIX_POLLNVAL: i32 = 32;
 
-// Returns the last captured POSIX `errno` if positive, or `fallback`.
+// Returns the last captured POSIX `errno` (translated to WASI errno) if positive, or `fallback`.
 function lastErrno(fallback: i32): i32 {
   let e: i32 = 0;
   unsafe {
@@ -320,13 +378,13 @@ function lastErrno(fallback: i32): i32 {
   return e if e > 0 else fallback;
 }
 
-// Copies `pathPtr[0..pathLen]` into `SCRATCH_PATH` and appends a NUL byte.
-// Returns 0 on success or `-36` (`-ENAMETOOLONG`) if the path does not fit.
-function stageCStringPath(pathPtr: usize, pathLen: usize): i32 {
-  if (pathLen > SCRATCH_PATH_MAX) return -ERR_ENAMETOOLONG;
+// Copies `pathPtr[0..pathLen]` into `dstAddr` and appends a NUL byte.
+// Returns 0 on success or `-36` (`-ENAMETOOLONG`) if the path exceeds `maxLen`.
+function stageCStringPathAt(dstAddr: usize, maxLen: usize, pathPtr: usize, pathLen: usize): i32 {
+  if (pathLen > maxLen) return -ERR_ENAMETOOLONG;
   unsafe {
     let src = pathPtr as u8*;
-    let dst = SCRATCH_PATH as u8*;
+    let dst = dstAddr as u8*;
     let i: usize = 0;
     while (i < pathLen) {
       dst[i] = src[i];
@@ -375,21 +433,24 @@ export function closeDescriptor(descriptor: i32): i32 {
   return -lastErrno(ERR_EBADF) if r < 0 else 0;
 }
 
-// Opens `path` (NUL-terminated into `SCRATCH_PATH` before calling libc `open`).
+// Opens `path` (NUL-terminated on the caller shadow stack before calling libc `open`).
 // Returns a descriptor or `-errno` (`-36` if `pathLen` exceeds `SCRATCH_PATH_MAX`).
 export function openPath(pathPtr: usize, pathLen: usize, flags: i32): i32 {
-  let stageErr = stageCStringPath(pathPtr, pathLen);
-  if (stageErr != 0) return stageErr;
+  if (pathLen > SCRATCH_PATH_MAX) return -ERR_ENAMETOOLONG;
   let oflags = POSIX_O_RDONLY;
   if ((flags & OpenFlags.Read) != 0 && (flags & OpenFlags.Write) != 0) oflags = POSIX_O_RDWR;
   else if ((flags & OpenFlags.Write) != 0) oflags = POSIX_O_WRONLY;
   if ((flags & OpenFlags.Create) != 0) oflags = oflags | POSIX_O_CREAT;
+  if ((flags & OpenFlags.Exclusive) != 0) oflags = oflags | POSIX_O_EXCL;
   if ((flags & OpenFlags.Truncate) != 0) oflags = oflags | POSIX_O_TRUNC;
   if ((flags & OpenFlags.Append) != 0) oflags = oflags | POSIX_O_APPEND;
   if ((flags & OpenFlags.Directory) != 0) oflags = oflags | POSIX_O_DIRECTORY;
   let fd: i32 = 0;
   unsafe {
-    fd = libcOpen(SCRATCH_PATH, oflags, 420);
+    let pathBuf = __stackAlloc(pathLen + 1);
+    let stageErr = stageCStringPathAt(pathBuf, SCRATCH_PATH_MAX, pathPtr, pathLen);
+    if (stageErr != 0) return stageErr;
+    fd = libcOpen(pathBuf, oflags, 420);
   }
   if (fd < 0) return -lastErrno(ERR_ENOENT);
   return fd;
@@ -439,31 +500,37 @@ export function seekDescriptor(descriptor: i32, offset: i64, whence: i32): i64 {
 }
 
 export function unlinkPath(pathPtr: usize, pathLen: usize): i32 {
-  let stageErr = stageCStringPath(pathPtr, pathLen);
-  if (stageErr != 0) return stageErr;
+  if (pathLen > SCRATCH_PATH_MAX) return -ERR_ENAMETOOLONG;
   let r: i32 = 0;
   unsafe {
-    r = libcUnlink(SCRATCH_PATH);
+    let pathBuf = __stackAlloc(pathLen + 1);
+    let stageErr = stageCStringPathAt(pathBuf, SCRATCH_PATH_MAX, pathPtr, pathLen);
+    if (stageErr != 0) return stageErr;
+    r = libcUnlink(pathBuf);
   }
   return -lastErrno(ERR_ENOENT) if r < 0 else 0;
 }
 
 export function makeDirectory(pathPtr: usize, pathLen: usize): i32 {
-  let stageErr = stageCStringPath(pathPtr, pathLen);
-  if (stageErr != 0) return stageErr;
+  if (pathLen > SCRATCH_PATH_MAX) return -ERR_ENAMETOOLONG;
   let r: i32 = 0;
   unsafe {
-    r = libcMkdir(SCRATCH_PATH, 493); // 0o755
+    let pathBuf = __stackAlloc(pathLen + 1);
+    let stageErr = stageCStringPathAt(pathBuf, SCRATCH_PATH_MAX, pathPtr, pathLen);
+    if (stageErr != 0) return stageErr;
+    r = libcMkdir(pathBuf, 493); // 0o755
   }
   return -lastErrno(ERR_EIO) if r < 0 else 0;
 }
 
 export function removeDirectory(pathPtr: usize, pathLen: usize): i32 {
-  let stageErr = stageCStringPath(pathPtr, pathLen);
-  if (stageErr != 0) return stageErr;
+  if (pathLen > SCRATCH_PATH_MAX) return -ERR_ENAMETOOLONG;
   let r: i32 = 0;
   unsafe {
-    r = libcRmdir(SCRATCH_PATH);
+    let pathBuf = __stackAlloc(pathLen + 1);
+    let stageErr = stageCStringPathAt(pathBuf, SCRATCH_PATH_MAX, pathPtr, pathLen);
+    if (stageErr != 0) return stageErr;
+    r = libcRmdir(pathBuf);
   }
   return -lastErrno(ERR_EIO) if r < 0 else 0;
 }
@@ -516,14 +583,20 @@ export function readDirectoryRaw(descriptor: i32, bufPtr: usize, bufLen: usize, 
 // Time & randomness PAL functions (matches `wasi-time.ms` / `wasi-random.ms`)
 // ---------------------------------------------------------------------------
 
-// Reads `struct timespec { i64 tv_sec; i64 tv_nsec; }` into `SCRATCH_RECORD`.
+// Reads `struct timespec { i64 tv_sec; i64 tv_nsec; }` on the caller shadow stack.
 function readClockNanoseconds(clockId: i32): i64 {
+  let r: i32 = 0;
+  let ns: i64 = 0 as i64;
   unsafe {
-    let r = libcClockGettime(clockId, SCRATCH_RECORD);
-    if (r != 0) return -(ERR_EINVAL as i64);
-    let fields = SCRATCH_RECORD as i64*;
-    return fields[0] * (1000000000 as i64) + fields[1];
+    let tsAddr = __stackAlloc(16);
+    r = libcClockGettime(clockId, tsAddr);
+    if (r == 0) {
+      let fields = tsAddr as i64*;
+      ns = fields[0] * (1000000000 as i64) + fields[1];
+    }
   }
+  if (r != 0) return -(ERR_EINVAL as i64);
+  return ns;
 }
 
 // Nanoseconds from an arbitrary fixed origin; never goes backwards. Returns `-errno` on failure.
@@ -645,21 +718,31 @@ export function copyEnvironmentEntry(index: i32, outPtr: usize, maxLen: usize): 
 // Readiness polling, process spawning, and DNS resolution
 // ---------------------------------------------------------------------------
 
-// Polls a single descriptor using `struct pollfd { i32 fd; i16 events; i16 revents; }` at `SCRATCH_RECORD`.
+// Polls an array of `count` contiguous `struct pollfd { i32 fd; i16 events; i16 revents; }` records.
+// Uses OS `epoll` (Linux) / `kqueue` (macOS/BSD) with automatic fallback to `poll(2)` for regular files.
+export function pollDescriptors(fdsPtr: usize, count: i32, timeoutMs: i32): i32 {
+  if (count < 0) return -ERR_EINVAL;
+  unsafe {
+    return msPosixPollBatch(fdsPtr, count, timeoutMs);
+  }
+}
+
+// Polls a single descriptor using `struct pollfd { i32 fd; i16 events; i16 revents; }` on the caller shadow stack.
 // `events` uses `POSIX_POLLIN` (1) / `POSIX_POLLOUT` (4).
 // Returns `revents` bitmask on readiness, `0` on timeout, or `-errno` on failure.
 export function pollDescriptor(fd: i32, events: i32, timeoutMs: i32): i32 {
   let r: i32 = 0;
   let revents: i32 = 0;
   unsafe {
-    let pfd32 = SCRATCH_RECORD as i32*;
-    let pfdBytes = SCRATCH_RECORD as u8*;
+    let pfdAddr = __stackAlloc(8);
+    let pfd32 = pfdAddr as i32*;
+    let pfdBytes = pfdAddr as u8*;
     pfd32[0] = fd;
     pfdBytes[4] = (events & 255) as u8;
     pfdBytes[5] = ((events >> 8) & 255) as u8;
     pfdBytes[6] = 0u8;
     pfdBytes[7] = 0u8;
-    r = libcPoll(SCRATCH_RECORD, 1, timeoutMs);
+    r = libcPoll(pfdAddr, 1, timeoutMs);
     if (r > 0) {
       revents = (pfdBytes[6] as i32) | ((pfdBytes[7] as i32) << 8);
     }
@@ -714,6 +797,34 @@ export function spawnProcessIo(
 export function waitProcess(pid: i32, outStatusPtr: usize): i32 {
   unsafe {
     return msPosixWaitpid(pid, outStatusPtr);
+  }
+}
+
+// Spawns executable with anonymous stdin/stdout/stderr pipes. Writes `[stdinFd, stdoutFd, stderrFd]`
+// (3 x i32 = 12 bytes) into `outFdsPtr`. Returns child PID (`> 0`) or `-errno`.
+export function spawnProcessPiped(
+  pathPtr: usize,
+  pathLen: usize,
+  argvPtr: usize,
+  argvCount: i32,
+  cwdPtr: usize,
+  cwdLen: usize,
+  outFdsPtr: usize
+): i32 {
+  unsafe {
+    return msPosixSpawnPiped(pathPtr, pathLen as i32, argvPtr, argvCount, cwdPtr, cwdLen as i32, outFdsPtr);
+  }
+}
+
+export function killProcess(pid: i32, sig: i32): i32 {
+  unsafe {
+    return msPosixKill(pid, sig);
+  }
+}
+
+export function tryWaitProcess(pid: i32, outStatusPtr: usize): i32 {
+  unsafe {
+    return msPosixTryWaitpid(pid, outStatusPtr);
   }
 }
 
@@ -773,19 +884,10 @@ export function pollFdReadiness(fd: i32, events: i32, timeoutNs: u64): i32 {
   return out;
 }
 
-export function pathStat(pathPtr: usize, pathLen: usize, _followSymlinks: bool, outPtr: usize): i32 {
-  let k = pathKind(pathPtr, pathLen);
-  if (k < 0) return k;
-  let sz = pathSize(pathPtr, pathLen) if k == FileKind.Regular else (0 as i64);
+export function pathStat(pathPtr: usize, pathLen: usize, followSymlinks: bool, outPtr: usize): i32 {
   unsafe {
-    let out = outPtr as i64*;
-    out[0] = k as i64;
-    out[1] = sz if sz >= (0 as i64) else (0 as i64);
-    out[2] = 0 as i64;
-    out[3] = 0 as i64;
-    out[4] = 0 as i64;
+    return msPosixStat(pathPtr, pathLen as i32, 1 if followSymlinks else 0, outPtr);
   }
-  return 0;
 }
 
 export function connectTcp(ip: u32, port: i32): i32 {
@@ -824,29 +926,17 @@ export function receiveUdpFrom(fd: i32, ptr: usize, len: usize, outIpPtr: usize,
   }
 }
 
-function stageCStringPathAt(base: usize, maxLen: usize, pathPtr: usize, pathLen: usize): i32 {
-  if (pathLen > maxLen) return -ERR_ENAMETOOLONG;
-  unsafe {
-    let src = pathPtr as u8*;
-    let dst = base as u8*;
-    let i: usize = 0;
-    while (i < pathLen) {
-      dst[i] = src[i];
-      i += 1;
-    }
-    dst[pathLen] = 0u8;
-  }
-  return 0;
-}
-
 export function renamePath(oldPtr: usize, oldLen: usize, newPtr: usize, newLen: usize): i32 {
-  let e1 = stageCStringPathAt(576, 223, oldPtr, oldLen);
-  if (e1 != 0) return e1;
-  let e2 = stageCStringPathAt(800, 223, newPtr, newLen);
-  if (e2 != 0) return e2;
+  if (oldLen > SCRATCH_PATH_MAX || newLen > SCRATCH_PATH_MAX) return -ERR_ENAMETOOLONG;
   let r: i32 = 0;
   unsafe {
-    r = libcRename(576, 800);
+    let oldBuf = __stackAlloc(oldLen + 1);
+    let newBuf = __stackAlloc(newLen + 1);
+    let e1 = stageCStringPathAt(oldBuf, SCRATCH_PATH_MAX, oldPtr, oldLen);
+    if (e1 != 0) return e1;
+    let e2 = stageCStringPathAt(newBuf, SCRATCH_PATH_MAX, newPtr, newLen);
+    if (e2 != 0) return e2;
+    r = libcRename(oldBuf, newBuf);
   }
   return -lastErrno(ERR_EIO) if r < 0 else 0;
 }
@@ -860,24 +950,71 @@ export function truncateDescriptor(descriptor: i32, size: i64): i32 {
 }
 
 export function symlinkPath(targetPtr: usize, targetLen: usize, linkPtr: usize, linkLen: usize): i32 {
-  let e1 = stageCStringPathAt(576, 223, targetPtr, targetLen);
-  if (e1 != 0) return e1;
-  let e2 = stageCStringPathAt(800, 223, linkPtr, linkLen);
-  if (e2 != 0) return e2;
+  if (targetLen > SCRATCH_PATH_MAX || linkLen > SCRATCH_PATH_MAX) return -ERR_ENAMETOOLONG;
   let r: i32 = 0;
   unsafe {
-    r = libcSymlink(576, 800);
+    let targetBuf = __stackAlloc(targetLen + 1);
+    let linkBuf = __stackAlloc(linkLen + 1);
+    let e1 = stageCStringPathAt(targetBuf, SCRATCH_PATH_MAX, targetPtr, targetLen);
+    if (e1 != 0) return e1;
+    let e2 = stageCStringPathAt(linkBuf, SCRATCH_PATH_MAX, linkPtr, linkLen);
+    if (e2 != 0) return e2;
+    r = libcSymlink(targetBuf, linkBuf);
   }
   return -lastErrno(ERR_EIO) if r < 0 else 0;
 }
 
 export function readLinkPath(pathPtr: usize, pathLen: usize, outPtr: usize, maxLen: usize): i32 {
-  let stageErr = stageCStringPath(pathPtr, pathLen);
-  if (stageErr != 0) return stageErr;
+  if (pathLen > SCRATCH_PATH_MAX) return -ERR_ENAMETOOLONG;
   let n: isize = 0;
   unsafe {
-    n = libcReadlink(SCRATCH_PATH, outPtr, maxLen);
+    let pathBuf = __stackAlloc(pathLen + 1);
+    let stageErr = stageCStringPathAt(pathBuf, SCRATCH_PATH_MAX, pathPtr, pathLen);
+    if (stageErr != 0) return stageErr;
+    n = libcReadlink(pathBuf, outPtr, maxLen);
   }
   if (n < 0) return -lastErrno(ERR_ENOENT);
   return n as i32;
+}
+
+export function epollCreate(): i32 {
+  unsafe { return msPosixEpollCreate(); }
+}
+
+export function epollCtl(epfd: i32, op: i32, fd: i32, events: i32): i32 {
+  unsafe { return msPosixEpollCtl(epfd, op, fd, events); }
+}
+
+export function epollWait(epfd: i32, outPtr: usize, maxEvents: i32, timeoutMs: i32): i32 {
+  unsafe { return msPosixEpollWait(epfd, outPtr, maxEvents, timeoutMs); }
+}
+
+export function shmAlloc(size: i32): i32 {
+  unsafe { return msPosixShmAlloc(size); }
+}
+
+export function shmWrite(id: i32, off: i32, srcPtr: usize, len: i32): i32 {
+  unsafe { return msPosixShmWrite(id, off, srcPtr, len); }
+}
+
+export function shmRead(id: i32, off: i32, dstPtr: usize, len: i32): i32 {
+  unsafe { return msPosixShmRead(id, off, dstPtr, len); }
+}
+
+export function shmClose(id: i32): i32 {
+  unsafe { return msPosixShmClose(id); }
+}
+
+export function initPosixProcessBackend(): void {
+  setProcessHooks(spawnProcess, waitProcess);
+  setProcessIoBackend(spawnProcessIo, waitProcess);
+  setProcessPipedBackend(
+    spawnProcessPiped,
+    readDescriptor,
+    writeDescriptor,
+    closeDescriptor,
+    waitProcess,
+    tryWaitProcess,
+    killProcess
+  );
 }

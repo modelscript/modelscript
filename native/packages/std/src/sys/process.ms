@@ -16,6 +16,37 @@ let gSpawnHook: ((usize, usize, usize, i32) => i32)? = null;
 let gWaitHook: ((i32, usize) => i32)? = null;
 let gOutputHook: ((usize, usize, usize, i32, ByteBuffer, ByteBuffer) => i32)? = null;
 let gIoSpawnHook: ((usize, usize, usize, i32, usize, usize, usize, usize, usize, usize) => i32)? = null;
+let gPipedSpawnHook: ((usize, usize, usize, i32, usize, usize, usize) => i32)? = null;
+let gPipeReadHook: ((i32, usize, usize) => i32)? = null;
+let gPipeWriteHook: ((i32, usize, usize) => i32)? = null;
+let gPipeCloseHook: ((i32) => i32)? = null;
+let gTryWaitHook: ((i32, usize) => i32)? = null;
+let gKillHook: ((i32, i32) => i32)? = null;
+
+function invokePipedSpawnHook(
+  fn: (usize, usize, usize, i32, usize, usize, usize) => i32,
+  pathPtr: usize,
+  pathLen: usize,
+  argvPtr: usize,
+  argvCount: i32,
+  cwdPtr: usize,
+  cwdLen: usize,
+  outFdsPtr: usize
+): i32 {
+  return fn(pathPtr, pathLen, argvPtr, argvCount, cwdPtr, cwdLen, outFdsPtr);
+}
+
+function invokePipeIoHook(fn: (i32, usize, usize) => i32, fd: i32, ptr: usize, len: usize): i32 {
+  return fn(fd, ptr, len);
+}
+
+function invokePipeCloseHook(fn: (i32) => i32, fd: i32): i32 {
+  return fn(fd);
+}
+
+function invokeKillHook(fn: (i32, i32) => i32, pid: i32, sig: i32): i32 {
+  return fn(pid, sig);
+}
 
 function invokeSpawnHook(
   fn: (usize, usize, usize, i32) => i32,
@@ -87,6 +118,33 @@ export function setProcessIoBackend(
 
 export function clearProcessIoBackend(): void {
   gIoSpawnHook = null;
+}
+
+export function setProcessPipedBackend(
+  spawnPipedFn: (usize, usize, usize, i32, usize, usize, usize) => i32,
+  readFdFn: (i32, usize, usize) => i32,
+  writeFdFn: (i32, usize, usize) => i32,
+  closeFdFn: (i32) => i32,
+  waitFn: (i32, usize) => i32,
+  tryWaitFn: (i32, usize) => i32,
+  killFn: (i32, i32) => i32
+): void {
+  gPipedSpawnHook = spawnPipedFn;
+  gPipeReadHook = readFdFn;
+  gPipeWriteHook = writeFdFn;
+  gPipeCloseHook = closeFdFn;
+  gWaitHook = waitFn;
+  gTryWaitHook = tryWaitFn;
+  gKillHook = killFn;
+}
+
+export function clearProcessPipedBackend(): void {
+  gPipedSpawnHook = null;
+  gPipeReadHook = null;
+  gPipeWriteHook = null;
+  gPipeCloseHook = null;
+  gTryWaitHook = null;
+  gKillHook = null;
 }
 
 // Installs an optional output-capture hook used by `Command.output()`.
@@ -286,16 +344,18 @@ export class Command {
     return ExitStatus { code: code };
   }
 
-  // Runs the command and captures stdout/stderr via the installed output hook, or delegates to the
-  // installed `setProcessIoBackend` (`ms_posix_spawn_io`-compatible) with `cwd` / redirection paths.
-  // Note: `ms_posix_spawn_io` redirects stdout/stderr to file paths rather than anonymous pipes, so
-  // when `gIoSpawnHook` is used without `gOutputHook`, `CommandOutput.stdout` / `stderr` are empty
-  // and callers read from `stdoutPath` / `stderrPath` if specified.
-  // Throws `ErrorKind.Unsupported` when no output or I/O backend hook is configured (default WASI).
+  // Runs the command and captures stdout/stderr via the installed output hook, or via anonymous
+  // pipes (`setProcessPipedBackend`) when no file redirection paths are specified, or delegates to
+  // `setProcessIoBackend` (`ms_posix_spawn_io`-compatible) with `cwd` / redirection paths.
+  // Throws `ErrorKind.Unsupported` when no output, piped, or I/O backend hook is configured (default WASI).
   @alloc(ManualScratch)
   output(): CommandOutput throws Error {
     let hook = gOutputHook;
+    let pipedHook = gPipedSpawnHook;
     let ioHook = gIoSpawnHook;
+    if (hook == null && pipedHook != null && this.outRedirect.len == 0 && this.errRedirect.len == 0) {
+      return this.outputWithInput("");
+    }
     if (hook == null && ioHook == null) {
       throw Error.withMessage(
         ErrorKind.Unsupported,
@@ -398,5 +458,267 @@ export class Command {
       stdout: outBuf.toView(),
       stderr: errBuf.toView(),
     };
+  }
+
+  // Spawns the command with anonymous stdin/stdout/stderr pipes, writes `stdinData`,
+  // closes stdin, drains stdout/stderr, waits for exit, and closes pipe descriptors.
+  outputWithInput(stdinData: String): CommandOutput throws Error {
+    let child = this.spawnPiped();
+    if (stdinData.len > 0) {
+      let _ = child.writeStdin(stdinData);
+    }
+    child.closeStdin();
+    let stdout = child.readStdoutAll();
+    let stderr = child.readStderrAll();
+    let status = child.wait();
+    child.close();
+    return CommandOutput {
+      status: status,
+      stdout: stdout,
+      stderr: stderr,
+    };
+  }
+
+  // Spawns the command with anonymous stdin/stdout/stderr pipes via `setProcessPipedBackend`.
+  @alloc(ManualScratch)
+  spawnPiped(): ChildProcess throws Error {
+    let hook = gPipedSpawnHook;
+    if (hook == null) {
+      throw Error.withMessage(
+        ErrorKind.Unsupported,
+        ERR_ENOSYS,
+        "piped subprocess spawning requires a process piped backend"
+      );
+    }
+    let argvCount = (1 as isize) + this.args.len;
+    let mark = scratchMark();
+    let argvBuf = scratchAlloc((argvCount as usize) * 8);
+    let fdsBuf = scratchAlloc(12);
+    unsafe {
+      let slots = argvBuf as u32*;
+      slots[0] = (this.program.data as usize) as u32;
+      slots[1] = (this.program.len as usize) as u32;
+      let i: isize = 0;
+      while (i < this.args.len) {
+        let a = this.args.get(i);
+        let base = (i + 1) * 2;
+        slots[base] = (a.data as usize) as u32;
+        slots[base + 1] = (a.len as usize) as u32;
+        i += 1;
+      }
+      let fds = fdsBuf as i32*;
+      fds[0] = -1;
+      fds[1] = -1;
+      fds[2] = -1;
+    }
+    let cwdPtr: usize = (this.workDir.data as usize) if this.workDir.len > 0 else 0;
+    let cwdLen: usize = (this.workDir.len as usize) if this.workDir.len > 0 else 0;
+    let pid = invokePipedSpawnHook(
+      hook,
+      this.program.data as usize,
+      this.program.len as usize,
+      argvBuf,
+      argvCount as i32,
+      cwdPtr,
+      cwdLen,
+      fdsBuf
+    );
+    let inFd: i32 = -1;
+    let outFd: i32 = -1;
+    let errFd: i32 = -1;
+    unsafe {
+      let fds = fdsBuf as i32*;
+      inFd = fds[0];
+      outFd = fds[1];
+      errFd = fds[2];
+    }
+    scratchReset(mark);
+    if (pid < 0) {
+      let errnoVal = -pid;
+      let kind = ErrorKind.Unsupported if errnoVal == ERR_ENOSYS else ErrorKind.Other;
+      throw Error.withMessage(kind, errnoVal, "process spawn_piped failed");
+    }
+    return new ChildProcess(pid, inFd, outFd, errFd);
+  }
+}
+
+@resource
+export class ChildProcess {
+  private childPid: i32;
+  private inFd: i32;
+  private outFd: i32;
+  private errFd: i32;
+  private waited: bool;
+  private exitCode: i32;
+  private closed: bool;
+
+  constructor(pid: i32, inFd: i32, outFd: i32, errFd: i32) {
+    this.childPid = pid;
+    this.inFd = inFd;
+    this.outFd = outFd;
+    this.errFd = errFd;
+    this.waited = false;
+    this.exitCode = 0;
+    this.closed = false;
+  }
+
+  pid(): i32 {
+    return this.childPid;
+  }
+
+  stdinFd(): i32 {
+    return this.inFd;
+  }
+
+  stdoutFd(): i32 {
+    return this.outFd;
+  }
+
+  stderrFd(): i32 {
+    return this.errFd;
+  }
+
+  writeStdin(data: String): i32 {
+    let wf = gPipeWriteHook;
+    if (wf == null || this.inFd < 0) return -ERR_ENOSYS;
+    let total: isize = 0;
+    while (total < data.len) {
+      let ptr = (data.data as usize) + (total as usize);
+      let rem = (data.len - total) as usize;
+      let n = invokePipeIoHook(wf, this.inFd, ptr, rem);
+      if (n < 0) return n;
+      if (n == 0) break;
+      total += n as isize;
+    }
+    return total as i32;
+  }
+
+  closeStdin(): void {
+    if (this.inFd >= 0) {
+      let cf = gPipeCloseHook;
+      if (cf != null) {
+        let _ = invokePipeCloseHook(cf, this.inFd);
+      }
+      this.inFd = -1;
+    }
+  }
+
+  @alloc(ManualScratch)
+  private readFdAll(fd: i32): String {
+    let rf = gPipeReadHook;
+    if (rf == null || fd < 0) return "";
+    let buf = new ByteBuffer(256);
+    let mark = scratchMark();
+    let chunk = scratchAlloc(1024);
+    while (true) {
+      let n = invokePipeIoHook(rf, fd, chunk, 1024);
+      if (n <= 0) break;
+      unsafe {
+        buf.writeBytes(chunk as u8*, n as isize);
+      }
+    }
+    scratchReset(mark);
+    return buf.toView();
+  }
+
+  readStdoutAll(): String {
+    return this.readFdAll(this.outFd);
+  }
+
+  @alloc(ManualScratch)
+  readStdoutLine(): String {
+    let rf = gPipeReadHook;
+    if (rf == null || this.outFd < 0) return "";
+    let buf = new ByteBuffer(128);
+    let mark = scratchMark();
+    let byteBuf = scratchAlloc(1);
+    while (true) {
+      let n = invokePipeIoHook(rf, this.outFd, byteBuf, 1);
+      if (n <= 0) break;
+      let b: u8 = 0u8;
+      unsafe {
+        b = (byteBuf as u8*)[0];
+      }
+      buf.writeByte(b as i32);
+      if (b == 10u8) break;
+    }
+    scratchReset(mark);
+    return buf.toView();
+  }
+
+  readStderrAll(): String {
+    return this.readFdAll(this.errFd);
+  }
+
+  @alloc(ManualScratch)
+  tryWait(): ExitStatus? {
+    if (this.waited) return ExitStatus { code: this.exitCode };
+    let tw = gTryWaitHook;
+    if (tw == null || this.childPid <= 0) return null;
+    let mark = scratchMark();
+    let statusPtr = scratchAlloc(4);
+    unsafe {
+      (statusPtr as i32*)[0] = 0;
+    }
+    let r = invokeWaitHook(tw, this.childPid, statusPtr);
+    let code: i32 = 0;
+    unsafe {
+      code = (statusPtr as i32*)[0];
+    }
+    scratchReset(mark);
+    if (r == 0) return null;
+    if (r < 0) return ExitStatus { code: r };
+    this.waited = true;
+    this.exitCode = code;
+    return ExitStatus { code: code };
+  }
+
+  @alloc(ManualScratch)
+  wait(): ExitStatus {
+    if (this.waited) return ExitStatus { code: this.exitCode };
+    let wf = gWaitHook;
+    if (wf == null || this.childPid <= 0) return ExitStatus { code: -ERR_ENOSYS };
+    let mark = scratchMark();
+    let statusPtr = scratchAlloc(4);
+    unsafe {
+      (statusPtr as i32*)[0] = 0;
+    }
+    let r = invokeWaitHook(wf, this.childPid, statusPtr);
+    let code: i32 = 0;
+    unsafe {
+      code = (statusPtr as i32*)[0];
+    }
+    scratchReset(mark);
+    if (r < 0) return ExitStatus { code: r };
+    this.waited = true;
+    this.exitCode = code;
+    return ExitStatus { code: code };
+  }
+
+  kill(sig: i32 = 15): i32 {
+    let kf = gKillHook;
+    if (kf == null || this.childPid <= 0) return -ERR_ENOSYS;
+    return invokeKillHook(kf, this.childPid, sig);
+  }
+
+  @closes
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.closeStdin();
+    let cf = gPipeCloseHook;
+    if (cf != null) {
+      if (this.outFd >= 0) {
+        let _ = invokePipeCloseHook(cf, this.outFd);
+        this.outFd = -1;
+      }
+      if (this.errFd >= 0) {
+        let _ = invokePipeCloseHook(cf, this.errFd);
+        this.errFd = -1;
+      }
+    }
+    if (!this.waited && this.childPid > 0) {
+      let _ = this.wait();
+    }
   }
 }

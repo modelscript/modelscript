@@ -12,6 +12,7 @@ export {
   utf16LeEncode,
 } from "./codec";
 export { parseF64, parseI32, parseI64, parseI64Radix, parseU64, parseU64Radix } from "./parse";
+export { formatF64Ecma, formatF64Shortest } from "./float-fmt";
 export {
   Utf8CharIter,
   countCodePoints,

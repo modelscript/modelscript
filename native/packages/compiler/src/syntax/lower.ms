@@ -10,6 +10,7 @@ import {
   DECL_FLAG_CALLABLE,
   DECL_FLAG_DECLARE,
   DECL_FLAG_EXPORT,
+  DECL_FLAG_GENERATOR,
   DECL_FLAG_GETTER,
   DECL_FLAG_OVERRIDE,
   DECL_FLAG_PRIVATE,
@@ -65,6 +66,7 @@ import {
   CST_R_RECORD_BODY,
   CST_R_REQUIRE_STMT,
   CST_R_RETURN_STMT,
+  CST_R_YIELD_STMT,
   CST_R_SIG_CONTRACT_CLAUSE,
   CST_R_STMT_EXPR,
   CST_R_STRUCT_DECL,
@@ -189,6 +191,8 @@ export extend CstLoweringContext {
         flags = flags | DECL_FLAG_SETTER;
       } else if (this.tokIs(cid, TOK_KW_MACRO) || this.tokIs(cid, TOK_KW_FUNCTION)) {
         // marker keyword before name
+      } else if (this.node(cid).firstChild < 0 && this.litEq(cid, "*" as usize)) {
+        flags = flags | DECL_FLAG_GENERATOR;
       } else if (nameId < 0) {
         nameId = cid;
         break;
@@ -885,6 +889,7 @@ export extend CstLoweringContext {
       case CST_R_WITH_STMT:
       case CST_R_UNSAFE_STMT:
       case CST_R_RETURN_STMT:
+      case CST_R_YIELD_STMT:
         return this.lowerStmtCst(dId);
       case CST_R_EXPR:
       case CST_R_STMT_EXPR: {

@@ -14,6 +14,7 @@ export {
   EnumerateItem,
   EnumerateIter,
   FilterIter,
+  Iter,
   MapIter,
   SkipIter,
   TakeIter,
@@ -23,8 +24,14 @@ export {
   anyIter,
   collectVector,
   countIter,
+  enumerateIter,
+  filterIter,
   findIter,
   foldIter,
+  iterOf,
+  mapIter,
+  skipIter,
+  takeIter,
 } from "./iter-ops";
 export {
   binarySearch,

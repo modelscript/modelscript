@@ -3,16 +3,38 @@
 // (`@modelscript/std/http/tls`).
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import {
+  Aes128Gcm,
   ChaCha20Poly1305,
+  ED25519_PUBLIC_KEY_SIZE,
+  ED25519_SIGNATURE_SIZE,
   HkdfSha256,
   HmacSha256,
   Sha256,
   constantTimeEqual,
+  decodeEcdsaDerSig,
+  ed25519Sign,
+  ed25519Verify,
+  encodeEcdsaDerSig,
   memZeroize,
+  p256SignDeterministic,
+  p256Verify,
+  parseRsaPublicKeyDer,
+  rsaVerifyPssSha256,
+  sha256,
   x25519,
   x25519Base,
 } from "@modelscript/std/crypto";
-import { X509Cert, parseX509Der, verifyX509Ed25519 } from "@modelscript/std/crypto/x509";
+import { Vector } from "@modelscript/std/coll/vector";
+import {
+  X509Cert,
+  loadSystemCaRoots,
+  parseX509Der,
+  verifyX509AgainstBundle,
+  verifyX509Ed25519,
+  verifyX509Hostname,
+  verifyX509Validity,
+} from "@modelscript/std/crypto/x509";
+import { fillRandomBytes } from "@modelscript/std/sys/pal/random";
 import { InputStream, OutputStream } from "@modelscript/std/io/stream";
 import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes, zeroBytes } from "@modelscript/std/mem/bytes";
@@ -24,8 +46,14 @@ export const TLS_RECORD_HEADER_SIZE: isize = 5;
 export const TLS_MAX_PLAINTEXT_SIZE: isize = 16384;
 export const TLS_MAX_CIPHERTEXT_SIZE: isize = 16384 + 256;
 export const TLS_AEAD_TAG_SIZE: isize = 16;
+export const TLS_AES_128_GCM_SHA256: i32 = 0x1301;
 export const TLS_CHACHA20_POLY1305_SHA256: i32 = 0x1303;
 export const TLS_GROUP_X25519: i32 = 0x001d;
+export const TLS_HS_CERTIFICATE: i32 = 11;
+export const TLS_HS_CERTIFICATE_VERIFY: i32 = 15;
+export const TLS_SIG_ECDSA_SECP256R1_SHA256: i32 = 0x0403;
+export const TLS_SIG_RSA_PSS_RSAE_SHA256: i32 = 0x0804;
+export const TLS_SIG_ED25519: i32 = 0x0807;
 
 export enum TlsVersion {
   Tls12 = 0x0303,
@@ -194,6 +222,19 @@ export class TlsKeySchedule {
     }
     return TlsKeySchedule.hkdfExpandLabel(trafficSecret32, ivLabel, nullPtr, 0, ivOut12, 12);
   }
+
+  // RFC 8446 §7.3: Derives traffic key (16 B for AES-128-GCM, 32 B for ChaCha20-Poly1305) and 12-byte IV.
+  static trafficKeyIvForSuite(suite: i32, trafficSecret32: u8*, keyOut: u8*, ivOut12: u8*): bool {
+    let keyLen: isize = 16 if suite == TLS_AES_128_GCM_SHA256 else 32;
+    if (suite != TLS_AES_128_GCM_SHA256 && suite != TLS_CHACHA20_POLY1305_SHA256) return false;
+    let keyLabel = String.fromCString("key" as usize);
+    let ivLabel = String.fromCString("iv" as usize);
+    let nullPtr = 0 as u8*;
+    if (!TlsKeySchedule.hkdfExpandLabel(trafficSecret32, keyLabel, nullPtr, 0, keyOut, keyLen)) {
+      return false;
+    }
+    return TlsKeySchedule.hkdfExpandLabel(trafficSecret32, ivLabel, nullPtr, 0, ivOut12, 12);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -216,18 +257,29 @@ function buildRecordNonce(iv12: u8*, seq: u64, nonceOut12: u8*): void {
 
 export class TlsRecordCipher {
   private cipher: ChaCha20Poly1305;
+  private aesCipher: Aes128Gcm?;
+  private useAes128: bool;
   private iv: u8*;
   private seq: u64;
   private wiped: bool;
 
   constructor(key32: u8*, iv12: u8*) {
     this.cipher = new ChaCha20Poly1305(key32);
+    this.aesCipher = null;
+    this.useAes128 = false;
     this.iv = allocBytes(12);
     if ((iv12 as usize) != 0) {
       copyBytes(this.iv as usize, iv12 as usize, 12);
     }
     this.seq = 0 as u64;
     this.wiped = false;
+  }
+
+  static forAes128Gcm(key16: u8*, iv12: u8*): TlsRecordCipher {
+    let rc = new TlsRecordCipher(0 as u8*, iv12);
+    rc.aesCipher = new Aes128Gcm(key16);
+    rc.useAes128 = true;
+    return rc;
   }
 
   sequenceNumber(): u64 {
@@ -269,7 +321,12 @@ export class TlsRecordCipher {
     buildRecordNonce(this.iv, this.seq, nonce);
     let ctOut = allocBytes(innerLen as usize);
     let tagOut = allocBytes(TLS_AEAD_TAG_SIZE as usize);
-    this.cipher.seal(nonce, out.data, TLS_RECORD_HEADER_SIZE, inner.data, innerLen, ctOut, tagOut);
+    let aes = this.aesCipher;
+    if (this.useAes128 && aes != null) {
+      aes.seal(nonce, out.data, TLS_RECORD_HEADER_SIZE, inner.data, innerLen, ctOut, tagOut);
+    } else {
+      this.cipher.seal(nonce, out.data, TLS_RECORD_HEADER_SIZE, inner.data, innerLen, ctOut, tagOut);
+    }
     memZeroize(inner.data, innerLen);
     memZeroize(nonce, 12);
 
@@ -300,15 +357,21 @@ export class TlsRecordCipher {
     buildRecordNonce(this.iv, this.seq, nonce);
     let plainOut = allocBytes(innerLen as usize);
 
-    let ok = this.cipher.open(
-      nonce,
-      recordBytes,
-      TLS_RECORD_HEADER_SIZE,
-      rec.payload.data,
-      innerLen,
-      tagPtr,
-      plainOut
-    );
+    let aes = this.aesCipher;
+    let ok = false;
+    if (this.useAes128 && aes != null) {
+      ok = aes.open(nonce, recordBytes, TLS_RECORD_HEADER_SIZE, rec.payload.data, innerLen, tagPtr, plainOut);
+    } else {
+      ok = this.cipher.open(
+        nonce,
+        recordBytes,
+        TLS_RECORD_HEADER_SIZE,
+        rec.payload.data,
+        innerLen,
+        tagPtr,
+        plainOut
+      );
+    }
     memZeroize(nonce, 12);
     if (!ok) {
       memZeroize(plainOut, innerLen);
@@ -345,6 +408,8 @@ export class TlsRecordCipher {
   zeroize(): void {
     if (!this.wiped) {
       this.cipher.zeroize();
+      let aes = this.aesCipher;
+      if (aes != null) aes.zeroize();
       memZeroize(this.iv, 12);
       this.wiped = true;
     }
@@ -674,6 +739,269 @@ function parseFinishedMessage(data: u8*, len: isize): u8* throws Error {
     throw httpErr(ErrorKind.InvalidInput, "tls: invalid Finished message length" as u8*);
   }
   return ptrAdd(data, 4);
+}
+
+// ---------------------------------------------------------------------------
+// RFC 8446 §4.4.2 / §4.4.3 Certificate & CertificateVerify (Ed25519)
+// ---------------------------------------------------------------------------
+
+export function encodeTlsCertificateMessage(certDer: u8*, certLen: isize): ByteBuffer {
+  // Handshake(Certificate): ctx(1=0) + listLen(3) + [certDataLen(3) + certDer + extsLen(2=0)]
+  let entryLen = 3 + certLen + 2;
+  let bodyLen = 1 + 3 + entryLen;
+  let msg = new ByteBuffer(4 + bodyLen);
+  msg.writeByte(TLS_HS_CERTIFICATE);
+  writeU24BE(msg, bodyLen);
+  msg.writeByte(0); // empty certificate_request_context
+  writeU24BE(msg, entryLen);
+  writeU24BE(msg, certLen);
+  if (certLen > 0 && (certDer as usize) != 0) {
+    msg.writeBytes(certDer, certLen);
+  }
+  writeU16BE(msg, 0); // empty CertificateEntry extensions
+  return msg;
+}
+
+export function encodeTlsCertificateChainMessage(certsDer: Vector<ByteBuffer>): ByteBuffer {
+  let listLen: isize = 0;
+  for (let i: isize = 0; i < certsDer.len; i += 1) {
+    let certBuf = certsDer.get(i);
+    listLen += 3 + certBuf.len + 2;
+  }
+  let bodyLen = 1 + 3 + listLen;
+  let msg = new ByteBuffer(4 + bodyLen);
+  msg.writeByte(TLS_HS_CERTIFICATE);
+  writeU24BE(msg, bodyLen);
+  msg.writeByte(0); // empty certificate_request_context
+  writeU24BE(msg, listLen);
+  for (let i: isize = 0; i < certsDer.len; i += 1) {
+    let certBuf = certsDer.get(i);
+    writeU24BE(msg, certBuf.len);
+    if (certBuf.len > 0 && (certBuf.data as usize) != 0) {
+      msg.writeBytes(certBuf.data, certBuf.len);
+    }
+    writeU16BE(msg, 0); // empty CertificateEntry extensions
+  }
+  return msg;
+}
+
+export function parseTlsCertificateChain(msg: u8*, msgLen: isize): Vector<ByteBuffer> throws Error {
+  if ((msg as usize) == 0 || msgLen < 13) {
+    throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated Certificate message" as u8*);
+  }
+  if (byteAt(msg, 0) != (TLS_HS_CERTIFICATE as u8)) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: expected Certificate handshake message" as u8*);
+  }
+  let bodyLen = readU24BE(msg, 1);
+  if (msgLen != 4 + bodyLen) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: invalid Certificate body length" as u8*);
+  }
+  let pos: isize = 4;
+  let ctxLen = byteAt(msg, pos) as isize;
+  pos += 1 + ctxLen;
+  if (pos + 3 > msgLen) {
+    throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated certificate_list length" as u8*);
+  }
+  let listLen = readU24BE(msg, pos);
+  pos += 3;
+  if (listLen < 5 || pos + listLen > msgLen) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: empty or truncated certificate_list" as u8*);
+  }
+  let listEnd = pos + listLen;
+  let certs = new Vector<ByteBuffer>(4);
+  while (pos < listEnd) {
+    if (pos + 3 > listEnd) {
+      throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated CertificateEntry length" as u8*);
+    }
+    let certLen = readU24BE(msg, pos);
+    pos += 3;
+    if (certLen <= 0 || pos + certLen + 2 > listEnd) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: truncated CertificateEntry DER" as u8*);
+    }
+    let entry = new ByteBuffer(certLen);
+    entry.writeBytes(ptrAdd(msg, pos), certLen);
+    certs.push(entry);
+    pos += certLen;
+    let extsLen = readU16BE(msg, pos) as isize;
+    pos += 2;
+    if (pos + extsLen > listEnd) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: truncated CertificateEntry extensions" as u8*);
+    }
+    pos += extsLen;
+  }
+  if (certs.len <= 0) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: empty certificate_list" as u8*);
+  }
+  return certs;
+}
+
+export function parseTlsCertificateMessage(msg: u8*, msgLen: isize): ByteBuffer throws Error {
+  let chain = parseTlsCertificateChain(msg, msgLen);
+  return chain.get(0);
+}
+
+// RFC 8446 §4.4.3: 64 * 0x20 + "TLS 1.3, server CertificateVerify\0" + transcriptHash32.
+export function buildTls13CertVerifyInput(transcriptHash32: u8*): ByteBuffer {
+  let out = new ByteBuffer(130);
+  for (let i: i32 = 0; i < 64; i += 1) {
+    out.writeByte(0x20);
+  }
+  out.writeString("TLS 1.3, server CertificateVerify" as u8*);
+  out.writeByte(0);
+  if ((transcriptHash32 as usize) != 0) {
+    out.writeBytes(transcriptHash32, 32);
+  }
+  return out;
+}
+
+export function encodeTlsCertificateVerifyEd25519(ed25519Seed32: u8*, transcriptHash32: u8*): ByteBuffer {
+  let signingInput = buildTls13CertVerifyInput(transcriptHash32);
+  let sig = allocBytes(ED25519_SIGNATURE_SIZE as usize);
+  ed25519Sign(ed25519Seed32, signingInput.data, signingInput.len, sig);
+  // Handshake(CertificateVerify): sigScheme(2) + sigLen(2) + sig(64) = 68 bytes
+  let msg = new ByteBuffer(72);
+  msg.writeByte(TLS_HS_CERTIFICATE_VERIFY);
+  writeU24BE(msg, 4 + ED25519_SIGNATURE_SIZE);
+  writeU16BE(msg, TLS_SIG_ED25519);
+  writeU16BE(msg, ED25519_SIGNATURE_SIZE as i32);
+  msg.writeBytes(sig, ED25519_SIGNATURE_SIZE);
+  memZeroize(sig, ED25519_SIGNATURE_SIZE);
+  return msg;
+}
+
+export function verifyTlsCertificateVerifyEd25519(
+  msg: u8*,
+  msgLen: isize,
+  certPubKey32: u8*,
+  transcriptHash32: u8*
+): bool throws Error {
+  if ((msg as usize) == 0 || msgLen < 8) {
+    throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated CertificateVerify message" as u8*);
+  }
+  if (byteAt(msg, 0) != (TLS_HS_CERTIFICATE_VERIFY as u8)) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: expected CertificateVerify handshake message" as u8*);
+  }
+  let bodyLen = readU24BE(msg, 1);
+  if (msgLen != 4 + bodyLen || bodyLen < 4) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: invalid CertificateVerify length" as u8*);
+  }
+  let scheme = readU16BE(msg, 4);
+  if (scheme != TLS_SIG_ED25519) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: unsupported CertificateVerify signature scheme" as u8*);
+  }
+  let sigLen = readU16BE(msg, 6) as isize;
+  if (sigLen != ED25519_SIGNATURE_SIZE || 4 + sigLen != bodyLen) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: invalid Ed25519 signature length" as u8*);
+  }
+  if ((certPubKey32 as usize) == 0) {
+    return false;
+  }
+  let signingInput = buildTls13CertVerifyInput(transcriptHash32);
+  return ed25519Verify(certPubKey32, signingInput.data, signingInput.len, ptrAdd(msg, 8));
+}
+
+// Encodes an RFC 8446 §4.4.3 TLS 1.3 `CertificateVerify` handshake message using ECDSA P-256 + SHA-256.
+export function encodeTlsCertificateVerifyEcdsaP256(
+  priv32: u8*,
+  k32: u8*,
+  transcriptHash32: u8*,
+): ByteBuffer throws Error {
+  let signingInput = buildTls13CertVerifyInput(transcriptHash32);
+  let digest = new ByteBuffer(32);
+  let rBuf = new ByteBuffer(32);
+  let sBuf = new ByteBuffer(32);
+  let ok = false;
+  unsafe {
+    sha256(signingInput.data, signingInput.len, digest.data);
+    ok = p256SignDeterministic(priv32, digest.data, k32, rBuf.data, sBuf.data);
+  }
+  if (!ok) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: ECDSA P-256 signing failed" as u8*);
+  }
+  let der = encodeEcdsaDerSig(rBuf.data, sBuf.data);
+  let msg = new ByteBuffer(8 + der.len);
+  msg.writeByte(TLS_HS_CERTIFICATE_VERIFY);
+  writeU24BE(msg, 4 + der.len);
+  writeU16BE(msg, TLS_SIG_ECDSA_SECP256R1_SHA256);
+  writeU16BE(msg, der.len as i32);
+  msg.writeBytes(der.data, der.len);
+  return msg;
+}
+
+// Verifies an RFC 8446 §4.4.3 TLS 1.3 `CertificateVerify` handshake message signed with ECDSA P-256 + SHA-256.
+export function verifyTlsCertificateVerifyEcdsaP256(
+  msg: u8*,
+  msgLen: isize,
+  pub65: u8*,
+  transcriptHash32: u8*,
+): bool throws Error {
+  if ((msg as usize) == 0 || msgLen < 12) {
+    throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated ECDSA CertificateVerify message" as u8*);
+  }
+  if (byteAt(msg, 0) != (TLS_HS_CERTIFICATE_VERIFY as u8)) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: expected CertificateVerify handshake message" as u8*);
+  }
+  let bodyLen = readU24BE(msg, 1);
+  if (msgLen != 4 + bodyLen || bodyLen < 4) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: invalid CertificateVerify length" as u8*);
+  }
+  let scheme = readU16BE(msg, 4);
+  if (scheme != TLS_SIG_ECDSA_SECP256R1_SHA256) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: expected ecdsa_secp256r1_sha256 signature scheme" as u8*);
+  }
+  let sigLen = readU16BE(msg, 6) as isize;
+  if (4 + sigLen != bodyLen || sigLen < 8) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: invalid ECDSA DER signature length" as u8*);
+  }
+  if ((pub65 as usize) == 0) return false;
+  let signingInput = buildTls13CertVerifyInput(transcriptHash32);
+  let digest = new ByteBuffer(32);
+  let rBuf = new ByteBuffer(32);
+  let sBuf = new ByteBuffer(32);
+  unsafe {
+    sha256(signingInput.data, signingInput.len, digest.data);
+    if (!decodeEcdsaDerSig(ptrAdd(msg, 8), sigLen, rBuf.data, sBuf.data)) {
+      return false;
+    }
+    return p256Verify(pub65, digest.data, rBuf.data, sBuf.data);
+  }
+}
+
+// Verifies an RFC 8446 §4.4.3 TLS 1.3 `CertificateVerify` handshake message signed with RSA-PSS-RSAE-SHA256 (`0x0804`).
+export function verifyTlsCertificateVerifyRsaPssSha256(
+  msg: u8*,
+  msgLen: isize,
+  rsaPubDer: u8*,
+  rsaPubLen: isize,
+  transcriptHash32: u8*,
+): bool throws Error {
+  if ((msg as usize) == 0 || msgLen < 72) {
+    throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated RSA-PSS CertificateVerify message" as u8*);
+  }
+  if (byteAt(msg, 0) != (TLS_HS_CERTIFICATE_VERIFY as u8)) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: expected CertificateVerify handshake message" as u8*);
+  }
+  let bodyLen = readU24BE(msg, 1);
+  if (msgLen != 4 + bodyLen || bodyLen < 4) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: invalid CertificateVerify length" as u8*);
+  }
+  let scheme = readU16BE(msg, 4);
+  if (scheme != TLS_SIG_RSA_PSS_RSAE_SHA256) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: unsupported CertificateVerify signature scheme" as u8*);
+  }
+  let sigLen = readU16BE(msg, 6) as isize;
+  if (sigLen < 64 || 4 + sigLen != bodyLen) {
+    throw httpErr(ErrorKind.InvalidInput, "tls: invalid RSA-PSS signature length" as u8*);
+  }
+  if ((rsaPubDer as usize) == 0 || rsaPubLen < 16) return false;
+  let pk = parseRsaPublicKeyDer(rsaPubDer, rsaPubLen);
+  if (!pk.ok) return false;
+  let signingInput = buildTls13CertVerifyInput(transcriptHash32);
+  let digest = new ByteBuffer(32);
+  unsafe {
+    sha256(signingInput.data, signingInput.len, digest.data);
+  }
+  return rsaVerifyPssSha256(pk.n.data, pk.n.len, pk.e.data, pk.e.len, digest.data, ptrAdd(msg, 8), sigLen, 32);
 }
 
 function encodeClientHelloWithKeyShare(hello: TlsClientHello, clientKeyShare32: u8*): ByteBuffer throws Error {
@@ -1037,6 +1365,8 @@ export class TlsClientHandshake {
   private sAppCipher: TlsRecordCipher;
   private hasHsKeys: bool;
   private hasAppKeys: bool;
+  private authState: i32;
+  private serverCertPubKey: ByteBuffer;
 
   constructor(privateKey32: u8*, clientRandom32: u8*, serverName: String) {
     this.state = 0;
@@ -1075,6 +1405,8 @@ export class TlsClientHandshake {
     this.sAppCipher = makeDummyCipher();
     this.hasHsKeys = false;
     this.hasAppKeys = false;
+    this.authState = 0;
+    this.serverCertPubKey = new ByteBuffer(0);
   }
 
   startClientHello(): ByteBuffer throws Error {
@@ -1144,6 +1476,134 @@ export class TlsClientHandshake {
     }
     this.transcript.updateBuffer(plain.payload);
     this.state = 3;
+  }
+
+  // RFC 8446 §4.4.2: Validates server Certificate against issuer key, optional hostname, and optional unix timestamp.
+  processCertificate(
+    rec: ByteBuffer,
+    trustedIssuerPub32: u8*,
+    expectedHostname: String,
+    nowUnixSec: i64
+  ): void throws Error {
+    if (this.state != 3 || this.authState != 0) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: unexpected Certificate state" as u8*);
+    }
+    let plain = this.sHsCipher.openRecord(rec.data, rec.len);
+    if (plain.contentType != (TlsContentType.Handshake as i32) || plain.bytesConsumed != rec.len) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: invalid Certificate record" as u8*);
+    }
+    let certDer = parseTlsCertificateMessage(plain.payload.data, plain.payload.len);
+    let cert = parseX509Der(certDer.data, certDer.len);
+    if (!verifyX509Ed25519(cert, trustedIssuerPub32)) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: server certificate signature verification failed" as u8*);
+    }
+    if (!expectedHostname.isEmpty() && !verifyX509Hostname(cert, expectedHostname)) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: server certificate hostname mismatch" as u8*);
+    }
+    if (nowUnixSec > (0 as i64) && !verifyX509Validity(cert, nowUnixSec)) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: server certificate expired or not yet valid" as u8*);
+    }
+    let isEd = cert.publicKey.len == ED25519_PUBLIC_KEY_SIZE;
+    let isP256 = cert.publicKey.len == 65;
+    let isRsa = parseRsaPublicKeyDer(cert.publicKey.data, cert.publicKey.len).ok;
+    if (!isEd && !isP256 && !isRsa) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: unsupported server certificate public key length" as u8*);
+    }
+    this.serverCertPubKey = cert.publicKey;
+    this.transcript.updateBuffer(plain.payload);
+    this.authState = 1;
+  }
+
+  // RFC 8446 §4.4.2: Validates server certificate chain against a trusted root CA bundle
+  // (supporting Ed25519 and ECDSA P-256 signatures, BasicConstraints cA: TRUE, hostname, and validity).
+  processCertificateWithRoots(
+    rec: ByteBuffer,
+    trustedRoots: Vector<X509Cert>,
+    expectedHostname: String,
+    nowUnixSec: i64
+  ): void throws Error {
+    if (this.state != 3 || this.authState != 0) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: unexpected Certificate state" as u8*);
+    }
+    let plain = this.sHsCipher.openRecord(rec.data, rec.len);
+    if (plain.contentType != (TlsContentType.Handshake as i32) || plain.bytesConsumed != rec.len) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: invalid Certificate record" as u8*);
+    }
+    let chainDer = parseTlsCertificateChain(plain.payload.data, plain.payload.len);
+    let chain = new Vector<X509Cert>(chainDer.len);
+    for (let i: isize = 0; i < chainDer.len; i += 1) {
+      let buf = chainDer.get(i);
+      chain.push(parseX509Der(buf.data, buf.len));
+    }
+    if (!verifyX509AgainstBundle(chain, trustedRoots)) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: server certificate chain verification failed" as u8*);
+    }
+    let leaf = chain.get(0);
+    if (!expectedHostname.isEmpty() && !verifyX509Hostname(leaf, expectedHostname)) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: server certificate hostname mismatch" as u8*);
+    }
+    if (nowUnixSec > (0 as i64) && !verifyX509Validity(leaf, nowUnixSec)) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: server certificate expired or not yet valid" as u8*);
+    }
+    let isEd = leaf.publicKey.len == ED25519_PUBLIC_KEY_SIZE;
+    let isP256 = leaf.publicKey.len == 65;
+    let isRsa = parseRsaPublicKeyDer(leaf.publicKey.data, leaf.publicKey.len).ok;
+    if (!isEd && !isP256 && !isRsa) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: unsupported server certificate public key length" as u8*);
+    }
+    this.serverCertPubKey = leaf.publicKey;
+    this.transcript.updateBuffer(plain.payload);
+    this.authState = 1;
+  }
+
+  // RFC 8446 §4.4.3: Verifies Ed25519, ECDSA P-256, or RSA-PSS-SHA256 CertificateVerify over the current handshake transcript hash.
+  processCertificateVerify(rec: ByteBuffer): void throws Error {
+    if (this.state != 3 || this.authState != 1) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: unexpected CertificateVerify state" as u8*);
+    }
+    let plain = this.sHsCipher.openRecord(rec.data, rec.len);
+    if (plain.contentType != (TlsContentType.Handshake as i32) || plain.bytesConsumed != rec.len) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: invalid CertificateVerify record" as u8*);
+    }
+    if (plain.payload.len < 8) {
+      throw httpErr(ErrorKind.UnexpectedEof, "tls: truncated CertificateVerify message" as u8*);
+    }
+    let scheme = readU16BE(plain.payload.data, 4);
+    let thBefore = allocBytes(32);
+    this.transcript.currentHash(thBefore);
+    let ok = false;
+    if (scheme == TLS_SIG_ED25519 && this.serverCertPubKey.len == ED25519_PUBLIC_KEY_SIZE) {
+      ok = verifyTlsCertificateVerifyEd25519(
+        plain.payload.data,
+        plain.payload.len,
+        this.serverCertPubKey.data,
+        thBefore
+      );
+    } else if (scheme == TLS_SIG_ECDSA_SECP256R1_SHA256 && this.serverCertPubKey.len == 65) {
+      ok = verifyTlsCertificateVerifyEcdsaP256(
+        plain.payload.data,
+        plain.payload.len,
+        this.serverCertPubKey.data,
+        thBefore
+      );
+    } else if (scheme == TLS_SIG_RSA_PSS_RSAE_SHA256) {
+      ok = verifyTlsCertificateVerifyRsaPssSha256(
+        plain.payload.data,
+        plain.payload.len,
+        this.serverCertPubKey.data,
+        this.serverCertPubKey.len,
+        thBefore
+      );
+    } else {
+      memZeroize(thBefore, 32);
+      throw httpErr(ErrorKind.InvalidInput, "tls: unsupported CertificateVerify signature scheme" as u8*);
+    }
+    memZeroize(thBefore, 32);
+    if (!ok) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: server CertificateVerify signature failed" as u8*);
+    }
+    this.transcript.updateBuffer(plain.payload);
+    this.authState = 2;
   }
 
   processServerFinished(rec: ByteBuffer): void throws Error {
@@ -1382,6 +1842,56 @@ export class TlsServerHandshake {
     return rec;
   }
 
+  // RFC 8446 §4.4.2: Emits encrypted Certificate record immediately after EncryptedExtensions.
+  buildCertificate(certDer: u8*, certLen: isize): ByteBuffer throws Error {
+    if (this.state != 3) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: cannot build Certificate in current state" as u8*);
+    }
+    let msg = encodeTlsCertificateMessage(certDer, certLen);
+    let rec = this.sHsCipher.sealRecord(TlsContentType.Handshake, msg.data, msg.len);
+    this.transcript.updateBuffer(msg);
+    return rec;
+  }
+
+  // RFC 8446 §4.4.2: Emits encrypted Certificate record with a full DER chain immediately after EncryptedExtensions.
+  buildCertificateChain(certsDer: Vector<ByteBuffer>): ByteBuffer throws Error {
+    if (this.state != 3) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: cannot build Certificate in current state" as u8*);
+    }
+    let msg = encodeTlsCertificateChainMessage(certsDer);
+    let rec = this.sHsCipher.sealRecord(TlsContentType.Handshake, msg.data, msg.len);
+    this.transcript.updateBuffer(msg);
+    return rec;
+  }
+
+  // RFC 8446 §4.4.3: Emits encrypted Ed25519 CertificateVerify record immediately after Certificate.
+  buildCertificateVerify(ed25519Seed32: u8*): ByteBuffer throws Error {
+    if (this.state != 3) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: cannot build CertificateVerify in current state" as u8*);
+    }
+    let thBefore = allocBytes(32);
+    this.transcript.currentHash(thBefore);
+    let msg = encodeTlsCertificateVerifyEd25519(ed25519Seed32, thBefore);
+    memZeroize(thBefore, 32);
+    let rec = this.sHsCipher.sealRecord(TlsContentType.Handshake, msg.data, msg.len);
+    this.transcript.updateBuffer(msg);
+    return rec;
+  }
+
+  // RFC 8446 §4.4.3: Emits encrypted ECDSA P-256 CertificateVerify record immediately after Certificate.
+  buildCertificateVerifyEcdsaP256(priv32: u8*, k32: u8*): ByteBuffer throws Error {
+    if (this.state != 3) {
+      throw httpErr(ErrorKind.InvalidInput, "tls: cannot build CertificateVerify in current state" as u8*);
+    }
+    let thBefore = allocBytes(32);
+    this.transcript.currentHash(thBefore);
+    let msg = encodeTlsCertificateVerifyEcdsaP256(priv32, k32, thBefore);
+    memZeroize(thBefore, 32);
+    let rec = this.sHsCipher.sealRecord(TlsContentType.Handshake, msg.data, msg.len);
+    this.transcript.updateBuffer(msg);
+    return rec;
+  }
+
   buildServerFinished(): ByteBuffer throws Error {
     if (this.state != 3) {
       throw httpErr(ErrorKind.InvalidInput, "tls: cannot build ServerFinished in current state" as u8*);
@@ -1602,6 +2112,180 @@ export class TlsStream implements InputStream, OutputStream {
     let writeCipher = makeCipherFromTrafficSecret(cAppSecret.data);
     memZeroize(sAppSecret.data, sAppSecret.len);
     memZeroize(cAppSecret.data, cAppSecret.len);
+    hs.zeroize();
+
+    return new TlsStream(readCipher, writeCipher, transportIn, transportOut);
+  }
+
+  // Runs the full authenticated RFC 8446 TLS 1.3 client handshake verifying server
+  // `Certificate` (Ed25519 signature, hostname, validity) and `CertificateVerify`.
+  static connectAuthenticated(
+    transportIn: InputStream,
+    transportOut: OutputStream,
+    config: TlsConfig,
+    clientPrivKey32: u8*,
+    clientRandom32: u8*,
+    trustedIssuerPub32: u8*,
+    nowUnixSec: i64
+  ): TlsStream throws Error {
+    let hs = new TlsClientHandshake(clientPrivKey32, clientRandom32, config.serverName);
+    let chRec = hs.startClientHello();
+    writeAllStream(transportOut, chRec.data, chRec.len);
+    transportOut.flush();
+
+    let shRec = readTlsRecordFromStream(transportIn);
+    hs.processServerHello(shRec);
+
+    let eeRec = readTlsRecordFromStream(transportIn);
+    hs.processEncryptedExtensions(eeRec);
+
+    let certRec = readTlsRecordFromStream(transportIn);
+    hs.processCertificate(certRec, trustedIssuerPub32, config.serverName, nowUnixSec);
+
+    let cvRec = readTlsRecordFromStream(transportIn);
+    hs.processCertificateVerify(cvRec);
+
+    let sfRec = readTlsRecordFromStream(transportIn);
+    hs.processServerFinished(sfRec);
+
+    let cfRec = hs.buildClientFinished();
+    writeAllStream(transportOut, cfRec.data, cfRec.len);
+    transportOut.flush();
+
+    let sAppSecret = hs.serverAppTrafficSecret();
+    let cAppSecret = hs.clientAppTrafficSecret();
+    let readCipher = makeCipherFromTrafficSecret(sAppSecret.data);
+    let writeCipher = makeCipherFromTrafficSecret(cAppSecret.data);
+    memZeroize(sAppSecret.data, sAppSecret.len);
+    memZeroize(cAppSecret.data, cAppSecret.len);
+    hs.zeroize();
+
+    return new TlsStream(readCipher, writeCipher, transportIn, transportOut);
+  }
+
+  // Runs the full authenticated RFC 8446 TLS 1.3 client handshake verifying the server's
+  // certificate chain against `trustedRoots` (Ed25519 or ECDSA P-256), hostname, and validity.
+  static connectWithRoots(
+    transportIn: InputStream,
+    transportOut: OutputStream,
+    config: TlsConfig,
+    clientPrivKey32: u8*,
+    clientRandom32: u8*,
+    trustedRoots: Vector<X509Cert>,
+    nowUnixSec: i64
+  ): TlsStream throws Error {
+    let hs = new TlsClientHandshake(clientPrivKey32, clientRandom32, config.serverName);
+    let chRec = hs.startClientHello();
+    writeAllStream(transportOut, chRec.data, chRec.len);
+    transportOut.flush();
+
+    let shRec = readTlsRecordFromStream(transportIn);
+    hs.processServerHello(shRec);
+
+    let eeRec = readTlsRecordFromStream(transportIn);
+    hs.processEncryptedExtensions(eeRec);
+
+    let certRec = readTlsRecordFromStream(transportIn);
+    hs.processCertificateWithRoots(certRec, trustedRoots, config.serverName, nowUnixSec);
+
+    let cvRec = readTlsRecordFromStream(transportIn);
+    hs.processCertificateVerify(cvRec);
+
+    let sfRec = readTlsRecordFromStream(transportIn);
+    hs.processServerFinished(sfRec);
+
+    let cfRec = hs.buildClientFinished();
+    writeAllStream(transportOut, cfRec.data, cfRec.len);
+    transportOut.flush();
+
+    let sAppSecret = hs.serverAppTrafficSecret();
+    let cAppSecret = hs.clientAppTrafficSecret();
+    let readCipher = makeCipherFromTrafficSecret(sAppSecret.data);
+    let writeCipher = makeCipherFromTrafficSecret(cAppSecret.data);
+    memZeroize(sAppSecret.data, sAppSecret.len);
+    memZeroize(cAppSecret.data, cAppSecret.len);
+    hs.zeroize();
+
+    return new TlsStream(readCipher, writeCipher, transportIn, transportOut);
+  }
+
+  // Loads OS root CA certificates via `loadSystemCaRoots()`, generates fresh ephemeral X25519
+  // and random bytes via `fillRandomBytes`, and performs an authenticated TLS 1.3 handshake.
+  static connectWithSystemRoots(
+    transportIn: InputStream,
+    transportOut: OutputStream,
+    hostname: String,
+    nowUnixSec: i64
+  ): TlsStream throws Error {
+    let roots = loadSystemCaRoots();
+    let privKey = allocBytes(32);
+    let rand = allocBytes(32);
+    let r1 = fillRandomBytes(privKey as usize, 32);
+    let r2 = fillRandomBytes(rand as usize, 32);
+    if (r1 < 0 || r2 < 0) {
+      memZeroize(privKey, 32);
+      memZeroize(rand, 32);
+      throw httpErr(ErrorKind.Other, "tls: failed to generate ephemeral random bytes" as u8*);
+    }
+    try {
+      let stream = TlsStream.connectWithRoots(
+        transportIn,
+        transportOut,
+        TlsConfig.defaults(hostname),
+        privKey,
+        rand,
+        roots,
+        nowUnixSec
+      );
+      memZeroize(privKey, 32);
+      memZeroize(rand, 32);
+      return stream;
+    } catch (e) {
+      memZeroize(privKey, 32);
+      memZeroize(rand, 32);
+      throw e;
+    }
+  }
+
+  // Runs the full TLS 1.3 server handshake including `Certificate` and `CertificateVerify`.
+  static acceptWithCert(
+    transportIn: InputStream,
+    transportOut: OutputStream,
+    serverPrivKey32: u8*,
+    serverRandom32: u8*,
+    certDer: u8*,
+    certLen: isize,
+    ed25519Seed32: u8*
+  ): TlsStream throws Error {
+    let hs = new TlsServerHandshake(serverPrivKey32, serverRandom32);
+    let chRec = readTlsRecordFromStream(transportIn);
+    hs.processClientHello(chRec);
+
+    let shRec = hs.buildServerHello();
+    writeAllStream(transportOut, shRec.data, shRec.len);
+
+    let eeRec = hs.buildEncryptedExtensions();
+    writeAllStream(transportOut, eeRec.data, eeRec.len);
+
+    let certRec = hs.buildCertificate(certDer, certLen);
+    writeAllStream(transportOut, certRec.data, certRec.len);
+
+    let cvRec = hs.buildCertificateVerify(ed25519Seed32);
+    writeAllStream(transportOut, cvRec.data, cvRec.len);
+
+    let sfRec = hs.buildServerFinished();
+    writeAllStream(transportOut, sfRec.data, sfRec.len);
+    transportOut.flush();
+
+    let cfRec = readTlsRecordFromStream(transportIn);
+    hs.processClientFinished(cfRec);
+
+    let cAppSecret = hs.clientAppTrafficSecret();
+    let sAppSecret = hs.serverAppTrafficSecret();
+    let readCipher = makeCipherFromTrafficSecret(cAppSecret.data);
+    let writeCipher = makeCipherFromTrafficSecret(sAppSecret.data);
+    memZeroize(cAppSecret.data, cAppSecret.len);
+    memZeroize(sAppSecret.data, sAppSecret.len);
     hs.zeroize();
 
     return new TlsStream(readCipher, writeCipher, transportIn, transportOut);

@@ -8,6 +8,7 @@ import { Vector } from "@modelscript/std/coll/vector";
 import { Executor, Waker } from "@modelscript/std/sync/executor";
 import { POLL_READ, POLL_WRITE, pollFdReadiness } from "@modelscript/std/sys/pal/poll";
 import { monotonicNowNs } from "@modelscript/std/sys/time";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 
 export const INTEREST_READ: i32 = 1;
 export const INTEREST_WRITE: i32 = 2;
@@ -26,6 +27,26 @@ function invokePoll(pollFn: (usize) => bool, ctx: usize): bool {
 
 function invokeReadinessPoll(pollFn: (i32, i32, u64) => i32, fd: i32, events: i32, timeoutNs: u64): i32 {
   return pollFn(fd, events, timeoutNs);
+}
+
+function invokeBatchPoll(pollFn: (usize, i32, i32) => i32, fdsPtr: usize, count: i32, timeoutMs: i32): i32 {
+  return pollFn(fdsPtr, count, timeoutMs);
+}
+
+function invokeEpollCreate(fn: () => i32): i32 {
+  return fn();
+}
+
+function invokeEpollCtl(fn: (i32, i32, i32, i32) => i32, epfd: i32, op: i32, fd: i32, events: i32): i32 {
+  return fn(epfd, op, fd, events);
+}
+
+function invokeEpollWait(fn: (i32, usize, i32, i32) => i32, epfd: i32, outPtr: usize, maxEvents: i32, timeoutMs: i32): i32 {
+  return fn(epfd, outPtr, maxEvents, timeoutMs);
+}
+
+function invokeEpollClose(fn: (i32) => i32, epfd: i32): i32 {
+  return fn(epfd);
 }
 
 class TimerEntry {
@@ -200,6 +221,7 @@ class ReadinessInterest {
   events: i32;
   waker: Waker;
   cancelled: bool;
+  registeredInKernel: bool;
 
   constructor(id: u32, fd: i32, events: i32, waker: Waker) {
     this.id = id;
@@ -207,6 +229,7 @@ class ReadinessInterest {
     this.events = events;
     this.waker = waker;
     this.cancelled = false;
+    this.registeredInKernel = false;
   }
 }
 
@@ -221,6 +244,12 @@ export class Reactor {
   private clockOverride: bool;
   private fakeNowNs: u64;
   private pollBackend: ((i32, i32, u64) => i32)?;
+  private batchPollBackend: ((usize, i32, i32) => i32)?;
+  private epollCreateFn: (() => i32)?;
+  private epollCtlFn: ((i32, i32, i32, i32) => i32)?;
+  private epollWaitFn: ((i32, usize, i32, i32) => i32)?;
+  private epollCloseFn: ((i32) => i32)?;
+  private persistentEpfd: i32;
 
   constructor() {
     this.executor = new Executor();
@@ -231,6 +260,124 @@ export class Reactor {
     this.clockOverride = false;
     this.fakeNowNs = 0 as u64;
     this.pollBackend = null;
+    this.batchPollBackend = null;
+    this.epollCreateFn = null;
+    this.epollCtlFn = null;
+    this.epollWaitFn = null;
+    this.epollCloseFn = null;
+    this.persistentEpfd = -1;
+  }
+
+  setEpollBackendWithClose(
+    createFn: () => i32,
+    ctlFn: (i32, i32, i32, i32) => i32,
+    waitFn: (i32, usize, i32, i32) => i32,
+    closeFn: ((i32) => i32)?
+  ): void {
+    this.closePoller();
+    this.epollCreateFn = createFn;
+    this.epollCtlFn = ctlFn;
+    this.epollWaitFn = waitFn;
+    this.epollCloseFn = closeFn;
+  }
+
+  setEpollBackend(
+    createFn: () => i32,
+    ctlFn: (i32, i32, i32, i32) => i32,
+    waitFn: (i32, usize, i32, i32) => i32
+  ): void {
+    this.setEpollBackendWithClose(createFn, ctlFn, waitFn, null);
+  }
+
+  hasPersistentPoller(): bool {
+    return this.persistentEpfd >= 0;
+  }
+
+  persistentPollerFd(): i32 {
+    return this.persistentEpfd;
+  }
+
+  closePoller(): void {
+    if (this.persistentEpfd >= 0) {
+      let cls = this.epollCloseFn;
+      if (cls != null) {
+        let _ = invokeEpollClose(cls, this.persistentEpfd);
+      }
+      this.persistentEpfd = -1;
+    }
+    let i: isize = 0;
+    let n = this.interests.len;
+    while (i < n) {
+      let item = this.interests.getUnchecked(i);
+      item.registeredInKernel = false;
+      i += 1;
+    }
+  }
+
+  private ensurePersistentEpfd(): i32 {
+    if (this.persistentEpfd >= 0) return this.persistentEpfd;
+    let cf = this.epollCreateFn;
+    if (cf == null) return -38;
+    let epfd = invokeEpollCreate(cf);
+    if (epfd >= 0) {
+      this.persistentEpfd = epfd;
+    }
+    return epfd;
+  }
+
+  pollEpollOnce(timeoutMs: i32): i32 {
+    let cf = this.epollCreateFn;
+    let ctlf = this.epollCtlFn;
+    let wf = this.epollWaitFn;
+    if (cf == null || ctlf == null || wf == null) return -38;
+    let n = this.interests.len;
+    if (n <= 0) return 0;
+    let epfd = this.ensurePersistentEpfd();
+    if (epfd < 0) return epfd;
+    let i: isize = 0;
+    while (i < n) {
+      let item = this.interests.getUnchecked(i);
+      if (!item.cancelled && !item.registeredInKernel) {
+        let rc = invokeEpollCtl(ctlf, epfd, 1, item.fd, item.events);
+        if (rc >= 0) {
+          item.registeredInKernel = true;
+        }
+      }
+      i += 1;
+    }
+    let outBuf = new ByteBuffer(128 * 8);
+    let maxEv: i32 = 128;
+    let ready = invokeEpollWait(wf, epfd, outBuf.data as usize, maxEv, timeoutMs);
+    let woken: i32 = 0;
+    if (ready > 0) {
+      let k: i32 = 0;
+      while (k < ready) {
+        let rfd: i32 = 0;
+        let rev: i32 = 0;
+        unsafe {
+          let pair = (outBuf.data as i32*);
+          rfd = pair[k * 2];
+          rev = pair[k * 2 + 1];
+        }
+        let j: isize = 0;
+        while (j < n) {
+          let item = this.interests.getUnchecked(j);
+          if (!item.cancelled && item.fd == rfd && (item.events & rev) != 0) {
+            if (item.registeredInKernel) {
+              let _ = invokeEpollCtl(ctlf, epfd, 2, item.fd, 0);
+              item.registeredInKernel = false;
+            }
+            item.cancelled = true;
+            this.activeInterests -= 1;
+            item.waker.wake();
+            woken += 1;
+          }
+          j += 1;
+        }
+        k += 1;
+      }
+    }
+    return woken if ready >= 0 else ready;
   }
 
   static withExecutor(executor: Executor): Reactor {
@@ -274,6 +421,15 @@ export class Reactor {
     let id = this.nextInterestId;
     this.nextInterestId += 1;
     let entry = new ReadinessInterest(id, fd, events, waker);
+    if (this.persistentEpfd >= 0) {
+      let ctlf = this.epollCtlFn;
+      if (ctlf != null) {
+        let rc = invokeEpollCtl(ctlf, this.persistentEpfd, 1, fd, events);
+        if (rc >= 0) {
+          entry.registeredInKernel = true;
+        }
+      }
+    }
     this.interests.push(entry);
     this.activeInterests += 1;
     return id;
@@ -285,6 +441,13 @@ export class Reactor {
     if (idx < 0 || idx >= this.interests.len) return;
     let entry = this.interests.getUnchecked(idx);
     if (entry.cancelled) return;
+    if (this.persistentEpfd >= 0 && entry.registeredInKernel) {
+      let ctlf = this.epollCtlFn;
+      if (ctlf != null) {
+        let _ = invokeEpollCtl(ctlf, this.persistentEpfd, 2, entry.fd, 0);
+      }
+      entry.registeredInKernel = false;
+    }
     entry.cancelled = true;
     this.activeInterests -= 1;
   }
@@ -314,10 +477,106 @@ export class Reactor {
     this.pollBackend = fn;
   }
 
+  // Installs a multi-fd batch readiness poll backend matching `pollDescriptors(fdsPtr, count, timeoutMs)`
+  // where each pollfd entry is 8 bytes: `i32 fd`, `i16 events`, `i16 revents`.
+  setBatchPollBackend(fn: (usize, i32, i32) => i32): void {
+    this.batchPollBackend = fn;
+  }
+
   // Polls active OS readiness interests once, coalescing interests that share the same `fd`.
-  // Passes `timeoutNs` only to the first poll call and `0` thereafter.
+  // Uses `batchPollBackend` in a single syscall when installed; otherwise falls back to
+  // per-fd `pollBackend` / `pollFdReadiness` (passing `timeoutNs` only to the first call).
   // Wakes matching interests via `notifyReady` and returns the total number of woken wakers.
   pollOs(timeoutNs: u64): i32 {
+    let batch = this.batchPollBackend;
+    if (batch != null) {
+      let uniqCount: i32 = 0;
+      let i: isize = 0;
+      while (i < this.interests.len) {
+        let entry = this.interests.getUnchecked(i);
+        if (!entry.cancelled) {
+          let seen = false;
+          let j: isize = 0;
+          while (j < i) {
+            let prev = this.interests.getUnchecked(j);
+            if (!prev.cancelled && prev.fd == entry.fd) {
+              seen = true;
+              break;
+            }
+            j += 1;
+          }
+          if (!seen) uniqCount += 1;
+        }
+        i += 1;
+      }
+      if (uniqCount == 0) return 0;
+
+      let fdsBuf = new ByteBuffer((uniqCount as isize) * 8);
+      let idx: isize = 0;
+      i = 0;
+      unsafe {
+        let base = fdsBuf.data as usize;
+        while (i < this.interests.len) {
+          let entry = this.interests.getUnchecked(i);
+          if (!entry.cancelled) {
+            let seen = false;
+            let j: isize = 0;
+            while (j < i) {
+              let prev = this.interests.getUnchecked(j);
+              if (!prev.cancelled && prev.fd == entry.fd) {
+                seen = true;
+                break;
+              }
+              j += 1;
+            }
+            if (!seen) {
+              let combinedEvents = 0;
+              let k: isize = i;
+              while (k < this.interests.len) {
+                let cur = this.interests.getUnchecked(k);
+                if (!cur.cancelled && cur.fd == entry.fd) {
+                  combinedEvents = combinedEvents | cur.events;
+                }
+                k += 1;
+              }
+              let pollEvents = 0;
+              if ((combinedEvents & INTEREST_READ) != 0) pollEvents = pollEvents | POLL_READ;
+              if ((combinedEvents & INTEREST_WRITE) != 0) pollEvents = pollEvents | POLL_WRITE;
+              if (pollEvents != 0) {
+                let slot = base + (idx as usize) * 8;
+                store<i32>(slot, entry.fd);
+                store<i16>(slot + 4, pollEvents as i16);
+                store<i16>(slot + 6, 0 as i16);
+                idx += 1;
+              }
+            }
+          }
+          i += 1;
+        }
+        if (idx == 0) return 0;
+        let timeoutMs = (timeoutNs / NS_PER_MS) as i32;
+        let readyCount = invokeBatchPoll(batch, base, idx as i32, timeoutMs);
+        if (readyCount <= 0) return 0;
+        let woken: i32 = 0;
+        let m: isize = 0;
+        while (m < idx) {
+          let slot = base + (m as usize) * 8;
+          let fd = load<i32>(slot);
+          let revents = (load<i16>(slot + 6) as i32) & 0xFFFF;
+          if (revents != 0) {
+            let interestReady = 0;
+            if ((revents & POLL_READ) != 0) interestReady = interestReady | INTEREST_READ;
+            if ((revents & POLL_WRITE) != 0) interestReady = interestReady | INTEREST_WRITE;
+            if (interestReady != 0) {
+              woken += this.notifyReady(fd, interestReady);
+            }
+          }
+          m += 1;
+        }
+        return woken;
+      }
+    }
+
     let woken: i32 = 0;
     let remainingTimeout = timeoutNs;
     let backend = this.pollBackend;

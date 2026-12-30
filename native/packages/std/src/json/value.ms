@@ -7,6 +7,7 @@ import { HashMap } from "@modelscript/std/coll/hash-map";
 import { String } from "@modelscript/std/text/string";
 import { StringBuffer } from "@modelscript/std/text/string-buffer";
 import { parseF64 } from "@modelscript/std/text/parse";
+import { formatF64Ecma } from "@modelscript/std/text/float-fmt";
 
 function byteAt(data: u8*, idx: isize): u8 {
   unsafe {
@@ -357,81 +358,7 @@ function writeJsonNumber(buf: StringBuffer, value: f64): void {
     buf.appendCString("null" as u8*);
     return;
   }
-  if (value == 0.0) {
-    buf.appendByte(48);
-    return;
-  }
-  if (value >= -9007199254740992.0 && value <= 9007199254740992.0) {
-    let asInt = value as i64;
-    if ((asInt as f64) == value) {
-      buf.appendI64(asInt);
-      return;
-    }
-  }
-  let x = value;
-  if (x < 0.0) {
-    buf.appendByte(45); // '-'
-    x = -x;
-  }
-  // Normalize x into [1.0, 10.0) computing base-10 exponent exp10.
-  let exp10: i32 = 0;
-  while (x >= 1.0e16) { x = x / 1.0e16; exp10 += 16; }
-  while (x >= 1.0e8) { x = x / 1.0e8; exp10 += 8; }
-  while (x >= 1.0e4) { x = x / 1.0e4; exp10 += 4; }
-  while (x >= 1.0e2) { x = x / 1.0e2; exp10 += 2; }
-  while (x >= 10.0) { x = x / 10.0; exp10 += 1; }
-  while (x < 1.0e-16) { x = x * 1.0e16; exp10 -= 16; }
-  while (x < 1.0e-8) { x = x * 1.0e8; exp10 -= 8; }
-  while (x < 1.0e-4) { x = x * 1.0e4; exp10 -= 4; }
-  while (x < 1.0e-2) { x = x * 1.0e2; exp10 -= 2; }
-  while (x < 1.0) { x = x * 10.0; exp10 -= 1; }
-
-  // Extract 15 significant decimal digits with round-to-nearest.
-  let scaled = (x * 1.0e14 + 0.5) as u64;
-  if (scaled >= (1000000000000000 as u64)) {
-    scaled = scaled / (10 as u64);
-    exp10 += 1;
-  }
-  let digits = [
-    48u8, 48u8, 48u8, 48u8, 48u8,
-    48u8, 48u8, 48u8, 48u8, 48u8,
-    48u8, 48u8, 48u8, 48u8, 48u8,
-  ];
-  let tmp = scaled;
-  let di: i32 = 14;
-  while (di >= 0) {
-    digits[di] = (48 + ((tmp % (10 as u64)) as i32)) as u8;
-    tmp = tmp / (10 as u64);
-    di -= 1;
-  }
-  let sigLen: i32 = 15;
-  while (sigLen > 1 && digits[sigLen - 1] == 48u8) sigLen -= 1;
-
-  if (exp10 < -4 || exp10 >= 15) {
-    buf.appendByte(digits[0] as i32);
-    if (sigLen > 1) {
-      buf.appendByte(46); // '.'
-      for (let k = 1; k < sigLen; k += 1) buf.appendByte(digits[k] as i32);
-    }
-    buf.appendByte(101); // 'e'
-    if (exp10 >= 0) buf.appendByte(43); // '+'
-    buf.appendI64(exp10 as i64);
-    return;
-  }
-
-  let intDigits = exp10 + 1;
-  if (intDigits <= 0) {
-    buf.appendCString("0." as u8*);
-    for (let z = 0; z < -intDigits; z += 1) buf.appendByte(48);
-    for (let k = 0; k < sigLen; k += 1) buf.appendByte(digits[k] as i32);
-  } else if (intDigits >= sigLen) {
-    for (let k = 0; k < sigLen; k += 1) buf.appendByte(digits[k] as i32);
-    for (let z = sigLen; z < intDigits; z += 1) buf.appendByte(48);
-  } else {
-    for (let k = 0; k < intDigits; k += 1) buf.appendByte(digits[k] as i32);
-    buf.appendByte(46);
-    for (let k = intDigits; k < sigLen; k += 1) buf.appendByte(digits[k] as i32);
-  }
+  buf.append(formatF64Ecma(value));
 }
 
 function writeJsonValue(buf: StringBuffer, v: JsonValue): void {

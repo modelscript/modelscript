@@ -628,11 +628,21 @@ export class Table {
   // ---------- Vectorized / SIMD Aggregations ----------
 
   // 2-wide `f64x2` SIMD sum over contiguous `Float64` column buffer + scalar tail.
+  // Skips null rows when a null bitmap is present.
   sumF64(colIdx: isize): f64 {
     let slot = this.expectKind(colIdx, ColumnKind.Float64);
     let vec = this.getF64Col(slot);
     let n = vec.len;
     let ptr = vec.data;
+    if (this.nullCols.getUnchecked(colIdx) != 0) {
+      let acc = 0.0;
+      unsafe {
+        for (let i: isize = 0; i < n; i += 1) {
+          if (!this.isNullUnchecked(colIdx, i)) acc += ptr[i];
+        }
+      }
+      return acc;
+    }
     let i: isize = 0;
     let vAcc = f64x2Splat(0.0);
     let vecEnd = n & (-2);
@@ -656,6 +666,21 @@ export class Table {
     let vec = this.getF64Col(slot);
     let n = vec.len;
     if (n == 0) return 0.0;
+    if (this.nullCols.getUnchecked(colIdx) != 0) {
+      let ptr = vec.data;
+      let sum = 0.0;
+      let validCount: isize = 0;
+      unsafe {
+        for (let i: isize = 0; i < n; i += 1) {
+          if (!this.isNullUnchecked(colIdx, i)) {
+            sum += ptr[i];
+            validCount += 1;
+          }
+        }
+      }
+      if (validCount == 0) return 0.0;
+      return sum / (validCount as f64);
+    }
     return this.sumF64(colIdx) / (n as f64);
   }
 
@@ -703,6 +728,21 @@ export class Table {
     if (n == 0) return 0.0;
     let mean = this.meanF64(colIdx);
     let ptr = vec.data;
+    if (this.nullCols.getUnchecked(colIdx) != 0) {
+      let acc = 0.0;
+      let validCount: isize = 0;
+      unsafe {
+        for (let i: isize = 0; i < n; i += 1) {
+          if (!this.isNullUnchecked(colIdx, i)) {
+            let d = ptr[i] - mean;
+            acc += d * d;
+            validCount += 1;
+          }
+        }
+      }
+      if (validCount == 0) return 0.0;
+      return acc / (validCount as f64);
+    }
     let i: isize = 0;
     let vMean = f64x2Splat(mean);
     let vAcc = f64x2Splat(0.0);

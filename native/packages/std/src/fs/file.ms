@@ -33,6 +33,7 @@ import { copyBytes } from "@modelscript/std/mem/bytes";
 import { Vector } from "@modelscript/std/coll/vector";
 import { Path } from "@modelscript/std/fs/path";
 import { getEnvironment } from "@modelscript/std/sys/env";
+import { fillRandomBytes } from "@modelscript/std/sys/pal/random";
 import { monotonicNowNs } from "@modelscript/std/sys/time";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
@@ -64,6 +65,11 @@ function readLittleEndianI64(base: usize): i64 {
 export struct DirectoryEntry {
   name: String;
   isDirectory: bool;
+}
+
+export struct TempFile {
+  path: String;
+  file: File;
 }
 
 export struct FileMetadata {
@@ -105,6 +111,36 @@ export class File implements InputStream, OutputStream, Seek {
 
   static create(path: String): File throws Error {
     return File.openWithFlags(path, OpenFlags.Write | OpenFlags.Create | OpenFlags.Truncate);
+  }
+
+  // Atomically creates a new file, failing with `ErrorKind.AlreadyExists` if it already exists (`O_CREAT | O_EXCL`).
+  static createExclusive(path: String): File throws Error {
+    return File.openWithFlags(path, OpenFlags.Write | OpenFlags.Create | OpenFlags.Exclusive);
+  }
+
+  // Atomically creates a uniquely named temporary file inside `$TMPDIR` (or `/tmp`),
+  // retrying on `ErrorKind.AlreadyExists`.
+  static createTemp(prefix: String): TempFile throws Error {
+    let lastErr = Error.new(ErrorKind.AlreadyExists, 20);
+    for (let attempt: i32 = 0; attempt < 16; attempt += 1) {
+      let candidate = File.tempPath(prefix);
+      let opened: File? = null;
+      let retry = false;
+      try {
+        opened = File.createExclusive(candidate);
+      } catch (e) {
+        if (e.kind == ErrorKind.AlreadyExists) {
+          lastErr = e;
+          retry = true;
+        } else {
+          throw e;
+        }
+      }
+      if (!retry && opened != null) {
+        return TempFile { path: candidate, file: opened };
+      }
+    }
+    throw lastErr;
   }
 
   static openAppend(path: String): File throws Error {
@@ -212,7 +248,11 @@ export class File implements InputStream, OutputStream, Seek {
 
   static readAll(path: String): String throws Error {
     let file = File.open(path);
-    return readToEnd(file);
+    try {
+      return readToEnd(file);
+    } finally {
+      file.close() catch (_e) {};
+    }
   }
 
   static writeAll(path: String, data: String): void throws Error {
@@ -230,7 +270,7 @@ export class File implements InputStream, OutputStream, Seek {
     input.close();
   }
 
-  // Returns a unique path candidate inside `$TMPDIR` (or `/tmp`) using monotonic time and a counter.
+  // Returns a unique path candidate inside `$TMPDIR` (or `/tmp`) using monotonic time, a counter, and OS entropy.
   static tempPath(prefix: String): String {
     let envDir = getEnvironment("TMPDIR");
     let base: String = "/tmp";
@@ -240,7 +280,14 @@ export class File implements InputStream, OutputStream, Seek {
     }
     gTempCounter = gTempCounter + (1 as u64);
     let ts = monotonicNowNs();
-    let name = new ByteBuffer(prefix.len + 48);
+    let rnd: u64 = 0 as u64;
+    let rndBuf = alloc(8);
+    if (fillRandomBytes(rndBuf, 8) == 0) {
+      unsafe {
+        rnd = (rndBuf as u64*)[0];
+      }
+    }
+    let name = new ByteBuffer(prefix.len + 72);
     if (prefix.len > 0) {
       name.writeView(prefix);
       name.writeByte('-' as i32);
@@ -248,6 +295,8 @@ export class File implements InputStream, OutputStream, Seek {
     name.writeDecimalU64(ts);
     name.writeByte('-' as i32);
     name.writeDecimalU64(gTempCounter);
+    name.writeByte('-' as i32);
+    name.writeDecimalU64(rnd);
     return Path.join(base, name.toView());
   }
 

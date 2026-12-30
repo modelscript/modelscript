@@ -657,6 +657,10 @@ export class CheckContext {
     l.defBlock = orig.defBlock;
     l.initialized = orig.initialized;
     l.consumed = orig.consumed;
+    l.viewOwnerIdx = orig.viewOwnerIdx;
+    l.isConst = orig.isConst;
+    l.isMutated = orig.isMutated;
+    l.isUserLet = 0;
     l.knownElemCount = orig.knownElemCount;
     l.next = this.firstLocal;
     this.firstLocal = lPtr; }

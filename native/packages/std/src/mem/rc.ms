@@ -21,10 +21,13 @@ const RC_COLOR_GRAY: i32 = 8;
 const RC_COLOR_WHITE: i32 = 12;
 const RC_FLAG_BUFFERED: i32 = 16;
 const RC_FLAG_CYCLIC: i32 = 32;
+// 24-bit magic tag stored in upper bits of `flags` (`hdr + 8`) to guard against
+// stray `rcRetain` / `rcRelease` calls on non-RC (e.g. arena-allocated) pointers.
+const RC_MAGIC_MASK: i32 = ~255;
+const RC_MAGIC_TAG: i32 = 0x52430000; // "RC\0\0"
 
 const RC_INITIAL_CYCLE_CAP: i32 = 512; // Power-of-two open-addressed hash table (<= 50% load factor)
 const RC_INITIAL_PURPLE_CAP: i32 = 256;
-const RC_INITIAL_DEFERRED_CAP: i32 = 32;
 const RC_INITIAL_DEFERRED_CAP: i32 = 32;
 const RC_CYCLE_EMPTY: usize = 0;
 const RC_CYCLE_TOMBSTONE: usize = 1;
@@ -65,11 +68,6 @@ let gCycleOp: i32 = 0;
 let gCollectedCount: i32 = 0;
 // Scratch deferred-dtor list populated only while holding `RC_CYCLE_LOCK_ADDR` during Phase 3,
 // then moved to stack locals and drained AFTER releasing `RC_CYCLE_LOCK_ADDR` for re-entrancy safety.
-let gWhiteDeferredBuf: usize = 0;
-let gWhiteDeferredCap: i32 = 0;
-let gWhiteDeferredLen: i32 = 0;
-// Scratch deferred-destruction buffer owned strictly under RC_CYCLE_LOCK_ADDR during Phase 3.
-// Moved into locals before `releaseRcLock()` so re-entrant collectors stay isolated.
 let gWhiteDeferredBuf: usize = 0;
 let gWhiteDeferredCap: i32 = 0;
 let gWhiteDeferredLen: i32 = 0;
@@ -637,7 +635,7 @@ export function rcAllocDtor(bytes: usize, dtorFn: usize): usize {
   if (total < bytes) return 0;
   let hdr = Heap.allocate(total);
   if (hdr == 0) return 0;
-  let flags: i32 = RC_FLAG_HAS_DTOR if dtorFn != 0 else 0;
+  let flags: i32 = RC_MAGIC_TAG | (RC_FLAG_HAS_DTOR if dtorFn != 0 else 0);
   unsafe {
     atomicStore<i32>(hdr as i32*, 1, 0);
     atomicStore<i32>((hdr + 4) as i32*, 1, 0);
@@ -669,6 +667,7 @@ export function rcReuseOrAlloc(oldPtr: usize, bytes: usize, dtorFn: usize): usiz
       let cap = ((hdr + 12) as i32*)[0];
       let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
       if (
+        (flags & RC_MAGIC_MASK) == RC_MAGIC_TAG &&
         atomicLoad<i32>(strongPtr, 0) == 1 &&
         atomicLoad<i32>(weakPtr, 0) == 1 &&
         (flags & (RC_FLAG_CYCLIC | RC_FLAG_BUFFERED)) == 0 &&
@@ -686,7 +685,7 @@ export function rcReuseOrAlloc(oldPtr: usize, bytes: usize, dtorFn: usize): usiz
           }
         }
         zeroBytes(oldPtr, bytes);
-        let newFlags: i32 = RC_FLAG_HAS_DTOR if dtorFn != 0 else 0;
+        let newFlags: i32 = RC_MAGIC_TAG | (RC_FLAG_HAS_DTOR if dtorFn != 0 else 0);
         atomicStore<i32>((hdr + 8) as i32*, newFlags, 0);
         ((hdr + 16) as usize*)[0] = dtorFn;
         atomicStore<i32>(strongPtr, 1, 0);
@@ -703,30 +702,35 @@ export function rcReuseOrAlloc(oldPtr: usize, bytes: usize, dtorFn: usize): usiz
 }
 
 export function rcSetRawDtor(ptr: usize, dtorFn: usize): void {
-  if (ptr == 0) return;
+  if (ptr < RC_HEADER) return;
   let hdr = ptr - RC_HEADER;
   unsafe {
+    let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
+    if ((flags & RC_MAGIC_MASK) != RC_MAGIC_TAG) return;
     ((hdr + 16) as usize*)[0] = dtorFn;
     atomicOr<i32>((hdr + 8) as i32*, RC_FLAG_RAW_DTOR | RC_FLAG_HAS_DTOR, 0);
   }
 }
 
 export function rcHasDtor(ptr: usize): bool {
-  if (ptr == 0) return false;
+  if (ptr < RC_HEADER) return false;
   let hdr = ptr - RC_HEADER;
   unsafe {
-    return (atomicLoad<i32>((hdr + 8) as i32*, 0) & RC_FLAG_HAS_DTOR) != 0;
+    let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
+    return (flags & RC_MAGIC_MASK) == RC_MAGIC_TAG && (flags & RC_FLAG_HAS_DTOR) != 0;
   }
 }
 
 export function rcRetain(ptr: usize): void {
-  if (ptr == 0) return;
+  if (ptr < RC_HEADER) return;
   let hdr = ptr - RC_HEADER;
   let isCyclic = false;
   unsafe {
+    let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
+    if ((flags & RC_MAGIC_MASK) != RC_MAGIC_TAG) return;
     let strongPtr = hdr as i32*;
     atomicAdd<i32>(strongPtr, 1, 0);
-    isCyclic = (atomicLoad<i32>((hdr + 8) as i32*, 0) & RC_FLAG_CYCLIC) != 0;
+    isCyclic = (flags & RC_FLAG_CYCLIC) != 0;
   }
   if (isCyclic) {
     setRcColor(hdr, RC_COLOR_BLACK);
@@ -734,10 +738,12 @@ export function rcRetain(ptr: usize): void {
 }
 
 export function rcRelease(ptr: usize): void {
-  if (ptr == 0) return;
+  if (ptr < RC_HEADER) return;
   let hdr = ptr - RC_HEADER;
   let cur: i32 = 0;
   unsafe {
+    let flags0 = atomicLoad<i32>((hdr + 8) as i32*, 0);
+    if ((flags0 & RC_MAGIC_MASK) != RC_MAGIC_TAG) return;
     let strongPtr = hdr as i32*;
     cur = atomicLoad<i32>(strongPtr, 0);
     while (true) {
@@ -776,6 +782,9 @@ export function rcRelease(ptr: usize): void {
     }
     if (prevWeak <= 1) {
       fence(0);
+      unsafe {
+        atomicStore<i32>((hdr + 8) as i32*, 0, 0);
+      }
       Heap.deallocate(hdr);
     }
   } else {
@@ -834,6 +843,9 @@ export function rcWeakRelease(ptr: usize): void {
   }
   if (cur == 1) {
     fence(0);
+    unsafe {
+      atomicStore<i32>((hdr + 8) as i32*, 0, 0);
+    }
     Heap.deallocate(hdr);
   }
 }

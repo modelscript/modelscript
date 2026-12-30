@@ -2,14 +2,15 @@
 // Zstandard frame codec (RFC 8878) supporting Raw, RLE & Compressed blocks (Huffman literals,
 // FSE sequences with repeat offsets) and XXHash-64 content checksum (`@modelscript/std/compress/zstd`).
 import { Error, ErrorKind } from "@modelscript/std/core/error";
+import { InputStream } from "@modelscript/std/io/stream";
 import { alloc } from "@modelscript/std/mem/arena";
-import { fillBytes, zeroBytes } from "@modelscript/std/mem/bytes";
+import { copyBytes, fillBytes, zeroBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { DEFAULT_MAX_INFLATE_BYTES } from "./deflate";
 
 const ZSTD_FRAME_MAGIC: u32 = 0xFD2FB528 as u32;
-const ZSTD_BLOCK_MAX: isize = 131072; // 128 KiB per RFC 8878 §3.1.1.2.
+export const ZSTD_BLOCK_MAX: isize = 131072; // 128 KiB per RFC 8878 §3.1.1.2.
 const ZSTD_MIN_RLE_RUN_EDGE: isize = 5;
 const ZSTD_MIN_RLE_RUN_MID: isize = 10;
 
@@ -202,8 +203,707 @@ function writeBlockHeader(out: ByteBuffer, lastBlock: bool, blockType: u32, bloc
   writeU24LE(out, header);
 }
 
+// ---------- RFC 8878 LZ77 + Predefined FSE Block Encoder ----------
+
+const ZSTD_ENC_HASH_BITS: i32 = 12;
+const ZSTD_ENC_HASH_SIZE: isize = 4096; // 1 << 12
+const ZSTD_ENC_HASH_MASK: u32 = 4095 as u32;
+const ZSTD_ENC_MIN_MATCH: isize = 4;
+
+class ZstdFwdBitWriter {
+  buf: ByteBuffer;
+  bitBuf: u64;
+  bitCount: i32;
+
+  constructor(initCap: isize) {
+    this.buf = new ByteBuffer(initCap);
+    this.bitBuf = 0 as u64;
+    this.bitCount = 0;
+  }
+
+  writeBits(val: u32, n: i32): void {
+    if (n <= 0) return;
+    let mask: u64 = (0xFFFFFFFF as u64) if n >= 32 else (((1 as u64) << (n as u64)) - (1 as u64));
+    this.bitBuf = this.bitBuf | (((val as u64) & mask) << (this.bitCount as u64));
+    this.bitCount += n;
+    while (this.bitCount >= 8) {
+      this.buf.writeByte((this.bitBuf & (0xFF as u64)) as i32);
+      this.bitBuf = this.bitBuf >> (8 as u64);
+      this.bitCount -= 8;
+    }
+  }
+
+  finish(): void {
+    // Write RFC 8878 sentinel bit `1` and flush remaining byte.
+    this.bitBuf = this.bitBuf | ((1 as u64) << (this.bitCount as u64));
+    this.bitCount += 1;
+    while (this.bitCount > 0) {
+      this.buf.writeByte((this.bitBuf & (0xFF as u64)) as i32);
+      this.bitBuf = this.bitBuf >> (8 as u64);
+      this.bitCount -= 8;
+    }
+  }
+}
+
+function zstdHash4(src: u8*, pos: isize): isize {
+  let v = readU32LE(src, pos);
+  return (((v * (2654435761 as u32)) >> ((32 - ZSTD_ENC_HASH_BITS) as u32)) & ZSTD_ENC_HASH_MASK) as isize;
+}
+
+function encodeLlCode(ll: u32, outExtra: u32*): i32 {
+  if (ll <= (15 as u32)) {
+    unsafe { outExtra[0] = 0 as u32; }
+    return ll as i32;
+  }
+  let code: i32 = 16;
+  while (code < ZSTD_LL_MAX_SYM && ll >= llBaseline(code + 1)) {
+    code += 1;
+  }
+  unsafe { outExtra[0] = ll - llBaseline(code); }
+  return code;
+}
+
+function encodeMlCode(ml: u32, outExtra: u32*): i32 {
+  if (ml <= (34 as u32)) {
+    unsafe { outExtra[0] = 0 as u32; }
+    return (ml - (3 as u32)) as i32;
+  }
+  let code: i32 = 32;
+  while (code < ZSTD_ML_MAX_SYM && ml >= mlBaseline(code + 1)) {
+    code += 1;
+  }
+  unsafe { outExtra[0] = ml - mlBaseline(code); }
+  return code;
+}
+
+function encodeOfCode(ofVal: u32, outExtra: u32*): i32 {
+  let code = highestBit32(ofVal);
+  unsafe { outExtra[0] = ofVal - ((1 as u32) << (code as u32)); }
+  return code;
+}
+
+function firstFseStateForSym(tbl: FseTable, sym: i32): i32 {
+  let tableSize = 1 << tbl.tableLog;
+  for (let s: i32 = 0; s < tableSize; s += 1) {
+    if ((byteAt(tbl.symbol, s) as i32) == sym) return s;
+  }
+  return 0;
+}
+
+function findFsePrevState(tbl: FseTable, sym: i32, nextState: i32, outBits: i32*): i32 {
+  let tableSize = 1 << tbl.tableLog;
+  for (let s: i32 = 0; s < tableSize; s += 1) {
+    if ((byteAt(tbl.symbol, s) as i32) == sym) {
+      let base = u16At(tbl.baseline, s) as i32;
+      let nb = byteAt(tbl.numBits, s) as i32;
+      let span = 1 << nb;
+      if (nextState >= base && nextState < base + span) {
+        unsafe { outBits[0] = nextState - base; }
+        return s;
+      }
+    }
+  }
+  return -1;
+}
+
+function buildPredefinedEncoderTables(llTable: FseTable, ofTable: FseTable, mlTable: FseTable): bool {
+  let normBuf: i16* = 0 as i16*;
+  unsafe { normBuf = alloc(128) as i16*; }
+  try {
+    for (let i: i32 = 0; i <= 35; i += 1) setI16At(normBuf, i, llDefaultNorm(i) as i16);
+    llTable.build(normBuf, 35, 6);
+    for (let i: i32 = 0; i <= 28; i += 1) setI16At(normBuf, i, ofDefaultNorm(i) as i16);
+    ofTable.build(normBuf, 28, 5);
+    for (let i: i32 = 0; i <= 52; i += 1) setI16At(normBuf, i, mlDefaultNorm(i) as i16);
+    mlTable.build(normBuf, 52, 6);
+    return true;
+  } catch (_e) {
+    return false;
+  }
+}
+
+function encodeHufStream(data: u8*, start: isize, len: isize, code: u16*, nb: u8*): ByteBuffer {
+  let bw = new ZstdFwdBitWriter(len + 8);
+  for (let i: isize = start + len - 1; i >= start; i -= 1) {
+    let sym = byteAt(data, i) as isize;
+    let bits: i32 = 0;
+    let c: u32 = 0 as u32;
+    unsafe {
+      bits = nb[sym] as i32;
+      c = code[sym] as u32;
+    }
+    bw.writeBits(c, bits);
+  }
+  bw.finish();
+  return bw.buf;
+}
+
+// Encodes literals using RFC 8878 §3.1.1.3.1.2 Huffman-compressed literals with direct 4-bit weights.
+// Returns `null` if raw literals would be smaller or symbols exceed 0..127.
+function encodeHuffmanLiterals(litData: u8*, litLen: isize): ByteBuffer? {
+  if (litLen < 64 || litLen > ZSTD_BLOCK_MAX) return null;
+
+  let freq: u32* = 0 as u32*;
+  let bl: i32* = 0 as i32*;
+  let weights: u8* = 0 as u8*;
+  let code: u16* = 0 as u16*;
+  let nb: u8* = 0 as u8*;
+  let rankCount: i32* = 0 as i32*;
+  let rankStart: i32* = 0 as i32*;
+  unsafe {
+    freq = alloc(256 * 4) as u32*;
+    zeroBytes(freq as usize, 256 * 4);
+    bl = alloc(256 * 4) as i32*;
+    zeroBytes(bl as usize, 256 * 4);
+    weights = alloc(256) as u8*;
+    zeroBytes(weights as usize, 256);
+    code = alloc(256 * 2) as u16*;
+    zeroBytes(code as usize, 256 * 2);
+    nb = alloc(256) as u8*;
+    zeroBytes(nb as usize, 256);
+    rankCount = alloc(16 * 4) as i32*;
+    zeroBytes(rankCount as usize, 16 * 4);
+    rankStart = alloc(16 * 4) as i32*;
+    zeroBytes(rankStart as usize, 16 * 4);
+  }
+
+  let maxSym: i32 = -1;
+  for (let i: isize = 0; i < litLen; i += 1) {
+    let s = byteAt(litData, i) as i32;
+    if (s > maxSym) maxSym = s;
+    unsafe {
+      freq[s as isize] = freq[s as isize] + (1 as u32);
+    }
+  }
+  // Keep direct 4-bit weights header (`hb = 127 + maxSym <= 254`, maxSym <= 127).
+  if (maxSym < 1 || maxSym > 127) return null;
+
+  let activeSyms: i32* = 0 as i32*;
+  let nodeFreq: u64* = 0 as u64*;
+  let nodeLeft: i32* = 0 as i32*;
+  let nodeRight: i32* = 0 as i32*;
+  let nodeUsed: u8* = 0 as u8*;
+  let nodeDepth: i32* = 0 as i32*;
+  let maxNodes: isize = 260;
+  unsafe {
+    activeSyms = alloc(128 * 4) as i32*;
+    nodeFreq = alloc((maxNodes * 8) as usize) as u64*;
+    nodeLeft = alloc((maxNodes * 4) as usize) as i32*;
+    nodeRight = alloc((maxNodes * 4) as usize) as i32*;
+    nodeUsed = alloc(maxNodes as usize) as u8*;
+    zeroBytes(nodeUsed as usize, maxNodes as usize);
+    nodeDepth = alloc((maxNodes * 4) as usize) as i32*;
+    zeroBytes(nodeDepth as usize, (maxNodes * 4) as usize);
+  }
+
+  let distinct: isize = 0;
+  for (let s: i32 = 0; s <= maxSym; s += 1) {
+    let f: u32 = 0 as u32;
+    unsafe { f = freq[s as isize]; }
+    if (f > (0 as u32)) {
+      unsafe {
+        activeSyms[distinct] = s;
+        nodeFreq[distinct] = f as u64;
+        nodeLeft[distinct] = -1;
+        nodeRight[distinct] = -1;
+      }
+      distinct += 1;
+    }
+  }
+  if (distinct < 2) return null;
+
+  // Build Huffman tree via O(K^2) two-minimum merge (K <= 128).
+  let numNodes = distinct;
+  let remaining = distinct;
+  while (remaining > 1) {
+    let min1: isize = -1;
+    let min2: isize = -1;
+    for (let i: isize = 0; i < numNodes; i += 1) {
+      let used: u8 = 0u8;
+      unsafe { used = nodeUsed[i]; }
+      if (used != 0u8) continue;
+      let fi: u64 = 0 as u64;
+      unsafe { fi = nodeFreq[i]; }
+      if (min1 < 0) {
+        min1 = i;
+      } else {
+        let f1: u64 = 0 as u64;
+        unsafe { f1 = nodeFreq[min1]; }
+        if (fi < f1) {
+          min2 = min1;
+          min1 = i;
+        } else if (min2 < 0) {
+          min2 = i;
+        } else {
+          let f2: u64 = 0 as u64;
+          unsafe { f2 = nodeFreq[min2]; }
+          if (fi < f2) min2 = i;
+        }
+      }
+    }
+    if (min1 < 0 || min2 < 0 || numNodes >= maxNodes) return null;
+    unsafe {
+      nodeUsed[min1] = 1u8;
+      nodeUsed[min2] = 1u8;
+      nodeFreq[numNodes] = nodeFreq[min1] + nodeFreq[min2];
+      nodeLeft[numNodes] = min1 as i32;
+      nodeRight[numNodes] = min2 as i32;
+    }
+    numNodes += 1;
+    remaining -= 1;
+  }
+
+  // Compute depths iteratively from root (numNodes - 1) down to leaves.
+  for (let i: isize = numNodes - 1; i >= distinct; i -= 1) {
+    let d: i32 = 0;
+    let l: i32 = -1;
+    let r: i32 = -1;
+    unsafe {
+      d = nodeDepth[i];
+      l = nodeLeft[i];
+      r = nodeRight[i];
+      if (l >= 0) nodeDepth[l as isize] = d + 1;
+      if (r >= 0) nodeDepth[r as isize] = d + 1;
+    }
+  }
+
+  let maxBits: i32 = 0;
+  for (let i: isize = 0; i < distinct; i += 1) {
+    let d: i32 = 0;
+    let sym: i32 = 0;
+    unsafe {
+      d = nodeDepth[i];
+      sym = activeSyms[i];
+      if (d < 1) d = 1;
+      if (d > ZSTD_HUF_MAX_BITS) d = ZSTD_HUF_MAX_BITS;
+      bl[sym as isize] = d;
+    }
+    if (d > maxBits) maxBits = d;
+  }
+  if (maxBits < 1 || maxBits > ZSTD_HUF_MAX_BITS) return null;
+
+  // Balance Kraft sum == (1 << maxBits) after any clamping to ZSTD_HUF_MAX_BITS.
+  let target: i32 = 1 << maxBits;
+  let kraft: i32 = 0;
+  for (let s: i32 = 0; s <= maxSym; s += 1) {
+    let l: i32 = 0;
+    unsafe { l = bl[s as isize]; }
+    if (l > 0) kraft += 1 << (maxBits - l);
+  }
+  let guard: i32 = 0;
+  while (kraft > target && guard < 1024) {
+    guard += 1;
+    // Lengthen the highest-length symbol strictly below maxBits (preferring lowest freq).
+    let pick: i32 = -1;
+    let pickFreq: u32 = 0xFFFFFFFF as u32;
+    for (let s: i32 = 0; s <= maxSym; s += 1) {
+      let l: i32 = 0;
+      let f: u32 = 0 as u32;
+      unsafe {
+        l = bl[s as isize];
+        f = freq[s as isize];
+      }
+      if (l > 0 && l < maxBits && f < pickFreq) {
+        pick = s;
+        pickFreq = f;
+      }
+    }
+    if (pick < 0) return null;
+    let oldL: i32 = 0;
+    unsafe { oldL = bl[pick as isize]; }
+    kraft -= 1 << (maxBits - oldL - 1);
+    unsafe { bl[pick as isize] = oldL + 1; }
+  }
+  guard = 0;
+  while (kraft < target && guard < 1024) {
+    guard += 1;
+    let deficit = target - kraft;
+    let pick: i32 = -1;
+    let pickFreq: u32 = 0 as u32;
+    for (let s: i32 = 0; s <= maxSym; s += 1) {
+      let l: i32 = 0;
+      let f: u32 = 0 as u32;
+      unsafe {
+        l = bl[s as isize];
+        f = freq[s as isize];
+      }
+      if (l > 1) {
+        let delta = 1 << (maxBits - l);
+        if (delta <= deficit && f >= pickFreq) {
+          pick = s;
+          pickFreq = f;
+        }
+      }
+    }
+    if (pick < 0) return null;
+    let oldL: i32 = 0;
+    unsafe { oldL = bl[pick as isize]; }
+    kraft += 1 << (maxBits - oldL);
+    unsafe { bl[pick as isize] = oldL - 1; }
+  }
+  if (kraft != target) return null;
+
+  // Ensure maxSym has weight > 0 (guaranteed since freq[maxSym] > 0) and convert bit lengths to weights.
+  for (let s: i32 = 0; s <= maxSym; s += 1) {
+    let l: i32 = 0;
+    unsafe { l = bl[s as isize]; }
+    if (l > 0) {
+      let w = maxBits + 1 - l;
+      if (w < 1 || w > ZSTD_HUF_MAX_BITS) return null;
+      unsafe {
+        weights[s as isize] = w as u8;
+        rankCount[w as isize] = rankCount[w as isize] + 1;
+      }
+    }
+  }
+  unsafe { rankStart[1] = 0; }
+  for (let w: i32 = 1; w <= maxBits; w += 1) {
+    let span: i32 = 1 << (w - 1);
+    unsafe {
+      rankStart[(w + 1) as isize] = rankStart[w as isize] + rankCount[w as isize] * span;
+    }
+  }
+  let layoutSum: i32 = 0;
+  unsafe { layoutSum = rankStart[(maxBits + 1) as isize]; }
+  if (layoutSum != target) return null;
+
+  for (let s: i32 = 0; s <= maxSym; s += 1) {
+    let w: i32 = 0;
+    unsafe { w = weights[s as isize] as i32; }
+    if (w > 0) {
+      let bits = maxBits + 1 - w;
+      let span: i32 = 1 << (w - 1);
+      unsafe {
+        let idx = rankStart[w as isize];
+        code[s as isize] = (idx >> (w - 1)) as u16;
+        nb[s as isize] = bits as u8;
+        rankStart[w as isize] = idx + span;
+      }
+    }
+  }
+
+  // Direct 4-bit weights header for symbols 0..maxSym-1 (decoder deduces w[maxSym]).
+  let numWritten = maxSym; // last symbol omitted
+  let weightBytes = (numWritten + 1) >> 1;
+  let treeHdr = new ByteBuffer(1 + weightBytes);
+  treeHdr.writeByte(127 + numWritten);
+  for (let i: i32 = 0; i < weightBytes; i += 1) {
+    let idx0 = i * 2;
+    let w0: i32 = 0;
+    let w1: i32 = 0;
+    unsafe {
+      w0 = weights[idx0 as isize] as i32;
+      if (idx0 + 1 < numWritten) w1 = weights[(idx0 + 1) as isize] as i32;
+    }
+    treeHdr.writeByte(((w0 & 0x0F) << 4) | (w1 & 0x0F));
+  }
+
+  let rawHdrLen: isize = 3;
+  if (litLen < 32) rawHdrLen = 1;
+  else if (litLen < 4096) rawHdrLen = 2;
+  let rawTotal = rawHdrLen + litLen;
+
+  if (litLen < 1024) {
+    // Single-stream compressed literals (sizeFmt = 0, 3-byte header).
+    let s1 = encodeHufStream(litData, 0, litLen, code, nb);
+    let compSize = treeHdr.len + s1.len;
+    if (compSize >= 1024 || 3 + compSize >= rawTotal) return null;
+    let out = new ByteBuffer(3 + compSize);
+    let v = (litLen as u32) | ((compSize as u32) << (10 as u32));
+    out.writeByte((2 | (((v & (0x0F as u32)) << (4 as u32)) as i32)) & 0xFF);
+    out.writeByte(((v >> (4 as u32)) & (0xFF as u32)) as i32);
+    out.writeByte(((v >> (12 as u32)) & (0xFF as u32)) as i32);
+    out.writeBytes(treeHdr.data, treeHdr.len);
+    out.writeBytes(s1.data, s1.len);
+    return out;
+  }
+
+  // 4-stream compressed literals (RFC 8878 §3.1.1.3.1.2).
+  let seg = (litLen + 3) >> 2;
+  let s1 = encodeHufStream(litData, 0, seg, code, nb);
+  let s2 = encodeHufStream(litData, seg, seg, code, nb);
+  let s3 = encodeHufStream(litData, seg * 2, seg, code, nb);
+  let s4Len = litLen - seg * 3;
+  let s4 = encodeHufStream(litData, seg * 3, s4Len, code, nb);
+  if (s1.len > 65535 || s2.len > 65535 || s3.len > 65535) return null;
+  let compSize = treeHdr.len + 6 + s1.len + s2.len + s3.len + s4.len;
+  let hdrSize: isize = 4;
+  if (litLen >= 16384 || compSize >= 16384) hdrSize = 5;
+  if (hdrSize + compSize >= rawTotal) return null;
+
+  let out = new ByteBuffer(hdrSize + compSize);
+  if (hdrSize == 4) {
+    // sizeFmt = 2 (14-bit regenSize, 14-bit compSize)
+    let v = (litLen as u32) | ((compSize as u32) << (14 as u32));
+    out.writeByte((2 | (2 << 2) | (((v & (0x0F as u32)) << (4 as u32)) as i32)) & 0xFF);
+    out.writeByte(((v >> (4 as u32)) & (0xFF as u32)) as i32);
+    out.writeByte(((v >> (12 as u32)) & (0xFF as u32)) as i32);
+    out.writeByte(((v >> (20 as u32)) & (0xFF as u32)) as i32);
+  } else {
+    // sizeFmt = 3 (18-bit regenSize, 18-bit compSize)
+    let v0 = (litLen as u32) | (((compSize as u32) & (0x3FF as u32)) << (18 as u32));
+    out.writeByte((2 | (3 << 2) | (((v0 & (0x0F as u32)) << (4 as u32)) as i32)) & 0xFF);
+    out.writeByte(((v0 >> (4 as u32)) & (0xFF as u32)) as i32);
+    out.writeByte(((v0 >> (12 as u32)) & (0xFF as u32)) as i32);
+    out.writeByte(((v0 >> (20 as u32)) & (0xFF as u32)) as i32);
+    out.writeByte(((compSize >> 10) & 0xFF) as i32);
+  }
+  out.writeBytes(treeHdr.data, treeHdr.len);
+  writeU16LE(out, s1.len as u32);
+  writeU16LE(out, s2.len as u32);
+  writeU16LE(out, s3.len as u32);
+  out.writeBytes(s1.data, s1.len);
+  out.writeBytes(s2.data, s2.len);
+  out.writeBytes(s3.data, s3.len);
+  out.writeBytes(s4.data, s4.len);
+  return out;
+}
+
+function encodeCompressedBlock(
+  src: u8*,
+  blockStart: isize,
+  blockLen: isize,
+  llTable: FseTable,
+  ofTable: FseTable,
+  mlTable: FseTable,
+): ByteBuffer? {
+  if (blockLen < 16) return null;
+
+  let basePtr = ptrAdd(src, blockStart);
+  let hashTable: i32* = 0 as i32*;
+  let maxSeqs: isize = (blockLen / ZSTD_ENC_MIN_MATCH) + 1;
+  let seqLl: u32* = 0 as u32*;
+  let seqMl: u32* = 0 as u32*;
+  let seqOf: u32* = 0 as u32*;
+  let extraTmp: u32* = 0 as u32*;
+  let bitsTmp: i32* = 0 as i32*;
+  unsafe {
+    hashTable = alloc((ZSTD_ENC_HASH_SIZE * 4) as usize) as i32*;
+    for (let h: isize = 0; h < ZSTD_ENC_HASH_SIZE; h += 1) hashTable[h] = -1;
+    seqLl = alloc((maxSeqs * 4) as usize) as u32*;
+    seqMl = alloc((maxSeqs * 4) as usize) as u32*;
+    seqOf = alloc((maxSeqs * 4) as usize) as u32*;
+    extraTmp = alloc(4) as u32*;
+    bitsTmp = alloc(4) as i32*;
+  }
+
+  let literals = new ByteBuffer(blockLen);
+  let seqCount: isize = 0;
+  let anchor: isize = 0;
+  let pos: isize = 0;
+  let limit = blockLen - ZSTD_ENC_MIN_MATCH;
+
+  while (pos <= limit) {
+    let h = zstdHash4(basePtr, pos);
+    let cand = i32At(hashTable, h) as isize;
+    setI32At(hashTable, h, pos as i32);
+
+    if (cand >= 0 && cand < pos && (pos - cand) <= ZSTD_BLOCK_MAX) {
+      if (readU32LE(basePtr, cand) == readU32LE(basePtr, pos)) {
+        let mlen: isize = 4;
+        let maxLen = blockLen - pos;
+        while (mlen < maxLen && byteAt(basePtr, cand + mlen) == byteAt(basePtr, pos + mlen)) {
+          mlen += 1;
+        }
+        let dist = pos - cand;
+        let ofVal = (dist as u32) + (3 as u32);
+        // Ensure ofVal fits in predefined OF table (max sym 28 => < 2^29).
+        if (ofVal < (0x20000000 as u32) && seqCount < maxSeqs) {
+          let litLen = pos - anchor;
+          if (litLen > 0) {
+            literals.writeBytes(ptrAdd(basePtr, anchor), litLen);
+          }
+          unsafe {
+            seqLl[seqCount] = litLen as u32;
+            seqMl[seqCount] = mlen as u32;
+            seqOf[seqCount] = ofVal;
+          }
+          seqCount += 1;
+          pos += mlen;
+          anchor = pos;
+          if (pos - 1 <= limit) {
+            let hp = zstdHash4(basePtr, pos - 1);
+            setI32At(hashTable, hp, (pos - 1) as i32);
+          }
+          continue;
+        }
+      }
+    }
+    pos += 1;
+  }
+
+  if (seqCount == 0) return null;
+  if (anchor < blockLen) {
+    literals.writeBytes(ptrAdd(basePtr, anchor), blockLen - anchor);
+  }
+  if (literals.len + 12 >= blockLen) return null;
+
+  // Allocate sequence symbol / extra / FSE-transition arrays.
+  let llCodes: u8* = 0 as u8*;
+  let mlCodes: u8* = 0 as u8*;
+  let ofCodes: u8* = 0 as u8*;
+  let llExtras: u32* = 0 as u32*;
+  let mlExtras: u32* = 0 as u32*;
+  let ofExtras: u32* = 0 as u32*;
+  let llUpdVal: u16* = 0 as u16*;
+  let mlUpdVal: u16* = 0 as u16*;
+  let ofUpdVal: u16* = 0 as u16*;
+  let llUpdNb: u8* = 0 as u8*;
+  let mlUpdNb: u8* = 0 as u8*;
+  let ofUpdNb: u8* = 0 as u8*;
+  unsafe {
+    llCodes = alloc(seqCount as usize) as u8*;
+    mlCodes = alloc(seqCount as usize) as u8*;
+    ofCodes = alloc(seqCount as usize) as u8*;
+    llExtras = alloc((seqCount * 4) as usize) as u32*;
+    mlExtras = alloc((seqCount * 4) as usize) as u32*;
+    ofExtras = alloc((seqCount * 4) as usize) as u32*;
+    llUpdVal = alloc((seqCount * 2) as usize) as u16*;
+    mlUpdVal = alloc((seqCount * 2) as usize) as u16*;
+    ofUpdVal = alloc((seqCount * 2) as usize) as u16*;
+    llUpdNb = alloc(seqCount as usize) as u8*;
+    mlUpdNb = alloc(seqCount as usize) as u8*;
+    ofUpdNb = alloc(seqCount as usize) as u8*;
+  }
+
+  for (let i: isize = 0; i < seqCount; i += 1) {
+    let llv: u32 = 0 as u32;
+    let mlv: u32 = 0 as u32;
+    let ofv: u32 = 0 as u32;
+    unsafe {
+      llv = seqLl[i];
+      mlv = seqMl[i];
+      ofv = seqOf[i];
+    }
+    let lex: u32 = 0 as u32;
+    let lc = encodeLlCode(llv, extraTmp);
+    unsafe { lex = extraTmp[0]; }
+    let mex: u32 = 0 as u32;
+    let mc = encodeMlCode(mlv, extraTmp);
+    unsafe { mex = extraTmp[0]; }
+    let oex: u32 = 0 as u32;
+    let oc = encodeOfCode(ofv, extraTmp);
+    unsafe { oex = extraTmp[0]; }
+    if (lc < 0 || lc > ZSTD_LL_MAX_SYM || mc < 0 || mc > ZSTD_ML_MAX_SYM || oc < 0 || oc > 28) {
+      return null;
+    }
+    unsafe {
+      llCodes[i] = lc as u8;
+      mlCodes[i] = mc as u8;
+      ofCodes[i] = oc as u8;
+      llExtras[i] = lex;
+      mlExtras[i] = mex;
+      ofExtras[i] = oex;
+    }
+  }
+
+  // Backward FSE state pass.
+  let last = seqCount - 1;
+  let llState = firstFseStateForSym(llTable, byteAt(llCodes, last) as i32);
+  let mlState = firstFseStateForSym(mlTable, byteAt(mlCodes, last) as i32);
+  let ofState = firstFseStateForSym(ofTable, byteAt(ofCodes, last) as i32);
+
+  for (let i: isize = last - 1; i >= 0; i -= 1) {
+    let llPrev = findFsePrevState(llTable, byteAt(llCodes, i) as i32, llState, bitsTmp);
+    if (llPrev < 0) return null;
+    let llBits: i32 = 0;
+    unsafe { llBits = bitsTmp[0]; }
+    setU16At(llUpdVal, i, llBits as u16);
+    setByteAt(llUpdNb, i, byteAt(llTable.numBits, llPrev));
+    llState = llPrev;
+
+    let mlPrev = findFsePrevState(mlTable, byteAt(mlCodes, i) as i32, mlState, bitsTmp);
+    if (mlPrev < 0) return null;
+    let mlBits: i32 = 0;
+    unsafe { mlBits = bitsTmp[0]; }
+    setU16At(mlUpdVal, i, mlBits as u16);
+    setByteAt(mlUpdNb, i, byteAt(mlTable.numBits, mlPrev));
+    mlState = mlPrev;
+
+    let ofPrev = findFsePrevState(ofTable, byteAt(ofCodes, i) as i32, ofState, bitsTmp);
+    if (ofPrev < 0) return null;
+    let ofBits: i32 = 0;
+    unsafe { ofBits = bitsTmp[0]; }
+    setU16At(ofUpdVal, i, ofBits as u16);
+    setByteAt(ofUpdNb, i, byteAt(ofTable.numBits, ofPrev));
+    ofState = ofPrev;
+  }
+
+  // Build compressed block body.
+  let blockOut = new ByteBuffer(literals.len + seqCount * 6 + 16);
+
+  // 1. Literals section: prefer Huffman-compressed literals when smaller, else Raw (type 0).
+  let litLen = literals.len;
+  let hufLits = encodeHuffmanLiterals(literals.data, litLen);
+  if (hufLits != null) {
+    blockOut.writeBytes(hufLits.data, hufLits.len);
+  } else {
+    if (litLen < 32) {
+      blockOut.writeByte((litLen << 3) as i32);
+    } else if (litLen < 4096) {
+      blockOut.writeByte((0x04 | ((litLen & 0x0F) << 4)) as i32);
+      blockOut.writeByte((litLen >> 4) as i32);
+    } else {
+      blockOut.writeByte((0x0C | ((litLen & 0x0F) << 4)) as i32);
+      blockOut.writeByte(((litLen >> 4) & 0xFF) as i32);
+      blockOut.writeByte((litLen >> 12) as i32);
+    }
+    if (litLen > 0) {
+      blockOut.writeBytes(literals.data, litLen);
+    }
+  }
+
+  // 2. Sequence count header.
+  if (seqCount < 128) {
+    blockOut.writeByte(seqCount as i32);
+  } else if (seqCount < 0x7F00) {
+    blockOut.writeByte((((seqCount >> 8) + 128) & 0xFF) as i32);
+    blockOut.writeByte((seqCount & 0xFF) as i32);
+  } else {
+    let rem = seqCount - 0x7F00;
+    blockOut.writeByte(255);
+    blockOut.writeByte((rem & 0xFF) as i32);
+    blockOut.writeByte(((rem >> 8) & 0xFF) as i32);
+  }
+
+  // 3. Sequences compression modes byte: 0x00 = predefined LL/OF/ML FSE tables.
+  blockOut.writeByte(0x00);
+
+  // 4. Reverse-ordered sequence bitstream.
+  let bw = new ZstdFwdBitWriter(seqCount * 6 + 16);
+  for (let i: isize = last; i >= 0; i -= 1) {
+    if (i < last) {
+      bw.writeBits(u16At(ofUpdVal, i) as u32, byteAt(ofUpdNb, i) as i32);
+      bw.writeBits(u16At(mlUpdVal, i) as u32, byteAt(mlUpdNb, i) as i32);
+      bw.writeBits(u16At(llUpdVal, i) as u32, byteAt(llUpdNb, i) as i32);
+    }
+    let lc = byteAt(llCodes, i) as i32;
+    let mc = byteAt(mlCodes, i) as i32;
+    let oc = byteAt(ofCodes, i) as i32;
+    let lex: u32 = 0 as u32;
+    let mex: u32 = 0 as u32;
+    let oex: u32 = 0 as u32;
+    unsafe {
+      lex = llExtras[i];
+      mex = mlExtras[i];
+      oex = ofExtras[i];
+    }
+    bw.writeBits(lex, llExtraBits(lc));
+    bw.writeBits(mex, mlExtraBits(mc));
+    bw.writeBits(oex, oc);
+  }
+  bw.writeBits(mlState as u32, 6);
+  bw.writeBits(ofState as u32, 5);
+  bw.writeBits(llState as u32, 6);
+  bw.finish();
+
+  blockOut.writeBytes(bw.buf.data, bw.buf.len);
+  if (blockOut.len >= blockLen) return null;
+  return blockOut;
+}
+
 // Encodes input into a valid RFC 8878 Zstandard frame using single-segment content size,
-// Raw & RLE blocks, and the low 32 bits of XXH64 as content checksum.
+// Raw, RLE & Compressed (LZ77 + predefined FSE) blocks, and XXH64 content checksum.
 export function zstdCompress(src: u8*, srcLen: isize): ByteBuffer {
   let actualLen: isize = srcLen if (src as usize) != 0 && srcLen > 0 else 0;
   let estCap = actualLen + 24;
@@ -234,58 +934,104 @@ export function zstdCompress(src: u8*, srcLen: isize): ByteBuffer {
     // Single empty Raw block with Last_Block=1.
     writeBlockHeader(out, true, 0 as u32, 0);
   } else {
+    let llTable = new FseTable();
+    let ofTable = new FseTable();
+    let mlTable = new FseTable();
+    let hasEncTables = buildPredefinedEncoderTables(llTable, ofTable, mlTable);
+
     let pos: isize = 0;
-    let rawStart: isize = 0;
-
     while (pos < actualLen) {
-      let maxRun = actualLen - pos;
-      if (maxRun > ZSTD_BLOCK_MAX) maxRun = ZSTD_BLOCK_MAX;
-      let b = byteAt(src, pos);
-      let runLen: isize = 1;
-      while (runLen < maxRun && byteAt(src, pos + runLen) == b) {
-        runLen += 1;
+      let chunkLen = actualLen - pos;
+      if (chunkLen > ZSTD_BLOCK_MAX) chunkLen = ZSTD_BLOCK_MAX;
+      let isLast = (pos + chunkLen) >= actualLen;
+
+      // Fast path: uniform chunk -> RLE block when >= 4 bytes.
+      let b0 = byteAt(src, pos);
+      let allSame = chunkLen >= 4;
+      if (allSame) {
+        for (let k: isize = 1; k < chunkLen; k += 1) {
+          if (byteAt(src, pos + k) != b0) {
+            allSame = false;
+            break;
+          }
+        }
       }
 
-      let hasRawBefore = pos > rawStart;
-      let isAtEnd = (pos + runLen) == actualLen;
-      let minRun: isize = ZSTD_MIN_RLE_RUN_MID if (hasRawBefore && !isAtEnd) else ZSTD_MIN_RLE_RUN_EDGE;
-
-      if (runLen >= minRun) {
-        // Flush any pending raw bytes first.
-        while (rawStart < pos) {
-          let rSize = pos - rawStart;
-          if (rSize > ZSTD_BLOCK_MAX) rSize = ZSTD_BLOCK_MAX;
-          writeBlockHeader(out, false, 0 as u32, rSize);
-          out.writeBytes(ptrAdd(src, rawStart), rSize);
-          rawStart += rSize;
-        }
-        writeBlockHeader(out, isAtEnd, 1 as u32, runLen);
-        out.writeByte(b as i32);
-        pos += runLen;
-        rawStart = pos;
+      if (allSame) {
+        writeBlockHeader(out, isLast, 1 as u32, chunkLen);
+        out.writeByte(b0 as i32);
       } else {
-        pos += runLen;
-        if (pos - rawStart >= ZSTD_BLOCK_MAX) {
-          let isLast = pos == actualLen;
-          writeBlockHeader(out, isLast, 0 as u32, ZSTD_BLOCK_MAX);
-          out.writeBytes(ptrAdd(src, rawStart), ZSTD_BLOCK_MAX);
-          rawStart += ZSTD_BLOCK_MAX;
+        let compressed: ByteBuffer? = null;
+        if (hasEncTables) {
+          compressed = encodeCompressedBlock(src, pos, chunkLen, llTable, ofTable, mlTable);
+        }
+        if (compressed != null) {
+          writeBlockHeader(out, isLast, 2 as u32, compressed.len);
+          out.writeBytes(compressed.data, compressed.len);
+        } else {
+          writeBlockHeader(out, isLast, 0 as u32, chunkLen);
+          out.writeBytes(ptrAdd(src, pos), chunkLen);
         }
       }
-    }
-
-    // Flush remaining raw bytes.
-    while (rawStart < actualLen) {
-      let rSize = actualLen - rawStart;
-      if (rSize > ZSTD_BLOCK_MAX) rSize = ZSTD_BLOCK_MAX;
-      rawStart += rSize;
-      writeBlockHeader(out, rawStart == actualLen, 0 as u32, rSize);
-      out.writeBytes(ptrAdd(src, rawStart - rSize), rSize);
+      pos += chunkLen;
     }
   }
 
-  // Optional 4-byte content checksum (low 32 bits of XXH64 with seed 0).
+// Optional 4-byte content checksum (low 32 bits of XXH64 with seed 0).
   writeU32LE(out, zstdContentChecksum(src, actualLen));
+  return out;
+}
+
+// Writes a 6-byte streaming RFC 8878 Zstandard frame header (unknown content size,
+// no checksum, 128 KiB window descriptor 0x38).
+export function zstdWriteStreamHeader(out: ByteBuffer): void {
+  writeU32LE(out, ZSTD_FRAME_MAGIC);
+  out.writeByte(0x00); // FHD: non-single-segment, no checksum, no dict ID, unknown FCS
+  out.writeByte(0x38); // Window_Descriptor: 1 << (10 + 7) = 128 KiB
+}
+
+// Encodes a single RFC 8878 block (0..ZSTD_BLOCK_MAX bytes) using RLE, LZ77 + predefined FSE,
+// or Raw fallback, prefixed with its 3-byte block header.
+export function zstdEncodeBlock(src: u8*, len: isize, isLast: bool): ByteBuffer {
+  let actualLen: isize = len if (src as usize) != 0 && len > 0 else 0;
+  if (actualLen > ZSTD_BLOCK_MAX) actualLen = ZSTD_BLOCK_MAX;
+  let out = new ByteBuffer(actualLen + 3);
+  if (actualLen == 0) {
+    writeBlockHeader(out, isLast, 0 as u32, 0);
+    return out;
+  }
+
+  let b0 = byteAt(src, 0);
+  let allSame = actualLen >= 4;
+  if (allSame) {
+    for (let k: isize = 1; k < actualLen; k += 1) {
+      if (byteAt(src, k) != b0) {
+        allSame = false;
+        break;
+      }
+    }
+  }
+  if (allSame) {
+    writeBlockHeader(out, isLast, 1 as u32, actualLen);
+    out.writeByte(b0 as i32);
+    return out;
+  }
+
+  let llTable = new FseTable();
+  let ofTable = new FseTable();
+  let mlTable = new FseTable();
+  let hasEncTables = buildPredefinedEncoderTables(llTable, ofTable, mlTable);
+  let compressed: ByteBuffer? = null;
+  if (hasEncTables) {
+    compressed = encodeCompressedBlock(src, 0, actualLen, llTable, ofTable, mlTable);
+  }
+  if (compressed != null) {
+    writeBlockHeader(out, isLast, 2 as u32, compressed.len);
+    out.writeBytes(compressed.data, compressed.len);
+  } else {
+    writeBlockHeader(out, isLast, 0 as u32, actualLen);
+    out.writeBytes(src, actualLen);
+  }
   return out;
 }
 
@@ -1603,6 +2349,191 @@ export function zstdDecompressWithLimit(src: u8*, srcLen: isize, maxOut: isize):
 // Decodes an RFC 8878 Zstandard frame with the default output size limit.
 export function zstdDecompress(src: u8*, srcLen: isize): ByteBuffer throws Error {
   return zstdDecompressWithLimit(src, srcLen, DEFAULT_MAX_INFLATE_BYTES);
+}
+
+// Pull-streaming RFC 8878 Zstandard frame decoder reading one block at a time from `InputStream`.
+export class StreamZstdState {
+  private input: InputStream;
+  private state: ZstdDecoderState;
+  private window: ByteBuffer;
+  private readPos: isize;
+  private maxOut: isize;
+  private hasContentSize: bool;
+  private contentSize: u64;
+  private hasChecksum: bool;
+  private headerParsed: bool;
+  private done: bool;
+
+  constructor(input: InputStream, maxOut: isize = DEFAULT_MAX_INFLATE_BYTES) {
+    this.input = input;
+    this.state = new ZstdDecoderState();
+    this.window = new ByteBuffer(4096);
+    this.readPos = 0;
+    this.maxOut = maxOut;
+    this.hasContentSize = false;
+    this.contentSize = 0 as u64;
+    this.hasChecksum = false;
+    this.headerParsed = false;
+    this.done = false;
+  }
+
+  private readExactFromInput(dst: u8*, count: isize, errMsg: u8*): void throws Error {
+    let got: isize = 0;
+    while (got < count) {
+      let n = this.input.read(ptrAdd(dst, got), (count - got) as usize);
+      if (n <= 0) {
+        throw zstdErr(ErrorKind.UnexpectedEof, errMsg);
+      }
+      got += n as isize;
+    }
+  }
+
+  private parseHeader(): void throws Error {
+    if (this.headerParsed) return;
+    if (this.maxOut < 0) {
+      throw zstdErr(ErrorKind.InvalidInput, "zstd: negative output limit" as u8*);
+    }
+    let hdr5: u8* = 0 as u8*;
+    unsafe { hdr5 = alloc(5) as u8*; }
+    this.readExactFromInput(hdr5, 5, "zstd: frame too short" as u8*);
+
+    let magic = readU32LE(hdr5, 0);
+    if (magic != ZSTD_FRAME_MAGIC) {
+      throw zstdErr(ErrorKind.InvalidInput, "zstd: invalid frame magic" as u8*);
+    }
+
+    let fhd = byteAt(hdr5, 4) as u32;
+    if ((fhd & (0x08 as u32)) != (0 as u32)) {
+      throw zstdErr(ErrorKind.InvalidInput, "zstd: reserved frame header bit set" as u8*);
+    }
+    let fcsFlag = (fhd >> (6 as u32)) & (3 as u32);
+    let singleSegment = (fhd & (0x20 as u32)) != (0 as u32);
+    this.hasChecksum = (fhd & (0x04 as u32)) != (0 as u32);
+    let dictIdFlag = fhd & (3 as u32);
+
+    let tmp: u8* = 0 as u8*;
+    unsafe { tmp = alloc(8) as u8*; }
+
+    if (!singleSegment) {
+      this.readExactFromInput(tmp, 1, "zstd: missing window descriptor" as u8*);
+    }
+
+    let dictIdSize: isize = 0;
+    if (dictIdFlag == (1 as u32)) dictIdSize = 1;
+    else if (dictIdFlag == (2 as u32)) dictIdSize = 2;
+    else if (dictIdFlag == (3 as u32)) dictIdSize = 4;
+    if (dictIdSize > 0) {
+      this.readExactFromInput(tmp, dictIdSize, "zstd: truncated dictionary ID" as u8*);
+      throw zstdErr(ErrorKind.InvalidInput, "zstd: dictionary not supported" as u8*);
+    }
+
+    this.hasContentSize = false;
+    this.contentSize = 0 as u64;
+    if (fcsFlag == (0 as u32)) {
+      if (singleSegment) {
+        this.readExactFromInput(tmp, 1, "zstd: truncated 1-byte content size" as u8*);
+        this.contentSize = byteAt(tmp, 0) as u64;
+        this.hasContentSize = true;
+      }
+    } else if (fcsFlag == (1 as u32)) {
+      this.readExactFromInput(tmp, 2, "zstd: truncated 2-byte content size" as u8*);
+      this.contentSize = (readU16LE(tmp, 0) as u64) + (256 as u64);
+      this.hasContentSize = true;
+    } else if (fcsFlag == (2 as u32)) {
+      this.readExactFromInput(tmp, 4, "zstd: truncated 4-byte content size" as u8*);
+      this.contentSize = readU32LE(tmp, 0) as u64;
+      this.hasContentSize = true;
+    } else {
+      this.readExactFromInput(tmp, 8, "zstd: truncated 8-byte content size" as u8*);
+      this.contentSize = readU64LE(tmp, 0);
+      this.hasContentSize = true;
+    }
+
+    if (this.hasContentSize && this.contentSize > (this.maxOut as u64)) {
+      throw zstdErr(ErrorKind.OutOfBounds, "zstd: declared content size exceeds limit" as u8*);
+    }
+    this.headerParsed = true;
+  }
+
+  private stepBlock(): bool throws Error {
+    if (this.done) return false;
+    this.parseHeader();
+
+    let bhBuf: u8* = 0 as u8*;
+    unsafe { bhBuf = alloc(3) as u8*; }
+    this.readExactFromInput(bhBuf, 3, "zstd: truncated block header" as u8*);
+    let bh = readU24LE(bhBuf, 0);
+
+    let lastBlock = (bh & (1 as u32)) != (0 as u32);
+    let blockType = (bh >> (1 as u32)) & (3 as u32);
+    let blockSize = (bh >> (3 as u32)) as isize;
+    if (blockSize > ZSTD_BLOCK_MAX) {
+      throw zstdErr(ErrorKind.InvalidInput, "zstd: block size exceeds 128 KiB" as u8*);
+    }
+
+    if (blockType == (0 as u32)) {
+      if (blockSize > this.maxOut - this.window.len) {
+        throw zstdErr(ErrorKind.OutOfBounds, "zstd: decompressed output exceeds limit" as u8*);
+      }
+      if (blockSize > 0) {
+        let rawBuf: u8* = 0 as u8*;
+        unsafe { rawBuf = alloc(blockSize as usize) as u8*; }
+        this.readExactFromInput(rawBuf, blockSize, "zstd: truncated raw block" as u8*);
+        this.window.writeBytes(rawBuf, blockSize);
+      }
+    } else if (blockType == (1 as u32)) {
+      if (blockSize > this.maxOut - this.window.len) {
+        throw zstdErr(ErrorKind.OutOfBounds, "zstd: decompressed output exceeds limit" as u8*);
+      }
+      let fillBuf: u8* = 0 as u8*;
+      unsafe { fillBuf = alloc(1) as u8*; }
+      this.readExactFromInput(fillBuf, 1, "zstd: truncated RLE block" as u8*);
+      if (blockSize > 0) {
+        this.window.ensure(blockSize);
+        fillBytes((this.window.data as usize) + (this.window.len as usize), byteAt(fillBuf, 0), blockSize as usize);
+        this.window.len += blockSize;
+      }
+    } else if (blockType == (2 as u32)) {
+      let blkBuf: u8* = 0 as u8*;
+      unsafe { blkBuf = alloc(blockSize as usize) as u8*; }
+      this.readExactFromInput(blkBuf, blockSize, "zstd: truncated compressed block" as u8*);
+      decodeCompressedBlock(this.state, blkBuf, 0, blockSize, this.window, this.maxOut);
+    } else {
+      throw zstdErr(ErrorKind.InvalidInput, "zstd: reserved block type" as u8*);
+    }
+
+    if (lastBlock) {
+      if (this.hasChecksum) {
+        let ckBuf: u8* = 0 as u8*;
+        unsafe { ckBuf = alloc(4) as u8*; }
+        this.readExactFromInput(ckBuf, 4, "zstd: truncated content checksum" as u8*);
+        let expected = readU32LE(ckBuf, 0);
+        let actual = zstdContentChecksum(this.window.data, this.window.len);
+        if (actual != expected) {
+          throw zstdErr(ErrorKind.InvalidInput, "zstd: content checksum mismatch" as u8*);
+        }
+      }
+      if (this.hasContentSize && (this.window.len as u64) != this.contentSize) {
+        throw zstdErr(ErrorKind.InvalidInput, "zstd: content size mismatch" as u8*);
+      }
+      this.done = true;
+    }
+    return true;
+  }
+
+  read(out: u8*, len: usize): i32 throws Error {
+    if (len == 0 || (out as usize) == 0) return 0;
+    while (this.readPos >= this.window.len && !this.done) {
+      let _stepped = this.stepBlock();
+    }
+    let avail = this.window.len - this.readPos;
+    if (avail <= 0) return 0;
+    let take = avail;
+    if ((len as isize) < take) take = len as isize;
+    copyBytes(out as usize, (this.window.data as usize) + (this.readPos as usize), take as usize);
+    this.readPos += take;
+    return take as i32;
+  }
 }
 
 export class Zstd {

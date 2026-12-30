@@ -30,15 +30,18 @@ import {
   OP_SAVE,
   OP_SPLIT,
   OP_UNICODE_CLASS,
+  OP_UTF8_CLASS,
   OP_WB,
   RegexFlags,
   UCLASS_LETTER,
   UCLASS_NEG,
   UCLASS_NUMBER,
   UCLASS_SEPARATOR,
+  Utf8CharClass,
   asciiLower,
   classContains,
   compileNfaWithFlags,
+  utf8ClassContains,
 } from "./compiler";
 
 const NUM_RING_SLOTS: isize = 5;
@@ -93,6 +96,7 @@ function matchUnicodeClass(val: i32, cp: i32): bool {
 export class Regex {
   private states: Vector<NfaState>;
   private classes: Vector<CharClass>;
+  private utf8Classes: Vector<Utf8CharClass>;
   private startState: i32;
   private groupCount: i32;
 
@@ -100,27 +104,29 @@ export class Regex {
     states: Vector<NfaState>,
     classes: Vector<CharClass>,
     startState: i32,
-    groupCount: i32 = 0
+    groupCount: i32 = 0,
+    utf8Classes: Vector<Utf8CharClass> = new Vector<Utf8CharClass>(0)
   ) {
     this.states = states;
     this.classes = classes;
+    this.utf8Classes = utf8Classes;
     this.startState = startState;
     this.groupCount = groupCount;
   }
 
   static compile(pattern: String): Regex throws Error {
     let nfa = compileNfaWithFlags(pattern, RegexFlags.none());
-    return new Regex(nfa.states, nfa.classes, nfa.startState, nfa.groupCount);
+    return new Regex(nfa.states, nfa.classes, nfa.startState, nfa.groupCount, nfa.utf8Classes);
   }
 
   static compileIgnoreCase(pattern: String): Regex throws Error {
     let nfa = compileNfaWithFlags(pattern, RegexFlags.of(true, false, false));
-    return new Regex(nfa.states, nfa.classes, nfa.startState, nfa.groupCount);
+    return new Regex(nfa.states, nfa.classes, nfa.startState, nfa.groupCount, nfa.utf8Classes);
   }
 
   static compileWithFlags(pattern: String, flags: RegexFlags): Regex throws Error {
     let nfa = compileNfaWithFlags(pattern, flags);
-    return new Regex(nfa.states, nfa.classes, nfa.startState, nfa.groupCount);
+    return new Regex(nfa.states, nfa.classes, nfa.startState, nfa.groupCount, nfa.utf8Classes);
   }
 
   private addEpsilon(
@@ -326,10 +332,18 @@ export class Regex {
               if (byte == st.val) step = 1;
             } else if (st.op == OP_LITERAL_CI) {
               if (asciiLower(byte) == st.val) step = 1;
-            } else if (st.op == OP_ANY) {
-              if (byte != 10) step = 1;
-            } else if (st.op == OP_ANY_DOTALL) {
-              step = 1;
+            } else if (st.op == OP_ANY || st.op == OP_ANY_DOTALL) {
+              if (st.op == OP_ANY_DOTALL || byte != 10) {
+                if (!didDecode) {
+                  didDecode = true;
+                  decodedCp = decodeUtf8WithNext(textData, textLen, pos, nextPosBuf);
+                  if (decodedCp >= 0) {
+                    decodedStep = nextPosBuf[0] - pos;
+                    if (decodedStep < 1 || decodedStep > 4) decodedCp = -1;
+                  }
+                }
+                step = decodedStep if decodedCp >= 0 else 1;
+              }
             } else if (st.op == OP_CLASS) {
               if (classContains(this.classes.getUnchecked(st.val as isize), byte)) step = 1;
             } else if (st.op == OP_UNICODE_CLASS) {
@@ -342,6 +356,18 @@ export class Regex {
                 }
               }
               if (decodedCp >= 0 && matchUnicodeClass(st.val, decodedCp)) {
+                step = decodedStep;
+              }
+            } else if (st.op == OP_UTF8_CLASS) {
+              if (!didDecode) {
+                didDecode = true;
+                decodedCp = decodeUtf8WithNext(textData, textLen, pos, nextPosBuf);
+                if (decodedCp >= 0) {
+                  decodedStep = nextPosBuf[0] - pos;
+                  if (decodedStep < 1 || decodedStep > 4) decodedCp = -1;
+                }
+              }
+              if (decodedCp >= 0 && utf8ClassContains(this.utf8Classes.getUnchecked(st.val as isize), decodedCp)) {
                 step = decodedStep;
               }
             }
@@ -418,14 +444,210 @@ export class Regex {
     return this.execAt(text, startPos, 0 as i32*);
   }
 
+  // Single-pass O(n * m) unanchored PikeVM returning the leftmost match start byte index, or -1.
+  @alloc(ManualScratch)
+  private execUnanchored(text: String): i32 {
+    let textLen = text.len;
+    let textData = text.data;
+    let n = this.states.len;
+    let cnt = n if n > 0 else 1;
+    let ringStates = cnt * NUM_RING_SLOTS;
+
+    let mark = scratchMark();
+    let bestStart: i32 = -1;
+    unsafe {
+      let lists = scratchAlloc((ringStates as usize) * 4) as i32*;
+      let starts = scratchAlloc((ringStates as usize) * 4) as i32*;
+      let seen = scratchAlloc((ringStates as usize) * 4) as i32*;
+      let stackCap = cnt * 4 + 64;
+      let stack = scratchAlloc((stackCap as usize) * 4) as i32*;
+      let listLens = scratchAlloc((NUM_RING_SLOTS as usize) * 4) as i32*;
+      let gens = scratchAlloc((NUM_RING_SLOTS as usize) * 4) as i32*;
+      let nextPosBuf = scratchAlloc(8) as isize*;
+      let dummySlots = 0 as i32*;
+
+      for (let zi: isize = 0; zi < ringStates; zi += 1) seen[zi] = 0;
+      for (let r: isize = 0; r < NUM_RING_SLOTS; r += 1) {
+        listLens[r] = 0;
+        gens[r] = 1;
+      }
+
+      let curRing: isize = 0;
+      let pos: isize = 0;
+
+      while (pos <= textLen) {
+        let curLen = listLens[curRing];
+        let curList = (lists as usize + ((curRing * cnt) as usize) * 4) as i32*;
+        let curStarts = (starts as usize + ((curRing * cnt) as usize) * 4) as i32*;
+        let curSeen = (seen as usize + ((curRing * cnt) as usize) * 4) as i32*;
+
+        // Inject a fresh start thread at UTF-8 char boundaries while no match is found yet.
+        let isBoundary = pos == 0 || pos == textLen || ((textData[pos] as i32) & 0xC0) != 0x80;
+        if (bestStart < 0 && isBoundary) {
+          let addedEnd = this.addEpsilon(
+            curList,
+            dummySlots,
+            curLen,
+            this.startState,
+            textData,
+            pos,
+            textLen,
+            curSeen,
+            gens[curRing],
+            stack,
+            0,
+            dummySlots,
+            dummySlots
+          );
+          for (let ai = curLen; ai < addedEnd; ai += 1) {
+            curStarts[ai] = pos as i32;
+          }
+          curLen = addedEnd;
+          listLens[curRing] = curLen;
+        }
+
+        let anyLiveBeforeBest = false;
+        let canAdvance = pos < textLen;
+        let byte = (textData[pos] as i32) if canAdvance else -1;
+        let decodedCp: i32 = -1;
+        let decodedStep: isize = 0;
+        let didDecode = false;
+
+        for (let i = 0; i < curLen; i += 1) {
+          let thStart = curStarts[i];
+          if (bestStart >= 0 && thStart > bestStart) continue;
+          let sIdx = curList[i];
+          let st = this.states.getUnchecked(sIdx as isize);
+          if (st.op == OP_MATCH) {
+            if (bestStart < 0 || thStart < bestStart) {
+              bestStart = thStart;
+            }
+            continue;
+          }
+          if (bestStart >= 0 && thStart == bestStart) {
+            // Already matched at `bestStart`; no need to keep advancing this start.
+            continue;
+          }
+          if (!canAdvance) continue;
+          anyLiveBeforeBest = true;
+
+          let step: isize = 0;
+          if (st.op == OP_LITERAL) {
+            if (byte == st.val) step = 1;
+          } else if (st.op == OP_LITERAL_CI) {
+            if (asciiLower(byte) == st.val) step = 1;
+          } else if (st.op == OP_ANY || st.op == OP_ANY_DOTALL) {
+            if (st.op == OP_ANY_DOTALL || byte != 10) {
+              if (!didDecode) {
+                didDecode = true;
+                decodedCp = decodeUtf8WithNext(textData, textLen, pos, nextPosBuf);
+                if (decodedCp >= 0) {
+                  decodedStep = nextPosBuf[0] - pos;
+                  if (decodedStep < 1 || decodedStep > 4) decodedCp = -1;
+                }
+              }
+              step = decodedStep if decodedCp >= 0 else 1;
+            }
+          } else if (st.op == OP_CLASS) {
+            if (classContains(this.classes.getUnchecked(st.val as isize), byte)) step = 1;
+          } else if (st.op == OP_UNICODE_CLASS) {
+            if (!didDecode) {
+              didDecode = true;
+              decodedCp = decodeUtf8WithNext(textData, textLen, pos, nextPosBuf);
+              if (decodedCp >= 0) {
+                decodedStep = nextPosBuf[0] - pos;
+                if (decodedStep < 1 || decodedStep > 4) decodedCp = -1;
+              }
+            }
+            if (decodedCp >= 0 && matchUnicodeClass(st.val, decodedCp)) {
+              step = decodedStep;
+            }
+          } else if (st.op == OP_UTF8_CLASS) {
+            if (!didDecode) {
+              didDecode = true;
+              decodedCp = decodeUtf8WithNext(textData, textLen, pos, nextPosBuf);
+              if (decodedCp >= 0) {
+                decodedStep = nextPosBuf[0] - pos;
+                if (decodedStep < 1 || decodedStep > 4) decodedCp = -1;
+              }
+            }
+            if (decodedCp >= 0 && utf8ClassContains(this.utf8Classes.getUnchecked(st.val as isize), decodedCp)) {
+              step = decodedStep;
+            }
+          }
+
+          if (step > 0 && st.out >= 0) {
+            let nextRing = curRing + step;
+            if (nextRing >= NUM_RING_SLOTS) nextRing -= NUM_RING_SLOTS;
+            let dstList = (lists as usize + ((nextRing * cnt) as usize) * 4) as i32*;
+            let dstStarts = (starts as usize + ((nextRing * cnt) as usize) * 4) as i32*;
+            let dstSeen = (seen as usize + ((nextRing * cnt) as usize) * 4) as i32*;
+            let prevLen = listLens[nextRing];
+            let nextLen = this.addEpsilon(
+              dstList,
+              dummySlots,
+              prevLen,
+              st.out,
+              textData,
+              pos + step,
+              textLen,
+              dstSeen,
+              gens[nextRing],
+              stack,
+              0,
+              dummySlots,
+              dummySlots
+            );
+            for (let ai = prevLen; ai < nextLen; ai += 1) {
+              dstStarts[ai] = thStart;
+            }
+            // If an already-present state is reached by an earlier startPos, prefer the earlier start.
+            if (nextLen == prevLen) {
+              for (let ei = 0; ei < prevLen; ei += 1) {
+                if (dstList[ei] == st.out && thStart < dstStarts[ei]) {
+                  dstStarts[ei] = thStart;
+                }
+              }
+            }
+            listLens[nextRing] = nextLen;
+          }
+        }
+
+        // Reset current ring slot.
+        listLens[curRing] = 0;
+        gens[curRing] += 1;
+        curRing += 1;
+        if (curRing >= NUM_RING_SLOTS) curRing = 0;
+
+        if (bestStart >= 0 && !anyLiveBeforeBest) {
+          // Check whether any pending ring slot still holds a thread with startPos < bestStart.
+          let pendingEarlier = false;
+          for (let r: isize = 0; r < NUM_RING_SLOTS; r += 1) {
+            let rl = listLens[r];
+            if (rl > 0) {
+              let rStarts = (starts as usize + ((r * cnt) as usize) * 4) as i32*;
+              for (let k = 0; k < rl; k += 1) {
+                if (rStarts[k] < bestStart) {
+                  pendingEarlier = true;
+                  break;
+                }
+              }
+            }
+            if (pendingEarlier) break;
+          }
+          if (!pendingEarlier) break;
+        }
+        pos += 1;
+      }
+    }
+
+    scratchReset(mark);
+    return bestStart;
+  }
+
   // Returns the byte index of the first match in `text`, or -1 if no match exists.
   find(text: String): i32 {
-    let pos: isize = 0;
-    while (pos <= text.len) {
-      if (this.findEnd(text, pos) >= 0) return pos as i32;
-      pos += 1;
-    }
-    return -1;
+    return this.execUnanchored(text);
   }
 
   // Returns true if the pattern matches anywhere in `text`.
@@ -495,31 +717,65 @@ export class Regex {
     return results;
   }
 
-  // Replaces the first match in `text` with `replacement`.
+  // Writes `replacement` with `$$`, `$&`, `$0`, and `$1`..`$9` capture group expansion.
+  private writeExpandedReplacement(out: ByteBuffer, replacement: String, text: String, m: RegexMatch): void {
+    let rLen = replacement.len;
+    let i: isize = 0;
+    while (i < rLen) {
+      let b: u8 = 0u8;
+      unsafe { b = replacement.data[i]; }
+      if (b == 36u8 && i + 1 < rLen) {
+        let next: u8 = 0u8;
+        unsafe { next = replacement.data[i + 1]; }
+        if (next == 36u8) {
+          out.writeByte(36);
+          i += 2;
+          continue;
+        }
+        if (next == 38u8 || next == 48u8) {
+          let full = text.slice(m.start as isize, m.end as isize);
+          if (full.len > 0) out.writeView(full);
+          i += 2;
+          continue;
+        }
+        if (next >= 49u8 && next <= 57u8) {
+          let idx = (next as i32) - 48;
+          let g = m.groupText(text, idx);
+          if (g.len > 0) out.writeView(g);
+          i += 2;
+          continue;
+        }
+      }
+      out.writeByte(b as i32);
+      i += 1;
+    }
+  }
+
+  // Replaces the first match in `text` with `replacement` (expanding `$$`, `$&`, `$0`..`$9`).
   replace(text: String, replacement: String): String {
     let m = this.findMatch(text);
     if (m == null) return text;
     let start = m.start as isize;
     let end = m.end as isize;
-    let out = new ByteBuffer(text.len - (end - start) + replacement.len);
+    let out = new ByteBuffer(text.len - (end - start) + replacement.len + 16);
     if (start > 0) out.writeView(text.slice(0, start));
-    if (replacement.len > 0) out.writeView(replacement);
+    if (replacement.len > 0) this.writeExpandedReplacement(out, replacement, text, m);
     if (end < text.len) out.writeView(text.slice(end, text.len));
     return out.toView();
   }
 
-  // Replaces all non-overlapping matches in `text` with `replacement`.
+  // Replaces all non-overlapping matches in `text` with `replacement` (expanding `$$`, `$&`, `$0`..`$9`).
   replaceAll(text: String, replacement: String): String {
     let matches = this.findAll(text);
     if (matches.len == 0) return text;
-    let out = new ByteBuffer(text.len + matches.len * replacement.len);
+    let out = new ByteBuffer(text.len + matches.len * replacement.len + 16);
     let cursor: isize = 0;
     for (let i: isize = 0; i < matches.len; i += 1) {
       let m = matches.get(i);
       let start = m.start as isize;
       let end = m.end as isize;
       if (start > cursor) out.writeView(text.slice(cursor, start));
-      if (replacement.len > 0) out.writeView(replacement);
+      if (replacement.len > 0) this.writeExpandedReplacement(out, replacement, text, m);
       cursor = end;
     }
     if (cursor < text.len) out.writeView(text.slice(cursor, text.len));

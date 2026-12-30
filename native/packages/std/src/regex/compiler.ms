@@ -25,6 +25,7 @@ export const OP_BOL_ML: i32 = 11;
 export const OP_EOL_ML: i32 = 12;
 export const OP_SAVE: i32 = 13;
 export const OP_UNICODE_CLASS: i32 = 14;
+export const OP_UTF8_CLASS: i32 = 15;
 
 export const UCLASS_LETTER: i32 = 0;
 export const UCLASS_NUMBER: i32 = 1;
@@ -189,9 +190,83 @@ export class NfaState {
   }
 }
 
+export struct CodepointRange {
+  lo: i32;
+  hi: i32;
+}
+
+export class Utf8CharClass {
+  ascii: CharClass;
+  ranges: Vector<CodepointRange>;
+  negated: bool;
+
+  constructor(ascii: CharClass, ranges: Vector<CodepointRange>, negated: bool) {
+    this.ascii = ascii;
+    this.ranges = ranges;
+    this.negated = negated;
+  }
+}
+
+export function utf8ClassContains(uc: Utf8CharClass, cp: i32): bool {
+  let hit = false;
+  if (cp >= 0 && cp < 128) {
+    hit = classContains(uc.ascii, cp);
+  } else if (cp >= 128) {
+    let n = uc.ranges.len;
+    for (let i: isize = 0; i < n; i += 1) {
+      let r = uc.ranges.getUnchecked(i);
+      if (cp >= r.lo && cp <= r.hi) {
+        hit = true;
+        break;
+      }
+    }
+  }
+  return !hit if uc.negated else hit;
+}
+
+struct Utf8Dec {
+  cp: i32;
+  nextPos: isize;
+}
+
+function decodeUtf8Codepoint(data: u8*, len: isize, pos: isize): Utf8Dec {
+  let b0 = byteAt(data, pos) as i32;
+  if ((b0 & 0x80) == 0) {
+    return Utf8Dec { cp: b0, nextPos: pos + 1 };
+  }
+  if ((b0 & 0xE0) == 0xC0 && pos + 1 < len) {
+    let b1 = byteAt(data, pos + 1) as i32;
+    if ((b1 & 0xC0) == 0x80) {
+      let cp = ((b0 & 0x1F) << 6) | (b1 & 0x3F);
+      if (cp >= 0x80) return Utf8Dec { cp: cp, nextPos: pos + 2 };
+    }
+  } else if ((b0 & 0xF0) == 0xE0 && pos + 2 < len) {
+    let b1 = byteAt(data, pos + 1) as i32;
+    let b2 = byteAt(data, pos + 2) as i32;
+    if ((b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80) {
+      let cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
+      if (cp >= 0x800 && (cp < 0xD800 || cp > 0xDFFF)) {
+        return Utf8Dec { cp: cp, nextPos: pos + 3 };
+      }
+    }
+  } else if ((b0 & 0xF8) == 0xF0 && pos + 3 < len) {
+    let b1 = byteAt(data, pos + 1) as i32;
+    let b2 = byteAt(data, pos + 2) as i32;
+    let b3 = byteAt(data, pos + 3) as i32;
+    if ((b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80) {
+      let cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
+      if (cp >= 0x10000 && cp <= 0x10FFFF) {
+        return Utf8Dec { cp: cp, nextPos: pos + 4 };
+      }
+    }
+  }
+  return Utf8Dec { cp: b0, nextPos: pos + 1 };
+}
+
 export struct CompiledNfa {
   states: Vector<NfaState>;
   classes: Vector<CharClass>;
+  utf8Classes: Vector<Utf8CharClass>;
   startState: i32;
   groupCount: i32;
 }
@@ -230,6 +305,7 @@ class RegexCompiler {
   groupCount: i32;
   states: Vector<NfaState>;
   classes: Vector<CharClass>;
+  utf8Classes: Vector<Utf8CharClass>;
 
   constructor(pattern: String, flags: RegexFlags) {
     this.data = pattern.data;
@@ -242,6 +318,7 @@ class RegexCompiler {
     this.groupCount = 0;
     this.states = new Vector<NfaState>(32);
     this.classes = new Vector<CharClass>(8);
+    this.utf8Classes = new Vector<Utf8CharClass>(4);
   }
 
   private peek(): i32 {
@@ -258,6 +335,12 @@ class RegexCompiler {
   private addClass(cc: CharClass): i32 {
     let id = this.classes.len as i32;
     this.classes.push(cc);
+    return id;
+  }
+
+  private addUtf8Class(uc: Utf8CharClass): i32 {
+    let id = this.utf8Classes.len as i32;
+    this.utf8Classes.push(uc);
     return id;
   }
 
@@ -409,12 +492,19 @@ class RegexCompiler {
       this.pos += 1;
     }
     let cc = CharClass.empty();
+    let ranges = new Vector<CodepointRange>(4);
+    let hasUnicode = false;
     let first = true;
     while (this.pos < this.len) {
       let c = this.peek();
       if (c == 93 && !first) {
         this.pos += 1;
         if (this.ignoreCase) cc = classFoldAsciiCase(cc);
+        if (hasUnicode) {
+          let uId = this.addUtf8Class(new Utf8CharClass(cc, ranges, negated));
+          let s = this.addState(OP_UTF8_CLASS, uId, -1, -1);
+          return new Frag(s, singleOut(s, 0));
+        }
         if (negated) cc = classInvert(cc);
         let clsId = this.addClass(cc);
         let s = this.addState(OP_CLASS, clsId, -1, -1);
@@ -435,7 +525,9 @@ class RegexCompiler {
           chVal = decodeEscapeByte(esc);
         }
       } else {
-        this.pos += 1;
+        let dec = decodeUtf8Codepoint(this.data, this.len, this.pos);
+        chVal = dec.cp;
+        this.pos = dec.nextPos;
       }
       if (!isShort) {
         if (this.pos + 1 < this.len && byteAt(this.data, this.pos) == 45u8 && byteAt(this.data, this.pos + 1) != 93u8) {
@@ -445,12 +537,30 @@ class RegexCompiler {
             this.pos += 1;
             if (this.pos >= this.len) throw regexErr(this.pos, "regex: trailing backslash in character range" as u8*);
             hi = decodeEscapeByte(byteAt(this.data, this.pos) as i32);
+            this.pos += 1;
+          } else {
+            let decHi = decodeUtf8Codepoint(this.data, this.len, this.pos);
+            hi = decHi.cp;
+            this.pos = decHi.nextPos;
           }
-          this.pos += 1;
           if (hi < chVal) throw regexErr(this.pos, "regex: inverted character range" as u8*);
-          cc = classSetRange(cc, chVal, hi);
+          if (chVal < 128 && hi < 128) {
+            cc = classSetRange(cc, chVal, hi);
+          } else if (chVal < 128) {
+            cc = classSetRange(cc, chVal, 127);
+            ranges.push(CodepointRange { lo: 128, hi: hi });
+            hasUnicode = true;
+          } else {
+            ranges.push(CodepointRange { lo: chVal, hi: hi });
+            hasUnicode = true;
+          }
         } else {
-          cc = classSet(cc, chVal);
+          if (chVal < 128) {
+            cc = classSet(cc, chVal);
+          } else {
+            ranges.push(CodepointRange { lo: chVal, hi: chVal });
+            hasUnicode = true;
+          }
         }
       }
     }
@@ -827,6 +937,7 @@ class RegexCompiler {
     return CompiledNfa {
       states: this.states,
       classes: this.classes,
+      utf8Classes: this.utf8Classes,
       startState: frag.start,
       groupCount: this.groupCount,
     };

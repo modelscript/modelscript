@@ -870,6 +870,36 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       emitByte(b, 0x00);
       return;
     }
+    if (node.resolvedIdx == -89) {
+      // __stackAlloc(bytes) -> Stage-0 8-byte aligned bump allocation
+      emitExpr(st, node.firstChild);
+      emitByte(b, 0x41); emitI32(b, 7);
+      emitByte(b, 0x6a); // i32.add
+      emitByte(b, 0x41); emitI32(b, -8);
+      emitByte(b, 0x71); // i32.and
+      emitByte(b, 0x21); emitU32(b, st.scratchLocal); // local.set scratchLocal (aligned size)
+      emitByte(b, 0x03); emitByte(b, 0x40); // loop $grow
+      emitByte(b, 0x23); emitU32(b, st.bumpGlobalIdx);
+      emitByte(b, 0x20); emitU32(b, st.scratchLocal);
+      emitByte(b, 0x6a); // __bump + sz
+      emitByte(b, 0x3f); emitByte(b, 0x00); // memory.size
+      emitByte(b, 0x41); emitI32(b, 16);
+      emitByte(b, 0x74); // i32.shl (bytes)
+      emitByte(b, 0x4b); // i32.gt_u
+      emitByte(b, 0x04); emitByte(b, 0x40); // if
+      emitByte(b, 0x41); emitI32(b, 16);
+      emitByte(b, 0x40); emitByte(b, 0x00); // memory.grow(16)
+      emitByte(b, 0x1a); // drop
+      emitByte(b, 0x0c); emitU32(b, 1); // br $grow
+      emitByte(b, 0x0b); // end if
+      emitByte(b, 0x0b); // end loop
+      emitByte(b, 0x23); emitU32(b, st.bumpGlobalIdx); // return old __bump
+      emitByte(b, 0x23); emitU32(b, st.bumpGlobalIdx);
+      emitByte(b, 0x20); emitU32(b, st.scratchLocal);
+      emitByte(b, 0x6a);
+      emitByte(b, 0x24); emitU32(b, st.bumpGlobalIdx); // __bump += sz
+      return;
+    }
     if (node.resolvedIdx == -20) {
       // Stage-0 atomicLoad<i32>(ptr, order) -> plain i32.load
       let a0 = node.firstChild;

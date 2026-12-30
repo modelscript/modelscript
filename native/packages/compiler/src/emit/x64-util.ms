@@ -98,7 +98,17 @@ export const RESERVE_MEM_FALLBACK: i64 = 0x10000000 as i64;         // 256 MiB f
 export const WASM_PAGE_SIZE: i64 = 65536 as i64;
 export const DEFAULT_STACK_SPAN: i32 = 262144; // 256 KiB shadow stack
 export const MAX_THREADS: i32 = 64;
-export const THREAD_SLOT_SIZE: i32 = 32; // [osTid:i32, joinFutex:i32, active:i32, pad:i32, stackBase:i64, pad2:i64]
+// TLS-prefixed slot layout (48 bytes, 16-byte aligned for %fs TLS self-pointer):
+//   [+0]  selfPtr: u64     (&slot itself for `mov rax, fs:[0]`)
+//   [+8]  logicalTid: i32  (0 = main, slotIdx+1 = worker)
+//   [+12] active: i32      (0 = free, 1 = running, 2 = joining)
+//   [+16] osTid: i32       (CLONE_PARENT_SETTID / objMode SYS_GETTID lookup)
+//   [+20] joinFutex: i32   (CLONE_CHILD_CLEARTID / FUTEX_WAIT)
+//   [+24] sp: u32          (per-thread shadow stack cursor)
+//   [+28] spLimit: u32     (retained across slot recycle!)
+//   [+32] stackBase: u64   (mmap'd OS stack base)
+//   [+40] pad: u64
+export const THREAD_SLOT_SIZE: i32 = 48;
 export const THREAD_STACK_SIZE: i64 = 1048576 as i64; // 1 MiB per spawned thread
 
 // Linux x86-64 syscall numbers
@@ -111,6 +121,7 @@ export const SYS_MUNMAP: i32 = 11;
 export const SYS_CLONE: i32 = 56;
 export const SYS_EXIT: i32 = 60;
 export const SYS_READLINK: i32 = 89;
+export const SYS_ARCH_PRCTL: i32 = 158;
 export const SYS_GETTID: i32 = 186;
 export const SYS_FUTEX: i32 = 202;
 export const SYS_GETDENTS64: i32 = 217;
@@ -121,11 +132,13 @@ export const SYS_MKDIRAT: i32 = 258;
 export const SYS_NEWFSTATAT: i32 = 262;
 export const SYS_UNLINKAT: i32 = 263;
 
-// Linux mmap / clone / futex flags
+// Linux mmap / clone / futex / arch_prctl flags
 export const PROT_NONE: i32 = 0;
 export const PROT_RW: i32 = 3; // PROT_READ | PROT_WRITE
 export const MAP_PRIV_ANON_NORESERVE: i32 = 0x4022; // MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE
 export const CLONE_THREAD_FLAGS: i32 = 0x01310f00;  // VM|FS|FILES|SIGHAND|THREAD|PARENT_SETTID|CHILD_CLEARTID|CHILD_SETTID
+export const CLONE_SETTLS: i32 = 0x00080000;
+export const ARCH_SET_FS: i32 = 0x1002;
 export const FUTEX_WAIT: i32 = 0;
 export const FUTEX_WAKE: i32 = 1;
 

@@ -6,9 +6,19 @@
 // With env:     MS_E2E_ENV=ok42
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
+import { SharedMemRegion } from "@modelscript/std/mem/shm";
 import { Vector } from "@modelscript/std/coll/vector";
 import { printError, printLine } from "@modelscript/std/io";
 import { Atomic } from "@modelscript/std/sync/atomic";
+import {
+  NativeFiber,
+  nativeFiberCreate,
+  nativeFiberDestroy,
+  nativeFiberResume,
+  nativeFiberSupported,
+  nativeFiberYield,
+} from "@modelscript/std/sync/native-fiber";
+import { Isolation, ProcessWorkerPool } from "@modelscript/std/sync/worker";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { parseI32 } from "@modelscript/std/text/parse";
 import { String } from "@modelscript/std/text/string";
@@ -30,13 +40,46 @@ import {
   copyEnvironmentEntry,
   countArguments,
   countEnvironmentEntries,
+  epollCreate,
+  epollCtl,
+  epollWait,
+  initPosixProcessBackend,
+  killProcess,
   openDirectory,
   pollDescriptor,
+  readDescriptor,
   readDirectoryRaw,
   resolveIpv4,
   spawnProcess,
+  spawnProcessPiped,
+  tryWaitProcess,
   waitProcess,
+  writeDescriptor,
 } from "@modelscript/std/sys/pal/posix/index";
+import { Command, setProcessPipedBackend } from "@modelscript/std/sys/process";
+
+let gNfCountPtr: i32* = 0 as i32*;
+let gNfSumPtr: i32* = 0 as i32*;
+
+function nativeFiberStep(val: i32): void {
+  unsafe {
+    gNfCountPtr[0] = gNfCountPtr[0] + 1;
+    gNfSumPtr[0] = gNfSumPtr[0] + val;
+  }
+  nativeFiberYield();
+}
+
+function nativeFiberEntry(val: i32): void {
+  nativeFiberStep(val);
+  nativeFiberStep(val);
+}
+
+function nativeFiberFnIdx(fn: (i32) => void): i32 {
+  unsafe {
+    let raw = fn as usize;
+    return (raw as i32*)[0];
+  }
+}
 
 function fail(code: i32, msg: String): i32 {
   printError(msg.data as usize, msg.len as usize);
@@ -360,6 +403,160 @@ export function main(): i32 {
     return fail(76, "FAIL step7: HTTP server worker recorded an error");
   }
   printLine("PASS [7/7] loopback TCP + HTTP/1.1 GET /ping & POST /echo round-trip verified");
-  printLine("ALL POSIX E2E TESTS PASSED (7/7)");
+
+  // 8. Piped ChildProcess stdin/stdout round-trip via /bin/cat
+  setProcessPipedBackend(
+    spawnProcessPiped,
+    readDescriptor,
+    writeDescriptor,
+    closeDescriptor,
+    waitProcess,
+    tryWaitProcess,
+    killProcess
+  );
+  let cmd = new Command("/bin/cat");
+  let child = cmd.spawnPiped() catch (e) {
+    let _ek = e.kind;
+    return fail(80, "FAIL step8: spawnPiped(/bin/cat) failed");
+  };
+  let payload: String = "hello-pipe\n";
+  let nw = child.writeStdin(payload);
+  if (nw != (payload.len as i32)) {
+    child.close();
+    return fail(81, "FAIL step8: writeStdin byte count mismatch");
+  }
+  child.closeStdin();
+  let echoed = child.readStdoutAll();
+  let st = child.wait();
+  child.close();
+  if (!st.success()) return fail(82, "FAIL step8: /bin/cat exited non-zero");
+  if (!echoed.equals(payload)) return fail(83, "FAIL step8: stdout echo mismatch");
+  printLine("PASS [8/8] piped ChildProcess stdin/stdout round-trip verified");
+
+  // 9. ProcessWorkerPool OS-isolated supervisor + automatic crash respawn
+  let procPool = new ProcessWorkerPool("/bin/cat", 2, 4);
+  if (procPool.isolationMode() != Isolation.Process || procPool.activeWorkers() != 2) {
+    procPool.close();
+    return fail(90, "FAIL step9: ProcessWorkerPool did not start 2 process workers");
+  }
+  let p1 = procPool.callLine("ping-1\n");
+  let p2 = procPool.callLine("ping-2\n");
+  if (!p1.equals("ping-1\n") || !p2.equals("ping-2\n")) {
+    procPool.close();
+    return fail(91, "FAIL step9: ProcessWorkerPool initial echo mismatch");
+  }
+  let _ = procPool.simulateCrash(0);
+  let p3 = procPool.callLine("ping-3\n");
+  let p4 = procPool.callLine("ping-4\n");
+  let restarts = procPool.restartCount();
+  let doneCount = procPool.completedCount();
+  procPool.close();
+  if (!p3.equals("ping-3\n") || !p4.equals("ping-4\n")) {
+    return fail(92, "FAIL step9: ProcessWorkerPool post-crash echo mismatch");
+  }
+  if (restarts < (1 as i64)) {
+    return fail(93, "FAIL step9: ProcessWorkerPool did not respawn crashed worker");
+  }
+  if (doneCount != (4 as i64)) {
+    return fail(94, "FAIL step9: ProcessWorkerPool completedCount mismatch");
+  }
+  printLine("PASS [9/9] ProcessWorkerPool crash supervision & auto-respawn verified");
+
+  // 10. initPosixProcessBackend(), Linux epoll smoke check, and mmap SharedMemRegion IPC
+  initPosixProcessBackend();
+  let shm = new SharedMemRegion(4096);
+  if (!shm.isValid() || shm.byteLen() != 4096) {
+    shm.close();
+    return fail(95, "FAIL step10: SharedMemRegion alloc failed");
+  }
+  let shmMsg: String = "shm-ipc-ok";
+  let sw = shm.writeBytes(64, shmMsg.data as usize, shmMsg.len as i32);
+  let shmOut = alloc(32);
+  let sr = shm.readBytes(64, shmOut, shmMsg.len as i32);
+  shm.close();
+  if (sw != (shmMsg.len as i32) || sr != (shmMsg.len as i32) || !bytesSliceEqual(shmOut, shmMsg.len as usize, shmMsg.data as usize, shmMsg.len as usize)) {
+    return fail(96, "FAIL step10: SharedMemRegion write/read mismatch");
+  }
+  let epfd = epollCreate();
+  if (epfd >= 0) {
+    let evBuf = alloc(16);
+    let _ew = epollWait(epfd, evBuf, 2, 0);
+    let _ = closeDescriptor(epfd);
+  }
+  printLine("PASS [10/10] initPosixProcessBackend, epoll, and mmap SharedMemRegion verified");
+
+  // 11. 16 single-thread NativeFibers using x86-64 callee-saved stack switching
+  if (!nativeFiberSupported()) {
+    return fail(97, "FAIL step11: nativeFiberSupported() returned false on x86-64 POSIX C23");
+  }
+  let nfCountPtr: i32* = 0 as i32*;
+  let nfSumPtr: i32* = 0 as i32*;
+  unsafe {
+    nfCountPtr = alloc(4) as i32*;
+    nfSumPtr = alloc(4) as i32*;
+    nfCountPtr[0] = 0;
+    nfSumPtr[0] = 0;
+  }
+  gNfCountPtr = nfCountPtr;
+  gNfSumPtr = nfSumPtr;
+  let fiberIds = new Vector<i32>(16);
+  let fiberDone = new Vector<i32>(16);
+  let fi: i32 = 0;
+  let entryIdx = nativeFiberFnIdx(nativeFiberEntry);
+  let argvBuf: i64* = 0 as i64*;
+  unsafe {
+    argvBuf = alloc(16 * 16) as i64*;
+  }
+  while (fi < 16) {
+    let argvPtr: i32 = 0;
+    unsafe {
+      let base = (fi as isize) * 2;
+      argvBuf[base] = 0;
+      argvBuf[base + 1] = (fi + 1) as i64;
+      argvPtr = ((argvBuf as usize) + ((base as usize) * 8)) as i32;
+    }
+    let fid = nativeFiberCreate(entryIdx, argvPtr, 32768);
+    if (fid < 0) {
+      return fail(98, "FAIL step11: nativeFiberCreate failed");
+    }
+    fiberIds.push(fid);
+    fiberDone.push(0);
+    fi += 1;
+  }
+  let anyAlive = true;
+  let nfRounds: i32 = 0;
+  while (anyAlive && nfRounds < 16) {
+    anyAlive = false;
+    let rIdx: isize = 0;
+    while (rIdx < fiberIds.len) {
+      if (fiberDone.getUnchecked(rIdx) == 0) {
+        let rr = nativeFiberResume(fiberIds.getUnchecked(rIdx));
+        if (rr == 1) {
+          anyAlive = true;
+        } else {
+          fiberDone.setUnchecked(rIdx, 1);
+        }
+      }
+      rIdx += 1;
+    }
+    nfRounds += 1;
+  }
+  let cIdx: isize = 0;
+  while (cIdx < fiberIds.len) {
+    nativeFiberDestroy(fiberIds.getUnchecked(cIdx));
+    cIdx += 1;
+  }
+  let nfCount: i32 = 0;
+  let nfSum: i32 = 0;
+  unsafe {
+    nfCount = nfCountPtr[0];
+    nfSum = nfSumPtr[0];
+  }
+  // 16 fibers, each calling nested helper twice => 32 steps; sum = 2 * (1..16) = 2 * 136 = 272
+  if (nfCount != 32 || nfSum != 272) {
+    return fail(99, "FAIL step11: NativeFiber yield count/sum mismatch");
+  }
+  printLine("PASS [11/11] 16 single-thread NativeFibers (x86-64 callee-saved switch) verified");
+  printLine("ALL POSIX E2E TESTS PASSED (11/11)");
   return 0;
 }

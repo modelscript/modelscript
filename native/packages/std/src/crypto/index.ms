@@ -30,7 +30,16 @@ export { argon2id, scrypt } from "./kdf";
 export { chacha20Block, chacha20Xor } from "./chacha20";
 export { poly1305Mac } from "./poly1305";
 export { ChaCha20Poly1305, chacha20Poly1305Open, chacha20Poly1305Seal } from "./aead";
-export { Aes256Gcm, aes256GcmOpen, aes256GcmSeal, aesDecryptBlock, aesEncryptBlock } from "./aes";
+export {
+  Aes128Gcm,
+  Aes256Gcm,
+  aes128GcmOpen,
+  aes128GcmSeal,
+  aes256GcmOpen,
+  aes256GcmSeal,
+  aesDecryptBlock,
+  aesEncryptBlock,
+} from "./aes";
 export { x25519, x25519Base } from "./x25519";
 export {
   ED25519_PUBLIC_KEY_SIZE,
@@ -49,9 +58,34 @@ export {
   parseDer,
   parseX509Der,
   parseX509Pem,
+  parseX509PemBundle,
+  parseX509TimeUnix,
+  loadSystemCaRoots,
+  verifyX509AgainstBundle,
   verifyX509Chain,
+  verifyX509EcdsaP256,
   verifyX509Ed25519,
+  verifyX509Hostname,
+  verifyX509RsaPssSha256,
+  verifyX509RsaSha256,
+  verifyX509Signature,
+  verifyX509Validity,
 } from "./x509";
+export {
+  decodeEcdsaDerSig,
+  encodeEcdsaDerSig,
+  p256PublicKeyFromPrivate,
+  p256SignDeterministic,
+  p256Verify,
+} from "./p256";
+export {
+  RsaPublicKey,
+  mgf1Sha256,
+  parseRsaPublicKeyDer,
+  rsaModPowBe,
+  rsaVerifyPkcs1v15Sha256,
+  rsaVerifyPssSha256,
+} from "./rsa";
 export {
   JwtHeader,
   JwtToken,

@@ -86,6 +86,7 @@ export enum OpenFlags {
   Truncate = 8,
   Append = 16,
   Directory = 32,
+  Exclusive = 64,
 }
 
 // WASI-P2 `wasi:filesystem/types` bit flags.
@@ -157,6 +158,7 @@ export function openPath(pathPtr: usize, pathLen: usize, flags: i32): i32 {
   if ((flags & OpenFlags.Read) != 0) dflags = dflags | P2_DESC_READ;
   if ((flags & OpenFlags.Write) != 0) dflags = dflags | P2_DESC_WRITE;
   if ((flags & OpenFlags.Create) != 0) oflags = oflags | P2_OPEN_CREATE;
+  if ((flags & OpenFlags.Exclusive) != 0) oflags = oflags | 4;
   if ((flags & OpenFlags.Truncate) != 0) oflags = oflags | P2_OPEN_TRUNCATE;
   if ((flags & OpenFlags.Directory) != 0) oflags = oflags | P2_OPEN_DIRECTORY;
   unsafe {

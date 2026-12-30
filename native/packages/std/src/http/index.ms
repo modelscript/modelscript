@@ -5,7 +5,16 @@ export { QueryParam, Url, UrlParts, parseQueryString, parseUrl, urlDecode, urlEn
 export { HttpHeader, HttpHeaders, containsCrLf } from "./headers";
 export { HttpRequest, buildHttpRequest, formatHttpRequest, parseHttpRequest } from "./request";
 export { HttpResponse, decodeChunkedBody, formatHttpResponse, parseHttpResponse } from "./response";
-export { HttpClient, httpGet, httpPost, httpRequestOverTcp, httpRequestOverTls, httpsGet, httpsPost } from "./client";
+export {
+  HttpClient,
+  HttpConnectionPool,
+  httpGet,
+  httpPost,
+  httpRequestOverTcp,
+  httpRequestOverTls,
+  httpsGet,
+  httpsPost,
+} from "./client";
 export { HttpServer } from "./server";
 export { HttpRouter, RouteContext } from "./router";
 export {
@@ -26,11 +35,17 @@ export { MultipartPart, extractMultipartBoundary, parseMultipartFormData } from 
 export { WsFrame, WsOpcode, wsAcceptKey, wsDecodeFrame, wsEncodeFrame, wsEncodeFrameEx } from "./ws";
 export {
   TLS_AEAD_TAG_SIZE,
+  TLS_AES_128_GCM_SHA256,
   TLS_CHACHA20_POLY1305_SHA256,
   TLS_GROUP_X25519,
+  TLS_HS_CERTIFICATE,
+  TLS_HS_CERTIFICATE_VERIFY,
   TLS_MAX_CIPHERTEXT_SIZE,
   TLS_MAX_PLAINTEXT_SIZE,
   TLS_RECORD_HEADER_SIZE,
+  TLS_SIG_ECDSA_SECP256R1_SHA256,
+  TLS_SIG_ED25519,
+  TLS_SIG_RSA_PSS_RSAE_SHA256,
   TlsClientHandshake,
   TlsClientHello,
   TlsConfig,
@@ -43,8 +58,18 @@ export {
   TlsServerHello,
   TlsStream,
   TlsVersion,
+  buildTls13CertVerifyInput,
   decodeTlsRecord,
+  encodeTlsCertificateChainMessage,
+  encodeTlsCertificateMessage,
+  encodeTlsCertificateVerifyEcdsaP256,
+  encodeTlsCertificateVerifyEd25519,
   encodeTlsRecord,
+  parseTlsCertificateChain,
+  parseTlsCertificateMessage,
+  verifyTlsCertificateVerifyEcdsaP256,
+  verifyTlsCertificateVerifyEd25519,
+  verifyTlsCertificateVerifyRsaPssSha256,
 } from "./tls";
 export {
   H2_CONNECTION_PREFACE,

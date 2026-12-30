@@ -57,20 +57,38 @@ class ErrorCause {
   }
 }
 
+// Linked stack frame node allocated only when `Error.withLocation` / `Error.withFrame` is called.
+export class ErrorFrame {
+  fnName: String;
+  file: String;
+  line: i32;
+  next: ErrorFrame?;
+
+  constructor(fnName: String, file: String, line: i32, next: ErrorFrame?) {
+    this.fnName = fnName;
+    this.file = file;
+    this.line = line;
+    this.next = next;
+  }
+}
+
 // `kind` is a portable `ErrorKind` value; `code` is the raw platform errno (0 when not from the OS).
 // `message` holds optional human-readable context (empty view when constructed via `Error.new`).
 // `cause` holds an optional wrapped root-cause error (null unless created via `Error.withCause`).
+// `frame` holds an optional linked stack trace (null unless created/annotated via `withLocation`/`withFrame`).
 export struct Error implements Eq<Error> {
   kind: i32;
   code: i32;
   message: String;
   cause: ErrorCause?;
+  frame: ErrorFrame?;
 
   new(kind: i32, code: i32): Error {
     this.kind = kind;
     this.code = code;
     this.message = String.new(0, 0);
     this.cause = null;
+    this.frame = null;
   }
 
   static withMessage(kind: i32, code: i32, message: String): Error {
@@ -83,7 +101,50 @@ export struct Error implements Eq<Error> {
     let e = Error.new(kind, code);
     e.message = message;
     e.cause = new ErrorCause(cause.kind, cause.code, cause.message, cause.cause);
+    e.frame = cause.frame;
     return e;
+  }
+
+  static withLocation(kind: i32, code: i32, message: String, file: String, line: i32): Error {
+    let e = Error.new(kind, code);
+    e.message = message;
+    e.frame = new ErrorFrame(String.new(0, 0), file, line, null);
+    return e;
+  }
+
+  withFrame(fnName: String, file: String, line: i32): Error {
+    let e = Error.new(this.kind, this.code);
+    e.message = this.message;
+    e.cause = this.cause;
+    e.frame = new ErrorFrame(fnName, file, line, this.frame);
+    return e;
+  }
+
+  hasTrace(): bool {
+    return this.frame != null;
+  }
+
+  formatTrace(): String {
+    let b = new ByteBuffer(96);
+    b.writeView(this.describe());
+    let cur = this.frame;
+    let depth: i32 = 0;
+    while (cur != null && depth < 64) {
+      b.writeString("\n  at " as u8*);
+      if (!cur.fnName.isEmpty()) {
+        b.writeView(cur.fnName);
+        b.writeString(" (" as u8*);
+      } else {
+        b.writeByte(40); // '('
+      }
+      b.writeView(cur.file);
+      b.writeByte(58); // ':'
+      b.writeDecimalI64(cur.line as i64);
+      b.writeByte(41); // ')'
+      cur = cur.next;
+      depth += 1;
+    }
+    return b.toView();
   }
 
   hasMessage(): bool {

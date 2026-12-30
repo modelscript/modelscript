@@ -66,6 +66,7 @@ function jdnToGregorian(jdn: i64): DateTime {
     minute: 0,
     second: 0,
     millisecond: 0,
+    nanosecond: 0,
   };
 }
 

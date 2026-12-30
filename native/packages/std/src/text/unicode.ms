@@ -268,14 +268,16 @@ export function equalsIgnoreCaseUtf8(a: String, b: String): bool {
   return posA == aLen && posB == bLen;
 }
 
-// Combining marks and variation selectors (UCD General_Category=M subsets + VS1..VS16).
+// Combining marks, Arabic harakat, emoji skin tone modifiers, and variation selectors.
 export function isCombiningMark(cp: i32): bool {
   if (cp >= 0x0300 && cp <= 0x036F) return true; // Combining Diacritical Marks
+  if (cp >= 0x064B && cp <= 0x065F) return true; // Arabic Combining Marks
   if (cp >= 0x1AB0 && cp <= 0x1AFF) return true; // Combining Diacritical Marks Extended
   if (cp >= 0x1DC0 && cp <= 0x1DFF) return true; // Combining Diacritical Marks Supplement
   if (cp >= 0x20D0 && cp <= 0x20FF) return true; // Combining Diacritical Marks for Symbols
   if (cp >= 0xFE00 && cp <= 0xFE0F) return true; // Variation Selectors
   if (cp >= 0xFE20 && cp <= 0xFE2F) return true; // Combining Half Marks
+  if (cp >= 0x1F3FB && cp <= 0x1F3FF) return true; // Emoji Fitzpatrick skin tone modifiers
   return false;
 }
 
@@ -284,84 +286,134 @@ export function isRegionalIndicator(cp: i32): bool {
   return cp >= 0x1F1E6 && cp <= 0x1F1FF;
 }
 
-// Canonical combining class (CCC) for common Latin/European combining marks.
+// Hangul Jamo / Syllable type helpers (Unicode §3.12 / UAX #29).
+const HANGUL_S_BASE: i32 = 0xAC00;
+const HANGUL_L_BASE: i32 = 0x1100;
+const HANGUL_V_BASE: i32 = 0x1161;
+const HANGUL_T_BASE: i32 = 0x11A7;
+const HANGUL_L_COUNT: i32 = 19;
+const HANGUL_V_COUNT: i32 = 21;
+const HANGUL_T_COUNT: i32 = 28;
+const HANGUL_N_COUNT: i32 = 588; // V_COUNT * T_COUNT
+const HANGUL_S_COUNT: i32 = 11172; // L_COUNT * N_COUNT
+
+function isHangulL(cp: i32): bool {
+  return (cp >= 0x1100 && cp <= 0x115F) || (cp >= 0xA960 && cp <= 0xA97C);
+}
+function isHangulV(cp: i32): bool {
+  return (cp >= 0x1160 && cp <= 0x11A7) || (cp >= 0xD7B0 && cp <= 0xD7C6);
+}
+function isHangulT(cp: i32): bool {
+  return (cp >= 0x11A8 && cp <= 0x11FF) || (cp >= 0xD7CB && cp <= 0xD7FB);
+}
+function isHangulLV(cp: i32): bool {
+  return cp >= HANGUL_S_BASE && cp < HANGUL_S_BASE + HANGUL_S_COUNT && ((cp - HANGUL_S_BASE) % HANGUL_T_COUNT) == 0;
+}
+function isHangulLVT(cp: i32): bool {
+  return cp >= HANGUL_S_BASE && cp < HANGUL_S_BASE + HANGUL_S_COUNT && ((cp - HANGUL_S_BASE) % HANGUL_T_COUNT) != 0;
+}
+
+function hangulPairs(prev: i32, cur: i32): bool {
+  if (isHangulL(prev) && (isHangulL(cur) || isHangulV(cur) || isHangulLV(cur) || isHangulLVT(cur))) return true;
+  if ((isHangulLV(prev) || isHangulV(prev)) && (isHangulV(cur) || isHangulT(cur))) return true;
+  if ((isHangulLVT(prev) || isHangulT(prev)) && isHangulT(cur)) return true;
+  return false;
+}
+
+// Canonical combining class (CCC) for Latin/European/Cyrillic/Arabic/Greek combining marks.
 function combiningClass(cp: i32): i32 {
   if (cp == 0x0327) return 202; // Combining Cedilla
+  if (cp == 0x0655) return 220; // Arabic Hamza Below
   if (
     cp == 0x0300 ||
     cp == 0x0301 ||
     cp == 0x0302 ||
     cp == 0x0303 ||
+    cp == 0x0306 ||
     cp == 0x0308 ||
-    cp == 0x030A
+    cp == 0x030A ||
+    cp == 0x0653 ||
+    cp == 0x0654
   ) {
     return 230; // Above
   }
   return 0;
 }
 
-// Counts extended grapheme clusters in UTF-8 string `s`:
+// Returns the byte offset immediately after the extended grapheme cluster starting at `start`.
+export function nextGraphemeEnd(s: String, start: isize): isize {
+  if (start >= s.len || (s.data as usize) == 0) return s.len;
+  let pos = start;
+  let cp = utf8DecodeAt(s.data, s.len, pos);
+  let step = utf8SeqLen(s.data, s.len, pos);
+  pos += step if step > 0 else 1;
+  if (cp < 0) return pos;
+
+  let prevCp = cp;
+  let prevWasRiOdd = isRegionalIndicator(cp);
+  let afterZwj = cp == 0x200D;
+
+  while (pos < s.len) {
+    let nextCp = utf8DecodeAt(s.data, s.len, pos);
+    let nextStep = utf8SeqLen(s.data, s.len, pos);
+    let adv = nextStep if nextStep > 0 else 1;
+    if (nextCp < 0) break;
+
+    if (prevCp == 0x0D && nextCp == 0x0A) {
+      pos += adv;
+      break;
+    } else if (isCombiningMark(nextCp)) {
+      prevCp = nextCp;
+      prevWasRiOdd = false;
+      afterZwj = false;
+      pos += adv;
+    } else if (nextCp == 0x200D) {
+      prevCp = nextCp;
+      prevWasRiOdd = false;
+      afterZwj = true;
+      pos += adv;
+    } else if (afterZwj) {
+      prevCp = nextCp;
+      prevWasRiOdd = false;
+      afterZwj = false;
+      pos += adv;
+    } else if (prevWasRiOdd && isRegionalIndicator(nextCp)) {
+      prevCp = nextCp;
+      prevWasRiOdd = false;
+      afterZwj = false;
+      pos += adv;
+    } else if (hangulPairs(prevCp, nextCp)) {
+      prevCp = nextCp;
+      prevWasRiOdd = false;
+      afterZwj = false;
+      pos += adv;
+    } else {
+      break;
+    }
+  }
+  return pos;
+}
+
+// Counts extended grapheme clusters in UTF-8 string `s` per UAX #29:
 //   - CRLF (`\r\n`) counts as 1 cluster
-//   - base + trailing combining marks / variation selectors count as 1 cluster
+//   - base + trailing combining marks / variation selectors / emoji skin tones count as 1 cluster
 //   - ZWJ (U+200D) joins adjacent code points into 1 cluster
 //   - Regional Indicator pairs count as 1 cluster each
+//   - Hangul Jamo L/V/T/LV/LVT syllable sequences count as 1 cluster
 export function graphemeClusterCount(s: String): isize {
   if (s.len <= 0 || (s.data as usize) == 0) return 0;
   let clusters: isize = 0;
   let pos: isize = 0;
-  let hasPrev = false;
-  let prevCp: i32 = 0;
-  let prevWasRiOdd = false;
-  let afterZwj = false;
-
   while (pos < s.len) {
-    let cp = utf8DecodeAt(s.data, s.len, pos);
-    let step = utf8SeqLen(s.data, s.len, pos);
-    pos += step if step > 0 else 1;
-
-    if (cp < 0) {
-      clusters += 1;
-      hasPrev = true;
-      prevCp = -1;
-      prevWasRiOdd = false;
-      afterZwj = false;
-      continue;
-    }
-
-    if (!hasPrev) {
-      clusters += 1;
-      hasPrev = true;
-      prevCp = cp;
-      prevWasRiOdd = isRegionalIndicator(cp);
-      afterZwj = cp == 0x200D;
-    } else if (prevCp == 0x0D && cp == 0x0A) {
-      prevCp = cp;
-      prevWasRiOdd = false;
-      afterZwj = false;
-    } else if (isCombiningMark(cp)) {
-      prevCp = cp;
-      prevWasRiOdd = false;
-      afterZwj = false;
-    } else if (cp == 0x200D) {
-      prevCp = cp;
-      prevWasRiOdd = false;
-      afterZwj = true;
-    } else if (afterZwj) {
-      prevCp = cp;
-      prevWasRiOdd = false;
-      afterZwj = false;
-    } else if (prevWasRiOdd && isRegionalIndicator(cp)) {
-      prevCp = cp;
-      prevWasRiOdd = false;
-      afterZwj = false;
-    } else {
-      clusters += 1;
-      prevCp = cp;
-      prevWasRiOdd = isRegionalIndicator(cp);
-      afterZwj = false;
-    }
+    let end = nextGraphemeEnd(s, pos);
+    pos = end if end > pos else pos + 1;
+    clusters += 1;
   }
   return clusters;
+}
+
+export function graphemeCount(s: String): isize {
+  return graphemeClusterCount(s);
 }
 
 // Canonical decomposition for common precomposed Latin-1 / European letters.
@@ -422,6 +474,28 @@ export function decomposeCanonical(cp: i32, outBase: i32*, outComb: i32*): bool 
   else if (cp == 0x00FC) { base = 0x0075; comb = 0x0308; } // ü
   else if (cp == 0x00FD) { base = 0x0079; comb = 0x0301; } // ý
   else if (cp == 0x00FF) { base = 0x0079; comb = 0x0308; } // ÿ
+  // Cyrillic
+  else if (cp == 0x0401) { base = 0x0415; comb = 0x0308; } // Ё
+  else if (cp == 0x0451) { base = 0x0435; comb = 0x0308; } // ё
+  else if (cp == 0x0407) { base = 0x0406; comb = 0x0308; } // Ї
+  else if (cp == 0x0457) { base = 0x0456; comb = 0x0308; } // ї
+  else if (cp == 0x0419) { base = 0x0418; comb = 0x0306; } // Й
+  else if (cp == 0x0439) { base = 0x0438; comb = 0x0306; } // й
+  // Arabic
+  else if (cp == 0x0622) { base = 0x0627; comb = 0x0653; } // آ
+  else if (cp == 0x0623) { base = 0x0627; comb = 0x0654; } // أ
+  else if (cp == 0x0625) { base = 0x0627; comb = 0x0655; } // إ
+  else if (cp == 0x0624) { base = 0x0648; comb = 0x0654; } // ؤ
+  else if (cp == 0x0626) { base = 0x064A; comb = 0x0654; } // ئ
+  else if (cp == 0x06C0) { base = 0x06D5; comb = 0x0654; } // ۀ
+  // Greek
+  else if (cp == 0x03AC) { base = 0x03B1; comb = 0x0301; } // ά
+  else if (cp == 0x03AD) { base = 0x03B5; comb = 0x0301; } // έ
+  else if (cp == 0x03AE) { base = 0x03B7; comb = 0x0301; } // ή
+  else if (cp == 0x03AF) { base = 0x03B9; comb = 0x0301; } // ί
+  else if (cp == 0x03CC) { base = 0x03BF; comb = 0x0301; } // ό
+  else if (cp == 0x03CD) { base = 0x03C5; comb = 0x0301; } // ύ
+  else if (cp == 0x03CE) { base = 0x03C9; comb = 0x0301; } // ώ
   else {
     return false;
   }
@@ -504,6 +578,57 @@ export function composeCanonical(base: i32, comb: i32): i32 {
   } else if (base == 0x0079) {
     if (comb == 0x0301) return 0x00FD; // ý
     if (comb == 0x0308) return 0x00FF; // ÿ
+  // Cyrillic
+  } else if (base == 0x0415 && comb == 0x0308) {
+    return 0x0401; // Ё
+  } else if (base == 0x0435 && comb == 0x0308) {
+    return 0x0451; // ё
+  } else if (base == 0x0406 && comb == 0x0308) {
+    return 0x0407; // Ї
+  } else if (base == 0x0456 && comb == 0x0308) {
+    return 0x0457; // ї
+  } else if (base == 0x0418 && comb == 0x0306) {
+    return 0x0419; // Й
+  } else if (base == 0x0438 && comb == 0x0306) {
+    return 0x0439; // й
+  // Arabic
+  } else if (base == 0x0627) {
+    if (comb == 0x0653) return 0x0622; // آ
+    if (comb == 0x0654) return 0x0623; // أ
+    if (comb == 0x0655) return 0x0625; // إ
+  } else if (base == 0x0648 && comb == 0x0654) {
+    return 0x0624; // ؤ
+  } else if (base == 0x064A && comb == 0x0654) {
+    return 0x0626; // ئ
+  } else if (base == 0x06D5 && comb == 0x0654) {
+    return 0x06C0; // ۀ
+  // Greek
+  } else if (base == 0x03B1 && comb == 0x0301) {
+    return 0x03AC; // ά
+  } else if (base == 0x03B5 && comb == 0x0301) {
+    return 0x03AD; // έ
+  } else if (base == 0x03B7 && comb == 0x0301) {
+    return 0x03AE; // ή
+  } else if (base == 0x03B9 && comb == 0x0301) {
+    return 0x03AF; // ί
+  } else if (base == 0x03BF && comb == 0x0301) {
+    return 0x03CC; // ό
+  } else if (base == 0x03C5 && comb == 0x0301) {
+    return 0x03CD; // ύ
+  } else if (base == 0x03C9 && comb == 0x0301) {
+    return 0x03CE; // ώ
+  }
+  // Algorithmic Hangul Jamo composition (Unicode §3.12).
+  if (base >= HANGUL_L_BASE && base < HANGUL_L_BASE + HANGUL_L_COUNT &&
+      comb >= HANGUL_V_BASE && comb < HANGUL_V_BASE + HANGUL_V_COUNT) {
+    let lIdx = base - HANGUL_L_BASE;
+    let vIdx = comb - HANGUL_V_BASE;
+    return HANGUL_S_BASE + (lIdx * HANGUL_V_COUNT + vIdx) * HANGUL_T_COUNT;
+  }
+  if (base >= HANGUL_S_BASE && base < HANGUL_S_BASE + HANGUL_S_COUNT &&
+      ((base - HANGUL_S_BASE) % HANGUL_T_COUNT) == 0 &&
+      comb > HANGUL_T_BASE && comb < HANGUL_T_BASE + HANGUL_T_COUNT) {
+    return base + (comb - HANGUL_T_BASE);
   }
   return -1;
 }
@@ -545,6 +670,20 @@ export function normalizeNfdUtf8(s: String): String {
       }
       cpCount += 1;
       pos += 1;
+    } else if (cp >= HANGUL_S_BASE && cp < HANGUL_S_BASE + HANGUL_S_COUNT) {
+      // Algorithmic Hangul Syllable decomposition (Unicode §3.12).
+      let sIdx = cp - HANGUL_S_BASE;
+      let l = HANGUL_L_BASE + sIdx / HANGUL_N_COUNT;
+      let v = HANGUL_V_BASE + (sIdx % HANGUL_N_COUNT) / HANGUL_T_COUNT;
+      let t = HANGUL_T_BASE + (sIdx % HANGUL_T_COUNT);
+      cpBuf.writeU32(l);
+      cpBuf.writeU32(v);
+      cpCount += 2;
+      if (t != HANGUL_T_BASE) {
+        cpBuf.writeU32(t);
+        cpCount += 1;
+      }
+      pos += step if step > 0 else 1;
     } else {
       let dec = false;
       let p0: i32 = 0;

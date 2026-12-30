@@ -3,5 +3,5 @@
 export { Ipv6Address, SocketAddress } from "./address";
 export { Dns } from "./dns";
 export { SocketOptions } from "./options";
-export { TcpListener, TcpStream } from "./tcp";
+export { AsyncTcpListener, AsyncTcpStream, TcpListener, TcpStream } from "./tcp";
 export { UdpSocket } from "./udp";

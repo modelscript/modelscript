@@ -472,6 +472,31 @@ export class X64Encoder {
     this.emitMem(dst, base, disp);
   }
 
+  movLoadFs64(dst: i32, disp: i32): void {
+    this.b1(0x64); // FS segment override
+    this.rex(true, dst, 0, 0, false);
+    this.b1(0x8b);
+    this.b1(((dst & 7) << 3) | 4); // SIB follows
+    this.b1(0x25); // no index, disp32
+    this.i32le(disp);
+  }
+
+  movLoadFs32(dst: i32, disp: i32): void {
+    this.b1(0x64); // FS segment override
+    this.rex(false, dst, 0, 0, false);
+    this.b1(0x8b);
+    this.b1(((dst & 7) << 3) | 4); // SIB follows
+    this.b1(0x25); // no index, disp32
+    this.i32le(disp);
+  }
+
+  cmpMemZero32(base: i32, disp: i32): void {
+    this.rex(false, 0, 0, base, false);
+    this.b1(0x83);
+    this.emitMem(7, base, disp); // /7 = CMP
+    this.b1(0x00);
+  }
+
   movRM32(dst: i32, base: i32, disp: i32): void {
     this.rex(false, dst, 0, base, false);
     this.b1(0x8b);

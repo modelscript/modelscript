@@ -19,6 +19,7 @@
     "./crypto": "./src/crypto/index.ms",
     "./cli": "./src/cli/index.ms",
     "./http": "./src/http/index.ms",
+    "./http/tls-ffi": "./src/http/tls-ffi.ms",
     "./ui": "./src/ui/index.ms",
     "./db": "./src/db/index.ms",
     "./net": "./src/net/index.ms",
@@ -57,6 +58,8 @@
     "./sys/bootstrap/sys": "./src/sys/bootstrap/sys.ms",
     "./sys/pal/fs": {
       "posix": "./src/sys/pal/posix/index.ms",
+      "win32": "./src/sys/pal/win32/index.ms",
+      "windows": "./src/sys/pal/win32/index.ms",
       "wasip2": "./src/sys/pal/wasi-fs.ms",
       "wasip1": "./src/sys/pal/wasi-fs.ms",
       "wasm": "./src/sys/pal/wasi-fs.ms",
@@ -64,6 +67,8 @@
     },
     "./sys/pal/net": {
       "posix": "./src/sys/pal/posix/index.ms",
+      "win32": "./src/sys/pal/win32/index.ms",
+      "windows": "./src/sys/pal/win32/index.ms",
       "wasip2": "./src/sys/pal/wasi-net.ms",
       "wasip1": "./src/sys/pal/wasi-net.ms",
       "wasm": "./src/sys/pal/wasi-net.ms",
@@ -71,6 +76,8 @@
     },
     "./sys/pal/env": {
       "posix": "./src/sys/pal/posix/index.ms",
+      "win32": "./src/sys/pal/win32/index.ms",
+      "windows": "./src/sys/pal/win32/index.ms",
       "wasip2": "./src/sys/pal/wasi-env.ms",
       "wasip1": "./src/sys/pal/wasi-env.ms",
       "wasm": "./src/sys/pal/wasi-env.ms",
@@ -78,6 +85,8 @@
     },
     "./sys/pal/random": {
       "posix": "./src/sys/pal/posix/index.ms",
+      "win32": "./src/sys/pal/win32/index.ms",
+      "windows": "./src/sys/pal/win32/index.ms",
       "wasip2": "./src/sys/pal/wasi-random.ms",
       "wasip1": "./src/sys/pal/wasi-random.ms",
       "wasm": "./src/sys/pal/wasi-random.ms",
@@ -85,6 +94,8 @@
     },
     "./sys/pal/time": {
       "posix": "./src/sys/pal/posix/index.ms",
+      "win32": "./src/sys/pal/win32/index.ms",
+      "windows": "./src/sys/pal/win32/index.ms",
       "wasip2": "./src/sys/pal/wasi-time.ms",
       "wasip1": "./src/sys/pal/wasi-time.ms",
       "wasm": "./src/sys/pal/wasi-time.ms",
@@ -92,6 +103,8 @@
     },
     "./sys/pal/poll": {
       "posix": "./src/sys/pal/posix/index.ms",
+      "win32": "./src/sys/pal/win32/index.ms",
+      "windows": "./src/sys/pal/win32/index.ms",
       "wasip2": "./src/sys/pal/wasi-poll.ms",
       "wasip1": "./src/sys/pal/wasi-poll.ms",
       "wasm": "./src/sys/pal/wasi-poll.ms",
@@ -100,6 +113,8 @@
     "./sys/pal": {
       "wasip2": "./src/sys/pal/wasip2/index.ms",
       "posix": "./src/sys/pal/posix/index.ms",
+      "win32": "./src/sys/pal/win32/index.ms",
+      "windows": "./src/sys/pal/win32/index.ms",
       "freestanding": "./src/sys/pal/freestanding/index.ms",
       "embedded": "./src/sys/pal/freestanding/index.ms",
       "kernel": "./src/sys/pal/freestanding/index.ms",

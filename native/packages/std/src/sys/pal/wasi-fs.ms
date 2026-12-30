@@ -60,27 +60,30 @@ declare function wasiPathReadlink(dirfd: i32, pathPtr: usize, pathLen: i32, bufP
 // Repositions the descriptor. Returns the new absolute offset, or `-errno`.
 export function seekDescriptor(descriptor: i32, offset: i64, whence: i32): i64 {
   unsafe {
-    let err = wasiFdSeek(descriptor, offset, whence, SCRATCH_WIDE);
+    let outAddr = __stackAlloc(8);
+    let err = wasiFdSeek(descriptor, offset, whence, outAddr);
     if (err != 0) return -(err as i64);
-    return (SCRATCH_WIDE as i64*)[0];
+    return (outAddr as i64*)[0];
   }
 }
 
 // File kind (`FILE_KIND_*`, or another WASI filetype) of `path`, or `-errno`.
 export function pathKind(pathPtr: usize, pathLen: usize): i32 {
   unsafe {
-    let err = wasiPathFilestatGet(PREOPEN_DIRECTORY_DESCRIPTOR, 1, pathPtr, pathLen as i32, SCRATCH_RECORD);
+    let recAddr = __stackAlloc(64);
+    let err = wasiPathFilestatGet(PREOPEN_DIRECTORY_DESCRIPTOR, 1, pathPtr, pathLen as i32, recAddr);
     if (err != 0) return -err;
-    return ((SCRATCH_RECORD + 16) as u8*)[0] as i32;
+    return ((recAddr + 16) as u8*)[0] as i32;
   }
 }
 
 // Size in bytes of `path`, or `-errno`.
 export function pathSize(pathPtr: usize, pathLen: usize): i64 {
   unsafe {
-    let err = wasiPathFilestatGet(PREOPEN_DIRECTORY_DESCRIPTOR, 1, pathPtr, pathLen as i32, SCRATCH_RECORD);
+    let recAddr = __stackAlloc(64);
+    let err = wasiPathFilestatGet(PREOPEN_DIRECTORY_DESCRIPTOR, 1, pathPtr, pathLen as i32, recAddr);
     if (err != 0) return -(err as i64);
-    return ((SCRATCH_RECORD + 32) as i64*)[0];
+    return ((recAddr + 32) as i64*)[0];
   }
 }
 
@@ -113,9 +116,10 @@ export function openDirectory(pathPtr: usize, pathLen: usize): i32 {
 // Reads WASI dirent records into `[bufPtr, bufPtr+bufLen)`. Returns bytes written or `-errno`.
 export function readDirectoryRaw(descriptor: i32, bufPtr: usize, bufLen: usize, cookie: i64): i32 {
   unsafe {
-    let err = wasiFdReaddir(descriptor, bufPtr, bufLen as i32, cookie, SCRATCH_COUNT);
+    let countAddr = __stackAlloc(8);
+    let err = wasiFdReaddir(descriptor, bufPtr, bufLen as i32, cookie, countAddr);
     if (err != 0) return -err;
-    return (SCRATCH_COUNT as i32*)[0];
+    return (countAddr as i32*)[0];
   }
 }
 
@@ -124,14 +128,15 @@ export function readDirectoryRaw(descriptor: i32, bufPtr: usize, bufLen: usize, 
 export function pathStat(pathPtr: usize, pathLen: usize, followSymlinks: bool, outPtr: usize): i32 {
   let flags = 1 if followSymlinks else 0;
   unsafe {
-    let err = wasiPathFilestatGet(PREOPEN_DIRECTORY_DESCRIPTOR, flags, pathPtr, pathLen as i32, SCRATCH_RECORD);
+    let recAddr = __stackAlloc(64);
+    let err = wasiPathFilestatGet(PREOPEN_DIRECTORY_DESCRIPTOR, flags, pathPtr, pathLen as i32, recAddr);
     if (err != 0) return -err;
     let out = outPtr as i64*;
-    out[0] = ((SCRATCH_RECORD + 16) as u8*)[0] as i64;
-    out[1] = ((SCRATCH_RECORD + 32) as i64*)[0];
-    out[2] = ((SCRATCH_RECORD + 40) as i64*)[0];
-    out[3] = ((SCRATCH_RECORD + 48) as i64*)[0];
-    out[4] = ((SCRATCH_RECORD + 56) as i64*)[0];
+    out[0] = ((recAddr + 16) as u8*)[0] as i64;
+    out[1] = ((recAddr + 32) as i64*)[0];
+    out[2] = ((recAddr + 40) as i64*)[0];
+    out[3] = ((recAddr + 48) as i64*)[0];
+    out[4] = ((recAddr + 56) as i64*)[0];
   }
   return 0;
 }
@@ -156,8 +161,9 @@ export function symlinkPath(targetPtr: usize, targetLen: usize, linkPtr: usize, 
 
 export function readLinkPath(pathPtr: usize, pathLen: usize, outPtr: usize, maxLen: usize): i32 {
   unsafe {
-    let err = wasiPathReadlink(PREOPEN_DIRECTORY_DESCRIPTOR, pathPtr, pathLen as i32, outPtr, maxLen as i32, SCRATCH_COUNT);
+    let countAddr = __stackAlloc(8);
+    let err = wasiPathReadlink(PREOPEN_DIRECTORY_DESCRIPTOR, pathPtr, pathLen as i32, outPtr, maxLen as i32, countAddr);
     if (err != 0) return -err;
-    return (SCRATCH_COUNT as i32*)[0];
+    return (countAddr as i32*)[0];
   }
 }

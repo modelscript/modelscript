@@ -59,9 +59,10 @@ const SCRATCH_ROFLAGS: usize = 48;
 // Accepts one connection on a listening descriptor. Returns the connection descriptor or `-errno`.
 export function acceptConnection(listener: i32): i32 {
   unsafe {
-    let err = wasiSockAccept(listener, 0, SCRATCH_DESCRIPTOR);
+    let fdAddr = __stackAlloc(8);
+    let err = wasiSockAccept(listener, 0, fdAddr);
     if (err != 0) return -err;
-    return (SCRATCH_DESCRIPTOR as i32*)[0];
+    return (fdAddr as i32*)[0];
   }
 }
 
@@ -69,12 +70,15 @@ export function acceptConnection(listener: i32): i32 {
 export function receiveSocket(socket: i32, ptr: usize, len: usize): i32 {
   if (len == 0) return 0;
   unsafe {
-    let iov = SCRATCH_IOVEC as i32*;
+    let iovAddr = __stackAlloc(16);
+    let countAddr = iovAddr + 8;
+    let roFlagsAddr = iovAddr + 12;
+    let iov = iovAddr as i32*;
     iov[0] = ptr as i32;
     iov[1] = len as i32;
-    let err = wasiSockRecv(socket, SCRATCH_IOVEC, 1, 0, SCRATCH_COUNT, SCRATCH_ROFLAGS);
+    let err = wasiSockRecv(socket, iovAddr, 1, 0, countAddr, roFlagsAddr);
     if (err != 0) return -err;
-    return (SCRATCH_COUNT as i32*)[0];
+    return (countAddr as i32*)[0];
   }
 }
 
@@ -82,13 +86,15 @@ export function receiveSocket(socket: i32, ptr: usize, len: usize): i32 {
 export function sendSocket(socket: i32, ptr: usize, len: usize): i32 {
   let sent: usize = 0;
   unsafe {
-    let iov = SCRATCH_IOVEC as i32*;
+    let iovAddr = __stackAlloc(16);
+    let countAddr = iovAddr + 8;
+    let iov = iovAddr as i32*;
     while (sent < len) {
       iov[0] = (ptr + sent) as i32;
       iov[1] = (len - sent) as i32;
-      let err = wasiSockSend(socket, SCRATCH_IOVEC, 1, 0, SCRATCH_COUNT);
+      let err = wasiSockSend(socket, iovAddr, 1, 0, countAddr);
       if (err != 0) return -err;
-      let n = (SCRATCH_COUNT as i32*)[0];
+      let n = (countAddr as i32*)[0];
       if (n <= 0) break;
       sent += n as usize;
     }

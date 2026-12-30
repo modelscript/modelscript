@@ -6,6 +6,7 @@ import { moveBytes } from "@modelscript/std/mem/bytes";
 import { regionEnter, regionExit } from "@modelscript/std/mem/region";
 import { SocketAddress } from "@modelscript/std/net/address";
 import { TcpListener, TcpStream } from "@modelscript/std/net/tcp";
+import { POLL_READ, pollFdReadiness } from "@modelscript/std/sys/pal/poll";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { parseI64 } from "@modelscript/std/text/parse";
 import { String } from "@modelscript/std/text/string";
@@ -145,9 +146,32 @@ function shouldKeepAlive(req: HttpRequest, res: HttpResponse): bool {
 @resource
 export class HttpServer {
   listener: TcpListener;
+  private readTimeoutMs: i32;
 
   constructor(listener: TcpListener) {
     this.listener = listener;
+    this.readTimeoutMs = 0;
+  }
+
+  setReadTimeoutMs(timeoutMs: i32): void {
+    this.readTimeoutMs = timeoutMs if timeoutMs > 0 else 0;
+  }
+
+  getReadTimeoutMs(): i32 {
+    return this.readTimeoutMs;
+  }
+
+  private readWithDeadline(stream: TcpStream, chunk: u8*, chunkCap: usize): i32 throws Error {
+    if (this.readTimeoutMs > 0) {
+      let ready = pollFdReadiness(stream.fd(), POLL_READ, (this.readTimeoutMs as u64) * (1000000 as u64));
+      if (ready == 0) {
+        throw httpErr(ErrorKind.TimedOut, "http: request read timed out" as u8*);
+      }
+      if (ready < 0) {
+        throw Error.fromNegativeErrno(ready);
+      }
+    }
+    return stream.read(chunk, chunkCap);
   }
 
   @closes("default")
@@ -177,7 +201,7 @@ export class HttpServer {
         chunk = scratchAlloc(chunkCap) as u8*;
       }
       while (true) {
-        let n = stream.read(chunk, chunkCap);
+        let n = this.readWithDeadline(stream, chunk, chunkCap);
         if (n == 0) break;
         reqBuf.writeBytes(chunk, n as isize);
         if (isRequestComplete(reqBuf.toView())) break;
@@ -213,7 +237,7 @@ export class HttpServer {
             }
             let reqLen: isize = completeRequestLength(connBuf.toView());
             while (reqLen < 0) {
-              let n = stream.read(chunk, chunkCap);
+              let n = this.readWithDeadline(stream, chunk, chunkCap);
               if (n == 0) break;
               connBuf.writeBytes(chunk, n as isize);
               reqLen = completeRequestLength(connBuf.toView());

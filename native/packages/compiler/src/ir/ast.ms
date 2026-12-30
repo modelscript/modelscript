@@ -58,6 +58,10 @@ export const DECL_FLAG_RC_MANAGED: i32 = 65536;
 export const DECL_FLAG_OVERLOAD: i32 = 131072;
 export const DECL_FLAG_MDISPATCH: i32 = 262144;
 export const DECL_FLAG_UNSAFE: i32 = 524288;
+export const DECL_FLAG_GENERATOR: i32 = 1048576;
+
+// `NodeKind.ForIn.op` bit flag (avoid colliding with legacy destructuring values 1/2).
+export const FOR_FLAG_AWAIT: i32 = 4;
 
 // `NodeKind.Block.op` bit flags (avoid colliding with legacy exact values 1/2/3).
 export const BLOCK_FLAG_UNSAFE: i32 = 8;
@@ -164,6 +168,7 @@ export enum NodeKind {
   Effect = 81,
   Await = 82,
   Template = 83,
+  Yield = 84,
 }
 
 export class AstNode {

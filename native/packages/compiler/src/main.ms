@@ -126,7 +126,7 @@ import {
 } from "./passes/alloc-config";
 import { analyzeAndLowerAllocations } from "./passes/alloc-analysis";
 import { verifyAllocPlacement } from "./passes/verify-alloc";
-import { checkThreadSafety } from "./passes/thread-safety";
+import { checkParForBeforeLowering, checkThreadSafety } from "./passes/thread-safety";
 import { lowerNewExprs } from "./passes/new-expr";
 import { lowerVirtualDispatch } from "./passes/virtual-dispatch";
 import { pruneUnusedExterns } from "./passes/dce";
@@ -1209,6 +1209,8 @@ export function main(): i32 {
   }
   expandMacros(prog);
   recordAllocPhase("expandMacros" as u8*);
+  checkParForBeforeLowering(prog);
+  if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   elaborateProgram(prog);
   recordAllocPhase("elaborateProgram" as u8*);
   // Pre-monomorph union canonicalization: flatten nested `__union`, sort members

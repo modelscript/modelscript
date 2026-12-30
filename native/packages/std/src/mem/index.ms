@@ -30,6 +30,8 @@ export { Heap, HeapAllocator } from "./heap";
 export { SlabAllocator } from "./slab";
 export { ScratchPlanner } from "./scratch-plan";
 export { Box } from "./box";
+export { FrozenRegion } from "./frozen-region";
+export { SharedMemRegion } from "./shm";
 export {
   RC_FLAG_HAS_DTOR,
   RC_FLAG_RAW_DTOR,

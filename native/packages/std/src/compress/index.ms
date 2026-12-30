@@ -5,7 +5,7 @@
 // streaming wrappers, POSIX USTAR tar, and PKZIP archives.
 export { Crc32, crc32, crc32View } from "./crc32";
 export { Adler32, adler32 } from "./adler32";
-export { DEFAULT_MAX_INFLATE_BYTES, Deflate, deflateRaw, inflateRaw, inflateRawWithLimit } from "./deflate";
+export { DEFAULT_MAX_INFLATE_BYTES, Deflate, deflateBlock, deflateRaw, inflateRaw, inflateRawWithLimit } from "./deflate";
 export { Gzip, gzipCompress, gzipDecompress, gzipDecompressWithLimit } from "./gzip";
 export { Zlib, zlibCompress, zlibDecompress, zlibDecompressWithLimit } from "./zlib";
 export {
@@ -18,6 +18,6 @@ export {
   xxHash32,
 } from "./lz4";
 export { Zstd, zstdCompress, zstdDecompress, zstdDecompressWithLimit } from "./zstd";
-export { DeflateEncoder, GzipDecoder, GzipEncoder, InflateDecoder } from "./stream";
+export { DeflateEncoder, GzipDecoder, GzipEncoder, InflateDecoder, ZstdDecoder, ZstdEncoder } from "./stream";
 export { TarEntry, TarReader, TarWriter } from "./tar";
 export { ZipEntry, ZipReader, ZipWriter } from "./zip";

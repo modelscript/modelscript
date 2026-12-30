@@ -66,6 +66,7 @@ import {
 import { setLastCellBoxedFn } from "./exprs";
 import { lowerReactiveStmt } from "./reactive";
 import { lowerAsyncFunctions } from "./async";
+import { lowerGeneratorFunctions } from "./gen";
 import {
   VERIFY_MODE_OFF,
   getVerifyMode,
@@ -3044,6 +3045,9 @@ export extend Elaborator {
       }
       cur = cur.next;
     }
+
+    // Lower `function*` / `yield` into zero-heap stackless generator structs + `next()`/`iter()`
+    lowerGeneratorFunctions(prog);
 
     // Lower `async function` / `await` into zero-heap stackless state-machine structs + methods
     lowerAsyncFunctions(prog);

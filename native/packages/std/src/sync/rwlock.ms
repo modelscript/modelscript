@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Reader-writer lock backed by an inline atomic i32 state:
-//   `0 = unlocked`, `> 0 = active reader count`, `-1 = write-locked`.
-// Uses bounded spinning (`threadYield`) with `atomicWait32` / `atomicNotify` fallback.
+// Writer-fair reader-writer lock backed by a bit-packed inline atomic i32 state:
+//   `0 = unlocked`, `-1 = write-locked`, `0x40000000 = writer-waiting`, bits `0..29` = active reader count.
+// New readers block while `RW_WRITER_WAITING` is set so waiting writers cannot starve.
 import { panic } from "@modelscript/std/core/panic";
 
 const RW_UNLOCKED: i32 = 0;
 const RW_WRITE_LOCKED: i32 = -1;
+const RW_WRITER_WAITING: i32 = 0x40000000;
+const RW_READER_MASK: i32 = 0x3fffffff;
 const RWLOCK_SPIN_LIMIT: i32 = 64;
 
 export class RwLock {
@@ -21,14 +23,15 @@ export class RwLock {
 
   readerCount(): i32 {
     let s = atomicLoad(&this.state, 0);
-    if (s > 0) return s;
-    return 0;
+    if (s == RW_WRITE_LOCKED) return 0;
+    return s & RW_READER_MASK;
   }
 
   tryLockRead(): bool {
     while (true) {
       let cur = atomicLoad(&this.state, 0);
-      if (cur < RW_UNLOCKED) return false;
+      if (cur == RW_WRITE_LOCKED || (cur & RW_WRITER_WAITING) != 0) return false;
+      if ((cur & RW_READER_MASK) == RW_READER_MASK) return false;
       if (atomicCas(&this.state, cur, cur + 1, 0) == cur) return true;
     }
     return false;
@@ -39,14 +42,14 @@ export class RwLock {
     let spins: i32 = 0;
     while (!this.tryLockRead()) {
       let cur = atomicLoad(&this.state, 0);
-      if (cur >= RW_UNLOCKED) {
+      if (cur != RW_WRITE_LOCKED && (cur & RW_WRITER_WAITING) == 0) {
         continue;
       }
       if (spins < RWLOCK_SPIN_LIMIT) {
         spins += 1;
         threadYield();
       } else {
-        atomicWait32(&this.state, RW_WRITE_LOCKED, -1);
+        atomicWait32(&this.state, cur, -1);
         spins = 0;
       }
     }
@@ -55,11 +58,13 @@ export class RwLock {
   unlockRead(): void {
     while (true) {
       let cur = atomicLoad(&this.state, 0);
-      if (cur <= RW_UNLOCKED) {
+      let readers = cur & RW_READER_MASK;
+      if (cur == RW_WRITE_LOCKED || readers <= 0) {
         panic("RwLock.unlockRead: not read-locked" as u8*);
       }
-      if (atomicCas(&this.state, cur, cur - 1, 0) == cur) {
-        if (cur == 1) {
+      let next = cur - 1;
+      if (atomicCas(&this.state, cur, next, 0) == cur) {
+        if (readers == 1) {
           atomicNotify(&this.state, -1);
         }
         return;
@@ -76,9 +81,17 @@ export class RwLock {
     let spins: i32 = 0;
     while (true) {
       let cur = atomicLoad(&this.state, 0);
-      if (cur == RW_UNLOCKED) {
-        if (atomicCas(&this.state, RW_UNLOCKED, RW_WRITE_LOCKED, 0) == RW_UNLOCKED) return;
+      if (cur == RW_UNLOCKED || cur == RW_WRITER_WAITING) {
+        if (atomicCas(&this.state, cur, RW_WRITE_LOCKED, 0) == cur) return;
         continue;
+      }
+      if (cur != RW_WRITE_LOCKED && (cur & RW_WRITER_WAITING) == 0) {
+        let marked = cur | RW_WRITER_WAITING;
+        if (atomicCas(&this.state, cur, marked, 0) == cur) {
+          cur = marked;
+        } else {
+          continue;
+        }
       }
       if (spins < RWLOCK_SPIN_LIMIT) {
         spins += 1;

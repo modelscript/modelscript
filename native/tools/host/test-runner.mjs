@@ -116,7 +116,7 @@ function compileInProcess(compilerModule, srcFile, extraFlags = []) {
   return { exitCode, emittedBytes, stderr: stderrChunks.join("") };
 }
 
-function runSingleTestFile(file, compilerModule, globalMscFlags, nativeCompilerPath) {
+function runSingleTestFile(file, compilerModule, globalMscFlags, nativeCompilerPath, fuzzConfig = null) {
   const rel = path.relative(nativeRoot, file);
   const src = fs.readFileSync(file, "utf8");
   const expectErrMatch = src.match(/^\s*\/\/\s*expect-error(?::\s*(.+))?$/m);
@@ -194,65 +194,82 @@ function runSingleTestFile(file, compilerModule, globalMscFlags, nativeCompilerP
     return { rel, passed, failed, stdoutLines, stderrLines, elapsedMs: performance.now() - t0 };
   }
 
-  let fileFailed = 0;
-  for (const fn of fnsToRun) {
-    let testMem = null;
-    const workers = [];
-    let instance;
-    try {
-      const sharedMem = createImportedMemory(emittedBytes, mod);
-      testMem = sharedMem;
-      const imports = createHostImports(() => testMem, [], {
-        sharedMemory: sharedMem,
-        wasmModule: mod,
-        workers,
-        onExit(code) {
-          if (code === 0) throw new ExitZeroError();
-          throw new Error(`exit(${code})`);
-        },
-      });
-      instance = new WebAssembly.Instance(mod, imports);
-      testMem = sharedMem || instance.exports.memory;
-    } catch (err) {
-      for (const w of workers) w.terminate();
-      failed += 1;
-      fileFailed += 1;
-      stderrLines.push(`  FAIL ${rel} :: ${fn}() instantiate failed: ${err.message}`);
-      continue;
-    }
+  const fuzzEnabled = fuzzConfig && fuzzConfig.enabled === true;
+  const fuzzIters = fuzzEnabled ? Math.max(1, fuzzConfig.iters | 0) : 1;
+  const fuzzBaseSeed = fuzzEnabled ? fuzzConfig.seed | 0 : 0;
 
-    try {
-      const rc = instance.exports[fn]() | 0;
-      if (expectTrap) {
+  let fileFailed = 0;
+  for (let fuzzIter = 0; fuzzIter < fuzzIters; fuzzIter += 1) {
+    const curSeed = fuzzBaseSeed + fuzzIter;
+    const fuzzSchedule = fuzzEnabled ? { enabled: true, seed: curSeed } : null;
+    const fuzzTag = fuzzEnabled ? ` [fuzz-schedule iter=${fuzzIter + 1}/${fuzzIters} seed=${curSeed}]` : "";
+    let iterFailed = 0;
+    for (const fn of fnsToRun) {
+      let testMem = null;
+      const workers = [];
+      let instance;
+      try {
+        const sharedMem = createImportedMemory(emittedBytes, mod);
+        testMem = sharedMem;
+        const imports = createHostImports(() => testMem, [], {
+          sharedMemory: sharedMem,
+          wasmModule: mod,
+          workers,
+          fuzzSchedule,
+          onExit(code) {
+            if (code === 0) throw new ExitZeroError();
+            throw new Error(`exit(${code})`);
+          },
+        });
+        instance = new WebAssembly.Instance(mod, imports);
+        testMem = sharedMem || instance.exports.memory;
+      } catch (err) {
+        for (const w of workers) w.terminate();
         failed += 1;
         fileFailed += 1;
-        stderrLines.push(`  FAIL ${rel} :: ${fn}() expected trap, but returned ${rc}`);
-      } else if (rc === 0) {
-        passed += 1;
-      } else {
-        failed += 1;
-        fileFailed += 1;
-        stderrLines.push(`  FAIL ${rel} :: ${fn}() returned ${rc}`);
+        iterFailed += 1;
+        stderrLines.push(`  FAIL ${rel} :: ${fn}()${fuzzTag} instantiate failed: ${err.message}`);
+        continue;
       }
-    } catch (err) {
-      if (err instanceof ExitZeroError) {
+
+      try {
+        const rc = instance.exports[fn]() | 0;
         if (expectTrap) {
           failed += 1;
           fileFailed += 1;
-          stderrLines.push(`  FAIL ${rel} :: ${fn}() expected trap, but exited with 0`);
-        } else {
+          iterFailed += 1;
+          stderrLines.push(`  FAIL ${rel} :: ${fn}()${fuzzTag} expected trap, but returned ${rc}`);
+        } else if (rc === 0) {
           passed += 1;
+        } else {
+          failed += 1;
+          fileFailed += 1;
+          iterFailed += 1;
+          stderrLines.push(`  FAIL ${rel} :: ${fn}()${fuzzTag} returned ${rc}`);
         }
-      } else if (expectTrap && err instanceof WebAssembly.RuntimeError) {
-        passed += 1;
-      } else {
-        failed += 1;
-        fileFailed += 1;
-        stderrLines.push(`  FAIL ${rel} :: ${fn}() threw: ${err.message}`);
+      } catch (err) {
+        if (err instanceof ExitZeroError) {
+          if (expectTrap) {
+            failed += 1;
+            fileFailed += 1;
+            iterFailed += 1;
+            stderrLines.push(`  FAIL ${rel} :: ${fn}()${fuzzTag} expected trap, but exited with 0`);
+          } else {
+            passed += 1;
+          }
+        } else if (expectTrap && err instanceof WebAssembly.RuntimeError) {
+          passed += 1;
+        } else {
+          failed += 1;
+          fileFailed += 1;
+          iterFailed += 1;
+          stderrLines.push(`  FAIL ${rel} :: ${fn}()${fuzzTag} threw: ${err.message}`);
+        }
+      } finally {
+        for (const w of workers) w.terminate();
       }
-    } finally {
-      for (const w of workers) w.terminate();
     }
+    if (iterFailed > 0) break;
   }
   const elapsedMs = performance.now() - t0;
   if (fileFailed === 0) {
@@ -264,11 +281,11 @@ function runSingleTestFile(file, compilerModule, globalMscFlags, nativeCompilerP
 }
 
 if (!isMainThread) {
-  const { compilerModule, globalMscFlags, nativeCompilerPath } = workerData;
+  const { compilerModule, globalMscFlags, nativeCompilerPath, fuzzConfig } = workerData;
   parentPort.on("message", (msg) => {
     if (!msg || !msg.file) return;
     try {
-      const res = runSingleTestFile(msg.file, compilerModule, globalMscFlags, nativeCompilerPath);
+      const res = runSingleTestFile(msg.file, compilerModule, globalMscFlags, nativeCompilerPath, fuzzConfig);
       parentPort.postMessage(res);
     } catch (err) {
       const rel = path.relative(nativeRoot, msg.file);
@@ -287,8 +304,31 @@ if (!isMainThread) {
   const useStage0 = args.includes("--stage0");
   const compilerArg = args.find((a) => a.startsWith("--compiler="));
   const jobsArg = args.find((a) => a.startsWith("--jobs="));
+  const fuzzFlag = args.includes("--fuzz-schedule");
+  const fuzzItersArg = args.find((a) => a.startsWith("--fuzz-iters="));
+  const fuzzSeedArg = args.find((a) => a.startsWith("--fuzz-seed="));
   const globalMscFlags = args.filter((a) => a.startsWith("--msc-flag=")).map((a) => a.slice("--msc-flag=".length));
   const targets = args.filter((a) => !a.startsWith("--"));
+
+  let fuzzIters = fuzzFlag ? 4 : 1;
+  if (fuzzItersArg) {
+    const parsedIters = Number(fuzzItersArg.slice("--fuzz-iters=".length));
+    if (!Number.isInteger(parsedIters) || parsedIters < 1) {
+      console.error(`Invalid --fuzz-iters value: ${fuzzItersArg}`);
+      process.exit(1);
+    }
+    fuzzIters = parsedIters;
+  }
+  let fuzzSeed = 1337;
+  if (fuzzSeedArg) {
+    const parsedSeed = Number(fuzzSeedArg.slice("--fuzz-seed=".length));
+    if (!Number.isInteger(parsedSeed)) {
+      console.error(`Invalid --fuzz-seed value: ${fuzzSeedArg}`);
+      process.exit(1);
+    }
+    fuzzSeed = parsedSeed | 0;
+  }
+  const fuzzConfig = fuzzFlag || fuzzItersArg ? { enabled: true, iters: fuzzIters, seed: fuzzSeed } : null;
 
   const defaultJobs = Math.max(1, Math.min(os.cpus().length, 8));
   let jobs = defaultJobs;
@@ -361,7 +401,7 @@ if (!isMainThread) {
   const effectiveJobs = Math.min(jobs, Math.max(1, testFiles.length));
   if (effectiveJobs <= 1) {
     for (const file of testFiles) {
-      printResult(runSingleTestFile(file, compilerModule, globalMscFlags, nativeCompilerPath));
+      printResult(runSingleTestFile(file, compilerModule, globalMscFlags, nativeCompilerPath, fuzzConfig));
     }
   } else {
     const selfUrl = new URL(import.meta.url);
@@ -387,7 +427,7 @@ if (!isMainThread) {
 
         for (let i = 0; i < effectiveJobs; i += 1) {
           const worker = new Worker(selfUrl, {
-            workerData: { compilerModule, globalMscFlags, nativeCompilerPath },
+            workerData: { compilerModule, globalMscFlags, nativeCompilerPath, fuzzConfig },
           });
           pool.push(worker);
           worker.on("message", (res) => {

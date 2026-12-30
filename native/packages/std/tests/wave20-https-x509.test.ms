@@ -347,6 +347,9 @@ export function test_x509_ed25519_verify_and_tamper_rejection(): i32 {
     publicKey: leaf.publicKey,
     tbsBytes: badTbs,
     signatureBytes: leaf.signatureBytes,
+    isCa: leaf.isCa,
+    hasBasicConstraints: leaf.hasBasicConstraints,
+    sanDnsNames: leaf.sanDnsNames,
   };
   if (verifyX509Ed25519(leafTamperedTbs, root.publicKey.data)) return 15;
 
@@ -366,6 +369,9 @@ export function test_x509_ed25519_verify_and_tamper_rejection(): i32 {
     publicKey: leaf.publicKey,
     tbsBytes: leaf.tbsBytes,
     signatureBytes: badSig,
+    isCa: leaf.isCa,
+    hasBasicConstraints: leaf.hasBasicConstraints,
+    sanDnsNames: leaf.sanDnsNames,
   };
   if (verifyX509Ed25519(leafTamperedSig, root.publicKey.data)) return 16;
 
@@ -382,6 +388,9 @@ export function test_x509_ed25519_verify_and_tamper_rejection(): i32 {
     publicKey: leaf.publicKey,
     tbsBytes: leaf.tbsBytes,
     signatureBytes: leaf.signatureBytes,
+    isCa: leaf.isCa,
+    hasBasicConstraints: leaf.hasBasicConstraints,
+    sanDnsNames: leaf.sanDnsNames,
   };
   if (verifyX509Ed25519(leafBadOid, root.publicKey.data)) return 17;
 
@@ -400,6 +409,9 @@ export function test_x509_ed25519_verify_and_tamper_rejection(): i32 {
     publicKey: shortKey,
     tbsBytes: leaf.tbsBytes,
     signatureBytes: leaf.signatureBytes,
+    isCa: leaf.isCa,
+    hasBasicConstraints: leaf.hasBasicConstraints,
+    sanDnsNames: leaf.sanDnsNames,
   };
   if (verifyX509Ed25519(leafShortKey, root.publicKey.data)) return 18;
 
@@ -418,6 +430,9 @@ export function test_x509_ed25519_verify_and_tamper_rejection(): i32 {
     publicKey: leaf.publicKey,
     tbsBytes: leaf.tbsBytes,
     signatureBytes: shortSig,
+    isCa: leaf.isCa,
+    hasBasicConstraints: leaf.hasBasicConstraints,
+    sanDnsNames: leaf.sanDnsNames,
   };
   if (verifyX509Ed25519(leafShortSig, root.publicKey.data)) return 19;
 

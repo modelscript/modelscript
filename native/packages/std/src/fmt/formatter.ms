@@ -4,6 +4,7 @@ import { printView } from "@modelscript/std/io";
 import { allocUninit } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { formatF64Shortest } from "@modelscript/std/text/float-fmt";
 import { String } from "@modelscript/std/text/string";
 
 function writeRepeatByte(buf: ByteBuffer, byteVal: u8, count: isize): void {
@@ -381,6 +382,12 @@ export class Formatter {
 
   f64(value: f64, digits: i32): Formatter {
     this.buffer.writeDecimalF64(value, digits);
+    return this;
+  }
+
+  // Exact IEEE-754 binary64 shortest round-trip representation (Dragon4).
+  f64Shortest(value: f64): Formatter {
+    this.buffer.writeView(formatF64Shortest(value));
     return this;
   }
 

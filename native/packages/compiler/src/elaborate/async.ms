@@ -15,6 +15,7 @@ import { diagErrorAtFileId } from "../diag";
 import {
   AstNode,
   DECL_FLAG_ASYNC,
+  FOR_FLAG_AWAIT,
   NodeKind,
   appendChild,
   makeBlock,
@@ -62,6 +63,19 @@ class AsyncVar {
   nameLen: i32;
   typeNode: AstNode?;
   next: AsyncVar?;
+}
+
+function isBlockingLockGuardType(tyNode: AstNode?): bool {
+  let u = unwrapTypeNode(tyNode);
+  if (u == null || u.nameLen <= 0) return false;
+  return (
+    nameEq(u.namePtr, u.nameLen, "MutexGuard" as usize, 10) ||
+    nameEq(u.namePtr, u.nameLen, "LockGuard" as usize, 9) ||
+    nameEq(u.namePtr, u.nameLen, "ReadGuard" as usize, 9) ||
+    nameEq(u.namePtr, u.nameLen, "WriteGuard" as usize, 10) ||
+    nameEq(u.namePtr, u.nameLen, "RwReadGuard" as usize, 11) ||
+    nameEq(u.namePtr, u.nameLen, "RwWriteGuard" as usize, 12)
+  );
 }
 
 class AsyncScopeEntry {
@@ -553,10 +567,14 @@ function lookupFutureResult(prog: AstNode, asyncFns: AsyncFnInfo?, rawFutType: A
       while (ch != null) {
         if (ch.kind == NodeKind.Field) {
           if (nameEq(ch.namePtr, ch.nameLen, "__result" as usize, 8)) {
+            let rTy = ch.typeNode;
+            if (rTy != null && st.left != null && futType.firstChild != null) {
+              rTy = substAsyncTypeParams(rTy, st.left, futType.firstChild, 0);
+            }
             return FutureResultInfo {
               fieldPtr: "__result" as usize,
               fieldLen: 8,
-              resultType: ch.typeNode,
+              resultType: rTy,
               isVoid: false,
             };
           }
@@ -567,10 +585,14 @@ function lookupFutureResult(prog: AstNode, asyncFns: AsyncFnInfo?, rawFutType: A
         ch = ch.next;
       }
       if (fallbackField != null) {
+        let fTy = fallbackField.typeNode;
+        if (fTy != null && st.left != null && futType.firstChild != null) {
+          fTy = substAsyncTypeParams(fTy, st.left, futType.firstChild, 0);
+        }
         return FutureResultInfo {
           fieldPtr: "result" as usize,
           fieldLen: 6,
-          resultType: fallbackField.typeNode,
+          resultType: fTy,
           isVoid: false,
         };
       }
@@ -1779,6 +1801,25 @@ class AsyncLowerCtx {
       return;
     }
 
+    let scGuard = this.curScope;
+    while (scGuard != null) {
+      if (isBlockingLockGuardType(scGuard.typeNode)) {
+        let gu = unwrapTypeNode(scGuard.typeNode);
+        let mb = new ByteBuffer(160);
+        mb.writeString("blocking lock guard '" as u8*);
+        unsafe { mb.writeBytes(scGuard.srcPtr as u8*, scGuard.srcLen as isize); }
+        mb.writeString("' (" as u8*);
+        if (gu != null && gu.nameLen > 0) {
+          unsafe { mb.writeBytes(gu.namePtr as u8*, gu.nameLen as isize); }
+        }
+        mb.writeString(") cannot be held across 'await'; unlock or scope the guard before awaiting" as u8*);
+        let fid = subFutExpr.fileId if (subFutExpr != null && subFutExpr.fileId > 0) else this.fnNode.fileId;
+        diagErrorAtFileId(fid, line, col, mb.toView());
+        return;
+      }
+      scGuard = scGuard.next;
+    }
+
     let resInfo = lookupFutureResult(this.prog, this.asyncFns, subTy);
     let subField = makeSubFieldName(this.nextSubId);
     this.nextSubId += 1;
@@ -2229,6 +2270,67 @@ class AsyncLowerCtx {
     }
 
     if (k == NodeKind.ForIn) {
+      if ((stmt.op & FOR_FLAG_AWAIT) != 0 && stmt.left != null && stmt.nameLen > 0) {
+        let gId = this.nextTmpId;
+        this.nextTmpId += 1;
+        let gBuf = new ByteBuffer(24);
+        gBuf.writeString("__fa_g" as u8*);
+        gBuf.writeDecimalI32(gId);
+        let gName = gBuf.toView();
+
+        let vBuf = new ByteBuffer(24);
+        vBuf.writeString("__fa_v" as u8*);
+        vBuf.writeDecimalI32(gId);
+        let vName = vBuf.toView();
+
+        let faBlk = makeBlock(ln, cl);
+        let gLet = newNode(NodeKind.Let, ln, cl);
+        gLet.namePtr = gName.data as usize;
+        gLet.nameLen = gName.len as i32;
+        gLet.right = stmt.left;
+        appendChild(faBlk, gLet);
+
+        let wBody = makeBlock(ln, cl);
+        let awNode = newNode(NodeKind.Await, ln, cl);
+        awNode.left = makeCall(makeMember(makeIdent(gName.data as usize, gName.len as i32, ln, cl), "next" as usize, 4, ln, cl), ln, cl);
+        let vLet = newNode(NodeKind.Let, ln, cl);
+        vLet.namePtr = vName.data as usize;
+        vLet.nameLen = vName.len as i32;
+        vLet.right = awNode;
+        appendChild(wBody, vLet);
+
+        let cmpNull = newNode(NodeKind.Binary, ln, cl);
+        cmpNull.op = TK_EQEQ;
+        cmpNull.left = makeIdent(vName.data as usize, vName.len as i32, ln, cl);
+        cmpNull.right = newNode(NodeKind.Null, ln, cl);
+        let ifBreak = newNode(NodeKind.If, ln, cl);
+        ifBreak.left = cmpNull;
+        ifBreak.right = newNode(NodeKind.Break, ln, cl);
+        appendChild(wBody, ifBreak);
+
+        let itemLet = newNode(NodeKind.Let, ln, cl);
+        itemLet.namePtr = stmt.namePtr;
+        itemLet.nameLen = stmt.nameLen;
+        let trapCall = makeCall(makeIdent("__trap" as usize, 6, ln, cl), ln, cl);
+        let unwrap = newNode(NodeKind.Coalesce, ln, cl);
+        unwrap.op = 2;
+        unwrap.left = makeIdent(vName.data as usize, vName.len as i32, ln, cl);
+        unwrap.right = trapCall;
+        itemLet.right = unwrap;
+        appendChild(wBody, itemLet);
+
+        if (stmt.right != null) {
+          appendChild(wBody, stmt.right);
+        }
+
+        let wNode = newNode(NodeKind.While, ln, cl);
+        wNode.left = makeBool(1, ln, cl);
+        wNode.right = wBody;
+        appendChild(faBlk, wNode);
+
+        this.lowerStmt(faBlk, breakTarget, contTarget);
+        return;
+      }
       if (!hasAwait(stmt)) {
         this.rewriteNonAwaitingStmt(stmt);
         this.emitSyncInTry(stmt, exprHasCall(stmt), ln, cl);
@@ -2870,7 +2972,9 @@ function lowerOneAsyncFn(prog: AstNode, asyncFns: AsyncFnInfo?, fn: AstNode, inf
   boNotPoll.left = boPollCall;
   let boWhile = newNode(NodeKind.While, ln, cl);
   boWhile.left = boNotPoll;
-  boWhile.right = makeBlock(ln, cl);
+  let boWhileBody = makeBlock(ln, cl);
+  appendChild(boWhileBody, makeCall(makeIdent("threadYield" as usize, 11, ln, cl), ln, cl));
+  boWhile.right = boWhileBody;
   appendChild(boBody, boWhile);
   if (!info.isVoid) {
     let boRet = newNode(NodeKind.Return, ln, cl);
@@ -2880,7 +2984,31 @@ function lowerOneAsyncFn(prog: AstNode, asyncFns: AsyncFnInfo?, fn: AstNode, inf
   blockOnFn.right = boBody;
   appendChild(futStruct, blockOnFn);
 
-  // 5. Append future struct to program and hoist its methods (`poll`, `blockOn`)
+  // 4b. Build `pollWithContext(cx: usize): bool` delegating to `this.poll()`
+  let pwcFn = newNode(NodeKind.Fn, ln, cl);
+  pwcFn.fileId = fn.fileId;
+  pwcFn.namePtr = "pollWithContext" as usize;
+  pwcFn.nameLen = 15;
+  pwcFn.typeNode = cloneAsyncAnnotations(fn.typeNode);
+  let pwcParam = newNode(NodeKind.Param, ln, cl);
+  pwcParam.namePtr = "cx" as usize;
+  pwcParam.nameLen = 2;
+  pwcParam.typeNode = makeType("usize" as usize, 5, ln, cl);
+  appendChild(pwcFn, pwcParam);
+  pwcFn.extra = makeType("bool" as usize, 4, ln, cl);
+  let pwcBody = makeBlock(ln, cl);
+  let pwcSink = newNode(NodeKind.Let, ln, cl);
+  pwcSink.namePtr = "_" as usize;
+  pwcSink.nameLen = 1;
+  pwcSink.right = makeIdent("cx" as usize, 2, ln, cl);
+  appendChild(pwcBody, pwcSink);
+  let pwcRet = newNode(NodeKind.Return, ln, cl);
+  pwcRet.left = makeCall(makeThisMember("poll" as usize, 4, ln, cl), ln, cl);
+  appendChild(pwcBody, pwcRet);
+  pwcFn.right = pwcBody;
+  appendChild(futStruct, pwcFn);
+
+  // 5. Append future struct to program and hoist its methods (`poll`, `blockOn`, `pollWithContext`)
   appendChild(prog, futStruct);
   hoistMethods(prog, futStruct);
 

@@ -1502,6 +1502,19 @@ function checkBuiltinCall(ctx: CheckContext, node: AstNode, cp: usize, cl: i32):
     node.resolvedType = TY_I32;
     return TY_I32;
   }
+  // __stackAlloc(bytes) -> -89 (Stage-0 single-threaded bump allocation)
+  if (
+    cl == 12 &&
+    chkMatchLit(cp, 7, 95, 95, 115, 116, 97, 99, 107, 0, 0, 0, 7) &&
+    chkMatchLit(cp + 7, 5, 65, 108, 108, 111, 99, 0, 0, 0, 0, 0, 5)
+  ) {
+    if (node.firstChild != 0) {
+      let _at = checkExpr(ctx, node.firstChild);
+    }
+    node.resolvedIdx = -89;
+    node.resolvedType = TY_USIZE;
+    return TY_USIZE;
+  }
   // Scalar hardware floating-point math intrinsics (-140..-157)
   if (cl >= 6 && (chkMatchLit(cp, 3, 102, 54, 52, 0, 0, 0, 0, 0, 0, 0, 3) || chkMatchLit(cp, 3, 102, 51, 50, 0, 0, 0, 0, 0, 0, 0, 3))) {
     let isF64Math = chkMatchLit(cp, 3, 102, 54, 52, 0, 0, 0, 0, 0, 0, 0, 3);

@@ -113,6 +113,10 @@ function isSyncPrimitiveNameRaw(namePtr: usize, nameLen: i32): bool {
   if (l == 5 && bytesSliceEqual(p, l, "Mutex" as usize, 5)) return true;
   if (l == 6 && bytesSliceEqual(p, l, "RwLock" as usize, 6)) return true;
   if (l == 4 && bytesSliceEqual(p, l, "Once" as usize, 4)) return true;
+  if (l == 6 && bytesSliceEqual(p, l, "Parker" as usize, 6)) return true;
+  if (l == 7 && bytesSliceEqual(p, l, "Barrier" as usize, 7)) return true;
+  if (l == 7 && bytesSliceEqual(p, l, "Condvar" as usize, 7)) return true;
+  if (l == 9 && bytesSliceEqual(p, l, "Semaphore" as usize, 9)) return true;
   if (l == 6 && bytesSliceEqual(p, l, "Atomic" as usize, 6)) return true;
   if (l > 8 && bytesSliceEqual(p, 8, "Atomic__" as usize, 8)) return true;
   if (l == 6 && bytesSliceEqual(p, l, "Locked" as usize, 6)) return true;
@@ -123,6 +127,14 @@ function isSyncPrimitiveNameRaw(namePtr: usize, nameLen: i32): bool {
   if (l > 9 && bytesSliceEqual(p, 9, "Channel__" as usize, 9)) return true;
   if (l == 8 && bytesSliceEqual(p, l, "SpscRing" as usize, 8)) return true;
   if (l > 10 && bytesSliceEqual(p, 10, "SpscRing__" as usize, 10)) return true;
+  if (l == 8 && bytesSliceEqual(p, l, "OnceLock" as usize, 8)) return true;
+  if (l > 10 && bytesSliceEqual(p, 10, "OnceLock__" as usize, 10)) return true;
+  if (l == 6 && bytesSliceEqual(p, l, "Future" as usize, 6)) return true;
+  if (l > 8 && bytesSliceEqual(p, 8, "Future__" as usize, 8)) return true;
+  if (l == 7 && bytesSliceEqual(p, l, "Promise" as usize, 7)) return true;
+  if (l > 9 && bytesSliceEqual(p, 9, "Promise__" as usize, 9)) return true;
+  if (l == 17 && bytesSliceEqual(p, l, "ConcurrentHashMap" as usize, 17)) return true;
+  if (l > 19 && bytesSliceEqual(p, 19, "ConcurrentHashMap__" as usize, 19)) return true;
   return false;
 }
 
@@ -606,8 +618,18 @@ class ThreadSafetyChecker {
             tnLen = uinf.nameLen;
           }
         }
+        let isTls = false;
+        let gan = decl.extra;
+        while (gan != null) {
+          if (gan.kind == NodeKind.Annotation && sliceEqLit(gan.namePtr, gan.nameLen, "threadLocal" as u8*, 11)) {
+            isTls = true;
+            break;
+          }
+          gan = gan.next;
+        }
         let skip = 0;
-        if (isRuntimeInternalGlobalName(decl.namePtr, decl.nameLen)) skip = 1;
+        if (isTls) skip = 1;
+        else if (isRuntimeInternalGlobalName(decl.namePtr, decl.nameLen)) skip = 1;
         else if (tnLen > 0 && isSyncPrimitiveNameRaw(tnPtr, tnLen)) skip = 1;
         let ge = new TsGlobalEntry(decl, tnPtr, tnLen, skip);
         ge.next = this.globalsHead;
@@ -1045,6 +1067,87 @@ class ThreadSafetyChecker {
     return true;
   }
 
+  checkParForDisjoint(callNode: AstNode): void {
+    // 3rd argument to `parFor(lo, hi, body)` is the loop callback (lambda or lifted closure fn ref).
+    let arg = callNode.firstChild;
+    let ai = 0;
+    while (arg != null && ai < 2) {
+      arg = arg.next;
+      ai += 1;
+    }
+    if (arg == null) return;
+    if (arg.kind == NodeKind.Lambda && arg.firstChild != null && arg.right != null) {
+      let idxParam = arg.firstChild;
+      if (idxParam.kind == NodeKind.Param && idxParam.nameLen > 0) {
+        this.checkIndexWritesDependOn(arg.right, idxParam.namePtr, idxParam.nameLen, 0);
+      }
+      return;
+    }
+    // Closure-lifted case: `body` is an Ident referencing a closure struct or lifted fn.
+    let targetFnNamePtr: usize = 0;
+    let targetFnNameLen: i32 = 0;
+    if (arg.kind == NodeKind.Ident && arg.nameLen > 0) {
+      targetFnNamePtr = arg.namePtr;
+      targetFnNameLen = arg.nameLen;
+    } else if (arg.kind == NodeKind.RecordLit && arg.firstChild != null && arg.firstChild.right != null && arg.firstChild.right.kind == NodeKind.Ident) {
+      targetFnNamePtr = arg.firstChild.right.namePtr;
+      targetFnNameLen = arg.firstChild.right.nameLen;
+    }
+    if (targetFnNameLen <= 0) return;
+    let fe = this.findFn(targetFnNamePtr, targetFnNameLen);
+    if (fe != null && fe.decl.right != null) {
+      let p = fe.decl.firstChild;
+      // Lifted closures may prepend `__env: ...` before the loop index parameter.
+      while (p != null && p.kind == NodeKind.Param && p.nameLen >= 5 && sliceEqLit(p.namePtr, 5, "__env" as u8*, 5)) {
+        p = p.next;
+      }
+      if (p != null && p.kind == NodeKind.Param && p.nameLen > 0) {
+        this.checkIndexWritesDependOn(fe.decl.right, p.namePtr, p.nameLen, 0);
+      }
+    }
+  }
+
+  exprMentionsIdent(expr: AstNode?, ptr: usize, len: i32, depth: i32): bool {
+    if (expr == null || depth > 48) return false;
+    if (expr.kind == NodeKind.Ident && expr.nameLen == len && bytesSliceEqual(expr.namePtr, len, ptr, len)) return true;
+    if (this.exprMentionsIdent(expr.left, ptr, len, depth + 1)) return true;
+    if (this.exprMentionsIdent(expr.right, ptr, len, depth + 1)) return true;
+    if (this.exprMentionsIdent(expr.extra, ptr, len, depth + 1)) return true;
+    let ch = expr.firstChild;
+    while (ch != null) {
+      if (this.exprMentionsIdent(ch, ptr, len, depth + 1)) return true;
+      ch = ch.next;
+    }
+    return false;
+  }
+
+  checkIndexWritesDependOn(node: AstNode?, idxPtr: usize, idxLen: i32, depth: i32): void {
+    if (node == null || depth > 64) return;
+    if (node.kind == NodeKind.Assign && node.left != null) {
+      let lhs = node.left;
+      if (lhs.kind == NodeKind.Index) {
+        let idxExpr = lhs.right;
+        if (idxExpr != null && !this.exprMentionsIdent(idxExpr, idxPtr, idxLen, 0)) {
+          diagErrorAtFileId(
+            lhs.fileId,
+            lhs.line,
+            lhs.col,
+            String.fromCString("data race in 'parFor': index write does not depend on parallel iteration variable" as usize)
+          );
+        }
+        return;
+      }
+    }
+    this.checkIndexWritesDependOn(node.left, idxPtr, idxLen, depth + 1);
+    this.checkIndexWritesDependOn(node.right, idxPtr, idxLen, depth + 1);
+    this.checkIndexWritesDependOn(node.extra, idxPtr, idxLen, depth + 1);
+    let ch = node.firstChild;
+    while (ch != null) {
+      this.checkIndexWritesDependOn(ch, idxPtr, idxLen, depth + 1);
+      ch = ch.next;
+    }
+  }
+
   checkBoundaryTransfer(fnDecl: AstNode?, callNode: AstNode, boundary: i32, valNode: AstNode, loopDepth: i32): void {
     // 1. Check Stack / Scratch / Region allocation provenance.
     let tier = this.exprStackTier(valNode);
@@ -1074,6 +1177,13 @@ class ThreadSafetyChecker {
   }
 
   checkCallAndBuildGraph(fnEntry: TsFnEntry?, node: AstNode, loopDepth: i32, inStd: bool): void {
+    let cal = node.left;
+    if (cal != null && cal.kind == NodeKind.Ident && !inStd && cal.nameLen >= 6) {
+      let tailPtr = cal.namePtr + ((cal.nameLen - 6) as usize);
+      if (sliceEqLit(tailPtr, 6, "parFor" as u8*, 6) || sliceEqLit(tailPtr, 6, "parMap" as u8*, 6)) {
+        this.checkParForDisjoint(node);
+      }
+    }
     let fnDecl = fnEntry.decl if fnEntry != null else null;
     let callee = node.left;
     if (callee == null) return;
@@ -1207,6 +1317,35 @@ class ThreadSafetyChecker {
     let fe = this.fnsHead;
     while (fe != null) {
       let fnDecl = fe.decl;
+      let isWorkerAnn = false;
+      let ann = fnDecl.typeNode;
+      while (ann != null) {
+        if (ann.kind == NodeKind.Annotation && sliceEqLit(ann.namePtr, ann.nameLen, "worker" as u8*, 6)) {
+          isWorkerAnn = true;
+          break;
+        }
+        ann = ann.next;
+      }
+      if (isWorkerAnn) {
+        fe.isWorkerRoot = 1;
+        this.workerRootCount += 1;
+        let wp = fnDecl.firstChild;
+        while (wp != null) {
+          if (wp.kind == NodeKind.Param && wp.typeNode != null && wp.typeNode.kind == NodeKind.TypeNamed) {
+            let wt = this.findType(wp.typeNode.namePtr, wp.typeNode.nameLen);
+            if (wt != null && wt.isClass != 0 && wt.status == TS_UNSAFE_MUT) {
+              emitMutableClassError(wp, wt);
+            }
+          }
+          wp = wp.next;
+        }
+        if (fnDecl.extra != null && fnDecl.extra.kind == NodeKind.TypeNamed) {
+          let rt = this.findType(fnDecl.extra.namePtr, fnDecl.extra.nameLen);
+          if (rt != null && rt.isClass != 0 && rt.status == TS_UNSAFE_MUT) {
+            emitMutableClassError(fnDecl, rt);
+          }
+        }
+      }
       this.localsHead = null;
       this.currentFnNamePtr = fnDecl.namePtr;
       this.currentFnNameLen = fnDecl.nameLen;
@@ -1475,6 +1614,39 @@ function checkLockOrderDeadlocks(prog: AstNode): void {
       return;
     }
     e = e.next;
+  }
+}
+
+export function checkParForBeforeLowering(prog: AstNode): void {
+  if (getEmitSharedMemory() == 0 && !getCheckThreads()) return;
+  let checker = new ThreadSafetyChecker(prog);
+  let decl = prog.firstChild;
+  while (decl != null) {
+    if (decl.kind == NodeKind.Fn && !isStdlibFileId(decl.fileId) && decl.right != null) {
+      scanParForCallsInNode(checker, decl.right, 0);
+    }
+    decl = decl.next;
+  }
+}
+
+function scanParForCallsInNode(checker: ThreadSafetyChecker, node: AstNode?, depth: i32): void {
+  if (node == null || depth > 64) return;
+  if (node.kind == NodeKind.Call && node.left != null) {
+    let cal = node.left;
+    if (cal.kind == NodeKind.Ident && cal.nameLen >= 6) {
+      let tailPtr = cal.namePtr + ((cal.nameLen - 6) as usize);
+      if (sliceEqLit(tailPtr, 6, "parFor" as u8*, 6) || sliceEqLit(tailPtr, 6, "parMap" as u8*, 6)) {
+        checker.checkParForDisjoint(node);
+      }
+    }
+  }
+  scanParForCallsInNode(checker, node.left, depth + 1);
+  scanParForCallsInNode(checker, node.right, depth + 1);
+  scanParForCallsInNode(checker, node.extra, depth + 1);
+  let ch = node.firstChild;
+  while (ch != null) {
+    scanParForCallsInNode(checker, ch, depth + 1);
+    ch = ch.next;
   }
 }
 

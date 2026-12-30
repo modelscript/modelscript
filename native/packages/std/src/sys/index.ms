@@ -6,6 +6,7 @@ import { copyBytes } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
 import { argumentCount, getArgument } from "./bootstrap/sys";
 
+export { AmpMailbox } from "./amp";
 export { argumentCount, getArgument, exit } from "./bootstrap/sys";
 export { environmentCount, getEnvironment, envVars, setEnv, unsetEnv } from "./env";
 export { OsInfo, cwd, homeDir, osInfo, tempDir } from "./os";

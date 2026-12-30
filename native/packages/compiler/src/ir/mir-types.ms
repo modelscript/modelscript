@@ -95,6 +95,7 @@ export const AS_UNIFORM: i32 = 7;
 export const AS_WORKGROUP: i32 = 8;
 export const AS_PRIVATE: i32 = 9;
 export const AS_MMIO: i32 = 10;
+export const AS_THREAD_LOCAL: i32 = 11;
 
 // ─── GPU Uniformity ──────────────────────────────────────────────────────────
 export const UNIF_WORKGROUP: i32 = 0;

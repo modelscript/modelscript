@@ -63,26 +63,36 @@ function writeClockTimeoutSubscription(slot: usize, userdata: u64, timeoutNs: u6
 export function pollFdReadiness(fd: i32, events: i32, timeoutNs: u64): i32 {
   if (fd < 0) return -WASI_EBADF;
 
+  let subsAddr: usize = 0;
+  let eventsAddr: usize = 0;
+  let countAddr: usize = 0;
+  unsafe {
+    let frame = __stackAlloc(SUB_SIZE * 3 + EVENT_SIZE * 3 + 8);
+    subsAddr = frame;
+    eventsAddr = frame + SUB_SIZE * 3;
+    countAddr = eventsAddr + EVENT_SIZE * 3;
+  }
+
   let nsubs: i32 = 0;
   if ((events & POLL_READ) != 0) {
-    writeFdSubscription(SCRATCH_SUBS + (nsubs as usize) * SUB_SIZE, 1 as u64, WASI_EVENTTYPE_FD_READ, fd);
+    writeFdSubscription(subsAddr + (nsubs as usize) * SUB_SIZE, 1 as u64, WASI_EVENTTYPE_FD_READ, fd);
     nsubs += 1;
   }
   if ((events & POLL_WRITE) != 0) {
-    writeFdSubscription(SCRATCH_SUBS + (nsubs as usize) * SUB_SIZE, 2 as u64, WASI_EVENTTYPE_FD_WRITE, fd);
+    writeFdSubscription(subsAddr + (nsubs as usize) * SUB_SIZE, 2 as u64, WASI_EVENTTYPE_FD_WRITE, fd);
     nsubs += 1;
   }
   if (timeoutNs > (0 as u64)) {
-    writeClockTimeoutSubscription(SCRATCH_SUBS + (nsubs as usize) * SUB_SIZE, 3 as u64, timeoutNs);
+    writeClockTimeoutSubscription(subsAddr + (nsubs as usize) * SUB_SIZE, 3 as u64, timeoutNs);
     nsubs += 1;
   }
   if (nsubs == 0) return 0;
 
   let nevents: i32 = 0;
   unsafe {
-    let err = wasiPollOneoff(SCRATCH_SUBS, SCRATCH_EVENTS, nsubs, SCRATCH_COUNT);
+    let err = wasiPollOneoff(subsAddr, eventsAddr, nsubs, countAddr);
     if (err != 0) return -err;
-    nevents = (SCRATCH_COUNT as i32*)[0];
+    nevents = (countAddr as i32*)[0];
   }
   if (nevents <= 0) return 0;
   if (nevents > nsubs) nevents = nsubs;
@@ -90,7 +100,7 @@ export function pollFdReadiness(fd: i32, events: i32, timeoutNs: u64): i32 {
   let ready: i32 = 0;
   let i: i32 = 0;
   while (i < nevents) {
-    let ev = SCRATCH_EVENTS + (i as usize) * EVENT_SIZE;
+    let ev = eventsAddr + (i as usize) * EVENT_SIZE;
     let evErr: i32 = 0;
     let evType: u8 = 0u8;
     unsafe {

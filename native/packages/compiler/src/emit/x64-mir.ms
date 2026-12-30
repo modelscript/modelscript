@@ -149,6 +149,7 @@ import {
   BUILTIN_V128_XOR,
 } from "../ir/types";
 import {
+  AS_THREAD_LOCAL,
   CAST_BITCAST,
   CAST_FPEXT,
   CAST_FPTOSI,
@@ -390,6 +391,9 @@ import {
   SYS_MPROTECT,
   SYS_MUNMAP,
   SYS_CLONE,
+  SYS_ARCH_PRCTL,
+  ARCH_SET_FS,
+  CLONE_SETTLS,
   SYS_EXIT,
   SYS_READLINK,
   SYS_GETTID,
@@ -467,6 +471,7 @@ class X64MirEmitter {
   symRoInit: i32;
   symFnTable: i32;
   symThreadTbl: i32;
+  symMainTls: i32;
   symInited: i32;
   symMemPages: i32;
   symSp: i32;
@@ -484,6 +489,11 @@ class X64MirEmitter {
   symCallIndRange: i32;
   symThreadEntry: i32;
   symGetSpPtr: i32;
+  symGetTid: i32;
+  symTlsInit: i32;
+  symTlsData: i32;
+  tlsGlobalIdx: i32*;
+  tlsGlobalCount: i32;
   symGlobal: i32*;
   symFunc: i32*;
   fnLbl: i32*;
@@ -599,6 +609,7 @@ class X64MirEmitter {
   callIndRangeLbl: i32;
   threadEntryLbl: i32;
   getSpPtrLbl: i32;
+  getTidLbl: i32;
   bumpGrowLbl: i32;
 
   // Jump-table queue emitted right after current function epilogue
@@ -649,6 +660,12 @@ class X64MirEmitter {
     this.vsNameLen = alloc((vCap as usize) * 4) as i32*;
 
     this.symGlobal = alloc(((globCnt + 1) as usize) * 4) as i32*;
+    this.tlsGlobalIdx = alloc(((globCnt + 1) as usize) * 4) as i32*;
+    for (let gi = 0; gi <= globCnt; gi += 1) { this.tlsGlobalIdx[gi] = -1; }
+    this.tlsGlobalCount = 0;
+    this.symTlsInit = -1;
+    this.symTlsData = -1;
+    this.symGetTid = -1;
     this.symFunc = alloc(((fnCnt + 1) as usize) * 4) as i32*;
     this.fnLbl = alloc(((fnCnt + 1) as usize) * 4) as i32*;
     this.fnTextOff = alloc(((fnCnt + 1) as usize) * 4) as i32*;
@@ -662,6 +679,7 @@ class X64MirEmitter {
     this.symRoInit = -1;
     this.symFnTable = -1;
     this.symThreadTbl = -1;
+    this.symMainTls = -1;
     this.symInited = -1;
     this.symMemPages = -1;
     this.symSp = -1;
@@ -784,6 +802,7 @@ class X64MirEmitter {
     this.callIndRangeLbl = this.enc.newLabel();
     this.threadEntryLbl = this.enc.newLabel();
     this.getSpPtrLbl = this.enc.newLabel();
+    this.getTidLbl = this.enc.newLabel();
     this.bumpGrowLbl = this.enc.newLabel();
     this.jtblLbls = 0 as i32*;
     this.jtblOffs = 0 as i32*;
@@ -915,11 +934,16 @@ class X64MirEmitter {
       }
     }
 
-    // .bss: optional thread slot table (64 * 32 = 2048 bytes, zeroed)
+    // .bss: optional thread slot table (64 * 48 = 3072 bytes, zeroed) + main TLS block (48 bytes)
     if (this.usesThreads) {
       let tblBytes = (MAX_THREADS * THREAD_SLOT_SIZE) as i64;
       this.symThreadTbl = this.addCSym(VSYM_BSS, 0 as i64, tblBytes, STB_LOCAL, STT_OBJECT, "__ms_threads" as u8*);
-      this.bssSize = tblBytes;
+      if (this.isExe) {
+        this.symMainTls = this.addCSym(VSYM_BSS, tblBytes, THREAD_SLOT_SIZE as i64, STB_LOCAL, STT_OBJECT, "__ms_main_tls" as u8*);
+        this.bssSize = tblBytes + (THREAD_SLOT_SIZE as i64);
+      } else {
+        this.bssSize = tblBytes;
+      }
     } else {
       this.bssSize = 0 as i64;
     }
@@ -995,13 +1019,19 @@ class X64MirEmitter {
 
     // .data: module globals (8 bytes each, aligned)
     this.padData(8);
+    let tlsCnt = 0;
     for (let gi = 0; gi < mod.globalCount; gi += 1) {
       let off = this.data.len as i64;
       let gName = new ByteBuffer(32);
       gName.writeString("__ms_g_" as u8*);
       gName.writeDecimalI32(gi);
       gName.writeByte(0);
-      unsafe { this.symGlobal[gi] = this.addVSym(VSYM_DATA, off, 8 as i64, STB_LOCAL, STT_OBJECT, gName.data as usize, (gName.len - 1) as i32);
+      unsafe {
+        if (this.usesThreads && mod.globalAddrSpace[gi] == AS_THREAD_LOCAL) {
+          this.tlsGlobalIdx[gi] = tlsCnt;
+          tlsCnt += 1;
+        }
+        this.symGlobal[gi] = this.addVSym(VSYM_DATA, off, 8 as i64, STB_LOCAL, STT_OBJECT, gName.data as usize, (gName.len - 1) as i32);
       let ik = mod.globalInitKind[gi] as i32;
       let ib = mod.globalInitBits[gi];
       let gTy = mod.globalTy[gi];
@@ -1020,6 +1050,75 @@ class X64MirEmitter {
         this.data.writeU32(0);
       } }
     }
+    this.tlsGlobalCount = tlsCnt;
+    if (this.usesThreads && tlsCnt > 0) {
+      // .rodata template for per-thread @threadLocal globals (used on thread spawn)
+      this.padRodata(8);
+      this.symTlsInit = this.addCSym(
+        VSYM_RODATA,
+        this.rodata.len as i64,
+        (tlsCnt * 8) as i64,
+        STB_LOCAL,
+        STT_OBJECT,
+        "__ms_tls_init" as u8*
+      );
+      for (let gi = 0; gi < mod.globalCount; gi += 1) {
+        unsafe {
+          if (this.tlsGlobalIdx[gi] >= 0) {
+            let ik = mod.globalInitKind[gi] as i32;
+            let ib = mod.globalInitBits[gi];
+            let gTy = mod.globalTy[gi];
+            if (ik == 2 && x64IsF32(mod, gTy)) {
+              let tmp = alloc(4);
+              (tmp as f32*)[0] = bitsToF64(ib) as f32;
+              this.rodata.writeU32((tmp as i32*)[0]);
+              this.rodata.writeU32(0);
+            } else if (ik == 1 || ik == 2) {
+              this.rodata.writeU32((ib & (0xffffffff as i64)) as i32);
+              this.rodata.writeU32(((ib >> (32 as i64)) & (0xffffffff as i64)) as i32);
+            } else {
+              this.rodata.writeU32(0);
+              this.rodata.writeU32(0);
+            }
+          }
+        }
+      }
+      // .data per-thread TLS slots: (MAX_THREADS + 1) * tlsCnt * 8 bytes, pre-initialized
+      // so tid=0 (main) works in both elf-x64 and x64-obj without requiring _start.
+      this.padData(8);
+      let tlsDataBytes = ((MAX_THREADS + 1) * tlsCnt * 8) as i64;
+      this.symTlsData = this.addCSym(
+        VSYM_DATA,
+        this.data.len as i64,
+        tlsDataBytes,
+        STB_LOCAL,
+        STT_OBJECT,
+        "__ms_tls_data" as u8*
+      );
+      for (let ti = 0; ti <= MAX_THREADS; ti += 1) {
+        for (let gi = 0; gi < mod.globalCount; gi += 1) {
+          unsafe {
+            if (this.tlsGlobalIdx[gi] >= 0) {
+              let ik = mod.globalInitKind[gi] as i32;
+              let ib = mod.globalInitBits[gi];
+              let gTy = mod.globalTy[gi];
+              if (ik == 2 && x64IsF32(mod, gTy)) {
+                let tmp = alloc(4);
+                (tmp as f32*)[0] = bitsToF64(ib) as f32;
+                this.data.writeU32((tmp as i32*)[0]);
+                this.data.writeU32(0);
+              } else if (ik == 1 || ik == 2) {
+                this.data.writeU32((ib & (0xffffffff as i64)) as i32);
+                this.data.writeU32(((ib >> (32 as i64)) & (0xffffffff as i64)) as i32);
+              } else {
+                this.data.writeU32(0);
+                this.data.writeU32(0);
+              }
+            }
+          }
+        }
+      }
+    }
 
     // Internal helper function symbols
     this.symInitFn = this.addCSym(VSYM_TEXT, 0 as i64, 0 as i64, STB_LOCAL, STT_FUNC, "__ms_init" as u8*);
@@ -1030,6 +1129,9 @@ class X64MirEmitter {
     if (this.usesThreads) {
       this.symThreadEntry = this.addCSym(VSYM_TEXT, 0 as i64, 0 as i64, STB_LOCAL, STT_FUNC, "__ms_thread_entry" as u8*);
       this.symGetSpPtr = this.addCSym(VSYM_TEXT, 0 as i64, 0 as i64, STB_LOCAL, STT_FUNC, "__ms_get_sp_ptr" as u8*);
+      if (!this.isExe && this.tlsGlobalCount > 0) {
+        this.symGetTid = this.addCSym(VSYM_TEXT, 0 as i64, 0 as i64, STB_LOCAL, STT_FUNC, "__ms_get_tid" as u8*);
+      }
     }
 
     // Function symbols & ret-slot scan (matching c23-mir.ms)
@@ -1991,6 +2093,14 @@ class X64MirEmitter {
     enc.xorRR32(X64_RBP, X64_RBP);
     enc.andRI64(X64_RSP, -16);
     enc.callLabel(this.initFnLbl);
+    if (this.isExe && this.usesThreads && this.symMainTls >= 0) {
+      // Install main-thread %fs TLS block so threadId() and __ms_get_sp_ptr() are zero-syscall.
+      enc.leaRipSym(X64_RSI, this.symMainTls, 0 as i64);
+      enc.movMR64(X64_RSI, 0, X64_RSI); // selfPtr = &__ms_main_tls (logicalTid at +8 stays 0)
+      enc.movRI32(X64_RDI, ARCH_SET_FS);
+      enc.movRI32(X64_RAX, SYS_ARCH_PRCTL);
+      enc.syscall();
+    }
     enc.movLoadRipSym64(X64_R15, this.symMemBase, 0 as i64);
 
     let mainIdx = -1;
@@ -2107,53 +2217,121 @@ class X64MirEmitter {
       let os = enc.pos();
       enc.bindLabel(this.getSpPtrLbl);
       unsafe { this.vsOff[this.symGetSpPtr] = os as i64; }
-      enc.pushR(X64_RCX);
-      enc.pushR(X64_RDX);
-      enc.pushR(X64_RSI);
-      enc.pushR(X64_RDI);
-      enc.pushR(X64_R8);
-      enc.pushR(X64_R9);
-      enc.pushR(X64_R10);
-      enc.pushR(X64_R11);
-      enc.movRI32(X64_RAX, SYS_GETTID);
-      enc.syscall();
-      enc.movRR32(X64_RCX, X64_RAX);
-      enc.leaRipSym(X64_RSI, this.symThreadTbl, 0 as i64);
-      enc.xorRR32(X64_R10, X64_R10);
-      let spLoop = enc.newLabel();
-      let spFound = enc.newLabel();
-      let spMiss = enc.newLabel();
-      let spDone = enc.newLabel();
-      enc.bindLabel(spLoop);
-      enc.cmpRI32(X64_R10, MAX_THREADS);
-      enc.jccLabel(X64_CC_GE, spMiss);
-      enc.movRM32(X64_RDX, X64_RSI, 8);
-      enc.testRR32(X64_RDX, X64_RDX);
-      let spNext = enc.newLabel();
-      enc.jccLabel(X64_CC_E, spNext);
-      enc.movRM32(X64_RDX, X64_RSI, 0);
-      enc.cmpRR32(X64_RDX, X64_RCX);
-      enc.jccLabel(X64_CC_E, spFound);
-      enc.bindLabel(spNext);
-      enc.addRI64(X64_RSI, THREAD_SLOT_SIZE);
-      enc.addRI32(X64_R10, 1);
-      enc.jmpLabel(spLoop);
-      enc.bindLabel(spFound);
-      enc.leaRM(X64_RAX, X64_RSI, 24);
-      enc.jmpLabel(spDone);
-      enc.bindLabel(spMiss);
-      enc.leaRipSym(X64_RAX, this.symSp, 0 as i64);
-      enc.bindLabel(spDone);
-      enc.popR(X64_R11);
-      enc.popR(X64_R10);
-      enc.popR(X64_R9);
-      enc.popR(X64_R8);
-      enc.popR(X64_RDI);
-      enc.popR(X64_RSI);
-      enc.popR(X64_RDX);
-      enc.popR(X64_RCX);
-      enc.ret();
+      if (this.isExe) {
+        enc.movLoadFs64(X64_RAX, 0);
+        enc.cmpMemZero32(X64_RAX, 8); // logicalTid == 0 -> main thread uses symSp
+        let mainSpLbl = enc.newLabel();
+        enc.jccLabel(X64_CC_E, mainSpLbl);
+        enc.addRI64(X64_RAX, 24);
+        enc.ret();
+        enc.bindLabel(mainSpLbl);
+        enc.leaRipSym(X64_RAX, this.symSp, 0 as i64);
+        enc.ret();
+      } else {
+        enc.pushR(X64_RCX);
+        enc.pushR(X64_RDX);
+        enc.pushR(X64_RSI);
+        enc.pushR(X64_RDI);
+        enc.pushR(X64_R8);
+        enc.pushR(X64_R9);
+        enc.pushR(X64_R10);
+        enc.pushR(X64_R11);
+        enc.movRI32(X64_RAX, SYS_GETTID);
+        enc.syscall();
+        enc.movRR32(X64_RCX, X64_RAX);
+        enc.leaRipSym(X64_RSI, this.symThreadTbl, 0 as i64);
+        enc.xorRR32(X64_R10, X64_R10);
+        let spLoop = enc.newLabel();
+        let spFound = enc.newLabel();
+        let spMiss = enc.newLabel();
+        let spDone = enc.newLabel();
+        enc.bindLabel(spLoop);
+        enc.cmpRI32(X64_R10, MAX_THREADS);
+        enc.jccLabel(X64_CC_GE, spMiss);
+        enc.movRM32(X64_RDX, X64_RSI, 12); // active
+        enc.testRR32(X64_RDX, X64_RDX);
+        let spNext = enc.newLabel();
+        enc.jccLabel(X64_CC_E, spNext);
+        enc.movRM32(X64_RDX, X64_RSI, 16); // osTid
+        enc.cmpRR32(X64_RDX, X64_RCX);
+        enc.jccLabel(X64_CC_E, spFound);
+        enc.bindLabel(spNext);
+        enc.addRI64(X64_RSI, THREAD_SLOT_SIZE);
+        enc.addRI32(X64_R10, 1);
+        enc.jmpLabel(spLoop);
+        enc.bindLabel(spFound);
+        enc.leaRM(X64_RAX, X64_RSI, 24);
+        enc.jmpLabel(spDone);
+        enc.bindLabel(spMiss);
+        enc.leaRipSym(X64_RAX, this.symSp, 0 as i64);
+        enc.bindLabel(spDone);
+        enc.popR(X64_R11);
+        enc.popR(X64_R10);
+        enc.popR(X64_R9);
+        enc.popR(X64_R8);
+        enc.popR(X64_RDI);
+        enc.popR(X64_RSI);
+        enc.popR(X64_RDX);
+        enc.popR(X64_RCX);
+        enc.ret();
+      }
       unsafe { this.vsSize[this.symGetSpPtr] = (enc.pos() - os) as i64; }
+
+      if (!this.isExe && this.tlsGlobalCount > 0) {
+        // __ms_get_tid() -> rax = logicalTid (0 for main, 1..MAX_THREADS for workers).
+        // Preserves rcx, rdx, rsi, rdi, r8, r9, r10, r11 so callers can invoke it freely.
+        enc.align(16, 0x90);
+        let otid = enc.pos();
+        enc.bindLabel(this.getTidLbl);
+        unsafe { this.vsOff[this.symGetTid] = otid as i64; }
+        enc.pushR(X64_RCX);
+        enc.pushR(X64_RDX);
+        enc.pushR(X64_RSI);
+        enc.pushR(X64_RDI);
+        enc.pushR(X64_R8);
+        enc.pushR(X64_R9);
+        enc.pushR(X64_R10);
+        enc.pushR(X64_R11);
+        enc.movRI32(X64_RAX, SYS_GETTID);
+        enc.syscall();
+        enc.movRR32(X64_RCX, X64_RAX);
+        enc.leaRipSym(X64_RSI, this.symThreadTbl, 0 as i64);
+        enc.xorRR32(X64_R10, X64_R10);
+        let tLoop = enc.newLabel();
+        let tFound = enc.newLabel();
+        let tMiss = enc.newLabel();
+        let tDone = enc.newLabel();
+        enc.bindLabel(tLoop);
+        enc.cmpRI32(X64_R10, MAX_THREADS);
+        enc.jccLabel(X64_CC_GE, tMiss);
+        enc.movRM32(X64_RDX, X64_RSI, 12); // active
+        enc.testRR32(X64_RDX, X64_RDX);
+        let tNext = enc.newLabel();
+        enc.jccLabel(X64_CC_E, tNext);
+        enc.movRM32(X64_RDX, X64_RSI, 16); // osTid
+        enc.cmpRR32(X64_RDX, X64_RCX);
+        enc.jccLabel(X64_CC_E, tFound);
+        enc.bindLabel(tNext);
+        enc.addRI64(X64_RSI, THREAD_SLOT_SIZE);
+        enc.addRI32(X64_R10, 1);
+        enc.jmpLabel(tLoop);
+        enc.bindLabel(tFound);
+        enc.movRM32(X64_RAX, X64_RSI, 8); // logicalTid
+        enc.jmpLabel(tDone);
+        enc.bindLabel(tMiss);
+        enc.xorRR32(X64_RAX, X64_RAX);
+        enc.bindLabel(tDone);
+        enc.popR(X64_R11);
+        enc.popR(X64_R10);
+        enc.popR(X64_R9);
+        enc.popR(X64_R8);
+        enc.popR(X64_RDI);
+        enc.popR(X64_RSI);
+        enc.popR(X64_RDX);
+        enc.popR(X64_RCX);
+        enc.ret();
+        unsafe { this.vsSize[this.symGetTid] = (enc.pos() - otid) as i64; }
+      }
     }
 
     // __ms_bump_grow(edi=aligned) -> r10d=base linear-memory offset.
@@ -5277,6 +5455,37 @@ class X64MirEmitter {
 
       case MIR_OP_GLOBAL_LOAD: {
         if (ex < 0 || ex >= mod.globalCount) { this.fail("global index out of bounds" as u8*); return; }
+        let tlsIdx = -1;
+        unsafe { if (this.usesThreads && this.tlsGlobalCount > 0) tlsIdx = this.tlsGlobalIdx[ex]; }
+        if (tlsIdx >= 0) {
+          let tlsOff = tlsIdx * 8;
+          let tlsStride = this.tlsGlobalCount * 8;
+          if (this.isExe) {
+            enc.movLoadFs32(X64_R11, 8);
+          } else {
+            enc.pushR(X64_RAX);
+            enc.callLabel(this.getTidLbl);
+            enc.movRR64(X64_R11, X64_RAX);
+            enc.popR(X64_RAX);
+          }
+          enc.imulRRI32(X64_R11, X64_R11, tlsStride);
+          enc.leaRipSym(X64_R10, this.symTlsData, tlsOff as i64);
+          enc.addRR64(X64_R11, X64_R10);
+          if (isF32) {
+            enc.movssXM(X64_XMM14, X64_R11, 0);
+            this.storeXmmVal(ra, fn, dst, X64_XMM14);
+          } else if (x64IsF64(mod, ty)) {
+            enc.movsdXM(X64_XMM14, X64_R11, 0);
+            this.storeXmmVal(ra, fn, dst, X64_XMM14);
+          } else if (is64) {
+            enc.movRM64(X64_R10, X64_R11, 0);
+            this.storeGprVal(ra, dst, X64_R10);
+          } else {
+            enc.movRM32(X64_R10, X64_R11, 0);
+            this.storeGprVal(ra, dst, X64_R10);
+          }
+          return;
+        }
         let gSym = this.symGlobal[ex];
         if (isF32) {
           enc.movssLoadRipSym(X64_XMM14, gSym, 0 as i64);
@@ -5296,9 +5505,40 @@ class X64MirEmitter {
 
       case MIR_OP_GLOBAL_STORE: {
         if (ex < 0 || ex >= mod.globalCount) { this.fail("global index out of bounds" as u8*); return; }
-        let gSym = this.symGlobal[ex];
         let vv = fn.argPool[ast];
         let vTy = fn.valTy[vv];
+        let tlsIdx = -1;
+        unsafe { if (this.usesThreads && this.tlsGlobalCount > 0) tlsIdx = this.tlsGlobalIdx[ex]; }
+        if (tlsIdx >= 0) {
+          let tlsOff = tlsIdx * 8;
+          let tlsStride = this.tlsGlobalCount * 8;
+          if (this.isExe) {
+            enc.movLoadFs32(X64_R11, 8);
+          } else {
+            enc.pushR(X64_RAX);
+            enc.callLabel(this.getTidLbl);
+            enc.movRR64(X64_R11, X64_RAX);
+            enc.popR(X64_RAX);
+          }
+          enc.imulRRI32(X64_R11, X64_R11, tlsStride);
+          enc.leaRipSym(X64_R10, this.symTlsData, tlsOff as i64);
+          enc.addRR64(X64_R11, X64_R10);
+          if (x64IsF32(mod, vTy)) {
+            this.loadXmmVal(ra, fn, vv, X64_XMM14);
+            enc.movssMX(X64_R11, 0, X64_XMM14);
+          } else if (x64IsF64(mod, vTy)) {
+            this.loadXmmVal(ra, fn, vv, X64_XMM14);
+            enc.movsdMX(X64_R11, 0, X64_XMM14);
+          } else if (x64IsI64(mod, vTy)) {
+            this.loadGprVal(ra, vv, X64_R10);
+            enc.movMR64(X64_R11, 0, X64_R10);
+          } else {
+            this.loadGprVal(ra, vv, X64_R10);
+            enc.movMR32(X64_R11, 0, X64_R10);
+          }
+          return;
+        }
+        let gSym = this.symGlobal[ex];
         if (x64IsF32(mod, vTy)) {
           this.loadXmmVal(ra, fn, vv, X64_XMM14);
           enc.movssStoreRipSym(gSym, 0 as i64, X64_XMM14);
@@ -5317,6 +5557,25 @@ class X64MirEmitter {
 
       case MIR_OP_GLOBAL_ADDR: {
         if (ex < 0 || ex >= mod.globalCount) { this.fail("global index out of bounds" as u8*); return; }
+        let tlsIdx = -1;
+        unsafe { if (this.usesThreads && this.tlsGlobalCount > 0) tlsIdx = this.tlsGlobalIdx[ex]; }
+        if (tlsIdx >= 0) {
+          let tlsOff = tlsIdx * 8;
+          let tlsStride = this.tlsGlobalCount * 8;
+          if (this.isExe) {
+            enc.movLoadFs32(X64_R11, 8);
+          } else {
+            enc.pushR(X64_RAX);
+            enc.callLabel(this.getTidLbl);
+            enc.movRR64(X64_R11, X64_RAX);
+            enc.popR(X64_RAX);
+          }
+          enc.imulRRI32(X64_R11, X64_R11, tlsStride);
+          enc.leaRipSym(X64_R10, this.symTlsData, tlsOff as i64);
+          enc.addRR64(X64_R11, X64_R10);
+          this.storeGprVal(ra, dst, X64_R11);
+          return;
+        }
         // Direct global offset relative to __ms_mem is not meaningful; emit RIP address as i64
         enc.leaRipSym(X64_R10, this.symGlobal[ex], 0 as i64);
         this.storeGprVal(ra, dst, X64_R10);
@@ -6528,6 +6787,9 @@ class X64MirEmitter {
         if (hasDst) {
           if (!this.usesThreads) {
             enc.xorRR32(X64_R10, X64_R10);
+          } else if (this.isExe) {
+            // Standalone ET_EXEC: zero-syscall read from %fs:[8] (logicalTid).
+            enc.movLoadFs32(X64_R10, 8);
           } else {
             // Lookup gettid() in __ms_threads[0..MAX_THREADS-1].osTid; return 1-based slot or 0 for main.
             enc.movRI32(X64_RAX, SYS_GETTID);
@@ -6541,11 +6803,11 @@ class X64MirEmitter {
             enc.bindLabel(loopLbl);
             enc.cmpRI32(X64_R10, MAX_THREADS);
             enc.jccLabel(X64_CC_GE, missLbl);
-            enc.movRM32(X64_RDX, X64_RSI, 8); // active
+            enc.movRM32(X64_RDX, X64_RSI, 12); // active
             enc.testRR32(X64_RDX, X64_RDX);
             let nextLbl = enc.newLabel();
             enc.jccLabel(X64_CC_E, nextLbl);
-            enc.movRM32(X64_RDX, X64_RSI, 0); // osTid
+            enc.movRM32(X64_RDX, X64_RSI, 16); // osTid
             enc.cmpRR32(X64_RDX, X64_RCX);
             enc.jccLabel(X64_CC_E, foundLbl);
             enc.bindLabel(nextLbl);
@@ -6583,7 +6845,7 @@ class X64MirEmitter {
         // Save fnPtr & arg on stack
         enc.pushR(X64_R10); // [rsp+8] = fnPtr
         enc.pushR(X64_R11); // [rsp+0] = arg
-        // Claim a free slot in __ms_threads using LOCK CMPXCHG on active (0 -> 1)
+        // Claim a free slot in __ms_threads using LOCK CMPXCHG on active (+12: 0 -> 1)
         enc.leaRipSym(X64_RSI, this.symThreadTbl, 0 as i64);
         enc.xorRR32(X64_RCX, X64_RCX); // slotIdx = 0
         let claimLoop = enc.newLabel();
@@ -6594,7 +6856,7 @@ class X64MirEmitter {
         enc.jccLabel(X64_CC_GE, noSlotLbl);
         enc.xorRR32(X64_RAX, X64_RAX);
         enc.movRI32(X64_RDX, 1);
-        enc.movRI32(X64_R8, 8); // offset of `active`
+        enc.movRI32(X64_R8, 12); // offset of `active`
         enc.lockCmpxchgMR32(X64_RSI, X64_R8, X64_RDX);
         enc.jccLabel(X64_CC_E, claimedLbl);
         enc.addRI64(X64_RSI, THREAD_SLOT_SIZE);
@@ -6626,7 +6888,7 @@ class X64MirEmitter {
         enc.popR(X64_RCX);
         enc.addRI64(X64_RSP, 16);
         enc.xorRR32(X64_RDX, X64_RDX);
-        enc.movMR32(X64_RSI, 8, X64_RDX);
+        enc.movMR32(X64_RSI, 12, X64_RDX);
         enc.jmpLabel(failLbl);
 
         enc.bindLabel(mmapOk);
@@ -6634,12 +6896,23 @@ class X64MirEmitter {
         enc.popR(X64_RCX); // slotIdx
         enc.popR(X64_R8);  // arg
         enc.popR(X64_R11); // fnPtr
-        // Save stackBase in slot+16, init osTid=0, joinFutex=1, and allocate per-thread shadow stack
-        enc.movMR64(X64_R9, 16, X64_RAX);
+        // Initialize TLS header: selfPtr(+0)=slotPtr, logicalTid(+8)=slotIdx+1,
+        // osTid(+16)=0, joinFutex(+20)=1, stackBase(+32)=mmapBase
+        enc.movMR64(X64_R9, 0, X64_R9);
+        enc.movRR32(X64_RDX, X64_RCX);
+        enc.addRI32(X64_RDX, 1);
+        enc.movMR32(X64_R9, 8, X64_RDX);
+        enc.movMR64(X64_R9, 32, X64_RAX);
         enc.xorRR32(X64_RDX, X64_RDX);
-        enc.movMR32(X64_R9, 0, X64_RDX);
+        enc.movMR32(X64_R9, 16, X64_RDX);
         enc.movRI32(X64_RDX, 1);
-        enc.movMR32(X64_R9, 4, X64_RDX);
+        enc.movMR32(X64_R9, 20, X64_RDX);
+        // Reuse existing per-slot shadow stack if slot.spLimit(+28) != 0
+        enc.movRM32(X64_RDX, X64_R9, 28);
+        enc.testRR32(X64_RDX, X64_RDX);
+        let reuseSpLbl = enc.newLabel();
+        let spReadyLbl = enc.newLabel();
+        enc.jccLabel(X64_CC_NE, reuseSpLbl);
         enc.pushR(X64_RAX);
         enc.leaRipSym(X64_RDI, this.symBump, 0 as i64);
         enc.xorRR32(X64_RSI, X64_RSI);
@@ -6649,21 +6922,45 @@ class X64MirEmitter {
         enc.addRI32(X64_RDX, DEFAULT_STACK_SPAN);
         enc.movMR32(X64_R9, 28, X64_RDX);
         enc.popR(X64_RAX);
+        enc.jmpLabel(spReadyLbl);
+        enc.bindLabel(reuseSpLbl);
+        enc.subRI32(X64_RDX, DEFAULT_STACK_SPAN);
+        enc.movMR32(X64_R9, 24, X64_RDX);
+        enc.bindLabel(spReadyLbl);
         // Prepare child stack top: [fnPtr, arg]
         enc.movRI64(X64_RDX, THREAD_STACK_SIZE - (16 as i64));
         enc.leaRMSIB(X64_RSI, X64_RAX, X64_RDX, 0, 0);
         enc.movMR64(X64_RSI, 0, X64_R11);
         enc.movMR64(X64_RSI, 8, X64_R8);
+        // Reset per-thread @threadLocal globals from .rodata template so recycled slots start fresh.
+        if (this.tlsGlobalCount > 0) {
+          let tlsStride = this.tlsGlobalCount * 8;
+          enc.movRR32(X64_R10, X64_RCX);
+          enc.addRI32(X64_R10, 1);
+          enc.imulRRI32(X64_R10, X64_R10, tlsStride);
+          enc.leaRipSym(X64_R11, this.symTlsData, 0 as i64);
+          enc.addRR64(X64_R11, X64_R10);
+          enc.leaRipSym(X64_R10, this.symTlsInit, 0 as i64);
+          for (let ti = 0; ti < this.tlsGlobalCount; ti += 1) {
+            enc.movRM64(X64_RAX, X64_R10, ti * 8);
+            enc.movMR64(X64_R11, ti * 8, X64_RAX);
+          }
+        }
         // Save slotIdx across clone syscall (preserve in frame temp!)
         let fb = this.frameBase(ra);
         let pDisp = this.frameDisp(ra, ra.parCopyTmpOff);
         enc.movMR32(fb, pDisp, X64_RCX);
         enc.movMR64(fb, pDisp + 8, X64_R9);
-        // clone(CLONE_THREAD_FLAGS, child_stack=RSI, parent_tid=&slot.osTid, child_tid=&slot.joinFutex, tls=0)
-        enc.movRI32(X64_RDI, CLONE_THREAD_FLAGS);
-        enc.leaRM(X64_RDX, X64_R9, 0);  // &slot.osTid
-        enc.leaRM(X64_R10, X64_R9, 4);  // &slot.joinFutex
-        enc.xorRR32(X64_R8, X64_R8);    // tls = 0
+        // clone(flags, child_stack=RSI, parent_tid=&slot.osTid, child_tid=&slot.joinFutex, tls)
+        let cloneFlags = (CLONE_THREAD_FLAGS | CLONE_SETTLS) if this.isExe else CLONE_THREAD_FLAGS;
+        enc.movRI32(X64_RDI, cloneFlags);
+        enc.leaRM(X64_RDX, X64_R9, 16); // &slot.osTid
+        enc.leaRM(X64_R10, X64_R9, 20); // &slot.joinFutex
+        if (this.isExe) {
+          enc.movRR64(X64_R8, X64_R9);  // tls = &slot
+        } else {
+          enc.xorRR32(X64_R8, X64_R8);  // preserve glibc %fs in ET_REL object mode
+        }
         enc.movRI32(X64_RAX, SYS_CLONE);
         enc.syscall();
         enc.testRR64(X64_RAX, X64_RAX);
@@ -6694,25 +6991,25 @@ class X64MirEmitter {
         enc.leaRipSym(X64_RSI, this.symThreadTbl, 0 as i64);
         enc.imulRRI32(X64_RCX, X64_RCX, THREAD_SLOT_SIZE);
         enc.addRR64(X64_RSI, X64_RCX);
-        // Atomically transition active 1 -> 2 (only one joiner wins)
+        // Atomically transition active (+12): 1 -> 2 (only one joiner wins)
         enc.movRI32(X64_RAX, 1);
         enc.movRI32(X64_RDX, 2);
-        enc.movRI32(X64_R8, 8);
+        enc.movRI32(X64_R8, 12);
         enc.lockCmpxchgMR32(X64_RSI, X64_R8, X64_RDX);
         enc.jccLabel(X64_CC_NE, failLbl);
         // Save slotPtr in parCopyTmpOff
         let fb = this.frameBase(ra);
         let pDisp = this.frameDisp(ra, ra.parCopyTmpOff);
         enc.movMR64(fb, pDisp, X64_RSI);
-        // Wait until slot.joinFutex == 0
+        // Wait until slot.joinFutex (+20) == 0
         let waitLoop = enc.newLabel();
         let joinedLbl = enc.newLabel();
         enc.bindLabel(waitLoop);
         enc.movRM64(X64_RDI, fb, pDisp);
-        enc.movRM32(X64_RDX, X64_RDI, 4); // val = slot.joinFutex
+        enc.movRM32(X64_RDX, X64_RDI, 20); // val = slot.joinFutex
         enc.testRR32(X64_RDX, X64_RDX);
         enc.jccLabel(X64_CC_E, joinedLbl);
-        enc.addRI64(X64_RDI, 4);          // &slot.joinFutex
+        enc.addRI64(X64_RDI, 20);          // &slot.joinFutex
         enc.movRI32(X64_RSI, FUTEX_WAIT);
         enc.xorRR32(X64_R10, X64_R10);    // timeout = NULL
         enc.xorRR32(X64_R8, X64_R8);
@@ -6722,8 +7019,8 @@ class X64MirEmitter {
         enc.jmpLabel(waitLoop);
         enc.bindLabel(joinedLbl);
         enc.movRM64(X64_RSI, fb, pDisp);
-        // Unmap thread stack
-        enc.movRM64(X64_RDI, X64_RSI, 16);
+        // Unmap thread stack (stackBase at +32)
+        enc.movRM64(X64_RDI, X64_RSI, 32);
         enc.testRR64(X64_RDI, X64_RDI);
         let skipUnmap = enc.newLabel();
         enc.jccLabel(X64_CC_E, skipUnmap);
@@ -6731,13 +7028,13 @@ class X64MirEmitter {
         enc.movRI32(X64_RAX, SYS_MUNMAP);
         enc.syscall();
         enc.bindLabel(skipUnmap);
-        // Reset slot state (active=0, osTid=0, stackBase=0)
+        // Reset slot state (active=0 at +12, osTid=0 at +16, stackBase=0 at +32); keep spLimit (+28) for reuse
         enc.movRM64(X64_RSI, fb, pDisp);
         enc.xorRR32(X64_RAX, X64_RAX);
-        enc.movMR32(X64_RSI, 0, X64_RAX);
-        enc.movMR64(X64_RSI, 16, X64_RAX);
+        enc.movMR32(X64_RSI, 16, X64_RAX);
+        enc.movMR64(X64_RSI, 32, X64_RAX);
         enc.mfence();
-        enc.movMR32(X64_RSI, 8, X64_RAX);
+        enc.movMR32(X64_RSI, 12, X64_RAX);
         enc.jmpLabel(doneLbl);
         enc.bindLabel(failLbl);
         enc.movRI32(X64_RAX, -1);
@@ -7776,10 +8073,29 @@ class X64MirEmitter {
           (sLen == 17 && bytesSliceEqual(sPtr, 17, "ms_net_local_port" as usize, 17)) ||
           (sLen == 15 && bytesSliceEqual(sPtr, 15, "ms_net_udp_bind" as usize, 15)) ||
           (sLen == 17 && bytesSliceEqual(sPtr, 17, "ms_posix_spawn_io" as usize, 17)) ||
-          (sLen == 16 && bytesSliceEqual(sPtr, 16, "ms_posix_waitpid" as usize, 16))
+          (sLen == 20 && bytesSliceEqual(sPtr, 20, "ms_posix_spawn_piped" as usize, 20)) ||
+          (sLen == 13 && bytesSliceEqual(sPtr, 13, "ms_posix_kill" as usize, 13)) ||
+          (sLen == 20 && bytesSliceEqual(sPtr, 20, "ms_posix_try_waitpid" as usize, 20)) ||
+          (sLen == 16 && bytesSliceEqual(sPtr, 16, "ms_posix_waitpid" as usize, 16)) ||
+          (sLen == 21 && bytesSliceEqual(sPtr, 21, "ms_posix_epoll_create" as usize, 21)) ||
+          (sLen == 18 && bytesSliceEqual(sPtr, 18, "ms_posix_epoll_ctl" as usize, 18)) ||
+          (sLen == 19 && bytesSliceEqual(sPtr, 19, "ms_posix_epoll_wait" as usize, 19)) ||
+          (sLen == 18 && bytesSliceEqual(sPtr, 18, "ms_posix_shm_alloc" as usize, 18)) ||
+          (sLen == 18 && bytesSliceEqual(sPtr, 18, "ms_posix_shm_write" as usize, 18)) ||
+          (sLen == 17 && bytesSliceEqual(sPtr, 17, "ms_posix_shm_read" as usize, 17)) ||
+          (sLen == 18 && bytesSliceEqual(sPtr, 18, "ms_posix_shm_close" as usize, 18)) ||
+          (sLen == 22 && bytesSliceEqual(sPtr, 22, "ms_native_fiber_create" as usize, 22)) ||
+          (sLen == 22 && bytesSliceEqual(sPtr, 22, "ms_native_fiber_resume" as usize, 22))
         ) {
           // Portable stub matching run-wasm.mjs (-ENOSYS = -52)
           enc.movRI32(X64_RAX, -52);
+          enc.ret();
+        } else if (
+          (sLen == 25 && bytesSliceEqual(sPtr, 25, "ms_native_fiber_supported" as usize, 25)) ||
+          (sLen == 21 && bytesSliceEqual(sPtr, 21, "ms_native_fiber_yield" as usize, 21)) ||
+          (sLen == 23 && bytesSliceEqual(sPtr, 23, "ms_native_fiber_destroy" as usize, 23))
+        ) {
+          enc.xorRR32(X64_RAX, X64_RAX);
           enc.ret();
         } else if (sLen == 18 && bytesSliceEqual(sPtr, 18, "ms_posix_cpu_count" as usize, 18)) {
           enc.movRI32(X64_RAX, 1);
