@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Pure-ModelScript PostgreSQL client (`PgConnection`, `PgPool`) built on top of the
 // Wire Protocol v3 codec (`./postgres`) and `@modelscript/std/net/tcp`.
+import { ThrowingCloseable } from "@modelscript/std/core/throwing-closeable";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { Vector } from "@modelscript/std/coll/vector";
 import { allocUninit } from "@modelscript/std/mem/arena";
@@ -39,9 +40,19 @@ import {
   pgScramComputeProof,
 } from "./postgres";
 import { SqliteValue } from "./sqlite";
+import { DbExecutor, DbRow, DbValue, SqlDialect, dbValueToSqlite } from "./value";
 
 const PG_AUTH_SASL_CONTINUE: i32 = 11;
 const PG_AUTH_SASL_FINAL: i32 = 12;
+
+export enum PgSslMode {
+  Disable = 0,
+  Prefer = 1,
+  Require = 2,
+}
+
+// PostgreSQL SSLRequest protocol code (`80877103` == `0x04d2162f`).
+export const PG_SSL_REQUEST_CODE: i32 = 80877103;
 
 export struct PgConfig {
   host: String;
@@ -252,6 +263,21 @@ function findScramField(serverFirst: String, key: u8): String {
   return String.new(0, 0);
 }
 
+// Encodes the 8-byte PostgreSQL SSLRequest message: big-endian length=8 + code=80877103 (0x04d2162f).
+export function pgEncodeSslRequest(): ByteBuffer {
+  let buf = new ByteBuffer(8);
+  writeBeI32(buf, 8);
+  writeBeI32(buf, PG_SSL_REQUEST_CODE);
+  return buf;
+}
+
+// Parses the single-byte PostgreSQL SSLResponse: 'S' -> true (TLS supported), 'N' -> false, else InvalidInput.
+export function pgParseSslResponseByte(b: u8): bool throws Error {
+  if (b == 83u8) return true;  // 'S'
+  if (b == 78u8) return false; // 'N'
+  throw pgClientErr(ErrorKind.InvalidInput, "postgres: invalid SSLResponse byte" as u8*);
+}
+
 // Deterministic state machine decoding a sequence of PostgreSQL backend frames into a `PgQueryResult`.
 export function pgCollectQueryResult(frames: ByteBuffer): PgQueryResult throws Error {
   let columns = new Vector<PgColumnDesc>(4);
@@ -290,8 +316,7 @@ export function pgCollectQueryResult(frames: ByteBuffer): PgQueryResult throws E
   throw pgClientErr(ErrorKind.UnexpectedEof, "postgres: missing ReadyForQuery frame" as u8*);
 }
 
-@resource
-export class PgConnection {
+export class PgConnection implements ThrowingCloseable {
   private stream: TcpStream;
   private readBuf: ByteBuffer;
   private readPos: isize;
@@ -304,7 +329,6 @@ export class PgConnection {
     this.closed = false;
   }
 
-  @closes("default")
   dispose(): void {
     if (!this.closed) {
       this.closed = true;
@@ -536,13 +560,109 @@ export class PgConnection {
     let _r = this.query(String.fromCString("ROLLBACK" as usize));
   }
 
-  @closes
+  toDbRows(res: PgQueryResult): Vector<DbRow> {
+    let out = new Vector<DbRow>(res.rows.len if res.rows.len > 0 else 4);
+    for (let i: isize = 0; i < res.rows.len; i += 1) {
+      out.push(DbRow.fromPgRow(res.columns, res.rows.get(i)));
+    }
+    return out;
+  }
+
+  withTenantTransaction(tenantId: String, fn: (PgConnection) => bool): bool throws Error {
+    this.begin();
+    let cfgParams = new Vector<SqliteValue>(1);
+    cfgParams.push(SqliteValue.Text(tenantId));
+    let _cfg = this.queryParams(
+      String.fromCString("SELECT set_config('app.current_tenant_id', $1, true)" as usize),
+      cfgParams
+    ) catch (e) {
+      this.rollback() catch (_rbErr) {};
+      throw e;
+    };
+    let shouldCommit = false;
+    try {
+      shouldCommit = fn(this);
+    } catch (e) {
+      this.rollback() catch (_rbErr) {};
+      throw e;
+    }
+    if (shouldCommit) {
+      this.commit();
+      return true;
+    }
+    this.rollback();
+    return false;
+  }
+
   close(): void throws Error {
     if (this.closed) return;
     this.closed = true;
     let term = pgEncodeTerminate();
     writeAll(this.stream, term.data, term.len) catch (_e) {};
     this.stream.close();
+  }
+}
+
+function parsePgCommandTagCount(tag: String): i32 {
+  if (tag.len <= 0) return 0;
+  let end = tag.len;
+  let pos = end;
+  unsafe {
+    while (pos > 0 && tag.data[pos - 1] >= 48u8 && tag.data[pos - 1] <= 57u8) {
+      pos -= 1;
+    }
+  }
+  if (pos == end) return 0;
+  return parseI32(tag.slice(pos, end)) catch 0;
+}
+
+export class PgDbExecutor extends DbExecutor {
+  private conn: PgConnection;
+
+  constructor(conn: PgConnection) {
+    this.conn = conn;
+  }
+
+  override dialect(): SqlDialect {
+    return SqlDialect.Postgres;
+  }
+
+  override execSql(sql: String, params: Vector<DbValue>): i32 throws Error {
+    if (params.len <= 0) {
+      let res = this.conn.query(sql);
+      return parsePgCommandTagCount(res.commandTag);
+    }
+    let pgParams = new Vector<SqliteValue>(params.len);
+    for (let i: isize = 0; i < params.len; i += 1) {
+      pgParams.push(dbValueToSqlite(params.get(i)));
+    }
+    let res = this.conn.queryParams(sql, pgParams);
+    return parsePgCommandTagCount(res.commandTag);
+  }
+
+  override querySql(sql: String, params: Vector<DbValue>): Vector<DbRow> throws Error {
+    if (params.len <= 0) {
+      let res = this.conn.query(sql);
+      return this.conn.toDbRows(res);
+    }
+    let pgParams = new Vector<SqliteValue>(params.len);
+    for (let i: isize = 0; i < params.len; i += 1) {
+      pgParams.push(dbValueToSqlite(params.get(i)));
+    }
+    let res = this.conn.queryParams(sql, pgParams);
+    return this.conn.toDbRows(res);
+  }
+
+  override beginTx(): void throws Error {
+    this.conn.begin();
+  }
+
+  override commitTx(): void throws Error {
+    this.conn.commit();
+  }
+
+  override rollbackTx(): void throws Error {
+    this.conn.rollback();
   }
 }
 

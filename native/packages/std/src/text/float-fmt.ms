@@ -203,7 +203,6 @@ function bigSubInPlace(a: BigBuf, b: BigBuf): BigBuf {
   return bigTrim(a);
 }
 
-@alloc(ManualScratch)
 function f64ToU64Bits(value: f64): u64 {
   let mark = scratchMark();
   let bits: u64 = 0 as u64;
@@ -246,7 +245,6 @@ function copyToString(s: ByteBuffer): String {
   return String.new(dst, n);
 }
 
-@alloc(ManualScratch)
 function formatF64Internal(value: f64, preserveNegZero: bool): String {
   let bits = f64ToU64Bits(value);
   let sign = (bits >> (63 as u64)) != (0 as u64);

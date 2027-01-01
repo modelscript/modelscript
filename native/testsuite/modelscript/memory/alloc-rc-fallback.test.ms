@@ -21,7 +21,6 @@ class SharedNode {
 
 let gShared: SharedNode? = null;
 
-@alloc(NoRetain)
 function sumNode(n: SharedNode): i32 {
   return n.x + n.y;
 }

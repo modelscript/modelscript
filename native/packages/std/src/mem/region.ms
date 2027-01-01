@@ -2,6 +2,7 @@
 // Scoped nested bump-region pool built directly over `memory.grow` chunks.
 // Zero allocations leak into `arena.ms`.
 // Stage-0 compatible (no threadYield/atomicWait32/atomicExchange/atomicNotify, no `?` types).
+import { Closeable } from "@modelscript/std/core/closeable";
 import { zeroBytes } from "@modelscript/std/mem/bytes";
 import { exitProcess, writeStderr } from "@modelscript/std/sys/pal";
 
@@ -22,18 +23,21 @@ const REGION_DEFAULT_PAGES: i32 = 16;
 const REGION_MIN_GROW_PAGES: i32 = 4;
 
 // Per-thread region pool table (append-only linked list of 1-page chunks so slot addresses never relocate).
-// Header layout: [nextChunk: usize, highWater: i32, pad: i32].
+// First chunk header layout: [nextChunk: usize, highWater: i32, pad: i32, globalFreeChunk: usize].
+// Overflow chunk header layout: [nextChunk: usize, highWater: i32, pad: i32, unused: usize].
 const REGION_THREADS_PER_CHUNK: i32 = 4096;
 const REGION_THREAD_SHIFT: i32 = 12;
-const REGION_THREAD_CHUNK_HEADER: usize = 16;
+const REGION_THREAD_CHUNK_HEADER: usize = 24;
+const REGION_GLOBAL_FREE_OFFSET: usize = 16;
 
-// Shared low-memory grow lock slot (above arena.ms 512..527 and heap.ms 528..543).
-const REGION_GROW_LOCK_ADDR: usize = 544;
+// Shared low-memory control slot (above arena.ms 512..527 and heap.ms 528..543, below rc.ms 548..551).
+// Packed into the single reserved 32-bit word at 544..547:
+//   bit 0:     spin lock (0 = unlocked, 1 = locked)
+//   bits 1..31: (first thread-table page index + 1), or 0 if not yet allocated.
+const REGION_CTL_ADDR: usize = 544;
 const REGION_SPIN_BACKOFF_MAX: i32 = 64;
 
 let gRegionPool: usize = 0;
-let gRegionThreadTable: usize = 0;
-let gRegionGlobalFreeChunk: usize = 0;
 
 function abortRegionOom(): void {
   writeStderr("error: out of WASM linear memory in region allocator\n" as usize, 53);
@@ -42,22 +46,31 @@ function abortRegionOom(): void {
 
 function acquireRegionLock(): void {
   unsafe {
-    let lockPtr = REGION_GROW_LOCK_ADDR as i32*;
-    if (atomicCas<i32>(lockPtr, 0, 1, 0) == 0) return;
+    let ctlPtr = REGION_CTL_ADDR as i32*;
+    let cur = atomicLoad<i32>(ctlPtr, 0);
+    if ((cur & 1) == 0 && atomicCas<i32>(ctlPtr, cur, cur | 1, 0) == cur) return;
     let backoff: i32 = 1;
-    while (atomicCas<i32>(lockPtr, 0, 1, 0) != 0) {
-      let i: i32 = 0;
-      while (i < backoff && atomicLoad<i32>(lockPtr, 0) != 0) {
-        i += 1;
+    while (true) {
+      cur = atomicLoad<i32>(ctlPtr, 0);
+      if ((cur & 1) == 0) {
+        let prev = atomicCas<i32>(ctlPtr, cur, cur | 1, 0);
+        if (prev == cur) return;
+      } else {
+        let i: i32 = 0;
+        while (i < backoff && (atomicLoad<i32>(ctlPtr, 0) & 1) != 0) {
+          i += 1;
+        }
+        if (backoff < REGION_SPIN_BACKOFF_MAX) backoff = backoff << 1;
       }
-      if (backoff < REGION_SPIN_BACKOFF_MAX) backoff = backoff << 1;
     }
   }
 }
 
 function releaseRegionLock(): void {
   unsafe {
-    atomicStore<i32>(REGION_GROW_LOCK_ADDR as i32*, 0, 0);
+    let ctlPtr = REGION_CTL_ADDR as i32*;
+    let cur = atomicLoad<i32>(ctlPtr, 0);
+    atomicStore<i32>(ctlPtr, cur & ~1, 0);
   }
 }
 
@@ -68,24 +81,59 @@ function growRegionMemory(pages: i32): i32 {
   return prevPages;
 }
 
+function getRegionTableRootLocked(): usize {
+  unsafe {
+    let word = atomicLoad<i32>(REGION_CTL_ADDR as i32*, 0) as u32;
+    let pgPlus1 = word >> (1 as u32);
+    if (pgPlus1 == (0 as u32)) return 0;
+    return ((pgPlus1 - (1 as u32)) as usize) << 16;
+  }
+}
+
+function getRegionTableRoot(createIfMissing: bool): usize {
+  let tbl = getRegionTableRootLocked();
+  if (tbl != 0 || !createIfMissing) return tbl;
+  acquireRegionLock();
+  tbl = getRegionTableRootLocked();
+  if (tbl == 0) {
+    let prevPages = memory.grow(1);
+    if (prevPages < 0) {
+      releaseRegionLock();
+      abortRegionOom();
+    }
+    tbl = (prevPages as usize) << 16;
+    unsafe {
+      let ctlPtr = REGION_CTL_ADDR as i32*;
+      let packed = (((prevPages + 1) as u32) << (1 as u32)) | (1 as u32);
+      atomicStore<i32>(ctlPtr, packed as i32, 0);
+    }
+  }
+  releaseRegionLock();
+  return tbl;
+}
+
 function popGlobalFreeChunk(minBytes: usize): usize {
   let reused: usize = 0;
   acquireRegionLock();
-  unsafe {
-    let prevFree: usize = 0;
-    let fc = gRegionGlobalFreeChunk;
-    while (fc != 0) {
-      let fcHdr = fc as usize*;
-      let fcLimit = fcHdr[1];
-      if (fcLimit >= fc && (fcLimit - fc) >= minBytes) {
-        let nextFree = fcHdr[0];
-        if (prevFree == 0) gRegionGlobalFreeChunk = nextFree;
-        else (prevFree as usize*)[0] = nextFree;
-        reused = fc;
-        break;
+  let root = getRegionTableRootLocked();
+  if (root != 0) {
+    unsafe {
+      let gFreePtr = (root + REGION_GLOBAL_FREE_OFFSET) as usize*;
+      let prevFree: usize = 0;
+      let fc = gFreePtr[0];
+      while (fc != 0) {
+        let fcHdr = fc as usize*;
+        let fcLimit = fcHdr[1];
+        if (fcLimit >= fc && (fcLimit - fc) >= minBytes) {
+          let nextFree = fcHdr[0];
+          if (prevFree == 0) gFreePtr[0] = nextFree;
+          else (prevFree as usize*)[0] = nextFree;
+          reused = fc;
+          break;
+        }
+        prevFree = fc;
+        fc = fcHdr[0];
       }
-      prevFree = fc;
-      fc = fcHdr[0];
     }
   }
   releaseRegionLock();
@@ -93,36 +141,21 @@ function popGlobalFreeChunk(minBytes: usize): usize {
 }
 
 function getRegionThreadChunk(tid: i32, createIfMissing: bool): usize {
-  let tbl = gRegionThreadTable;
-  if (tbl == 0) {
-    if (!createIfMissing) return 0;
-    acquireRegionLock();
-    tbl = gRegionThreadTable;
-    if (tbl == 0) {
-      let prevPages = memory.grow(1);
-      if (prevPages < 0) {
-        releaseRegionLock();
-        abortRegionOom();
-      }
-      tbl = (prevPages as usize) << 16;
-      gRegionThreadTable = tbl;
-    }
-    releaseRegionLock();
-  }
-  let cur = tbl;
+  let cur = getRegionTableRoot(createIfMissing);
+  if (cur == 0) return 0;
   let norm = tid if tid > 0 else 0;
   let hops = norm >> REGION_THREAD_SHIFT;
   let h: i32 = 0;
   while (h < hops) {
     let nxt: usize = 0;
     unsafe {
-      nxt = (cur as usize*)[0];
+      nxt = (atomicLoad<i32>(cur as i32*, 0) as u32) as usize;
     }
     if (nxt == 0) {
       if (!createIfMissing) return 0;
       acquireRegionLock();
       unsafe {
-        nxt = (cur as usize*)[0];
+        nxt = (atomicLoad<i32>(cur as i32*, 0) as u32) as usize;
       }
       if (nxt == 0) {
         let prevPages = memory.grow(1);
@@ -132,7 +165,7 @@ function getRegionThreadChunk(tid: i32, createIfMissing: bool): usize {
         }
         nxt = (prevPages as usize) << 16;
         unsafe {
-          (cur as usize*)[0] = nxt;
+          atomicStore<i32>(cur as i32*, nxt as i32, 0);
         }
       }
       releaseRegionLock();
@@ -151,7 +184,7 @@ function getCurrentRegionPool(): usize {
   let slot = tid & (REGION_THREADS_PER_CHUNK - 1);
   let entryAddr = chunk + REGION_THREAD_CHUNK_HEADER + ((slot as usize) * (sizeof(usize) as usize));
   unsafe {
-    return (entryAddr as usize*)[0];
+    return (atomicLoad<i32>(entryAddr as i32*, 0) as u32) as usize;
   }
 }
 
@@ -165,7 +198,7 @@ function setCurrentRegionPool(poolPtr: usize): void {
   let slot = tid & (REGION_THREADS_PER_CHUNK - 1);
   let entryAddr = chunk + REGION_THREAD_CHUNK_HEADER + ((slot as usize) * (sizeof(usize) as usize));
   unsafe {
-    (entryAddr as usize*)[0] = poolPtr;
+    atomicStore<i32>(entryAddr as i32*, poolPtr as i32, 0);
     let hwPtr = (chunk + 8) as i32*;
     let need = slot + 1;
     let cur = atomicLoad<i32>(hwPtr, 0);
@@ -232,7 +265,22 @@ export function regionDestroyDetached(poolPtr: usize): void {
     setCurrentRegionPool(0);
   }
   acquireRegionLock();
+  let tblRoot = getRegionTableRootLocked();
+  if (tblRoot == 0) {
+    let prevPages = memory.grow(1);
+    if (prevPages < 0) {
+      releaseRegionLock();
+      abortRegionOom();
+    }
+    tblRoot = (prevPages as usize) << 16;
+    unsafe {
+      let ctlPtr = REGION_CTL_ADDR as i32*;
+      let packed = (((prevPages + 1) as u32) << (1 as u32)) | (1 as u32);
+      atomicStore<i32>(ctlPtr, packed as i32, 0);
+    }
+  }
   unsafe {
+    let gFreePtr = (tblRoot + REGION_GLOBAL_FREE_OFFSET) as usize*;
     let pool = poolPtr as RegionPool;
     let curBase = pool.chunkBase;
     if (curBase == 0) {
@@ -253,9 +301,9 @@ export function regionDestroyDetached(poolPtr: usize): void {
       let prevBase = hdr[0];
       let prevLimit = hdr[1];
       if (curLimit > curBase + REGION_CHUNK_HEADER) {
-        hdr[0] = gRegionGlobalFreeChunk;
+        hdr[0] = gFreePtr[0];
         hdr[1] = curLimit;
-        gRegionGlobalFreeChunk = curBase;
+        gFreePtr[0] = curBase;
       }
       curBase = prevBase;
       curLimit = prevLimit;
@@ -267,9 +315,9 @@ export function regionDestroyDetached(poolPtr: usize): void {
       let nextFree = fHdr[0];
       let fcLimit = fHdr[1];
       if (fcLimit > fc + REGION_CHUNK_HEADER) {
-        fHdr[0] = gRegionGlobalFreeChunk;
+        fHdr[0] = gFreePtr[0];
         fHdr[1] = fcLimit;
-        gRegionGlobalFreeChunk = fc;
+        gFreePtr[0] = fc;
       }
       fc = nextFree;
     }
@@ -282,6 +330,17 @@ export function regionSwapCurrent(poolPtr: usize): usize {
   let prev = getCurrentRegionPool();
   setCurrentRegionPool(poolPtr);
   return prev;
+}
+
+// Async task-frame attachment: binds `poolPtr` as the active thread's region pool
+// across a task poll/resume slice and returns the saved previous pool handle.
+export function regionAttachTask(poolPtr: usize): usize {
+  return regionSwapCurrent(poolPtr);
+}
+
+// Async task-frame detachment: restores `prevPoolPtr` and returns the detached task's pool handle.
+export function regionDetachTask(prevPoolPtr: usize): usize {
+  return regionSwapCurrent(prevPoolPtr);
 }
 
 function regionPoolAllocSlow(poolPtr: usize, bytes: usize, zeroInit: bool, countLive: bool): usize {
@@ -504,9 +563,7 @@ export function regionActiveDepth(): i32 {
 }
 
 // RAII scope guard that enters a nested bump region on construction and exits it on scope exit.
-@local
-@resource
-export class RegionGuard {
+export class RegionGuard implements Closeable {
   private mark: usize;
   private active: bool;
 
@@ -523,19 +580,20 @@ export class RegionGuard {
     return regionAllocUninit(bytes);
   }
 
-  @closes
   dispose(): void {
     if (this.active) {
       this.active = false;
       regionExit(this.mark);
     }
   }
+
+  close(): void {
+    this.dispose();
+  }
 }
 
 // RAII scoped bump-region handle over `regionEnter` / `regionExit`.
-@local
-@resource
-export class Region {
+export class Region implements Closeable {
   private mark: usize;
   private active: bool;
 
@@ -564,11 +622,14 @@ export class Region {
     return this.active;
   }
 
-  @closes
   dispose(): void {
     if (this.active) {
       this.active = false;
       regionExit(this.mark);
     }
+  }
+
+  close(): void {
+    this.dispose();
   }
 }

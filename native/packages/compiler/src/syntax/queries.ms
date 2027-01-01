@@ -13,6 +13,7 @@ import {
   CST_R_ARRAY_ELEM,
   CST_R_COMP_CLAUSE,
   CST_R_EXPR,
+  CST_R_MATRIX_ROW,
   CST_R_MSX_ATTR,
   CST_R_MSX_CHILD,
   CST_R_MSX_ELEM,
@@ -101,7 +102,6 @@ function splitTrailingSpacedQty(expr: AstNode?, outBox: ExprBox): AstNode? {
   return null;
 }
 
-@alloc(ManualScratch)
 function appendGraphQueryClause(qNode: AstNode, expr: AstNode?, hasOuterIn: bool): AstNode? {
   if (expr == null) return null;
   if (expr.kind == NodeKind.Binary && expr.op == TK_IN) {
@@ -148,7 +148,6 @@ function makeMsxCall3(fnPtr: usize, fnLen: i32, a: AstNode?, b: AstNode?, c: Ast
 
 
 export extend CstLoweringContext {
-  @alloc(ManualScratch)
   lowerCompClauseCst(compId: i32): AstNode {
     let cv = this.children(compId);
     // [ expr, ("for", ident, "in", bin_expr)+, ("if", bin_expr)? ]
@@ -211,11 +210,78 @@ export extend CstLoweringContext {
         return this.lowerCompClauseCst(cv.items[i]);
       } }
     }
+    let hasSemi = false;
+    let rowCount = 0;
+    for (let i = 0; i < cv.count; i++) {
+      unsafe {
+        let cid = cv.items[i];
+        if (this.litEq(cid, ";" as usize)) hasSemi = true;
+        else if (this.node(cid).kind == CST_R_MATRIX_ROW) rowCount += 1;
+      }
+    }
+    if (hasSemi || rowCount > 1) {
+      let matNode = newNode(NodeKind.MatrixLit, 1, 1);
+      this.setNodeSpan(matNode, arrId);
+      let firstCols = 0;
+      let actualRows = 0;
+      for (let i = 0; i < cv.count; i++) {
+        unsafe {
+          let cid = cv.items[i];
+          if (this.node(cid).kind == CST_R_MATRIX_ROW) {
+            let rowNode = newNode(NodeKind.ArrayLit, 1, 1);
+            this.setNodeSpan(rowNode, cid);
+            let rv = this.children(cid);
+            let colCount = 0;
+            for (let j = 0; j < rv.count; j++) {
+              let eid = rv.items[j];
+              if (this.node(eid).kind == CST_R_ARRAY_ELEM) {
+                let ev = this.children(eid);
+                let valId = this.childByField(eid, CST_F_VALUE);
+                if (ev.count == 2 && this.tokIs(ev.items[0], TOK_OP_DOTDOTDOT) && valId >= 0) {
+                  let sp = newNode(NodeKind.Spread, 1, 1);
+                  this.setNodeSpan(sp, eid);
+                  sp.left = this.lowerExprCst(valId);
+                  appendChild(rowNode, sp);
+                  colCount += 1;
+                } else if (valId >= 0) {
+                  appendChild(rowNode, this.lowerExprCst(valId));
+                  colCount += 1;
+                }
+              }
+            }
+            if (actualRows == 0) firstCols = colCount;
+            rowNode.intVal = colCount;
+            appendChild(matNode, rowNode);
+            actualRows += 1;
+          }
+        }
+      }
+      matNode.intVal = actualRows;
+      matNode.op = firstCols;
+      return matNode;
+    }
     let arrNode = newNode(NodeKind.ArrayLit, 1, 1);
     this.setNodeSpan(arrNode, arrId);
     for (let i = 0; i < cv.count; i++) {
       unsafe { let cid = cv.items[i];
-      if (this.node(cid).kind == CST_R_ARRAY_ELEM) {
+      if (this.node(cid).kind == CST_R_MATRIX_ROW) {
+        let rv = this.children(cid);
+        for (let j = 0; j < rv.count; j++) {
+          let eid = rv.items[j];
+          if (this.node(eid).kind == CST_R_ARRAY_ELEM) {
+            let ev = this.children(eid);
+            let valId = this.childByField(eid, CST_F_VALUE);
+            if (ev.count == 2 && this.tokIs(ev.items[0], TOK_OP_DOTDOTDOT) && valId >= 0) {
+              let sp = newNode(NodeKind.Spread, 1, 1);
+              this.setNodeSpan(sp, eid);
+              sp.left = this.lowerExprCst(valId);
+              appendChild(arrNode, sp);
+            } else if (valId >= 0) {
+              appendChild(arrNode, this.lowerExprCst(valId));
+            }
+          }
+        }
+      } else if (this.node(cid).kind == CST_R_ARRAY_ELEM) {
         let ev = this.children(cid);
         let valId = this.childByField(cid, CST_F_VALUE);
         if (ev.count == 2 && this.tokIs(ev.items[0], TOK_OP_DOTDOTDOT) && valId >= 0) {
@@ -339,13 +405,28 @@ export extend CstLoweringContext {
 
     let childTail: MsxChildRev? = null;
     let childCount = 0;
+    let textStart = -1;
+    let textEnd = -1;
 
     for (let i = 0; i < cv.count; i++) {
       let cid = cv.items[i];
       let ck = this.node(cid).kind;
       if (ck == CST_R_MSX_ATTR) {
         let av = this.children(cid);
-        if (av.count >= 1 && propCount < 128) {
+        if (
+          av.count >= 4 &&
+          this.tokIs(av.items[1], TOK_OP_DOTDOTDOT) &&
+          this.node(av.items[2]).kind == CST_R_EXPR &&
+          propCount < 128
+        ) {
+          propTail = MsxPropRev {
+            keyPtr: "..." as usize,
+            keyLen: 3,
+            val: this.lowerExprCst(av.items[2]),
+            prev: propTail,
+          };
+          propCount += 1;
+        } else if (av.count >= 1 && propCount < 128) {
           let valExpr: AstNode? = null;
           if (av.count >= 3 && this.node(av.items[2]).kind == LEX_STR) {
             let lenOut = (this.lcBuf + 20) as i32*;
@@ -371,23 +452,46 @@ export extend CstLoweringContext {
         }
       } else if (ck == CST_R_MSX_CHILD) {
         let chv = this.children(cid);
-        let cNode: AstNode? = null;
-        if (chv.count == 1 && this.node(chv.items[0]).kind == CST_R_MSX_ELEM) {
-          cNode = this.lowerMsxElemCst(chv.items[0]);
-        } else if (chv.count >= 3 && this.node(chv.items[1]).kind == CST_R_EXPR) {
-          cNode = this.lowerExprCst(chv.items[1]);
-        } else if (chv.count == 1 && this.node(chv.items[0]).kind == LEX_STR) {
-          let lenOut = (this.lcBuf + 20) as i32*;
-          let sn = newNode(NodeKind.Str, 1, 1);
-          sn.namePtr = this.unquote(chv.items[0], lenOut);
-          sn.nameLen = lenOut[0];
-          cNode = makeMsxCall3("msxText" as usize, 7, sn, null, null, 1);
-        }
-        if (cNode != null && childCount < 256) {
-          childTail = MsxChildRev { node: cNode, prev: childTail };
-          childCount += 1;
+        if (chv.count == 1 && this.node(chv.items[0]).kind == LEX_IDENT) {
+          if (textStart < 0) textStart = this.nodeStart(chv.items[0]);
+          textEnd = this.nodeEnd(chv.items[0]);
+        } else {
+          if (textStart >= 0 && textEnd >= textStart && childCount < 256) {
+            let sn = newNode(NodeKind.Str, 1, 1);
+            sn.namePtr = this.srcPtr + (textStart as usize);
+            sn.nameLen = textEnd - textStart;
+            let tn = makeMsxCall3("msxText" as usize, 7, sn, null, null, 1);
+            childTail = MsxChildRev { node: tn, prev: childTail };
+            childCount += 1;
+            textStart = -1;
+            textEnd = -1;
+          }
+          let cNode: AstNode? = null;
+          if (chv.count == 1 && this.node(chv.items[0]).kind == CST_R_MSX_ELEM) {
+            cNode = this.lowerMsxElemCst(chv.items[0]);
+          } else if (chv.count >= 3 && this.node(chv.items[1]).kind == CST_R_EXPR) {
+            cNode = this.lowerExprCst(chv.items[1]);
+          } else if (chv.count == 1 && this.node(chv.items[0]).kind == LEX_STR) {
+            let lenOut = (this.lcBuf + 20) as i32*;
+            let sn = newNode(NodeKind.Str, 1, 1);
+            sn.namePtr = this.unquote(chv.items[0], lenOut);
+            sn.nameLen = lenOut[0];
+            cNode = makeMsxCall3("msxText" as usize, 7, sn, null, null, 1);
+          }
+          if (cNode != null && childCount < 256) {
+            childTail = MsxChildRev { node: cNode, prev: childTail };
+            childCount += 1;
+          }
         }
       }
+    }
+    if (textStart >= 0 && textEnd >= textStart && childCount < 256) {
+      let sn = newNode(NodeKind.Str, 1, 1);
+      sn.namePtr = this.srcPtr + (textStart as usize);
+      sn.nameLen = textEnd - textStart;
+      let tn = makeMsxCall3("msxText" as usize, 7, sn, null, null, 1);
+      childTail = MsxChildRev { node: tn, prev: childTail };
+      childCount += 1;
     }
 
     let childrenList = newNode(NodeKind.Null, 1, 1);

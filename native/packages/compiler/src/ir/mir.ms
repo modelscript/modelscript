@@ -3,6 +3,7 @@
 // Zero generics, linear-memory SoA arrays, lazy verify/uncertainty side-tables.
 import { alloc, scratchAllocPool } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
+import { isFlat64 } from "../emit/config";
 import { String } from "@modelscript/std/text/string";
 import {
   AS_GENERIC,
@@ -82,7 +83,6 @@ export function growUsize(oldPtr: usize*, oldCount: i32, newCap: i32): usize* {
   return np; }
 }
 
-@alloc(ManualScratch)
 function growI32Pool(oldPtr: i32*, oldCount: i32, newCap: i32, usePool1: bool): i32* {
   let bytes = (newCap as usize) * 4;
   unsafe { let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as i32*;
@@ -92,7 +92,6 @@ function growI32Pool(oldPtr: i32*, oldCount: i32, newCap: i32, usePool1: bool): 
   return np; }
 }
 
-@alloc(ManualScratch)
 function growI64Pool(oldPtr: i64*, oldCount: i32, newCap: i32, usePool1: bool): i64* {
   let bytes = (newCap as usize) * 8;
   unsafe { let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as i64*;
@@ -102,7 +101,6 @@ function growI64Pool(oldPtr: i64*, oldCount: i32, newCap: i32, usePool1: bool): 
   return np; }
 }
 
-@alloc(ManualScratch)
 function growU16Pool(oldPtr: u16*, oldCount: i32, newCap: i32, usePool1: bool): u16* {
   let bytes = (newCap as usize) * 2;
   unsafe { let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as u16*;
@@ -112,7 +110,6 @@ function growU16Pool(oldPtr: u16*, oldCount: i32, newCap: i32, usePool1: bool): 
   return np; }
 }
 
-@alloc(ManualScratch)
 function growU8Pool(oldPtr: u8*, oldCount: i32, newCap: i32, usePool1: bool): u8* {
   let bytes = newCap as usize;
   unsafe { let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as u8*;
@@ -152,6 +149,11 @@ export class MirFunc {
   wgSizeX: i32;
   wgSizeY: i32;
   wgSizeZ: i32;
+  fnFlags: i32;
+  sectionPtr: usize;
+  sectionLen: i32;
+  linkNamePtr: usize;
+  linkNameLen: i32;
 
   // Regions SoA
   regCount: i32;
@@ -190,6 +192,8 @@ export class MirFunc {
   blkIdom: i32*;
   blkLoopDepth: i32*;
   blkLoopHeader: i32*;
+  blkFlags: u8*;
+  blkFlagsCap: i32;
 
   // Instructions SoA
   instCount: i32;
@@ -282,6 +286,11 @@ export class MirFunc {
     this.impModLen = 0;
     this.impSymPtr = 0;
     this.impSymLen = 0;
+    this.fnFlags = 0;
+    this.sectionPtr = 0;
+    this.sectionLen = 0;
+    this.linkNamePtr = 0;
+    this.linkNameLen = 0;
     this.wgSizeX = 0;
     this.wgSizeY = 0;
     this.wgSizeZ = 0;
@@ -321,6 +330,8 @@ export class MirFunc {
     this.blkIdom = 0 as i32*;
     this.blkLoopDepth = 0 as i32*;
     this.blkLoopHeader = 0 as i32*;
+    this.blkFlags = 0 as u8*;
+    this.blkFlagsCap = 0;
 
     this.instCap = 0;
     this.instCount = 0;
@@ -494,6 +505,22 @@ export class MirFunc {
     this.valUniformity[v] = unif;
     this.valSecLabel[v] = sec;
     this.valFlags[v] = flags; }
+  }
+
+  blkIsThreaded(bi: i32): bool {
+    if (this.blkFlags == (0 as u8*) || bi < 0 || bi >= this.blkFlagsCap) return false;
+    unsafe { return (this.blkFlags[bi] & 1u8) != 0u8; }
+  }
+
+  setBlkThreaded(bi: i32): void {
+    if (bi < 0) return;
+    if (bi >= this.blkFlagsCap) {
+      let nc = this.blkCap if this.blkCap > bi + 1 else bi + 8;
+      this.blkFlags = growU8Pool(this.blkFlags, this.blkFlagsCap, nc, this.usePool1);
+      for (let i = this.blkFlagsCap; i < nc; i += 1) unsafe { this.blkFlags[i] = 0u8; }
+      this.blkFlagsCap = nc;
+    }
+    unsafe { this.blkFlags[bi] = this.blkFlags[bi] | 1u8; }
   }
 
   ensureRegCap(need: i32): void {
@@ -780,6 +807,9 @@ export class MirFunc {
     this.canonicalSha256 = "";
     this.regCount = 0;
     this.blkCount = 0;
+    if (this.blkFlags != (0 as u8*) && this.blkFlagsCap > 0) {
+      for (let zi = 0; zi < this.blkFlagsCap; zi += 1) unsafe { this.blkFlags[zi] = 0u8; }
+    }
     this.instCount = 0;
     this.argCount = 0;
     this.switchCount = 0;
@@ -824,6 +854,7 @@ export class MirFunc {
     this.usePool1 = false;
     this.regCap = 0; this.regCount = 0;
     this.blkCap = 0; this.blkCount = 0;
+    this.blkFlags = 0 as u8*; this.blkFlagsCap = 0;
     this.instCap = 0; this.instCount = 0;
     this.instLocCap = 0; this.hasInstLocs = 0;
     this.argCap = 0; this.argCount = 0;
@@ -879,6 +910,15 @@ export class MirFunc {
       this.blkArg1Count = growI32(src.blkArg1Count, bc, bc);
       this.blkSwitchStart = growI32(src.blkSwitchStart, bc, bc);
       this.blkSwitchCount = growI32(src.blkSwitchCount, bc, bc);
+      if (src.blkFlags != (0 as u8*) && src.blkFlagsCap > 0) {
+        let copyCnt = bc if bc <= src.blkFlagsCap else src.blkFlagsCap;
+        this.blkFlags = growU8(src.blkFlags, copyCnt, bc);
+        for (let zi = copyCnt; zi < bc; zi += 1) unsafe { this.blkFlags[zi] = 0u8; }
+        this.blkFlagsCap = bc;
+      } else {
+        this.blkFlags = 0 as u8*;
+        this.blkFlagsCap = 0;
+      }
     }
 
     let ic = src.instCount;
@@ -1012,6 +1052,10 @@ export class MirModule {
   tyExtraUsed: i32;
   tyExtraCap: i32;
   tyExtra: i32*;
+  simpleTyBuckets: i32*;
+  simpleTyNext: i32*;
+  simpleTyNextCap: i32;
+  tyIndexedCount: i32;
 
   // Structs SoA
   structCount: i32;
@@ -1046,6 +1090,11 @@ export class MirModule {
   globalAddrSpace: u8*;
   globalLinkage: u8*;
   globalIsConst: u8*;
+  globalFlags: i32*;
+  globalSectionPtr: usize*;
+  globalSectionLen: i32*;
+  globalLinkNamePtr: usize*;
+  globalLinkNameLen: i32*;
 
   // Strings SoA
   strCount: i32;
@@ -1054,6 +1103,19 @@ export class MirModule {
   strLen: i32*;
   strOffset: i32*;
   dataLen: i32;
+
+  // Inline Assembly descriptors SoA
+  asmCount: i32;
+  asmCap: i32;
+  asmTplPtr: usize*;
+  asmTplLen: i32*;
+  asmOpStart: i32*;
+  asmOpCount: i32*;
+  asmOpTotal: i32;
+  asmOpCap: i32;
+  asmOpNamePtr: usize*;
+  asmOpNameLen: i32*;
+  asmOpKind: u8*;
 
   // Certs SoA (1-based CertId when referenced by values/guards)
   certCount: i32;
@@ -1088,6 +1150,14 @@ export class MirModule {
     this.tyExtraCap = 64;
     this.tyExtraUsed = 0;
     unsafe { this.tyExtra = alloc(64 * 4) as i32*; }
+    this.simpleTyNextCap = 64;
+    this.tyIndexedCount = 0;
+    unsafe {
+      this.simpleTyBuckets = alloc(2048 * 4) as i32*;
+      this.simpleTyNext = alloc(64 * 4) as i32*;
+      for (let b = 0; b < 2048; b += 1) this.simpleTyBuckets[b] = -1;
+      for (let n0 = 0; n0 < 64; n0 += 1) this.simpleTyNext[n0] = -1;
+    }
 
     this.structCap = 32;
     this.structCount = 0;
@@ -1122,7 +1192,12 @@ export class MirModule {
     this.globalInitBits = alloc(32 * 8) as i64*;
     this.globalAddrSpace = alloc(32) as u8*;
     this.globalLinkage = alloc(32) as u8*;
-    this.globalIsConst = alloc(32) as u8*; }
+    this.globalIsConst = alloc(32) as u8*;
+    this.globalFlags = alloc(32 * 4) as i32*;
+    this.globalSectionPtr = alloc(32 * sizeof(usize)) as usize*;
+    this.globalSectionLen = alloc(32 * 4) as i32*;
+    this.globalLinkNamePtr = alloc(32 * sizeof(usize)) as usize*;
+    this.globalLinkNameLen = alloc(32 * 4) as i32*; }
 
     this.strCap = 32;
     this.strCount = 0;
@@ -1130,6 +1205,18 @@ export class MirModule {
     this.strLen = alloc(32 * 4) as i32*;
     this.strOffset = alloc(32 * 4) as i32*; }
     this.dataLen = 0;
+
+    this.asmCount = 0;
+    this.asmCap = 0;
+    this.asmTplPtr = 0 as usize*;
+    this.asmTplLen = 0 as i32*;
+    this.asmOpStart = 0 as i32*;
+    this.asmOpCount = 0 as i32*;
+    this.asmOpTotal = 0;
+    this.asmOpCap = 0;
+    this.asmOpNamePtr = 0 as usize*;
+    this.asmOpNameLen = 0 as i32*;
+    this.asmOpKind = 0 as u8*;
 
     this.certCap = 16;
     this.certCount = 0;
@@ -1189,14 +1276,15 @@ export class MirModule {
     this.pushRawType(MIR_TY_INT, 32, 0, 0, 0, 0, 0);          // 7 U32
     this.pushRawType(MIR_TY_INT, 64, 0, 1, 0, 0, 0);          // 8 I64
     this.pushRawType(MIR_TY_INT, 64, 0, 0, 0, 0, 0);          // 9 U64
-    this.pushRawType(MIR_TY_INT, 32, 0, 0, 1, 0, 0);          // 10 USIZE (distinct marker addrSpace=1)
+    let ptrBits = 64 if isFlat64() else 32;
+    this.pushRawType(MIR_TY_INT, ptrBits, 0, 0, 1, 0, 0);          // 10 USIZE (distinct marker addrSpace=1)
     this.pushRawType(MIR_TY_F32, 32, 0, 0, 0, 0, 0);          // 11 F32
     this.pushRawType(MIR_TY_F64, 64, 0, 0, 0, 0, 0);          // 12 F64
     this.pushRawType(MIR_TY_VEC, 128, TY_MIR_U8, 16, 0, 0, 0);// 13 V128
     this.pushRawType(MIR_TY_VEC, 128, TY_MIR_F32, 4, 0, 0, 0);// 14 F32X4
     this.pushRawType(MIR_TY_VEC, 128, TY_MIR_F64, 2, 0, 0, 0);// 15 F64X2
     this.pushRawType(MIR_TY_VEC, 128, TY_MIR_I32, 4, 0, 0, 0);// 16 I32X4
-    this.pushRawType(MIR_TY_PTR, 32, TY_MIR_U8, 0, AS_GENERIC, 0, 0); // 17 PTR_U8
+    this.pushRawType(MIR_TY_PTR, ptrBits, TY_MIR_U8, 0, AS_GENERIC, 0, 0); // 17 PTR_U8
     this.pushRawType(MIR_TY_RNG_KEY, 128, 0, 0, 0, 0, 0);     // 18 RNG_KEY
     this.pushRawType(MIR_TY_DYN, 64, 0, 0, 0, 0, 0);          // 19 DYN
     this.pushRawType(MIR_TY_VEC, 256, TY_MIR_F32, 8, 0, 0, 0);// 20 F32X8
@@ -1240,19 +1328,66 @@ export class MirModule {
     return true;
   }
 
+  private hashSimpleType(kind: i32, bits: i32, elem: i32, lenOrRank: i32, addrSpace: i32, extraStart: i32): i32 {
+    let h: u32 = ((kind as u32) * (2654435761 as u32)) ^ ((bits as u32) * (2246822519 as u32));
+    h = (h ^ ((elem as u32) * (3266489917 as u32))) + ((lenOrRank as u32) * (668265263 as u32));
+    h = (h ^ ((addrSpace as u32) * (374761393 as u32))) ^ ((extraStart as u32) * (2654435761 as u32));
+    h = h ^ (h >> (13 as u32));
+    return (h as i32) & 2047;
+  }
+
+  private syncSimpleTypeHash(): void {
+    let tc = this.tyCount;
+    if (this.tyIndexedCount >= tc) return;
+    if (tc > this.simpleTyNextCap) {
+      let nc = mirNextCap(this.simpleTyNextCap, tc, 64);
+      this.simpleTyNext = growI32(this.simpleTyNext, this.simpleTyNextCap, nc);
+      unsafe {
+        for (let k = this.simpleTyNextCap; k < nc; k += 1) this.simpleTyNext[k] = -1;
+      }
+      this.simpleTyNextCap = nc;
+    }
+    unsafe {
+      while (this.tyIndexedCount < tc) {
+        let i = this.tyIndexedCount;
+        this.tyIndexedCount = i + 1;
+        if (this.tyExtraCount[i] == 0) {
+          let b = this.hashSimpleType(
+            this.tyKind[i],
+            this.tyBits[i],
+            this.tyElem[i],
+            this.tyLenOrRank[i],
+            this.tyAddrSpace[i],
+            this.tyExtraStart[i]
+          );
+          this.simpleTyNext[i] = this.simpleTyBuckets[b];
+          this.simpleTyBuckets[b] = i;
+        } else {
+          this.simpleTyNext[i] = -1;
+        }
+      }
+    }
+  }
+
   private findSimpleType(kind: i32, bits: i32, elem: i32, lenOrRank: i32, addrSpace: i32, extraStart: i32): i32 {
-    for (let i = 0; i < this.tyCount; i += 1) {
-      unsafe { if (
-        this.tyKind[i] == kind &&
-        this.tyBits[i] == bits &&
-        this.tyElem[i] == elem &&
-        this.tyLenOrRank[i] == lenOrRank &&
-        this.tyAddrSpace[i] == addrSpace &&
-        this.tyExtraCount[i] == 0 &&
-        this.tyExtraStart[i] == extraStart
-      ) {
-        return i;
-      } }
+    this.syncSimpleTypeHash();
+    let b = this.hashSimpleType(kind, bits, elem, lenOrRank, addrSpace, extraStart);
+    unsafe {
+      let i = this.simpleTyBuckets[b];
+      while (i >= 0) {
+        if (
+          this.tyKind[i] == kind &&
+          this.tyBits[i] == bits &&
+          this.tyElem[i] == elem &&
+          this.tyLenOrRank[i] == lenOrRank &&
+          this.tyAddrSpace[i] == addrSpace &&
+          this.tyExtraCount[i] == 0 &&
+          this.tyExtraStart[i] == extraStart
+        ) {
+          return i;
+        }
+        i = this.simpleTyNext[i];
+      }
     }
     return -1;
   }
@@ -1308,9 +1443,10 @@ export class MirModule {
   }
 
   internPtrType(elemTy: i32, addrSpace: i32): i32 {
-    let hit = this.findSimpleType(MIR_TY_PTR, 32, elemTy, 0, addrSpace, 0);
+    let bits = 64 if isFlat64() else 32;
+    let hit = this.findSimpleType(MIR_TY_PTR, bits, elemTy, 0, addrSpace, 0);
     if (hit >= 0) return hit;
-    return this.pushRawType(MIR_TY_PTR, 32, elemTy, 0, addrSpace, 0, 0);
+    return this.pushRawType(MIR_TY_PTR, bits, elemTy, 0, addrSpace, 0, 0);
   }
 
   internSliceType(elemTy: i32, addrSpace: i32): i32 {
@@ -1456,6 +1592,11 @@ export class MirModule {
       this.globalAddrSpace = growU8(this.globalAddrSpace, this.globalCount, nc);
       this.globalLinkage = growU8(this.globalLinkage, this.globalCount, nc);
       this.globalIsConst = growU8(this.globalIsConst, this.globalCount, nc);
+      this.globalFlags = growI32(this.globalFlags, this.globalCount, nc);
+      this.globalSectionPtr = growUsize(this.globalSectionPtr, this.globalCount, nc);
+      this.globalSectionLen = growI32(this.globalSectionLen, this.globalCount, nc);
+      this.globalLinkNamePtr = growUsize(this.globalLinkNamePtr, this.globalCount, nc);
+      this.globalLinkNameLen = growI32(this.globalLinkNameLen, this.globalCount, nc);
       this.globalCap = nc;
     }
     unsafe { this.globalNamePtr[id] = namePtr;
@@ -1465,9 +1606,52 @@ export class MirModule {
     this.globalInitBits[id] = initBits;
     this.globalAddrSpace[id] = addrSpace as u8;
     this.globalLinkage[id] = linkage as u8;
-    this.globalIsConst[id] = (1 if isConst != 0 else 0) as u8; }
+    this.globalIsConst[id] = (1 if isConst != 0 else 0) as u8;
+    this.globalFlags[id] = 0;
+    this.globalSectionPtr[id] = 0;
+    this.globalSectionLen[id] = 0;
+    this.globalLinkNamePtr[id] = 0;
+    this.globalLinkNameLen[id] = 0; }
     this.globalCount = id + 1;
     return id;
+  }
+
+  addInlineAsm(tplPtr: usize, tplLen: i32): i32 {
+    let id = this.asmCount;
+    if (id + 1 > this.asmCap) {
+      let nc = mirNextCap(this.asmCap, id + 1, 16);
+      this.asmTplPtr = growUsize(this.asmTplPtr, this.asmCount, nc);
+      this.asmTplLen = growI32(this.asmTplLen, this.asmCount, nc);
+      this.asmOpStart = growI32(this.asmOpStart, this.asmCount, nc);
+      this.asmOpCount = growI32(this.asmOpCount, this.asmCount, nc);
+      this.asmCap = nc;
+    }
+    unsafe {
+      this.asmTplPtr[id] = tplPtr;
+      this.asmTplLen[id] = tplLen;
+      this.asmOpStart[id] = this.asmOpTotal;
+      this.asmOpCount[id] = 0;
+    }
+    this.asmCount = id + 1;
+    return id;
+  }
+
+  addInlineAsmOp(asmId: i32, namePtr: usize, nameLen: i32, kind: i32): void {
+    let oi = this.asmOpTotal;
+    if (oi + 1 > this.asmOpCap) {
+      let nc = mirNextCap(this.asmOpCap, oi + 1, 32);
+      this.asmOpNamePtr = growUsize(this.asmOpNamePtr, this.asmOpTotal, nc);
+      this.asmOpNameLen = growI32(this.asmOpNameLen, this.asmOpTotal, nc);
+      this.asmOpKind = growU8(this.asmOpKind, this.asmOpTotal, nc);
+      this.asmOpCap = nc;
+    }
+    unsafe {
+      this.asmOpNamePtr[oi] = namePtr;
+      this.asmOpNameLen[oi] = nameLen;
+      this.asmOpKind[oi] = kind as u8;
+      this.asmOpCount[asmId] += 1;
+    }
+    this.asmOpTotal = oi + 1;
   }
 
   addStringWithOffset(ptr: usize, len: i32, offset: i32): i32 {

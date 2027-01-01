@@ -103,6 +103,8 @@ import {
   BUILTIN_INVLPG,
   BUILTIN_INW,
   BUILTIN_IO_BARRIER,
+  BUILTIN_INLINE_ASM,
+  BUILTIN_LONGJMP,
   BUILTIN_MIR_SP_RESTORE,
   BUILTIN_MIR_SP_SAVE,
   BUILTIN_OUTB,
@@ -122,6 +124,7 @@ import {
   BUILTIN_READ_CR3,
   BUILTIN_ROTL32,
   BUILTIN_ROTL64,
+  BUILTIN_SETJMP,
   BUILTIN_ROTR32,
   BUILTIN_ROTR64,
   BUILTIN_SIMD_LOAD128,
@@ -170,6 +173,15 @@ import {
   CAST_ZEXT,
   LINK_EXPORT,
   LINK_IMPORT,
+  LINK_WEAK,
+  CC_SYSV,
+  CC_WIN64,
+  CC_STDCALL,
+  FN_FLAG_HIDDEN,
+  FN_FLAG_NAKED,
+  FN_FLAG_NORETURN,
+  FN_FLAG_USED,
+  FN_FLAG_VARIADIC,
   MIR_CC_EQ,
   MIR_CC_NE,
   MIR_CC_SGE,
@@ -307,13 +319,21 @@ import {
   VF_NOTRAP,
   mirVecTyIs256,
   OVF_TRAP,
+  MO_RELAXED,
+  MO_ACQ,
+  MO_REL,
+  MO_SEQ_CST,
+  MO_ACQ_REL,
+  instIsAtomicWeak,
   instIsVolatile,
+  instMemOrder,
   instOvfMode,
 } from "../ir/mir-types";
 import { getStackAlignment, getStackAllocLimit } from "../passes/alloc-config";
 import { getC23EmitDebugLines, getC23StaticMemPages } from "./c23-header";
 import { GcTypeTable, buildGcTypeTable, isGcRuntimeHelperName, isNativeGcMode } from "../passes/mir-opt/gc-lower";
 import { emitC23ExternBridge, emitC23GcRuntime, emitC23RuntimePreamble, emitC23ThreadPool } from "./c23-runtime";
+import { isFlat64 } from "./config";
 import { getSanitizeOverflow } from "./config";
 
 function isValidFreestandingExportNameMir(ptr: usize, len: i32): bool {
@@ -331,6 +351,22 @@ function isValidFreestandingExportNameMir(ptr: usize, len: i32): bool {
     i += 1;
   } }
   return true;
+}
+
+function mirMemOrderCStr(mo: i32): u8* {
+  switch (mo) {
+    case MO_RELAXED: return "__ATOMIC_RELAXED" as u8*;
+    case MO_ACQ: return "__ATOMIC_ACQUIRE" as u8*;
+    case MO_REL: return "__ATOMIC_RELEASE" as u8*;
+    case MO_ACQ_REL: return "__ATOMIC_ACQ_REL" as u8*;
+    default: return "__ATOMIC_SEQ_CST" as u8*;
+  }
+}
+
+function mirClampFailOrder(mo: i32): i32 {
+  if (mo == MO_REL) return MO_RELAXED;
+  if (mo == MO_ACQ_REL) return MO_ACQ;
+  return mo;
 }
 
 function mirAtomicElemTy(mod: MirModule, fn: MirFunc, ptrVal: i32, fallbackTy: i32): i32 {
@@ -371,7 +407,7 @@ function mirCTypeStr(mod: MirModule, ty: i32): u8* {
   }
   if (k == MIR_TY_BV) return ("uint64_t" as u8*) if mod.tyBits[ty] > 32 else ("uint32_t" as u8*);
   if (k == MIR_TY_GCREF && isNativeGcMode()) return "uintptr_t" as u8*;
-  if (k == MIR_TY_PTR) return "uint32_t" as u8*; }
+  if (k == MIR_TY_PTR) return ("uintptr_t" as u8*) if isFlat64() else ("uint32_t" as u8*); }
   return "int32_t" as u8*;
 }
 
@@ -391,7 +427,7 @@ function mirLoadStoreSuffix(mod: MirModule, ty: i32): u8* {
   }
   if (k == MIR_TY_BV) return ("u64" as u8*) if mod.tyBits[ty] > 32 else ("u32" as u8*);
   if (k == MIR_TY_GCREF && isNativeGcMode()) return "u64" as u8*;
-  if (k == MIR_TY_PTR) return "u32" as u8*; }
+  if (k == MIR_TY_PTR) return ("u64" as u8*) if isFlat64() else ("u32" as u8*); }
   return "i32" as u8*;
 }
 
@@ -410,14 +446,14 @@ function mirCZeroExpr(mod: MirModule, ty: i32): u8* {
   }
   if (k == MIR_TY_BV) return ("0ULL" as u8*) if mod.tyBits[ty] > 32 else ("0u" as u8*);
   if (k == MIR_TY_GCREF && isNativeGcMode()) return "0u" as u8*;
-  if (k == MIR_TY_PTR) return "0u" as u8*; }
+  if (k == MIR_TY_PTR) return ("0ULL" as u8*) if isFlat64() else ("0u" as u8*); }
   return "0" as u8*;
 }
 
 function mirIsI64C(mod: MirModule, ty: i32): bool {
   if (ty < 0 || ty >= mod.tyCount) return false;
   unsafe { let k = mod.tyKind[ty];
-  return (k == MIR_TY_INT && mod.tyBits[ty] == 64) || (k == MIR_TY_BV && mod.tyBits[ty] > 32); }
+  return (k == MIR_TY_INT && mod.tyBits[ty] == 64) || (k == MIR_TY_BV && mod.tyBits[ty] > 32) || (k == MIR_TY_PTR && isFlat64()); }
 }
 
 function mirIsF32C(mod: MirModule, ty: i32): bool {
@@ -447,6 +483,7 @@ function mirByteSizeC(mod: MirModule, ty: i32): i32 {
   if (k == MIR_TY_F32) return 4;
   if (k == MIR_TY_F64) return 8;
   if (k == MIR_TY_GCREF && isNativeGcMode()) return 8;
+  if (k == MIR_TY_PTR) return 8 if isFlat64() else 4;
   if (k == MIR_TY_VEC) return 32 if (mirVecTyIs256(ty) || mod.tyBits[ty] == 256) else 16; }
   return 4;
 }
@@ -516,6 +553,7 @@ class C23MirWriter {
   lastLine: i32;
   fnHasRetSlot: u8*;
   splitMode: bool;
+  sharedMode: bool;
   gcTypeTbl: GcTypeTable?;
 
   constructor(out: ByteBuffer, mod: MirModule) {
@@ -524,6 +562,7 @@ class C23MirWriter {
     this.emitDebugLines = getC23EmitDebugLines();
     this.lastLine = -1;
     this.splitMode = false;
+    this.sharedMode = false;
     this.gcTypeTbl = null;
     let fc = mod.fnCount;
     unsafe { let hrs = alloc((fc + 1) as usize) as u8*;
@@ -699,6 +738,7 @@ class C23MirWriter {
       if (ty == TY_MIR_F32X4) this.w("f32x4(" as u8*);
       else if (ty == TY_MIR_F64X2) this.w("f64x2(" as u8*);
       else if (ty == TY_MIR_I32X4) this.w("i32x4(" as u8*);
+      else if (ty == TY_MIR_I64X2) this.w("i64x2(" as u8*);
       else this.w("v128(" as u8*);
       this.wVal(ptrExpr);
       this.wb(41);
@@ -707,7 +747,7 @@ class C23MirWriter {
     if (isVol) {
       this.w("ms_load_vol_" as u8*);
       this.w(mirLoadStoreSuffix(this.mod, ty));
-      this.w("((uint32_t)" as u8*);
+      this.w("((ms_ptr_t)" as u8*);
       this.wVal(ptrExpr);
       this.wb(41);
       return;
@@ -716,13 +756,13 @@ class C23MirWriter {
     this.w(mirCTypeStr(this.mod, ty));
     this.w(")ms_load_" as u8*);
     this.w(mirLoadStoreSuffix(this.mod, ty));
-    this.w("((uint32_t)" as u8*);
+    this.w("((ms_ptr_t)" as u8*);
     this.wVal(ptrExpr);
     this.w("))" as u8*);
   }
   wCastedStore(ty: i32, ptrExpr: i32, valExpr: i32, isVol: bool): void {
     if (mirIsVecC(this.mod, ty)) {
-      this.w("  ms_store_v128_raw(" as u8*);
+      this.w("  ms_store_v128_raw((ms_ptr_t)" as u8*);
       this.wVal(ptrExpr);
       this.w(", (const void *)&" as u8*);
       this.wVal(valExpr);
@@ -732,7 +772,7 @@ class C23MirWriter {
     if (isVol) {
       this.w("  ms_store_vol_" as u8*);
       this.w(mirLoadStoreSuffix(this.mod, ty));
-      this.w("((uint32_t)" as u8*);
+      this.w("((ms_ptr_t)" as u8*);
       this.wVal(ptrExpr);
       this.w(", (" as u8*);
       this.w(mirCTypeStr(this.mod, ty));
@@ -743,7 +783,7 @@ class C23MirWriter {
     }
     this.w("  ms_store_" as u8*);
     this.w(mirLoadStoreSuffix(this.mod, ty));
-    this.w("((uint32_t)" as u8*);
+    this.w("((ms_ptr_t)" as u8*);
     this.wVal(ptrExpr);
     this.w(", (" as u8*);
     this.w(mirCTypeStr(this.mod, ty));
@@ -860,12 +900,36 @@ class C23MirWriter {
     for (let i = 0; i < mod.globalCount; i += 1) {
       unsafe { let gTy = mod.globalTy[i];
       let isTls = (mod.globalAddrSpace[i] as i32) == AS_THREAD_LOCAL;
+      let gLink = mod.globalLinkage[i] as i32;
+      let gFlags = mod.globalFlags[i];
+      let gSecLen = mod.globalSectionLen[i];
+      let gLinkLen = mod.globalLinkNameLen[i];
+      let hasExtAttr = gLink == LINK_WEAK || gFlags != 0 || gSecLen > 0 || gLinkLen > 0;
       if (isTls) this.w("#ifndef MS_FREESTANDING\n" as u8*);
-      this.w(stPrefix);
+      if (hasExtAttr) {
+        this.w("#if defined(__GNUC__) || defined(__clang__)\n__attribute__((" as u8*);
+        let sep = false;
+        if (gLink == LINK_WEAK) { this.w("weak" as u8*); sep = true; }
+        if ((gFlags & FN_FLAG_USED) != 0) { if (sep) this.w(", " as u8*); this.w("used" as u8*); sep = true; }
+        if ((gFlags & FN_FLAG_HIDDEN) != 0) { if (sep) this.w(", " as u8*); this.w("visibility(\"hidden\")" as u8*); sep = true; }
+        if (gSecLen > 0) {
+          if (sep) this.w(", " as u8*);
+          this.w("section(\"" as u8*);
+          this.out.writeBytes(mod.globalSectionPtr[i] as u8*, gSecLen as isize);
+          this.w("\")" as u8*);
+        }
+        this.w("))\n#endif\n" as u8*);
+      }
+      if (!hasExtAttr) this.w(stPrefix);
       if (isTls) this.w("_Thread_local " as u8*);
       this.w(mirCTypeStr(mod, gTy));
       this.wb(32);
       this.wGlob(i);
+      if (gLinkLen > 0) {
+        this.w(" __asm__(\"" as u8*);
+        this.out.writeBytes(mod.globalLinkNamePtr[i] as u8*, gLinkLen as isize);
+        this.w("\")" as u8*);
+      }
       this.w(" = " as u8*);
       let ik = mod.globalInitKind[i] as i32;
       let ib = mod.globalInitBits[i];
@@ -991,6 +1055,7 @@ class C23MirWriter {
     for (let i = 0; i <= fnTableLen; i += 1) hasFnId[i] = 0;
     for (let i = 0; i < mod.fnCount; i += 1) {
       let f = mod.getFunc(i);
+      if (f.linkage == LINK_IMPORT && (f.fnFlags & FN_FLAG_VARIADIC) != 0) continue;
       if (f.id >= 0 && f.id < fnTableLen) hasFnId[f.id] = 1;
     }
     if (!this.splitMode) {
@@ -1013,8 +1078,58 @@ class C23MirWriter {
     if (!this.splitMode) emitC23ThreadPool(this.out);
   }
 
+  private fnHasExternalAttr(fn: MirFunc): bool {
+    return (
+      fn.linkage == LINK_WEAK ||
+      fn.fnFlags != 0 ||
+      fn.sectionLen > 0 ||
+      fn.linkNameLen > 0 ||
+      fn.cc == CC_SYSV ||
+      fn.cc == CC_WIN64 ||
+      fn.cc == CC_STDCALL
+    );
+  }
+
+  emitFuncAbiAttrs(fn: MirFunc, isDecl: bool): void {
+    let wantDefaultVis = this.sharedMode && fn.linkage == LINK_EXPORT && (fn.fnFlags & FN_FLAG_HIDDEN) == 0;
+    if (wantDefaultVis) {
+      this.w("MS_EXPORT_SYM " as u8*);
+    }
+    let hasAttr = this.fnHasExternalAttr(fn);
+    if (!hasAttr) return;
+    let hasGnuAttr = (
+      fn.linkage == LINK_WEAK ||
+      fn.fnFlags != 0 ||
+      fn.sectionLen > 0 ||
+      fn.cc == CC_SYSV ||
+      fn.cc == CC_WIN64 ||
+      fn.cc == CC_STDCALL
+    );
+    if (hasGnuAttr) {
+      this.w("#if defined(__GNUC__) || defined(__clang__)\n__attribute__((" as u8*);
+      let sep = false;
+      if (fn.linkage == LINK_WEAK) { this.w("weak" as u8*); sep = true; }
+      if ((fn.fnFlags & FN_FLAG_USED) != 0) { if (sep) this.w(", " as u8*); this.w("used" as u8*); sep = true; }
+      if ((fn.fnFlags & FN_FLAG_NAKED) != 0 && !isDecl) { if (sep) this.w(", " as u8*); this.w("naked" as u8*); sep = true; }
+      if ((fn.fnFlags & FN_FLAG_NORETURN) != 0) { if (sep) this.w(", " as u8*); this.w("noreturn" as u8*); sep = true; }
+      if ((fn.fnFlags & FN_FLAG_HIDDEN) != 0) { if (sep) this.w(", " as u8*); this.w("visibility(\"hidden\")" as u8*); sep = true; }
+      if (fn.sectionLen > 0) {
+        if (sep) this.w(", " as u8*);
+        this.w("section(\"" as u8*);
+        unsafe { this.out.writeBytes(fn.sectionPtr as u8*, fn.sectionLen as isize); }
+        this.w("\")" as u8*);
+        sep = true;
+      }
+      if (fn.cc == CC_SYSV) { if (sep) this.w(", " as u8*); this.w("sysv_abi" as u8*); sep = true; }
+      else if (fn.cc == CC_WIN64) { if (sep) this.w(", " as u8*); this.w("ms_abi" as u8*); sep = true; }
+      else if (fn.cc == CC_STDCALL) { if (sep) this.w(", " as u8*); this.w("stdcall" as u8*); sep = true; }
+      this.w("))\n#endif\n" as u8*);
+    }
+  }
+
   emitFuncSig(fn: MirFunc, isStatic: bool): void {
-    if (isStatic && !this.splitMode) this.w("static " as u8*);
+    let effStatic = isStatic && !this.fnHasExternalAttr(fn);
+    if (effStatic && !this.splitMode) this.w("static " as u8*);
     this.w(mirCTypeStr(this.mod, fn.retTy));
     this.wb(32);
     this.wFn(fn.id);
@@ -1070,6 +1185,43 @@ class C23MirWriter {
         this.w(" {\n  __ms_gc_leave_native();\n}\n\n" as u8*);
         return;
       }
+    }
+    // Forward `msc_cpp_*` symbols directly to `extern "C"` shims generated by `tools/cpp-bridge/bridge.mjs`.
+    if (sPtr != 0 && sLen > 8 && bytesSliceEqual(sPtr, 8, "msc_cpp_" as usize, 8)) {
+      this.w(" {\n#if !defined(MS_FREESTANDING)\n  extern " as u8*);
+      let cppRetIsVoid = false;
+      unsafe { cppRetIsVoid = fn.retTy == TY_MIR_VOID || this.mod.tyKind[fn.retTy] == MIR_TY_VOID; }
+      this.w(mirCTypeStr(this.mod, fn.retTy));
+      this.wb(32);
+      unsafe { this.out.writeBytes(sPtr as u8*, sLen as isize); }
+      this.wb(40);
+      if (fn.paramCount == 0) {
+        this.w("void" as u8*);
+      } else {
+        for (let pi = 0; pi < fn.paramCount; pi += 1) {
+          if (pi > 0) this.w(", " as u8*);
+          let pv = fn.paramValStart + pi;
+          unsafe { this.w(mirCTypeStr(this.mod, fn.valTy[pv])); }
+        }
+      }
+      this.w(");\n  " as u8*);
+      if (!cppRetIsVoid) this.w("return " as u8*);
+      unsafe { this.out.writeBytes(sPtr as u8*, sLen as isize); }
+      this.wb(40);
+      for (let pi = 0; pi < fn.paramCount; pi += 1) {
+        if (pi > 0) this.w(", " as u8*);
+        this.wVal(pi);
+      }
+      this.w(");\n#else\n  " as u8*);
+      if (cppRetIsVoid) {
+        this.w("__ms_trap();\n" as u8*);
+      } else {
+        this.w("return " as u8*);
+        this.w(mirCZeroExpr(this.mod, fn.retTy));
+        this.w(";\n" as u8*);
+      }
+      this.w("#endif\n}\n\n" as u8*);
+      return;
     }
     unsafe { let retIsVoid = fn.retTy == TY_MIR_VOID || this.mod.tyKind[fn.retTy] == MIR_TY_VOID;
     emitC23ExternBridge(
@@ -1139,6 +1291,7 @@ class C23MirWriter {
   emitFunctionBody(fn: MirFunc): void {
     let mod = this.mod;
     if (fn.paramCount >= 1 && c23BytesContains(fn.namePtr, fn.nameLen, "__vdisp_" as usize, 8)) {
+      this.emitFuncAbiAttrs(fn, false);
       this.emitFuncSig(fn, fn.linkage != LINK_EXPORT);
       this.w(" {\n  if (MS_UNLIKELY(!__ms_inited)) __ms_init();\n  switch ((int32_t)" as u8*);
       this.wVal(fn.paramValStart);
@@ -1283,10 +1436,14 @@ class C23MirWriter {
     }
     let usesShadow = hasOwnRetSlot || (!isClosureBox && usesCalleeOrLocalStack);
 
+    let isNaked = (fn.fnFlags & FN_FLAG_NAKED) != 0;
+    this.emitFuncAbiAttrs(fn, false);
     this.emitFuncSig(fn, fn.linkage != LINK_EXPORT);
     this.w(" {\n" as u8*);
-    this.w("  if (MS_UNLIKELY(!__ms_inited)) __ms_init();\n" as u8*);
-    if (usesShadow) this.w("  uint32_t __ms_saved_sp = __ms_sp;\n" as u8*);
+    if (!isNaked) {
+      this.w("  if (MS_UNLIKELY(!__ms_inited)) __ms_init();\n" as u8*);
+      if (usesShadow) this.w("  uint32_t __ms_saved_sp = __ms_sp;\n" as u8*);
+    }
 
     // Mark entry params so we don't redeclare them.
     let isEntryParam = alloc(((vc + 1) as usize) * 4) as i32*;
@@ -1300,6 +1457,18 @@ class C23MirWriter {
     let declared = alloc(((vc + 1) as usize) * 4) as i32*;
     for (let i = 0; i <= vc; i += 1) declared[i] = isEntryParam[i];
 
+    let fnHasSetjmp = false;
+    for (let bi0 = 0; bi0 < fn.blkCount && !fnHasSetjmp; bi0 += 1) {
+      let ii0 = fn.blkFirstInst[bi0];
+      while (ii0 >= 0) {
+        if ((fn.instOp[ii0] as i32) == MIR_OP_BUILTIN && fn.instExtra[ii0] == BUILTIN_SETJMP) {
+          fnHasSetjmp = true;
+          break;
+        }
+        ii0 = fn.instNext[ii0];
+      }
+    }
+
     for (let bi = 0; bi < fn.blkCount; bi += 1) {
       let bps = fn.blkParamStart[bi];
       let bpc = fn.blkParamCount[bi];
@@ -1308,6 +1477,7 @@ class C23MirWriter {
         if (pv >= 0 && pv < vc && declared[pv] == 0 && fn.valTy[pv] != TY_MIR_VOID) {
           declared[pv] = 1;
           this.w("  " as u8*);
+          if (fnHasSetjmp) this.w("volatile " as u8*);
           this.w(mirCTypeStr(mod, fn.valTy[pv]));
           this.wb(32);
           this.wVal(pv);
@@ -1325,6 +1495,7 @@ class C23MirWriter {
             let pTy = fn.valTy[dst];
             let eTy = mod.tyElem[pTy] if (pTy >= 0 && pTy < mod.tyCount && mod.tyKind[pTy] == MIR_TY_PTR) else TY_MIR_I32;
             this.w("  " as u8*);
+            if (fnHasSetjmp) this.w("volatile " as u8*);
             this.w(mirCTypeStr(mod, eTy));
             this.wb(32);
             this.wSlot(dst);
@@ -1334,6 +1505,7 @@ class C23MirWriter {
           } else if (fn.valTy[dst] != TY_MIR_VOID && mod.tyKind[fn.valTy[dst]] != MIR_TY_VOID) {
             declared[dst] = 1;
             this.w("  " as u8*);
+            if (fnHasSetjmp) this.w("volatile " as u8*);
             this.w(mirCTypeStr(mod, fn.valTy[dst]));
             this.wb(32);
             this.wVal(dst);
@@ -1462,6 +1634,46 @@ class C23MirWriter {
         let cv = fn.blkCondVal[bi];
         let swStart = fn.blkSwitchStart[bi];
         let swCount = fn.blkSwitchCount[bi];
+        let useThreaded = false;
+        let maxCaseV = 0;
+        if (fn.blkIsThreaded(bi) && swCount >= 2) {
+          let minV: i64 = fn.switchVals[swStart];
+          let maxV: i64 = fn.switchVals[swStart];
+          for (let k = 1; k < swCount; k += 1) {
+            let v = fn.switchVals[swStart + k];
+            if (v < minV) minV = v;
+            if (v > maxV) maxV = v;
+          }
+          if (minV >= (0 as i64) && maxV < (256 as i64)) {
+            useThreaded = true;
+            maxCaseV = maxV as i32;
+          }
+        }
+        if (useThreaded) {
+          let defBlk = fn.blkSucc0[bi];
+          let tblLen = maxCaseV + 1;
+          this.w("#if defined(__GNUC__) || defined(__clang__)\n" as u8*);
+          this.w("  static void *const __ms_disp_b" as u8*); this.wi(bi);
+          this.w("[" as u8*); this.wi(tblLen); this.w("] = {\n" as u8*);
+          for (let tv = 0; tv < tblLen; tv += 1) {
+            let tgt = defBlk;
+            for (let k = 0; k < swCount; k += 1) {
+              if (fn.switchVals[swStart + k] == (tv as i64)) {
+                tgt = fn.switchTargets[swStart + k];
+                break;
+              }
+            }
+            this.w("    &&bb" as u8*); this.wi(tgt);
+            if (tv + 1 < tblLen) this.w("," as u8*);
+            this.w("\n" as u8*);
+          }
+          this.w("  };\n" as u8*);
+          this.w("  if ((uint64_t)(" as u8*); this.wVal(cv); this.w(") < " as u8*); this.wi(tblLen);
+          this.w("ULL) goto *__ms_disp_b" as u8*); this.wi(bi);
+          this.w("[(uint32_t)(" as u8*); this.wVal(cv); this.w(")];\n" as u8*);
+          this.w("  goto bb" as u8*); this.wi(defBlk); this.w(";\n" as u8*);
+          this.w("#else\n" as u8*);
+        }
         this.w("  switch (" as u8*); this.wVal(cv); this.w(") {\n" as u8*);
         for (let k = 0; k < swCount; k += 1) {
           this.w("    case " as u8*);
@@ -1470,6 +1682,9 @@ class C23MirWriter {
           this.w(": goto bb" as u8*); this.wi(fn.switchTargets[swStart + k]); this.w(";\n" as u8*);
         }
         this.w("    default: goto bb" as u8*); this.wi(fn.blkSucc0[bi]); this.w(";\n  }\n" as u8*);
+        if (useThreaded) {
+          this.w("#endif\n" as u8*);
+        }
       } else if (top == TERM_RET) {
         if (gcRootCount > 0) this.w("  __ms_gc_pop_frame(__gcf);\n" as u8*);
         if (usesShadow) this.w("  __ms_sp = __ms_saved_sp;\n" as u8*);
@@ -1577,7 +1792,7 @@ class C23MirWriter {
           this.emitVecOp(fn, ex, ty, dst, ast, ac, imm);
           return;
         case MIR_OP_BUILTIN:
-          this.emitBuiltin(fn, ex, ty, dst, ast, ac);
+          this.emitBuiltin(fn, ex, ty, dst, ast, ac, imm);
           return;
         default: {
           if (dst >= 0 && ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID) {
@@ -1618,7 +1833,10 @@ class C23MirWriter {
         this.w("  " as u8*); this.wVal(dst); this.w(" = 0u;\n" as u8*);
         return;
       }
-      case MIR_OP_STR_ADDR:
+      case MIR_OP_STR_ADDR: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = MS_PTR_FROM_MEM(" as u8*); this.wi(imm as i32); this.w("u);\n" as u8*);
+        return;
+      }
       case MIR_OP_FN_ADDR: {
         this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*); this.wi(imm as i32); this.w(";\n" as u8*);
         return;
@@ -1934,19 +2152,19 @@ class C23MirWriter {
           if (aligned < 8) aligned = 8;
           this.w("  if (__ms_saved_sp + " as u8*); this.wi(aligned);
           this.w("u <= __ms_sp_limit) { " as u8*); this.wVal(dst);
-          this.w(" = __ms_saved_sp; __ms_saved_sp += " as u8*); this.wi(aligned);
+          this.w(" = MS_PTR_FROM_MEM(__ms_saved_sp); __ms_saved_sp += " as u8*); this.wi(aligned);
           this.w("u; } else { " as u8*); this.wVal(dst);
-          this.w(" = ms_bump_alloc_zero(" as u8*); this.wi(aligned); this.w("u); }\n" as u8*);
+          this.w(" = MS_PTR_FROM_MEM(ms_bump_alloc_zero(" as u8*); this.wi(aligned); this.w("u)); }\n" as u8*);
           return;
         }
         this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
         if (imm == (2 as i64) || imm == (4 as i64)) {
-          this.w("ms_bump_alloc_zero(" as u8*); this.wi(ex if ex > 0 else 8); this.w("u);\n" as u8*);
+          this.w("MS_PTR_FROM_MEM(ms_bump_alloc_zero(" as u8*); this.wi(ex if ex > 0 else 8); this.w("u));\n" as u8*);
         } else {
           let pTy = fn.valTy[dst];
           let eTy = mod.tyElem[pTy] if (pTy >= 0 && pTy < mod.tyCount && mod.tyKind[pTy] == MIR_TY_PTR) else TY_MIR_I32;
           let sz = ex if ex > 0 else mirByteSizeC(mod, eTy);
-          this.w("ms_stack_alloc_zero(" as u8*); this.wi(sz); this.w("u);\n" as u8*);
+          this.w("MS_PTR_FROM_MEM(ms_stack_alloc_zero(" as u8*); this.wi(sz); this.w("u));\n" as u8*);
         }
         return;
       }
@@ -1983,14 +2201,14 @@ class C23MirWriter {
         return;
       }
       case MIR_OP_FIELD_ADDR: {
-        this.w("  " as u8*); this.wVal(dst); this.w(" = (uint32_t)(" as u8*);
-        this.wVal(fn.argPool[ast]); this.w(" + " as u8*); this.wi(ex); this.w("u);\n" as u8*);
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (ms_ptr_t)(" as u8*);
+        this.wVal(fn.argPool[ast]); this.w(" + (ms_ptr_t)" as u8*); this.wi(ex); this.w("u);\n" as u8*);
         return;
       }
       case MIR_OP_INDEX_ADDR: {
-        this.w("  " as u8*); this.wVal(dst); this.w(" = (uint32_t)(" as u8*);
-        this.wVal(fn.argPool[ast]); this.w(" + (uint32_t)" as u8*);
-        this.wVal(fn.argPool[ast + 1]); this.w(" * " as u8*); this.wi(ex); this.w("u);\n" as u8*);
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (ms_ptr_t)(" as u8*);
+        this.wVal(fn.argPool[ast]); this.w(" + (ms_ptr_t)" as u8*);
+        this.wVal(fn.argPool[ast + 1]); this.w(" * (ms_ptr_t)" as u8*); this.wi(ex); this.w("u);\n" as u8*);
         return;
       }
       case MIR_OP_GLOBAL_LOAD: {
@@ -2002,22 +2220,22 @@ class C23MirWriter {
         return;
       }
       case MIR_OP_MEM_COPY: {
-        this.w("  ms_mem_copy_raw(__ms_mem + (uint32_t)" as u8*);
-        this.wVal(fn.argPool[ast]); this.w(", __ms_mem + (uint32_t)" as u8*);
-        this.wVal(fn.argPool[ast + 1]); this.w(", (size_t)" as u8*);
+        this.w("  ms_mem_copy_raw(MS_ADDR(" as u8*);
+        this.wVal(fn.argPool[ast]); this.w("), MS_ADDR(" as u8*);
+        this.wVal(fn.argPool[ast + 1]); this.w("), (size_t)" as u8*);
         this.wVal(fn.argPool[ast + 2]); this.w(");\n" as u8*);
         return;
       }
       case MIR_OP_MEM_FILL: {
-        this.w("  ms_mem_fill_raw(__ms_mem + (uint32_t)" as u8*);
-        this.wVal(fn.argPool[ast]); this.w(", (uint8_t)" as u8*);
+        this.w("  ms_mem_fill_raw(MS_ADDR(" as u8*);
+        this.wVal(fn.argPool[ast]); this.w("), (uint8_t)" as u8*);
         this.wVal(fn.argPool[ast + 1]); this.w(", (size_t)" as u8*);
         this.wVal(fn.argPool[ast + 2]); this.w(");\n" as u8*);
         return;
       }
       case MIR_OP_MEM_ZEROIZE: {
-        this.w("  ms_mem_zeroize_raw(__ms_mem + (uint32_t)" as u8*);
-        this.wVal(fn.argPool[ast]); this.w(", (size_t)" as u8*);
+        this.w("  ms_mem_zeroize_raw(MS_ADDR(" as u8*);
+        this.wVal(fn.argPool[ast]); this.w("), (size_t)" as u8*);
         this.wVal(fn.argPool[ast + 1]); this.w(");\n" as u8*);
         return;
       }
@@ -2027,6 +2245,31 @@ class C23MirWriter {
         return;
       }
       case MIR_OP_CALL: {
+        let cf = mod.getFunc(ex);
+        if (cf.linkage == LINK_IMPORT && (cf.fnFlags & FN_FLAG_VARIADIC) != 0) {
+          this.w("  " as u8*);
+          if (ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID) {
+            this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*);
+          }
+          let sPtr = cf.impSymPtr if cf.impSymLen > 0 else cf.namePtr;
+          let sLen = cf.impSymLen if cf.impSymLen > 0 else cf.nameLen;
+          this.out.writeBytes(sPtr as u8*, sLen as isize);
+          this.wb(40);
+          for (let k = 0; k < ac; k += 1) {
+            if (k > 0) this.w(", " as u8*);
+            let av = fn.argPool[ast + k];
+            let aTy = fn.valTy[av];
+            if (aTy >= 0 && aTy < mod.tyCount && mod.tyKind[aTy] == MIR_TY_PTR) {
+              this.w("(" as u8*); this.wVal(av);
+              this.w(" ? (void *)MS_ADDR(" as u8*); this.wVal(av);
+              this.w(") : NULL)" as u8*);
+            } else {
+              this.wVal(av);
+            }
+          }
+          this.w(");\n" as u8*);
+          return;
+        }
         this.w("  " as u8*);
         if (ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID) {
           this.wVal(dst); this.w(" = " as u8*);
@@ -2069,10 +2312,11 @@ class C23MirWriter {
         let ptrV = fn.argPool[ast];
         let elemTy = mirAtomicElemTy(mod, fn, ptrV, ty);
         let ct = mirCTypeStr(mod, elemTy);
+        let moStr = mirMemOrderCStr(instMemOrder(fn.instFlags[ii] as i32));
         this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*);
         this.w(mirCTypeStr(mod, ty)); this.w(")MS_ATOMIC_LOAD(" as u8*);
-        this.w(ct); this.w(", (uint32_t)" as u8*);
-        this.wVal(ptrV); this.w(");\n" as u8*);
+        this.w(ct); this.w(", (ms_ptr_t)" as u8*);
+        this.wVal(ptrV); this.w(", " as u8*); this.w(moStr); this.w(");\n" as u8*);
         return;
       }
       case MIR_OP_ATOMIC_STORE: {
@@ -2080,20 +2324,28 @@ class C23MirWriter {
         let vv = fn.argPool[ast + 1];
         let elemTy = mirAtomicElemTy(mod, fn, ptrV, fn.valTy[vv]);
         let ct = mirCTypeStr(mod, elemTy);
+        let moStr = mirMemOrderCStr(instMemOrder(fn.instFlags[ii] as i32));
         this.w("  MS_ATOMIC_STORE(" as u8*);
-        this.w(ct); this.w(", (uint32_t)" as u8*);
-        this.wVal(ptrV); this.w(", " as u8*); this.wVal(vv); this.w(");\n" as u8*);
+        this.w(ct); this.w(", (ms_ptr_t)" as u8*);
+        this.wVal(ptrV); this.w(", " as u8*); this.wVal(vv); this.w(", " as u8*); this.w(moStr); this.w(");\n" as u8*);
         return;
       }
       case MIR_OP_ATOMIC_CAS: {
         let ptrV = fn.argPool[ast];
         let elemTy = mirAtomicElemTy(mod, fn, ptrV, ty);
         let ct = mirCTypeStr(mod, elemTy);
+        let ifl = fn.instFlags[ii] as i32;
+        let isWeak = instIsAtomicWeak(ifl);
+        let succMo = instMemOrder(ifl);
+        let failMo = mirClampFailOrder(ex - 1) if ex > 0 else mirClampFailOrder(succMo);
+        let succStr = mirMemOrderCStr(succMo);
+        let failStr = mirMemOrderCStr(failMo);
         this.w("  { " as u8*); this.w(ct); this.w(" __ex = (" as u8*); this.w(ct); this.w(")" as u8*); this.wVal(fn.argPool[ast + 1]);
         this.w("; __atomic_compare_exchange_n((" as u8*); this.w(ct);
-        this.w(" *)(__ms_mem + (uint32_t)" as u8*); this.wVal(ptrV);
-        this.w("), &__ex, (" as u8*); this.w(ct); this.w(")" as u8*); this.wVal(fn.argPool[ast + 2]);
-        this.w(", false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); " as u8*);
+        this.w(" *)(MS_ADDR(" as u8*); this.wVal(ptrV);
+        this.w(")), &__ex, (" as u8*); this.w(ct); this.w(")" as u8*); this.wVal(fn.argPool[ast + 2]);
+        this.w(", true, " as u8* if isWeak else ", false, " as u8*);
+        this.w(succStr); this.w(", " as u8*); this.w(failStr); this.w("); " as u8*);
         this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")__ex; }\n" as u8*);
         return;
       }
@@ -2101,14 +2353,18 @@ class C23MirWriter {
         let ptrV = fn.argPool[ast];
         let elemTy = mirAtomicElemTy(mod, fn, ptrV, ty);
         let ct = mirCTypeStr(mod, elemTy);
+        let rmwMo = instMemOrder(fn.instFlags[ii] as i32);
+        let moStr = mirMemOrderCStr(rmwMo);
         if (ex == BUILTIN_ATOMIC_MIN || ex == BUILTIN_ATOMIC_MAX) {
+          let failStr = mirMemOrderCStr(mirClampFailOrder(rmwMo));
           let cmp = (" > " as u8*) if ex == BUILTIN_ATOMIC_MAX else (" < " as u8*);
           this.w("  { " as u8*); this.w(ct); this.w(" *__ap = (" as u8*); this.w(ct);
-          this.w(" *)(__ms_mem + (uint32_t)" as u8*); this.wVal(ptrV);
-          this.w("); " as u8*); this.w(ct); this.w(" __av = (" as u8*); this.w(ct); this.w(")" as u8*); this.wVal(fn.argPool[ast + 1]);
-          this.w("; " as u8*); this.w(ct); this.w(" __ov = __atomic_load_n(__ap, __ATOMIC_SEQ_CST);\n" as u8*);
+          this.w(" *)(MS_ADDR(" as u8*); this.wVal(ptrV);
+          this.w(")); " as u8*); this.w(ct); this.w(" __av = (" as u8*); this.w(ct); this.w(")" as u8*); this.wVal(fn.argPool[ast + 1]);
+          this.w("; " as u8*); this.w(ct); this.w(" __ov = __atomic_load_n(__ap, __ATOMIC_RELAXED);\n" as u8*);
           this.w("    while (1) { " as u8*); this.w(ct); this.w(" __nv = (__av" as u8*);
-          this.w(cmp); this.w("__ov) ? __av : __ov; if (__atomic_compare_exchange_n(__ap, &__ov, __nv, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) break; } " as u8*);
+          this.w(cmp); this.w("__ov) ? __av : __ov; if (__atomic_compare_exchange_n(__ap, &__ov, __nv, true, " as u8*);
+          this.w(moStr); this.w(", " as u8*); this.w(failStr); this.w(")) break; } " as u8*);
           this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")__ov; }\n" as u8*);
           return;
         }
@@ -2119,13 +2375,15 @@ class C23MirWriter {
         else if (ex == BUILTIN_ATOMIC_XOR) this.w("MS_ATOMIC_XOR(" as u8*);
         else if (ex == BUILTIN_ATOMIC_XCHG) this.w("MS_ATOMIC_XCHG(" as u8*);
         else this.w("MS_ATOMIC_ADD(" as u8*);
-        this.w(ct); this.w(", (uint32_t)" as u8*);
+        this.w(ct); this.w(", (ms_ptr_t)" as u8*);
         this.wVal(ptrV); this.w(", " as u8*); this.wVal(fn.argPool[ast + 1]);
+        this.w(", " as u8*); this.w(moStr);
         this.w(");\n" as u8*);
         return;
       }
       case MIR_OP_FENCE: {
-        this.w("  ms_fence();\n" as u8*);
+        let moStr = mirMemOrderCStr(instMemOrder(fn.instFlags[ii] as i32));
+        this.w("  __atomic_thread_fence(" as u8*); this.w(moStr); this.w(");\n" as u8*);
         return;
       }
       case MIR_OP_BARRIER: {
@@ -2248,12 +2506,12 @@ class C23MirWriter {
       else if (ty == TY_MIR_I32X8) fnName = "ms_load_v256_as_i32x8" as u8*;
       else if (ty == TY_MIR_I64X4) fnName = "ms_load_v256_as_i64x4" as u8*;
       this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(fnName);
-      this.w("((uint32_t)" as u8*); this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
+      this.w("((ms_ptr_t)" as u8*); this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
       return;
     }
     if ((sub == VEC_STORE_128 || sub == VEC_STORE_256) && ac >= 2) {
       let valV = fn.argPool[ast + 1];
-      let stFn = "  ms_store_v256_raw((uint32_t)" as u8* if (sub == VEC_STORE_256 || mirVecTyIs256(fn.valTy[valV])) else "  ms_store_v128_raw((uint32_t)" as u8*;
+      let stFn = "  ms_store_v256_raw((ms_ptr_t)" as u8* if (sub == VEC_STORE_256 || mirVecTyIs256(fn.valTy[valV])) else "  ms_store_v128_raw((ms_ptr_t)" as u8*;
       this.w(stFn); this.wVal(fn.argPool[ast]);
       this.w(", &" as u8*); this.wVal(valV); this.w(");\n" as u8*);
       return;
@@ -2463,8 +2721,136 @@ class C23MirWriter {
     } }
   }
 
-  private emitBuiltin(fn: MirFunc, id: i32, ty: i32, dst: i32, ast: i32, ac: i32): void {
+  private emitAsmConstraint(namePtr: usize, nameLen: i32): u8* {
+    if (nameLen == 3) {
+      if (bytesSliceEqual(namePtr, 3, "eax" as usize, 3) || bytesSliceEqual(namePtr, 3, "rax" as usize, 3)) return "a" as u8*;
+      if (bytesSliceEqual(namePtr, 3, "ebx" as usize, 3) || bytesSliceEqual(namePtr, 3, "rbx" as usize, 3)) return "b" as u8*;
+      if (bytesSliceEqual(namePtr, 3, "ecx" as usize, 3) || bytesSliceEqual(namePtr, 3, "rcx" as usize, 3)) return "c" as u8*;
+      if (bytesSliceEqual(namePtr, 3, "edx" as usize, 3) || bytesSliceEqual(namePtr, 3, "rdx" as usize, 3)) return "d" as u8*;
+      if (bytesSliceEqual(namePtr, 3, "esi" as usize, 3) || bytesSliceEqual(namePtr, 3, "rsi" as usize, 3)) return "S" as u8*;
+      if (bytesSliceEqual(namePtr, 3, "edi" as usize, 3) || bytesSliceEqual(namePtr, 3, "rdi" as usize, 3)) return "D" as u8*;
+    }
+    return "r" as u8*;
+  }
+
+  private emitInlineAsm(fn: MirFunc, asmId: i32, ast: i32, ac: i32): void {
     let mod = this.mod;
+    if (asmId < 0 || asmId >= mod.asmCount) return;
+    unsafe {
+      let tplPtr = mod.asmTplPtr[asmId] as u8*;
+      let tplLen = mod.asmTplLen[asmId];
+      let opStart = mod.asmOpStart[asmId];
+      let opCount = mod.asmOpCount[asmId];
+      this.w("  {\n" as u8*);
+      for (let k = 0; k < opCount && k < ac; k += 1) {
+        let ok = mod.asmOpKind[opStart + k] as i32;
+        if (ok == 2) {
+          this.w("    uint64_t __ao_" as u8*); this.wi(k); this.w(" = 0;\n" as u8*);
+        } else if (ok == 3) {
+          this.w("    uint64_t __ao_" as u8*); this.wi(k);
+          this.w(" = (uint64_t)ms_load_i64((ms_ptr_t)" as u8*); this.wVal(fn.argPool[ast + k]); this.w(");\n" as u8*);
+        }
+      }
+      this.w("    __asm__ volatile(\"" as u8*);
+      let i = 0;
+      while (i < tplLen) {
+        let c = tplPtr[i] as i32;
+        if (c == 36 && i + 1 < tplLen) {
+          let nc = tplPtr[i + 1] as i32;
+          let isStart = (nc >= 65 && nc <= 90) || (nc >= 97 && nc <= 122) || nc == 95;
+          if (isStart) {
+            this.w("%[" as u8*);
+            i += 1;
+            while (i < tplLen) {
+              let ic = tplPtr[i] as i32;
+              let isId = (ic >= 65 && ic <= 90) || (ic >= 97 && ic <= 122) || (ic >= 48 && ic <= 57) || ic == 95;
+              if (!isId) break;
+              this.wb(ic);
+              i += 1;
+            }
+            this.wb(93); // ]
+            continue;
+          }
+        }
+        if (c == 34) { this.w("\\\"" as u8*); }
+        else if (c == 92) { this.w("\\\\" as u8*); }
+        else if (c == 10) { this.w("\\n" as u8*); }
+        else { this.wb(c); }
+        i += 1;
+      }
+      this.w("\" : " as u8*);
+      let outFirst = true;
+      for (let k = 0; k < opCount && k < ac; k += 1) {
+        let ok = mod.asmOpKind[opStart + k] as i32;
+        if (ok != 2 && ok != 3) continue;
+        if (!outFirst) this.w(", " as u8*);
+        outFirst = false;
+        let nPtr = mod.asmOpNamePtr[opStart + k];
+        let nLen = mod.asmOpNameLen[opStart + k];
+        this.wb(91);
+        for (let bi = 0; bi < nLen; bi += 1) this.wb((nPtr as u8*)[bi] as i32);
+        this.w("] \"" as u8*);
+        this.wb(61 if ok == 2 else 43); // = or +
+        this.w(this.emitAsmConstraint(nPtr, nLen));
+        this.w("\" (__ao_" as u8*); this.wi(k); this.wb(41);
+      }
+      this.w(" : " as u8*);
+      let inFirst = true;
+      for (let k = 0; k < opCount && k < ac; k += 1) {
+        let ok = mod.asmOpKind[opStart + k] as i32;
+        if (ok != 1) continue;
+        if (!inFirst) this.w(", " as u8*);
+        inFirst = false;
+        let nPtr = mod.asmOpNamePtr[opStart + k];
+        let nLen = mod.asmOpNameLen[opStart + k];
+        this.wb(91);
+        for (let bi = 0; bi < nLen; bi += 1) this.wb((nPtr as u8*)[bi] as i32);
+        this.w("] \"" as u8*);
+        this.w(this.emitAsmConstraint(nPtr, nLen));
+        this.w("\" ((uint64_t)" as u8*); this.wVal(fn.argPool[ast + k]); this.w(")" as u8*);
+      }
+      this.w(" : \"memory\", \"cc\");\n" as u8*);
+      for (let k = 0; k < opCount && k < ac; k += 1) {
+        let ok = mod.asmOpKind[opStart + k] as i32;
+        if (ok == 2 || ok == 3) {
+          this.w("    ms_store_i64((ms_ptr_t)" as u8*); this.wVal(fn.argPool[ast + k]);
+          this.w(", (int64_t)__ao_" as u8*); this.wi(k); this.w(");\n" as u8*);
+        }
+      }
+      this.w("  }\n" as u8*);
+    }
+  }
+
+  private emitBuiltin(fn: MirFunc, id: i32, ty: i32, dst: i32, ast: i32, ac: i32, imm: i64): void {
+    let mod = this.mod;
+    if (id == BUILTIN_INLINE_ASM) {
+      this.emitInlineAsm(fn, imm as i32, ast, ac);
+      return;
+    }
+    if (id == BUILTIN_SETJMP && ac >= 1) {
+      unsafe {
+        let hasDstS = dst >= 0 && ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID;
+        this.w("#ifndef MS_FREESTANDING\n" as u8*);
+        this.w("  " as u8*);
+        if (hasDstS) { this.wVal(dst); this.w(" = (int32_t)" as u8*); }
+        this.w("setjmp(*(jmp_buf *)MS_ADDR(" as u8*);
+        this.wVal(fn.argPool[ast]);
+        this.w("));\n#else\n  " as u8*);
+        if (hasDstS) { this.wVal(dst); this.w(" = 0;\n" as u8*); }
+        this.w("#endif\n" as u8*);
+      }
+      return;
+    }
+    if (id == BUILTIN_LONGJMP && ac >= 2) {
+      unsafe {
+        this.w("#ifndef MS_FREESTANDING\n  { int __ljv = (int)" as u8*);
+        this.wVal(fn.argPool[ast + 1]);
+        this.w("; longjmp(*(jmp_buf *)MS_ADDR(" as u8*);
+        this.wVal(fn.argPool[ast]);
+        this.w("), __ljv ? __ljv : 1); }\n#else\n  __ms_trap();\n#endif\n" as u8*);
+      }
+      return;
+    }
     unsafe { let hasDst = dst >= 0 && ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID;
     // Scalar math builtins (zero-libc via __builtin_*)
     let mfn = "" as u8*;
@@ -2533,6 +2919,7 @@ class C23MirWriter {
       if (ty == TY_MIR_F32X4) this.w("f32x4(" as u8*);
       else if (ty == TY_MIR_F64X2) this.w("f64x2(" as u8*);
       else if (ty == TY_MIR_I32X4) this.w("i32x4(" as u8*);
+      else if (ty == TY_MIR_I64X2) this.w("i64x2(" as u8*);
       else this.w("v128(" as u8*);
       this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
       return;
@@ -2925,6 +3312,7 @@ class C23MirWriter {
     this.w("  switch (fnIdx) {\n" as u8*);
     for (let i = 0; i < mod.fnCount; i += 1) {
       let f = mod.getFunc(i);
+      if (f.linkage == LINK_IMPORT && (f.fnFlags & FN_FLAG_VARIADIC) != 0) continue;
       if (f.paramCount != 1) continue;
       if (!is32IntPtrBool(f.valTy[f.paramValStart])) continue;
       let isVoidRet = f.retTy == TY_MIR_VOID || mod.tyKind[f.retTy] == MIR_TY_VOID;
@@ -2945,6 +3333,7 @@ class C23MirWriter {
     this.w("  switch (fnIdx) {\n" as u8*);
     for (let i = 0; i < mod.fnCount; i += 1) {
       let f = mod.getFunc(i);
+      if (f.linkage == LINK_IMPORT && (f.fnFlags & FN_FLAG_VARIADIC) != 0) continue;
       if (f.paramCount != 3) continue;
       if (!is32IntPtrBool(f.valTy[f.paramValStart])) continue;
       if (!is32IntPtrBool(f.valTy[f.paramValStart + 1])) continue;
@@ -2965,6 +3354,65 @@ class C23MirWriter {
       }
     } }
     this.w("    default: __builtin_trap();\n  }\n}\n\n" as u8*);
+  }
+
+  emitOpenWorldVtables(): void {
+    let mod = this.mod;
+    let hasAny = false;
+    for (let i = 0; i < mod.fnCount; i += 1) {
+      let f = mod.getFunc(i);
+      if (f.linkage == LINK_EXPORT && c23BytesContains(f.namePtr, f.nameLen, "__dyn_from_" as usize, 11)) {
+        hasAny = true;
+        break;
+      }
+    }
+    if (!hasAny && !this.sharedMode) return;
+    this.w("/* Open-world export interface canonical 2-word C ABI */\n" as u8*);
+    this.w("typedef struct { uintptr_t data; uintptr_t vtable; } ms_dyn_fatptr_t;\n\n" as u8*);
+    if (!hasAny) return;
+    let maxSlots = 64;
+    unsafe { let slotIds = alloc((maxSlots as usize) * 4) as i32*;
+    for (let i = 0; i < mod.fnCount; i += 1) {
+      let f = mod.getFunc(i);
+      if (f.linkage != LINK_EXPORT || f.linkage == LINK_IMPORT) continue;
+      if (!c23BytesContains(f.namePtr, f.nameLen, "__dyn_from_" as usize, 11)) continue;
+      let slotCount = 0;
+      for (let bi = 0; bi < f.blkCount; bi += 1) {
+        let ii = f.blkFirstInst[bi];
+        while (ii >= 0) {
+          if ((f.instOp[ii] as i32) == MIR_OP_FN_ADDR) {
+            if (slotCount < maxSlots) {
+              slotIds[slotCount] = f.instImm64[ii] as i32;
+              slotCount += 1;
+            }
+          }
+          ii = f.instNext[ii];
+        }
+      }
+      if (slotCount <= 0) continue;
+      if (this.sharedMode) this.w("MS_EXPORT_SYM " as u8*);
+      else this.w("static " as u8*);
+      this.w("void (*const __ms_ovtab_" as u8*);
+      this.wSanitizedBytes(f.namePtr, f.nameLen);
+      this.w("[" as u8*);
+      this.wi(slotCount);
+      this.w("])(void) = {\n" as u8*);
+      for (let si = 0; si < slotCount; si += 1) {
+        this.w("  (void (*)(void))" as u8*);
+        this.wFn(slotIds[si]);
+        if (si + 1 < slotCount) this.w("," as u8*);
+        this.w("\n" as u8*);
+      }
+      this.w("};\n\n" as u8*);
+    } }
+  }
+
+  emitSharedLibCtor(): void {
+    if (!this.sharedMode) return;
+    this.w("#if (defined(__GNUC__) || defined(__clang__)) && !defined(MS_FREESTANDING)\n" as u8*);
+    this.w("__attribute__((constructor))\n" as u8*);
+    this.w("static void __ms_shared_ctor(void) { __ms_init(); }\n" as u8*);
+    this.w("#endif\n\n" as u8*);
   }
 
   emitFreestandingExports(): void {
@@ -3013,6 +3461,7 @@ class C23MirWriter {
   }
 
   emitTestMain(): void {
+    if (this.sharedMode) return;
     let mod = this.mod;
     let mainFnId = -1;
     let testCount = 0;
@@ -3068,9 +3517,10 @@ class C23MirWriter {
   }
 }
 
-export function emitC23Mir(mod: MirModule): ByteBuffer {
+function emitC23MirInternal(mod: MirModule, sharedMode: bool): ByteBuffer {
   let out = new ByteBuffer(16384);
   let cw = new C23MirWriter(out, mod);
+  cw.sharedMode = sharedMode;
 
   let usesThreads = false;
   for (let i = 0; i < mod.fnCount; i += 1) {
@@ -3142,25 +3592,56 @@ export function emitC23Mir(mod: MirModule): ByteBuffer {
   cw.w("#undef ms_i32x4_min_s\n#define ms_i32x4_min_s ms_hw_i32x4_min_s\n" as u8*);
   cw.w("#undef ms_i32x4_max_s\n#define ms_i32x4_max_s ms_hw_i32x4_max_s\n#endif\n" as u8*);
   cw.w("#endif\n\n" as u8*);
+  if (sharedMode) {
+    cw.w("#ifndef MS_SHARED_LIB\n#define MS_SHARED_LIB 1\n#endif\n" as u8*);
+    cw.w("#if defined(__GNUC__) || defined(__clang__)\n#define MS_EXPORT_SYM __attribute__((visibility(\"default\")))\n" as u8*);
+    cw.w("#elif defined(_WIN32)\n#define MS_EXPORT_SYM __declspec(dllexport)\n" as u8*);
+    cw.w("#else\n#define MS_EXPORT_SYM\n#endif\n\n" as u8*);
+  }
   cw.emitStructLayouts();
   cw.emitGcTypeTable();
 
   // Forward declarations for all functions
   for (let i = 0; i < mod.fnCount; i += 1) {
     let f = mod.getFunc(i);
+    if (f.linkage == LINK_IMPORT && (f.fnFlags & FN_FLAG_VARIADIC) != 0) {
+      let sPtr = f.impSymPtr if f.impSymLen > 0 else f.namePtr;
+      let sLen = f.impSymLen if f.impSymLen > 0 else f.nameLen;
+      let isStd =
+        (sLen == 8 && bytesSliceEqual(sPtr, 8, "snprintf" as usize, 8)) ||
+        (sLen == 7 && bytesSliceEqual(sPtr, 7, "sprintf" as usize, 7)) ||
+        (sLen == 6 && bytesSliceEqual(sPtr, 6, "printf" as usize, 6)) ||
+        (sLen == 7 && bytesSliceEqual(sPtr, 7, "fprintf" as usize, 7)) ||
+        (sLen == 6 && bytesSliceEqual(sPtr, 6, "sscanf" as usize, 6));
+      if (!isStd) {
+        cw.w("extern " as u8*);
+        cw.w(mirCTypeStr(mod, f.retTy));
+        cw.wb(32);
+        unsafe { cw.out.writeBytes(sPtr as u8*, sLen as isize); }
+        cw.w("(...);\n" as u8*);
+      }
+      continue;
+    }
+    cw.emitFuncAbiAttrs(f, true);
     cw.emitFuncSig(f, f.linkage != LINK_EXPORT);
+    if (f.linkNameLen > 0) {
+      cw.w(" __asm__(\"" as u8*);
+      unsafe { cw.out.writeBytes(f.linkNamePtr as u8*, f.linkNameLen as isize); }
+      cw.w("\")" as u8*);
+    }
     cw.w(";\n" as u8*);
   }
   cw.w("static int32_t __ms_call_indirect1(int32_t fnIdx, int32_t a0);\n" as u8*);
   cw.w("static int32_t __ms_call_indirect_range(int32_t fnIdx, int32_t lo, int32_t hi, int32_t ctx);\n\n" as u8*);
 
   cw.emitFnTableAndThreadPool();
+  cw.emitOpenWorldVtables();
   cw.emitGlobalsAndData();
 
   // Import stubs
   for (let i = 0; i < mod.fnCount; i += 1) {
     let f = mod.getFunc(i);
-    if (f.linkage == LINK_IMPORT) cw.emitImportStub(f);
+    if (f.linkage == LINK_IMPORT && (f.fnFlags & FN_FLAG_VARIADIC) == 0) cw.emitImportStub(f);
   }
   cw.emitIndirectDispatchers();
 
@@ -3170,9 +3651,18 @@ export function emitC23Mir(mod: MirModule): ByteBuffer {
     if (f.linkage != LINK_IMPORT) cw.emitFunctionBody(f);
   }
 
+  cw.emitSharedLibCtor();
   cw.emitFreestandingExports();
   cw.emitTestMain();
   return out;
+}
+
+export function emitC23Mir(mod: MirModule): ByteBuffer {
+  return emitC23MirInternal(mod, false);
+}
+
+export function emitC23MirShared(mod: MirModule): ByteBuffer {
+  return emitC23MirInternal(mod, true);
 }
 
 function c23SplitFnv1a64(ptr: usize, len: isize): u64 {

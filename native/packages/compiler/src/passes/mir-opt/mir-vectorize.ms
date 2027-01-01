@@ -1250,7 +1250,6 @@ function emitVecBlockInsts(
   return outAccVec;
 }
 
-@alloc(ManualScratch)
 function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
   resetVecState();
   let dep = acquireVecDepInfo(hdrBlk);
@@ -2548,7 +2547,6 @@ function slpGetConstInt(fn: MirFunc, val: i32, outVal: i32*): bool {
 }
 
 // Extracts (basePtrVal, elemOffset) for constant-indexed accesses of element size `elemSz`.
-@alloc(ManualScratch)
 function slpExtractBaseElemOff(fn: MirFunc, ptrV: i32, elemSz: i32, outBase: i32*, outElemOff: i32*): bool {
   if (ptrV < 0 || ptrV >= fn.valCount || elemSz <= 0) return false;
   unsafe { let di = fn.valDefInst[ptrV];
@@ -2678,7 +2676,6 @@ function slpCountValUses(fn: MirFunc, val: i32): i32 {
 // Validates that `vals[0..lanes-1]` can be packed as an isomorphic SIMD tree inside `blk`.
 // Records every member instruction in `memberInsts[0..memberCount[0]-1]` and every packed
 // load base/offset in `ldBases`/`ldOffs`.
-@alloc(ManualScratch)
 function slpCheckTree(
   fn: MirFunc,
   blk: i32,
@@ -2771,7 +2768,6 @@ function slpCheckTree(
   return false;
 }
 
-@alloc(ManualScratch)
 function slpEmitTree(
   bld: MirBuilder,
   fn: MirFunc,
@@ -2817,7 +2813,6 @@ function slpEmitTree(
   return rv; }
 }
 
-@alloc(ManualScratch)
 function trySlpVectorizeBlock(mod: MirModule, fn: MirFunc, bid: i32): i32 {
   unsafe { let instCap = fn.blkInstCount[bid];
   if (instCap < 4) return 0;
@@ -3128,7 +3123,6 @@ function matchMulPair(fn: MirFunc, v: i32, expectedA: i32, expectedB: i32): bool
 // falling back to the untouched original j-k loop if violated. On the fast path, zeroes
 // cRow via MIR_OP_MEM_FILL and emits the unit-stride k-j loop so `tryVectorizeLoop`
 // vectorizes the inner j loop directly into AVX2/SSE SIMD.
-@alloc(ManualScratch)
 function tryInterchangeMatmul(mod: MirModule, fn: MirFunc, jHdr: i32): bool {
   unsafe {
     if (jHdr < 0 || jHdr >= fn.blkCount) return false;
@@ -3454,7 +3448,6 @@ function tryInterchangeMatmul(mod: MirModule, fn: MirFunc, jHdr: i32): bool {
   }
 }
 
-@alloc(ManualScratch)
 export function mirRunVectorize(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0 || fn.cc == CC_KERNEL) return 0;
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);

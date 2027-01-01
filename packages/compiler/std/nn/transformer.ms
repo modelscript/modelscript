@@ -158,3 +158,64 @@ export function tiledOnlineSoftmaxAttentionF32(
     }
   }
 }
+
+// ============================================================================
+// Paged KV-Cache (block-table allocator for batched/dynamic LLM serving)
+// ============================================================================
+
+export struct PagedKvCacheF32 {
+  numBlocks: i32;
+  blockSize: i32;
+  nKvHeads: i32;
+  headDim: i32;
+  nextFree: i32;
+  kPool: ptr<f32>;
+  vPool: ptr<f32>;
+}
+
+export function pagedKvNew(numBlocks: i32, blockSize: i32, nKvHeads: i32, headDim: i32): PagedKvCacheF32 {
+  let cp: usize = stdAlloc(sizeof(PagedKvCacheF32));
+  let c: PagedKvCacheF32 = cp as PagedKvCacheF32;
+  c.numBlocks = numBlocks;
+  c.blockSize = blockSize;
+  c.nKvHeads = nKvHeads;
+  c.headDim = headDim;
+  c.nextFree = 0;
+  let elems: i32 = numBlocks * blockSize * nKvHeads * headDim;
+  c.kPool = stdAlloc((elems if elems > 0 else 1) * 4) as ptr<f32>;
+  c.vPool = stdAlloc((elems if elems > 0 else 1) * 4) as ptr<f32>;
+  return c;
+}
+
+export function pagedKvAllocBlock(c: PagedKvCacheF32): i32 {
+  if (c.nextFree >= c.numBlocks) return -1;
+  let id: i32 = c.nextFree;
+  c.nextFree += 1;
+  return id;
+}
+
+export function pagedKvAppend(c: PagedKvCacheF32, blockTable: ptr<i32>, logicalPos: i32, kVec: ptr<f32>, vVec: ptr<f32>): void {
+  let blkIdx: i32 = logicalPos / c.blockSize;
+  let slot: i32 = logicalPos % c.blockSize;
+  let physBlk: i32 = blockTable[blkIdx];
+  if (physBlk < 0 || physBlk >= c.numBlocks) return;
+  let stride: i32 = c.nKvHeads * c.headDim;
+  let off: i32 = (physBlk * c.blockSize + slot) * stride;
+  for (let i: i32 = 0; i < stride; i += 1) {
+    c.kPool[off + i] = kVec[i];
+    c.vPool[off + i] = vVec[i];
+  }
+}
+
+export function pagedKvRead(c: PagedKvCacheF32, blockTable: ptr<i32>, logicalPos: i32, outK: ptr<f32>, outV: ptr<f32>): void {
+  let blkIdx: i32 = logicalPos / c.blockSize;
+  let slot: i32 = logicalPos % c.blockSize;
+  let physBlk: i32 = blockTable[blkIdx];
+  if (physBlk < 0 || physBlk >= c.numBlocks) return;
+  let stride: i32 = c.nKvHeads * c.headDim;
+  let off: i32 = (physBlk * c.blockSize + slot) * stride;
+  for (let i: i32 = 0; i < stride; i += 1) {
+    outK[i] = c.kPool[off + i];
+    outV[i] = c.vPool[off + i];
+  }
+}

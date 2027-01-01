@@ -5,7 +5,7 @@ import { StringBuffer } from "@modelscript/std/text/string-buffer";
 export function main(): i32 {
   let buf = StringBuffer.withHeap(32);
   buf.appendCString("hello" as u8*);
-  let v = buf.toView();
-  buf.free();
+  let v = buf.view();
+  buf.close();
   return v.len as i32;
 }

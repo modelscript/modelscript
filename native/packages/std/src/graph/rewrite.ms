@@ -142,7 +142,6 @@ export function egraphNew(): EGraph {
   return egraphNewWithCap(EG_DEFAULT_MAX_NODES);
 }
 
-@alloc(ManualScratch)
 export function egraphNewScratch(poolId: i32, maxNodes: i32): EGraph {
   let cap = maxNodes if maxNodes > 8 else EG_DEFAULT_MAX_NODES;
   let hcap = nextPow2(cap * 2);

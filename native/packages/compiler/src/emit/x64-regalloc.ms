@@ -36,6 +36,9 @@ import {
   BUILTIN_SIMD_STORE128,
   BUILTIN_STACK_ALLOC,
   BUILTIN_SYSCALL,
+  BUILTIN_INLINE_ASM,
+  BUILTIN_SETJMP,
+  BUILTIN_LONGJMP,
   BUILTIN_THREAD_ID,
   BUILTIN_THREAD_JOIN,
   BUILTIN_THREAD_SPAWN,
@@ -356,6 +359,9 @@ function isInstCallClobber(op: i32, ex: i32): bool {
       ex == BUILTIN_ATOMIC_NOTIFY ||
       ex == BUILTIN_STACK_ALLOC ||
       ex == BUILTIN_SYSCALL ||
+      ex == BUILTIN_INLINE_ASM ||
+      ex == BUILTIN_SETJMP ||
+      ex == BUILTIN_LONGJMP ||
       ex == BUILTIN_CALL_INDIRECT1 ||
       ex == BUILTIN_CALL_INDIRECT_RANGE;
   }
@@ -1019,7 +1025,7 @@ class X64RegAllocCtx {
             this.usesRcx = true;
           }
         }
-        if (bid == BUILTIN_SYSCALL || bid == BUILTIN_CALL_INDIRECT_RANGE ||
+        if (bid == BUILTIN_SYSCALL || bid == BUILTIN_INLINE_ASM || bid == BUILTIN_SETJMP || bid == BUILTIN_LONGJMP || bid == BUILTIN_CALL_INDIRECT_RANGE ||
             bid == BUILTIN_THREAD_SPAWN || bid == BUILTIN_THREAD_JOIN ||
             bid == BUILTIN_THREAD_ID || bid == BUILTIN_ATOMIC_WAIT ||
             bid == BUILTIN_ATOMIC_WAIT64 || bid == BUILTIN_ATOMIC_NOTIFY ||

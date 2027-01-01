@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
 import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
-import { AstNode, CONTRACT_REQUIRE, NodeKind, appendChild, newNode } from "../ir/ast";
+import { AstNode, CONTRACT_REQUIRE, DECL_FLAG_INFERRED_PARAMS, DECL_FLAG_VARIADIC, NodeKind, PARAM_FLAG_NOALIAS, PARAM_FLAG_PACK, TYPE_ARG_FLAG_PACK, TYPE_PARAM_FLAG_CONST, TYPE_PARAM_FLAG_PACK, appendChild, newNode } from "../ir/ast";
 import { LEX_IDENT, LEX_INT } from "../parse/lexer";
 import {
   CST_F_ARGS,
   CST_F_BOUND,
   CST_F_DEFAULT,
+  CST_F_ERROR_TYPE,
   CST_F_NAME,
   CST_F_PREDICATE,
   CST_F_TYPE,
+  CST_F_VALUE,
   CST_R_ANNOTATION,
   CST_R_ARG_LIST,
   CST_R_CAST_PTR_TYPE,
@@ -35,6 +37,7 @@ import {
   CST_R_WHERE_PRED,
   TOK_KW_CONST,
   TOK_KW_NULL,
+  TOK_OP_DOTDOTDOT,
   TOK_OP_STARSTAR,
 } from "../../gen/cst-kinds";
 
@@ -57,7 +60,6 @@ export extend CstLoweringContext {
     }
   }
 
-  @alloc(ManualScratch)
   lowerTypeRefCst(nodeId: i32): AstNode? {
     if (nodeId < 0) return null;
     let cv = this.children(nodeId);
@@ -180,7 +182,23 @@ export extend CstLoweringContext {
       }
       return un;
     }
+    if (cv.count == 3 && this.litEq(first, "readonly" as usize) && this.isTypeCstKind(this.node(cv.items[1]).kind) && this.litEq(cv.items[2], "*" as usize)) {
+      let pn = newNode(NodeKind.TypeNamed, 1, 1);
+      this.setNodeSpan(pn, nodeId);
+      pn.namePtr = "ro_ptr" as usize;
+      pn.nameLen = 6;
+      appendChild(pn, this.lowerTypeRefCst(cv.items[1]));
+      return pn;
+    }
     let isInnerType = this.isTypeCstKind(fk);
+    if (cv.count == 4 && isInnerType && this.litEq(cv.items[1], "[" as usize) && this.litEq(cv.items[2], "..." as usize) && this.litEq(cv.items[3], "]" as usize)) {
+      let pn = newNode(NodeKind.TypeNamed, 1, 1);
+      this.setNodeSpan(pn, nodeId);
+      pn.namePtr = "fam" as usize;
+      pn.nameLen = 3;
+      appendChild(pn, this.lowerTypeRefCst(first));
+      return pn;
+    }
     if (cv.count == 2 && isInnerType && this.litEq(cv.items[1], "*" as usize)) {
       let pn = newNode(NodeKind.TypeNamed, 1, 1);
       this.setNodeSpan(pn, nodeId);
@@ -279,15 +297,41 @@ export extend CstLoweringContext {
             for (let j = 0; j < lv.count; j++) {
               if (this.node(lv.items[j]).kind == CST_R_FN_TYPE_PARAM) {
                 let pv = this.children(lv.items[j]);
+                let isPackFnParam = pv.count >= 1 && this.tokIs(pv.items[0], TOK_OP_DOTDOTDOT);
+                let hasTyRef = false;
                 for (let k = 0; k < pv.count; k++) {
                   if (this.node(pv.items[k]).kind == CST_R_TYPE_REF) {
-                    appendChild(fn2, this.lowerTypeRefCst(pv.items[k]));
+                    let pt = this.lowerTypeRefCst(pv.items[k]);
+                    if (pt != null && isPackFnParam) {
+                      pt.op = pt.op | TYPE_ARG_FLAG_PACK;
+                    }
+                    appendChild(fn2, pt);
+                    hasTyRef = true;
+                  }
+                }
+                if (isPackFnParam && !hasTyRef) {
+                  for (let k = 0; k < pv.count; k++) {
+                    if (this.node(pv.items[k]).kind == LEX_IDENT) {
+                      let pt = newNode(NodeKind.TypeNamed, 1, 1);
+                      this.setNodeSpan(pt, pv.items[k]);
+                      pt.namePtr = this.textPtr(pv.items[k]);
+                      pt.nameLen = this.textLen(pv.items[k]);
+                      pt.op = TYPE_ARG_FLAG_PACK;
+                      appendChild(fn2, pt);
+                      break;
+                    }
                   }
                 }
               }
             }
           } else if (fk2 == CST_R_TYPE_REF) {
             fn2.right = this.lowerTypeRefCst(fv.items[i]);
+          } else if (fk2 == CST_R_TYPE_PRIMARY || fk2 == CST_R_TYPE_BASE) {
+            if (this.fieldOf(fv.items[i]) == CST_F_ERROR_TYPE) {
+              fn2.throwsType = this.lowerTypeRefCst(fv.items[i]);
+            } else {
+              fn2.right = this.lowerTypeRefCst(fv.items[i]);
+            }
           }
         }
         return fn2;
@@ -344,7 +388,30 @@ export extend CstLoweringContext {
     let av = this.children(argId);
     if (av.count == 0) return null;
     unsafe { let c0 = av.items[0];
+    if (av.count >= 2 && this.tokIs(c0, TOK_OP_DOTDOTDOT)) {
+      let c1 = av.items[1];
+      let pn = this.lowerTypeRefCst(c1);
+      if (pn != null) {
+        pn.op = pn.op | TYPE_ARG_FLAG_PACK;
+      }
+      return pn;
+    }
     let ck = this.node(c0).kind;
+    let callNameId = this.childByField(argId, CST_F_NAME);
+    if (callNameId >= 0) {
+      let callN = newNode(NodeKind.Call, 1, 1);
+      this.setNodeSpan(callN, argId);
+      let calId = newNode(NodeKind.Ident, 1, 1);
+      this.setNodeSpan(calId, callNameId);
+      calId.namePtr = this.textPtr(callNameId);
+      calId.nameLen = this.textLen(callNameId);
+      callN.left = calId;
+      let argsId = this.childByField(argId, CST_F_ARGS);
+      if (argsId >= 0) {
+        this.lowerArgListInto(argsId, callN);
+      }
+      return callN;
+    }
     if (ck == CST_R_TYPE_REF) {
       return this.lowerTypeRefCst(c0);
     }
@@ -417,7 +484,9 @@ export extend CstLoweringContext {
             ann.intVal = argExpr.intVal;
             hasInt = true;
           }
-          if (isWgSizeAnn) appendChild(ann, argExpr);
+          appendChild(ann, argExpr);
+        } else if (argExpr.kind == NodeKind.Unary && argExpr.left != null && argExpr.left.kind == NodeKind.Int) {
+          appendChild(ann, argExpr);
         } else if (argExpr.kind == NodeKind.Ident || argExpr.kind == NodeKind.Member || argExpr.kind == NodeKind.Call) {
           appendChild(ann, argExpr);
         }
@@ -445,17 +514,45 @@ export extend CstLoweringContext {
 
   lowerParamListInto(paramListId: i32, fnNode: AstNode): void {
     let pv = this.children(paramListId);
+    let seenVariadic = false;
     for (let i = 0; i < pv.count; i++) {
       unsafe { let pid = pv.items[i];
       if (this.node(pid).kind == CST_R_PARAM) {
         let nameId = this.childByField(pid, CST_F_NAME);
         let tyId = this.childByField(pid, CST_F_TYPE);
-        if (nameId >= 0 && tyId >= 0) {
+        let pcv = this.children(pid);
+        let isPackParam = pcv.count >= 1 && this.tokIs(pcv.items[0], TOK_OP_DOTDOTDOT);
+        if (nameId < 0 && tyId < 0 && isPackParam) {
+          fnNode.op = fnNode.op | DECL_FLAG_VARIADIC;
+          seenVariadic = true;
+          continue;
+        }
+        if (seenVariadic) {
+          glrIncLowerError();
+          continue;
+        }
+        if (nameId >= 0) {
           let pn = newNode(NodeKind.Param, 1, 1);
           this.setNodeSpan(pn, pid);
           pn.namePtr = this.textPtr(nameId);
           pn.nameLen = this.textLen(nameId);
-          pn.typeNode = this.lowerTypeRefCst(tyId);
+          if (tyId >= 0) {
+            pn.typeNode = this.lowerTypeRefCst(tyId);
+          } else if (!isPackParam) {
+            fnNode.op = fnNode.op | DECL_FLAG_INFERRED_PARAMS;
+          }
+          if (isPackParam) {
+            pn.op = pn.op | PARAM_FLAG_PACK;
+          }
+          for (let j = 0; j < pcv.count; j++) {
+            let aid = pcv.items[j];
+            if (this.node(aid).kind == CST_R_ANNOTATION) {
+              let an = this.lowerAnnotationCst(aid);
+              if (an != null && an.nameLen == 7 && this.litEq(this.childByField(aid, CST_F_NAME), "noalias" as usize)) {
+                pn.op = pn.op | PARAM_FLAG_NOALIAS;
+              }
+            }
+          }
           let defId = this.childByField(pid, CST_F_DEFAULT);
           if (defId >= 0) {
             pn.right = this.lowerExprCst(defId);
@@ -517,10 +614,33 @@ export extend CstLoweringContext {
       if (tn.kind == CST_R_TYPE_PARAM) {
         let nameId = this.childByField(tid, CST_F_NAME);
         let constTyId = this.childByField(tid, CST_F_TYPE);
-        if (nameId >= 0 && constTyId >= 0) {
+        let valId = this.childByField(tid, CST_F_VALUE);
+        let tcv = this.children(tid);
+        let isPackTp = tcv.count >= 1 && this.tokIs(tcv.items[0], TOK_OP_DOTDOTDOT);
+        if (isPackTp && nameId >= 0) {
           let tpa = newNode(NodeKind.Param, 1, 1);
           this.setNodeSpan(tpa, tid);
-          tpa.op = 1;
+          tpa.op = TYPE_PARAM_FLAG_PACK;
+          tpa.namePtr = this.textPtr(nameId);
+          tpa.nameLen = this.textLen(nameId);
+          if (tail == null) head = tpa;
+          else tail.next = tpa;
+          tail = tpa;
+        } else if (valId >= 0) {
+          let cn = newNode(NodeKind.Int, 1, 1);
+          this.setNodeSpan(cn, valId);
+          let v64 = this.parseInt64(valId);
+          cn.intVal = v64 as i32;
+          cn.intVal64 = v64;
+          cn.namePtr = this.textPtr(valId);
+          cn.nameLen = this.textLen(valId);
+          if (tail == null) head = cn;
+          else tail.next = cn;
+          tail = cn;
+        } else if (nameId >= 0 && constTyId >= 0) {
+          let tpa = newNode(NodeKind.Param, 1, 1);
+          this.setNodeSpan(tpa, tid);
+          tpa.op = TYPE_PARAM_FLAG_CONST;
           tpa.namePtr = this.textPtr(nameId);
           tpa.nameLen = this.textLen(nameId);
           tpa.typeNode = this.lowerTypeRefCst(constTyId);

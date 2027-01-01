@@ -73,7 +73,7 @@ import {
   isAstUnionType,
   writeCanonicalAstTypeKey,
 } from "../ir/visit";
-import { findConcreteDecl, inferExprTypeNodeRef } from "./monomorph";
+import { findConcreteDecl, inferExprTypeNodeRef, monoIdxBuild, monoIdxClear } from "./monomorph";
 
 const MAX_DISPATCH_TUPLES: i32 = 4096;
 
@@ -104,6 +104,7 @@ export class OverloadEntry {
   declIndex: i32;
   sigKey: String;
   next: OverloadEntry?;
+  fnHashNext: OverloadEntry?;
 }
 
 export class OverloadFamily {
@@ -117,6 +118,7 @@ export class OverloadFamily {
   hasMultiArgVariance: bool;
   next: OverloadFamily?;
   nextOverloaded: OverloadFamily?;
+  hashNext: OverloadFamily?;
 }
 
 export class OverloadLiskovEdge {
@@ -163,6 +165,22 @@ class ReportedErrorSite {
   next: ReportedErrorSite?;
 }
 
+const OV_BUCKETS: i32 = 4096;
+const OV_MASK: i32 = 4095;
+
+function fnv1a32Ov(ptr: usize, len: i32): u32 {
+  unsafe {
+    let b = ptr as u8*;
+    let h: u32 = 2166136261 as u32;
+    let i = 0;
+    while (i < len) {
+      h = (h ^ (b[i] as u32)) * (16777619 as u32);
+      i += 1;
+    }
+    return h;
+  }
+}
+
 export class OverloadRegistry {
   prog: AstNode;
   classes: OverloadClass?;
@@ -170,6 +188,8 @@ export class OverloadRegistry {
   overloadedFamilies: OverloadFamily?;
   dispatchers: CachedDispatcher?;
   liskovEdges: OverloadLiskovEdge?;
+  famBuckets: usize;
+  fnBuckets: usize;
   nextDeclIndex: i32;
   anyOverloaded: bool;
   tmpCounter: i32;
@@ -181,6 +201,8 @@ export class OverloadRegistry {
     this.overloadedFamilies = null;
     this.dispatchers = null;
     this.liskovEdges = null;
+    this.famBuckets = alloc((OV_BUCKETS * 8) as usize);
+    this.fnBuckets = alloc((OV_BUCKETS * 8) as usize);
     this.nextDeclIndex = 0;
     this.anyOverloaded = false;
     this.tmpCounter = 0;
@@ -633,6 +655,66 @@ function getEntryLogicalArity(entry: OverloadEntry): i32 {
   return n;
 }
 
+function isStrOrU8PtrTypeNode(ty: AstNode?): bool {
+  if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
+  if (ty.firstChild == null && nodeNameEqLit(ty, "str" as u8*, 3)) return true;
+  if (nodeNameEqLit(ty, "ptr" as u8*, 3) && ty.firstChild != null) {
+    let inner = ty.firstChild;
+    if (inner != null && inner.kind == NodeKind.TypeNamed && inner.firstChild == null && nodeNameEqLit(inner, "u8" as u8*, 2)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isStringTypeNode(ty: AstNode?): bool {
+  if (ty == null || ty.kind != NodeKind.TypeNamed || ty.firstChild != null) return false;
+  return nodeNameEqLit(ty, "String" as u8*, 6);
+}
+
+function acceptsStringType(ty: AstNode?): bool {
+  if (ty == null) return false;
+  if (isStringTypeNode(ty)) return true;
+  if (isOptTypeNode(ty) && ty.firstChild != null) {
+    return acceptsStringType(ty.firstChild);
+  }
+  if (isAstUnionType(ty) && ty.firstChild != null) {
+    let ch: AstNode? = ty.firstChild;
+    while (ch != null) {
+      if (acceptsStringType(ch)) return true;
+      ch = ch.next;
+    }
+  }
+  return false;
+}
+
+function countEntryImplicitCoercions(
+  reg: OverloadRegistry,
+  entry: OverloadEntry,
+  argTypes: TypeNodeList?,
+  argCount: i32
+): i32 {
+  let minA = entry.minArity + (1 if entry.isClassMethod else 0);
+  let maxA = entry.paramCount + (1 if entry.isClassMethod else 0);
+  if (argCount < minA || argCount > maxA) return -1;
+  let conversions = 0;
+  let cur = argTypes;
+  let i = 0;
+  while (cur != null && i < argCount) {
+    let pTy = getEntryParamTypeAt(entry, i);
+    if (!isSubtype(reg, cur.ty, pTy)) {
+      if (isStrOrU8PtrTypeNode(cur.ty) && acceptsStringType(pTy)) {
+        conversions += 1;
+      } else {
+        return -1;
+      }
+    }
+    cur = cur.next;
+    i += 1;
+  }
+  return conversions;
+}
+
 function isEntryApplicableToTypes(reg: OverloadRegistry, entry: OverloadEntry, argTypes: TypeNodeList?, argCount: i32): bool {
   let minA = entry.minArity + (1 if entry.isClassMethod else 0);
   let maxA = entry.paramCount + (1 if entry.isClassMethod else 0);
@@ -702,6 +784,27 @@ function resolveUniqueClosest(
     cur = cur.next;
   }
   if (appHead == null) {
+    // Fallback: allow implicit `str`/`ptr<u8>` -> `String` coercion, strictly ranked below exact/subtype matches.
+    let bestConv = 2147483647;
+    cur = candidates;
+    while (cur != null) {
+      let conv = countEntryImplicitCoercions(reg, cur.entry, argTypes, argCount);
+      if (conv > 0) {
+        if (conv < bestConv) {
+          bestConv = conv;
+          let item = EntryList { entry: cur.entry, next: null };
+          appHead = item;
+          appTail = item;
+        } else if (conv == bestConv) {
+          let item = EntryList { entry: cur.entry, next: null };
+          if (appTail == null) { appHead = item; appTail = item; }
+          else { appTail.next = item; appTail = item; }
+        }
+      }
+      cur = cur.next;
+    }
+  }
+  if (appHead == null) {
     return ResolveResult { kind: 0, best: null, conflictA: null, conflictB: null };
   }
   if (appHead.next == null) {
@@ -747,10 +850,20 @@ function resolveUniqueClosest(
 // ── Family Collection, Validation & Mangling ────────────────────────────────
 
 function findFamily(reg: OverloadRegistry, keyName: String, ownerKind: i32): OverloadFamily? {
-  let f = reg.families;
-  while (f != null) {
-    if (f.ownerKind == ownerKind && strEq(f.keyName, keyName)) return f;
-    f = f.next;
+  let kPtr = keyName.data as usize;
+  let kLen = keyName.len as i32;
+  let bucket = (((fnv1a32Ov(kPtr, kLen) ^ ((ownerKind * 2654435761) as u32)) as i32) & OV_MASK);
+  let cur: OverloadFamily? = null;
+  unsafe { cur = (reg.famBuckets as usize*)[bucket] as OverloadFamily; }
+  while (cur != null) {
+    if (
+      cur.ownerKind == ownerKind &&
+      (cur.keyName.len as i32) == kLen &&
+      (kLen == 0 || bytesSliceEqual(cur.keyName.data as usize, kLen, kPtr, kLen))
+    ) {
+      return cur;
+    }
+    cur = cur.hashNext;
   }
   return null;
 }
@@ -764,6 +877,11 @@ function getOrCreateFamily(
 ): OverloadFamily {
   let existing = findFamily(reg, keyName, ownerKind);
   if (existing != null) return existing;
+  let kPtr = keyName.data as usize;
+  let kLen = keyName.len as i32;
+  let bucket = (((fnv1a32Ov(kPtr, kLen) ^ ((ownerKind * 2654435761) as u32)) as i32) & OV_MASK);
+  let prevHead: OverloadFamily? = null;
+  unsafe { prevHead = (reg.famBuckets as usize*)[bucket] as OverloadFamily; }
   let fam = OverloadFamily {
     keyName: keyName,
     rootClass: rootClass,
@@ -775,12 +893,14 @@ function getOrCreateFamily(
     hasMultiArgVariance: false,
     next: reg.families,
     nextOverloaded: null,
+    hashNext: prevHead,
   };
+  unsafe { (reg.famBuckets as usize*)[bucket] = fam as usize; }
   reg.families = fam;
   return fam;
 }
 
-function appendEntryToFamily(fam: OverloadFamily, e: OverloadEntry): void {
+function appendEntryToFamily(reg: OverloadRegistry, fam: OverloadFamily, e: OverloadEntry): void {
   e.family = fam;
   e.next = null;
   if (fam.entries == null) {
@@ -791,6 +911,13 @@ function appendEntryToFamily(fam: OverloadFamily, e: OverloadEntry): void {
     if (tail != null) tail.next = e;
   }
   fam.entryCount += 1;
+  let fb = (((e.fn as usize) >> 4) as i32) & OV_MASK;
+  let prevFnHead: OverloadEntry? = null;
+  unsafe {
+    prevFnHead = (reg.fnBuckets as usize*)[fb] as OverloadEntry;
+    e.fnHashNext = prevFnHead;
+    (reg.fnBuckets as usize*)[fb] = e as usize;
+  }
 }
 
 function computeEntryArityAndSig(fn: AstNode, hasReceiver: bool, baseName: String): OverloadEntry {
@@ -821,18 +948,17 @@ function computeEntryArityAndSig(fn: AstNode, hasReceiver: bool, baseName: Strin
     declIndex: 0,
     sigKey: String.new(0, 0),
     next: null,
+    fnHashNext: null,
   };
 }
 
 function entryAlreadyIndexed(reg: OverloadRegistry, fn: AstNode): bool {
-  let f = reg.families;
-  while (f != null) {
-    let e = f.entries;
-    while (e != null) {
-      if (e.fn == fn) return true;
-      e = e.next;
-    }
-    f = f.next;
+  let fb = (((fn as usize) >> 4) as i32) & OV_MASK;
+  let cur: OverloadEntry? = null;
+  unsafe { cur = (reg.fnBuckets as usize*)[fb] as OverloadEntry; }
+  while (cur != null) {
+    if (cur.fn == fn) return true;
+    cur = cur.fnHashNext;
   }
   return false;
 }
@@ -849,7 +975,7 @@ function indexProgramFunctions(reg: OverloadRegistry): void {
         let entry = computeEntryArityAndSig(fn, false, name);
         entry.declIndex = reg.nextDeclIndex;
         reg.nextDeclIndex += 1;
-        appendEntryToFamily(fam, entry);
+        appendEntryToFamily(reg, fam, entry);
       } else {
         // Hoisted method / static method / constructor
         let ownerName = fn.extView();
@@ -877,7 +1003,7 @@ function indexProgramFunctions(reg: OverloadRegistry): void {
                 entry.isClassMethod = true;
                 entry.declIndex = reg.nextDeclIndex;
                 reg.nextDeclIndex += 1;
-                appendEntryToFamily(fam, entry);
+                appendEntryToFamily(reg, fam, entry);
               } else {
                 let famKey = fullName;
                 let fam = getOrCreateFamily(reg, famKey, String.new(0, 0), mName, 1);
@@ -888,7 +1014,7 @@ function indexProgramFunctions(reg: OverloadRegistry): void {
                 entry.isStatic = isStatic;
                 entry.declIndex = reg.nextDeclIndex;
                 reg.nextDeclIndex += 1;
-                appendEntryToFamily(fam, entry);
+                appendEntryToFamily(reg, fam, entry);
               }
             }
           }
@@ -1034,11 +1160,8 @@ function keyMatchesOwnerMethod(keyName: String, ownerName: String, mName: String
 }
 
 function findOverloadedFamily(reg: OverloadRegistry, keyName: String, ownerKind: i32): OverloadFamily? {
-  let f = reg.overloadedFamilies;
-  while (f != null) {
-    if (f.ownerKind == ownerKind && strEq(f.keyName, keyName)) return f;
-    f = f.nextOverloaded;
-  }
+  let f = findFamily(reg, keyName, ownerKind);
+  if (f != null && f.needsMangling) return f;
   return null;
 }
 
@@ -2649,8 +2772,10 @@ export function resolveOverloadsPhase1(prog: AstNode): void {
   rebuildClassHierarchy(reg);
   indexProgramFunctions(reg);
   validateAndMangleFamilies(reg);
+  monoIdxBuild(prog);
   let resolver = new OverloadResolver(reg);
   resolver.resolveAll();
+  monoIdxClear();
 }
 
 export function resolveOverloadsPhase2(prog: AstNode): void {
@@ -2661,6 +2786,8 @@ export function resolveOverloadsPhase2(prog: AstNode): void {
   rebuildClassHierarchy(reg);
   indexProgramFunctions(reg);
   validateAndMangleFamilies(reg);
+  monoIdxBuild(prog);
   let resolver = new OverloadResolver(reg);
   resolver.resolveAll();
+  monoIdxClear();
 }

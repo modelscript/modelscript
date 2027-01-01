@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --check-threads --shared-memory
+// msc-flags: --shared-memory
 // Track 14A — Hosted C23 POSIX TCP/UDP Sockets loopback tests.
 // On WASI Preview 1 hosts without socket creation, binds throw `ErrorKind.Unsupported` and skip cleanly.
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";

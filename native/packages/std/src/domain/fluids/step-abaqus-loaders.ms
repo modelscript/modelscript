@@ -35,7 +35,6 @@ export struct StepSummaryInfo {
   maxX: f64;
 }
 
-@alloc(ManualScratch)
 export function stepTessellatorSummarize(stepText: String): StepSummaryInfo {
   let pts: i32 = 0;
   let faces: i32 = 0;
@@ -168,7 +167,6 @@ export function patchClassifyKernel(
   }
 }
 
-@alloc(ManualScratch)
 export function surfacePatchClassify(
   numNodes: i32,
   nodeX: f64*,
@@ -512,7 +510,6 @@ export function stepEarClipPlanarKernel(
   return added;
 }
 
-@alloc(ManualScratch)
 export function stepTessellatePlanarLoop(
   st: StepFaceTessellator,
   loopVerts: i32*,
@@ -833,7 +830,6 @@ export function inpParseKernel(
   }
 }
 
-@alloc(ManualScratch)
 export function abaqusInpParse(
   buf: u8*,
   len: i32,

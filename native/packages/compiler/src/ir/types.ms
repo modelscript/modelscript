@@ -28,6 +28,10 @@ export const TY_V128: i32 = 21;
 export const TY_F32X4: i32 = 22;
 export const TY_F64X2: i32 = 23;
 export const TY_I32X4: i32 = 24;
+export const TY_F16: i32 = 25;
+export const TY_BF16: i32 = 26;
+export const TY_I128: i32 = 27;
+export const TY_U128: i32 = 28;
 export const TY_ERROR: i32 = 99;
 export const TY_STRUCT_BASE: i32 = 100;
 export const TY_PTR_TAG: i32 = 10000;
@@ -45,6 +49,8 @@ const COMPOUND_FN: i32 = 3;
 const COMPOUND_UNIT_F64: i32 = 4;
 const COMPOUND_UNIT_F32: i32 = 5;
 const COMPOUND_ARRAY: i32 = 6;
+const COMPOUND_RO_PTR: i32 = 7;
+const COMPOUND_FAM: i32 = 8;
 
 let gCompoundKind: usize = 0;
 let gCompoundInner: usize = 0;
@@ -140,6 +146,13 @@ export const BUILTIN_STATIC_ASSERT: i32 = -90;
 export const BUILTIN_TRAP: i32 = -91;
 export const BUILTIN_THREAD_ID_X: i32 = -92;
 export const BUILTIN_THREAD_ID_Y: i32 = -93;
+export const BUILTIN_ATOMIC_CAS_WEAK: i32 = -94;
+export const BUILTIN_INLINE_ASM: i32 = -95;
+export const BUILTIN_VA_START: i32 = -230;
+export const BUILTIN_VA_ARG: i32 = -231;
+export const BUILTIN_VA_END: i32 = -232;
+export const BUILTIN_SETJMP: i32 = -233;
+export const BUILTIN_LONGJMP: i32 = -234;
 
 // Wasm 128-bit SIMD builtin intrinsic IDs stored in `AstNode.resolvedIdx`.
 export const BUILTIN_SIMD_LOAD128: i32 = -100;
@@ -248,6 +261,14 @@ export const BUILTIN_ROTR64: i32 = -229;
 
 export function isSimdVecType(ty: i32): bool {
   return ty == TY_V128 || ty == TY_F32X4 || ty == TY_F64X2 || ty == TY_I32X4;
+}
+
+export function isHalfFloatType(ty: i32): bool {
+  return ty == TY_F16 || ty == TY_BF16;
+}
+
+export function isInt128Type(ty: i32): bool {
+  return ty == TY_I128 || ty == TY_U128;
 }
 
 export function isNewtypeId(ty: i32): bool {
@@ -472,9 +493,31 @@ export function arrayLen(ty: i32): i32 {
   unsafe { return (gArrLens as i32*)[idx]; }
 }
 
+export function isFamType(ty: i32): bool {
+  return isCompoundType(ty) && compoundTypeKind(ty) == COMPOUND_FAM;
+}
+
+export function famElemType(ty: i32): i32 {
+  if (isFamType(ty)) return compoundTypeInner(ty);
+  return TY_U8;
+}
+
+export function makeFamType(elem: i32): i32 {
+  if (elem == TY_ERROR) return TY_ERROR;
+  return internCompoundType(COMPOUND_FAM, elem);
+}
+
+export function isReadonlyPtr(ty: i32): bool {
+  if (isNullableType(ty)) return false;
+  return isCompoundType(ty) && compoundTypeKind(ty) == COMPOUND_RO_PTR;
+}
+
 export function isTypedPtr(ty: i32): bool {
   if (isNullableType(ty)) return false;
-  if (isCompoundType(ty)) return compoundTypeKind(ty) == COMPOUND_PTR;
+  if (isCompoundType(ty)) {
+    let ck = compoundTypeKind(ty);
+    return ck == COMPOUND_PTR || ck == COMPOUND_RO_PTR;
+  }
   return (
     ty == TY_PTR_U8 ||
     ty == TY_PTR_I32 ||
@@ -517,7 +560,8 @@ export function unwrapNullable(ty: i32): i32 {
 export function ptrElemType(ty: i32): i32 {
   if (isNullableType(ty)) return TY_I32;
   if (isCompoundType(ty)) {
-    if (compoundTypeKind(ty) == COMPOUND_PTR) return compoundTypeInner(ty);
+    let ck = compoundTypeKind(ty);
+    if (ck == COMPOUND_PTR || ck == COMPOUND_RO_PTR) return compoundTypeInner(ty);
     return TY_I32;
   }
   if ((ty & TY_PTR_OF_OPT_BIT) != 0) return TY_OPT_BIT | (ty - TY_PTR_OF_OPT_BIT);
@@ -531,6 +575,11 @@ export function ptrElemType(ty: i32): i32 {
   }
   if ((ty >= TY_PTR_TAG && ty < TY_NEWTYPE_BASE) || (ty >= TY_NEWTYPE_LIMIT && ty < TY_COMPOUND_BASE)) return ty - TY_PTR_TAG;
   return TY_I32;
+}
+
+export function makeReadonlyPtrType(inner: i32): i32 {
+  if (inner == TY_ERROR) return TY_ERROR;
+  return internCompoundType(COMPOUND_RO_PTR, inner);
 }
 
 export function makePtrType(inner: i32): i32 {
@@ -597,6 +646,7 @@ export class StructInfo {
   isPacked: i32;
   explicitAlign: i32;
   isAbstract: i32;
+  isUnion: i32;
 }
 
 export class FunctionInfo {
@@ -616,6 +666,7 @@ export class FunctionInfo {
   vis: i32;
   ownerStructId: i32;
   isConsumes: i32;
+  isVariadic: i32;
 }
 
 export class GlobalInfo {

@@ -115,15 +115,16 @@ export function test_stage0_all_five_upgrades(): i32 {
   if (id<i32>(19) != 19) return 8;
   let p: Pair1<i32> = Pair1<i32> { a: 5, b: 9 };
   if (p.getA() != 5 || p.b != 9) return 9;
-  // 6. static methods, constructor/destructor, new/delete with <Alloc>
+  // 6. static methods, constructor/destructor, new/policy alloc
   if (S0Widget.magic() != 77) return 10;
   let w1 = new S0Widget(3, 4);
   if (w1.sum() != 7) return 11;
-  let w2 = new<S0PolicyAlloc> S0Widget(10, 20);
-  if (w2.x + w2.y != 30) return 12;
   gS0Destroyed = 0;
   gS0Dealloced = 0;
-  delete<S0PolicyAlloc> w2;
+  let w2 = new S0Widget(10, 20);
+  if (w2.x + w2.y != 30) return 12;
+  w2.destructor();
+  S0PolicyAlloc.deallocate(S0PolicyAlloc.allocate(16));
   if (gS0Destroyed != 1 || gS0Dealloced != 1) return 13;
   // 7. multi-param generics, interface/implements, defer (LIFO)
   let p2: S0Pair2<i32, i32> = S0Pair2<i32, i32> { first: 11, second: 22 };

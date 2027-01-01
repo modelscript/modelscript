@@ -164,3 +164,44 @@ export function proofCacheStoreCert(kind: i32, payload: String, st: i32): void {
   let key = canonicalCertCacheKey(kind, payload);
   getDefaultCache().store(key, st);
 }
+
+export function proofCacheEntries(): i32 {
+  return getDefaultCache().entries;
+}
+
+export function proofCacheHashBytes(data: u8*, len: isize): u64 {
+  return hashFnv1a64(data, len, 14695981039346656037 as u64);
+}
+
+export function proofCacheHashString(s: String): u64 {
+  return hashFnv1a64(s.data, s.len, 14695981039346656037 as u64);
+}
+
+// Build a canonical verification cache key for default-on function verification
+// (replacing explicit `@verified` annotations).
+export function canonicalFnVerifyKey(fnName: String, bodyHash1: u64, bodyHash2: u64): String {
+  let b = new ByteBuffer(64);
+  b.writeString("ms-fn-verify-v1:" as u8*);
+  b.writeDecimalI32(fnName.len as i32);
+  b.writeByte(':' as u8);
+  b.writeView(fnName);
+  b.writeByte('#' as u8);
+  b.writeDecimalI32((bodyHash1 & (0x7fffffff as u64)) as i32);
+  b.writeByte(':' as u8);
+  b.writeDecimalI32(((bodyHash1 >> 31) & (0x7fffffff as u64)) as i32);
+  b.writeByte(':' as u8);
+  b.writeDecimalI32((bodyHash2 & (0x7fffffff as u64)) as i32);
+  b.writeByte(':' as u8);
+  b.writeDecimalI32(((bodyHash2 >> 31) & (0x7fffffff as u64)) as i32);
+  return b.toView();
+}
+
+export function proofCacheLookupFn(fnName: String, bodyHash1: u64, bodyHash2: u64): i32 {
+  let key = canonicalFnVerifyKey(fnName, bodyHash1, bodyHash2);
+  return getDefaultCache().lookup(key);
+}
+
+export function proofCacheStoreFn(fnName: String, bodyHash1: u64, bodyHash2: u64, st: i32): void {
+  let key = canonicalFnVerifyKey(fnName, bodyHash1, bodyHash2);
+  getDefaultCache().store(key, st);
+}

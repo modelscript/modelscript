@@ -2,6 +2,7 @@
 // Lock-free Chase-Lev work-stealing deque (`WorkStealingDeque<T>`) and futex-parked
 // multi-worker `WorkStealingPool` (zero busy-spin; local execution fallback when threads
 // are unavailable on single-threaded WASI / baremetal targets).
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Send, Sync } from "@modelscript/std/core/ops";
 import { alloc } from "@modelscript/std/mem/arena";
 import { Atomic, MemoryOrder, fence } from "./atomic";
@@ -358,8 +359,7 @@ class WorkerRunner extends TaskRunner implements Send {
   }
 }
 
-@resource
-export class WorkStealingPool implements Send, Sync {
+export class WorkStealingPool implements Closeable, Send, Sync {
   private state: PoolSharedState;
   private workerTids: i32*;
   private activeWorkers: i32;
@@ -425,7 +425,6 @@ export class WorkStealingPool implements Send, Sync {
     return this.state.steals.loadAcquire();
   }
 
-  @closes
   close(): void {
     if (this.closed) return;
     this.closed = true;

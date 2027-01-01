@@ -38,7 +38,6 @@ function markEscaped(escaped: u8*, v: i32, vc: i32): void {
   unsafe { if (v >= 0 && v < vc) escaped[v] = 1u8; }
 }
 
-@alloc(ManualScratch)
 export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0 || fn.valCount <= 0) return 0;
   let scMark = scratchMark();
@@ -48,12 +47,18 @@ export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
   let isFieldAddrOf = scratchAlloc((vc as usize) * 4) as i32*;
   let faOff = scratchAlloc((vc as usize) * 4) as i32*;
   let faInst = scratchAlloc((vc as usize) * 4) as i32*;
+  let slotFirstFa = scratchAlloc((vc as usize) * 4) as i32*;
+  let slotLastFa = scratchAlloc((vc as usize) * 4) as i32*;
+  let faNext = scratchAlloc((vc as usize) * 4) as i32*;
   for (let v = 0; v < vc; v += 1) {
     isSlot[v] = 0u8;
     slotBad[v] = 0u8;
     isFieldAddrOf[v] = -1;
     faOff[v] = 0;
     faInst[v] = -1;
+    slotFirstFa[v] = -1;
+    slotLastFa[v] = -1;
+    faNext[v] = -1;
   }
 
   // 1. Identify all STACK_SLOT values.
@@ -92,6 +97,10 @@ export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
             isFieldAddrOf[dst] = base;
             faOff[dst] = off;
             faInst[dst] = ii;
+            let prevFa = slotLastFa[base];
+            if (prevFa < 0) slotFirstFa[base] = dst;
+            else faNext[prevFa] = dst;
+            slotLastFa[base] = dst;
           } else {
             slotBad[base] = 1u8;
           }
@@ -119,8 +128,15 @@ export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
   }
 
   // 3. Verify every use of each candidate FIELD_ADDR is strictly non-volatile LOAD or STORE addr.
-  let faUseCount = scratchAlloc((vc as usize) * 4) as i32*;
-  for (let v = 0; v < vc; v += 1) faUseCount[v] = 0;
+  let slotFirstMem = scratchAlloc((vc as usize) * 4) as i32*;
+  let slotLastMem = scratchAlloc((vc as usize) * 4) as i32*;
+  let ic = fn.instCount;
+  let memNext = scratchAlloc(((ic + 1) as usize) * 4) as i32*;
+  for (let v = 0; v < vc; v += 1) {
+    slotFirstMem[v] = -1;
+    slotLastMem[v] = -1;
+  }
+  for (let i = 0; i <= ic; i += 1) memNext[i] = -1;
 
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
     let ii = fn.blkFirstInst[bi];
@@ -131,11 +147,23 @@ export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
       let as0 = fn.instArgStart[ii];
       if (op == MIR_OP_LOAD && ac == 1 && !instIsVolatile(flags)) {
         let addr = fn.argPool[as0];
-        if (addr >= 0 && addr < vc && isFieldAddrOf[addr] >= 0) faUseCount[addr] += 1;
+        if (addr >= 0 && addr < vc && isFieldAddrOf[addr] >= 0) {
+          let s = isFieldAddrOf[addr];
+          let pm = slotLastMem[s];
+          if (pm < 0) slotFirstMem[s] = ii;
+          else memNext[pm] = ii;
+          slotLastMem[s] = ii;
+        }
       } else if (op == MIR_OP_STORE && ac == 2 && !instIsVolatile(flags)) {
         let addr = fn.argPool[as0];
         let val = fn.argPool[as0 + 1];
-        if (addr >= 0 && addr < vc && isFieldAddrOf[addr] >= 0) faUseCount[addr] += 1;
+        if (addr >= 0 && addr < vc && isFieldAddrOf[addr] >= 0) {
+          let s = isFieldAddrOf[addr];
+          let pm = slotLastMem[s];
+          if (pm < 0) slotFirstMem[s] = ii;
+          else memNext[pm] = ii;
+          slotLastMem[s] = ii;
+        }
         if (val >= 0 && val < vc && isFieldAddrOf[val] >= 0) markEscaped(slotBad, isFieldAddrOf[val], vc);
       } else {
         for (let ai = 0; ai < ac; ai += 1) {
@@ -169,42 +197,36 @@ export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
     if (isSlot[s] == 0u8 || slotBad[s] != 0u8) continue;
     let fCnt = 0;
     let ok = true;
-    for (let bi = 0; bi < fn.blkCount && ok; bi += 1) {
-      let ii = fn.blkFirstInst[bi];
-      while (ii >= 0 && ok) {
-        let op = fn.instOp[ii] as i32;
-        if (op == MIR_OP_LOAD || op == MIR_OP_STORE) {
-          let addr = fn.argPool[fn.instArgStart[ii]];
-          if (addr >= 0 && addr < vc && isFieldAddrOf[addr] == s) {
-            let off = faOff[addr];
-            let fTy = fn.instTy[ii] if op == MIR_OP_LOAD else fn.valTy[fn.argPool[fn.instArgStart[ii] + 1]];
-            if (fTy == TY_MIR_VOID) {
-              ok = false;
-              break;
-            }
-            let found = -1;
-            for (let k = 0; k < fCnt; k += 1) {
-              if (offs[k] == off) {
-                found = k;
-                break;
-              }
-            }
-            if (found < 0) {
-              if (fCnt >= MAX_SROA_FIELDS) {
-                ok = false;
-                break;
-              }
-              offs[fCnt] = off;
-              tys[fCnt] = fTy;
-              fCnt += 1;
-            } else if (!mod.typeEquals(tys[found], fTy)) {
-              ok = false;
-              break;
-            }
-          }
-        }
-        ii = fn.instNext[ii];
+    let mii = slotFirstMem[s];
+    while (mii >= 0) {
+      let op = fn.instOp[mii] as i32;
+      let addr = fn.argPool[fn.instArgStart[mii]];
+      let off = faOff[addr];
+      let fTy = fn.instTy[mii] if op == MIR_OP_LOAD else fn.valTy[fn.argPool[fn.instArgStart[mii] + 1]];
+      if (fTy == TY_MIR_VOID) {
+        ok = false;
+        break;
       }
+      let found = -1;
+      for (let k = 0; k < fCnt; k += 1) {
+        if (offs[k] == off) {
+          found = k;
+          break;
+        }
+      }
+      if (found < 0) {
+        if (fCnt >= MAX_SROA_FIELDS) {
+          ok = false;
+          break;
+        }
+        offs[fCnt] = off;
+        tys[fCnt] = fTy;
+        fCnt += 1;
+      } else if (!mod.typeEquals(tys[found], fTy)) {
+        ok = false;
+        break;
+      }
+      mii = memNext[mii];
     }
     if (!ok || fCnt == 0) continue;
 
@@ -236,34 +258,30 @@ export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
     }
 
     // Rewrite every LOAD(fieldAddr) -> STACK_LOAD(newSlot) and STORE(fieldAddr, v) -> STACK_STORE(newSlot, v).
-    for (let bi = 0; bi < fn.blkCount; bi += 1) {
-      let ii = fn.blkFirstInst[bi];
-      while (ii >= 0) {
-        let op = fn.instOp[ii] as i32;
-        if (op == MIR_OP_LOAD || op == MIR_OP_STORE) {
-          let addr = fn.argPool[fn.instArgStart[ii]];
-          if (addr >= 0 && addr < vc && isFieldAddrOf[addr] == s) {
-            let off = faOff[addr];
-            let found = 0;
-            for (let k = 0; k < fCnt; k += 1) {
-              if (offs[k] == off) {
-                found = k;
-                break;
-              }
-            }
-            fn.argPool[fn.instArgStart[ii]] = newSlots[found];
-            fn.instOp[ii] = (MIR_OP_STACK_LOAD if op == MIR_OP_LOAD else MIR_OP_STACK_STORE) as u16;
-          }
+    let rii = slotFirstMem[s];
+    while (rii >= 0) {
+      let op = fn.instOp[rii] as i32;
+      let addr = fn.argPool[fn.instArgStart[rii]];
+      let off = faOff[addr];
+      let found = 0;
+      for (let k = 0; k < fCnt; k += 1) {
+        if (offs[k] == off) {
+          found = k;
+          break;
         }
-        ii = fn.instNext[ii];
       }
+      fn.argPool[fn.instArgStart[rii]] = newSlots[found];
+      fn.instOp[rii] = (MIR_OP_STACK_LOAD if op == MIR_OP_LOAD else MIR_OP_STACK_STORE) as u16;
+      rii = memNext[rii];
     }
 
     // Unlink dead FIELD_ADDRs for slot s and the original aggregate STACK_SLOT.
-    for (let v = 0; v < vc; v += 1) {
-      if (isFieldAddrOf[v] == s && faInst[v] >= 0) {
-        mirUnlinkInst(fn, faInst[v]);
+    let fv = slotFirstFa[s];
+    while (fv >= 0) {
+      if (faInst[fv] >= 0) {
+        mirUnlinkInst(fn, faInst[fv]);
       }
+      fv = faNext[fv];
     }
     if (slotDefInst >= 0) mirUnlinkInst(fn, slotDefInst);
     splitCount += 1;

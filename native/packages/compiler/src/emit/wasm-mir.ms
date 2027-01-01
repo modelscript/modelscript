@@ -124,6 +124,8 @@ import {
   BUILTIN_ROTL64,
   BUILTIN_ROTR32,
   BUILTIN_ROTR64,
+  BUILTIN_SETJMP,
+  BUILTIN_LONGJMP,
   BUILTIN_SIMD_LOAD128,
   BUILTIN_SIMD_STORE128,
   BUILTIN_STACK_ALLOC,
@@ -168,6 +170,7 @@ import {
   CAST_TRUNC,
   CAST_UITOFP,
   CAST_ZEXT,
+  FN_FLAG_VARIADIC,
   LINK_EXPORT,
   LINK_IMPORT,
   MIR_CC_EQ,
@@ -310,7 +313,7 @@ import {
   OVF_TRAP,
 } from "../ir/mir-types";
 import { emitI32, emitI64, emitName, emitSection, emitU32 } from "./encode";
-import { getEmitSharedMemory, getEmitWasmNames, getWasmTailCall } from "./config";
+import { getEmitSharedMemory, getEmitWasmNames, getWasmTailCall, isFlat64 } from "./config";
 import { getStackAlignment } from "../passes/alloc-config";
 import { mirAnalyzeFunc, mirDominates } from "../ir/mir-cfg";
 
@@ -327,7 +330,8 @@ function mirWasmValType(mod: MirModule, ty: i32): i32 {
   if (k == MIR_TY_F32) return WT_F32;
   if (k == MIR_TY_VEC) return WT_V128;
   if (k == MIR_TY_INT && mod.tyBits[ty] == 64) return WT_I64;
-  if (k == MIR_TY_BV && mod.tyBits[ty] > 32) return WT_I64; }
+  if (k == MIR_TY_BV && mod.tyBits[ty] > 32) return WT_I64;
+  if (k == MIR_TY_PTR && isFlat64()) return WT_I64; }
   return WT_I32;
 }
 
@@ -355,7 +359,7 @@ function emitWasmValTypeCode(out: ByteBuffer, wtCode: i32): void {
 function mirIsI64(mod: MirModule, ty: i32): bool {
   if (ty < 0 || ty >= mod.tyCount) return false;
   unsafe { let k = mod.tyKind[ty];
-  return (k == MIR_TY_INT && mod.tyBits[ty] == 64) || (k == MIR_TY_BV && mod.tyBits[ty] > 32); }
+  return (k == MIR_TY_INT && mod.tyBits[ty] == 64) || (k == MIR_TY_BV && mod.tyBits[ty] > 32) || (k == MIR_TY_PTR && isFlat64()); }
 }
 
 function mirIsF32(mod: MirModule, ty: i32): bool {
@@ -392,7 +396,8 @@ function mirTypeByteSize(mod: MirModule, ty: i32): i32 {
   if (k == MIR_TY_BV) return 8 if mod.tyBits[ty] > 32 else 4;
   if (k == MIR_TY_F32) return 4;
   if (k == MIR_TY_F64) return 8;
-  if (k == MIR_TY_VEC) return 32 if (mirVecTyIs256(ty) || mod.tyBits[ty] == 256) else 16; }
+  if (k == MIR_TY_VEC) return 32 if (mirVecTyIs256(ty) || mod.tyBits[ty] == 256) else 16;
+  if (k == MIR_TY_PTR) return 8 if isFlat64() else 4; }
   return 4;
 }
 
@@ -479,14 +484,12 @@ function bytesContains(hPtr: usize, hLen: i32, nPtr: usize, nLen: i32): bool {
 }
 
 // ─── Zero-generic WASM Function Signature Interner ───────────────────────────
-@alloc(ManualScratch)
 function growI32Scratch(old: i32*, count: i32, newCap: i32): i32* {
   unsafe { let n = scratchAlloc((newCap as usize) * 4) as i32*;
   for (let i = 0; i < count; i += 1) n[i] = old[i];
   return n; }
 }
 
-@alloc(ManualScratch)
 function newScratchBufPool1(cap: isize): ByteBuffer {
   let b = new ByteBuffer(1);
   b.initWithPool(cap, 2);
@@ -501,7 +504,6 @@ class MirSigTable {
   count: i32;
   cap: i32;
 
-  @alloc(ManualScratch)
   constructor() {
     this.sigBuf = newScratchBufPool1(256);
     this.tmpBuf = newScratchBufPool1(64);
@@ -511,7 +513,6 @@ class MirSigTable {
     this.lens = scratchAllocPool(1, 32 * 4) as i32*; }
   }
 
-  @alloc(ManualScratch)
   private ensureCap(need: i32): void {
     if (need <= this.cap) return;
     let nc = this.cap * 2;
@@ -607,6 +608,36 @@ class MirSigTable {
     t.writeByte(0x60);
     emitU32(t, paramCount);
     for (let i = 0; i < paramCount; i += 1) t.writeByte(WT_I32);
+    emitU32(t, 1);
+    t.writeByte(WT_I32);
+    let tl = t.len as i32;
+    let td = t.data;
+    let sd = this.sigBuf.data;
+    for (let i = 0; i < this.count; i += 1) {
+      unsafe { if (this.lens[i] == tl) {
+        let off = this.offs[i];
+        let eq = true;
+        for (let j = 0; j < tl; j += 1) {
+          if (sd[off + j] != td[j]) { eq = false; break; }
+        }
+        if (eq) return i;
+      } }
+    }
+    this.ensureCap(this.count + 1);
+    let idx = this.count;
+    unsafe { this.offs[idx] = this.sigBuf.len as i32;
+    this.lens[idx] = tl; }
+    this.sigBuf.writeBytes(td, tl);
+    this.count = idx + 1;
+    return idx;
+  }
+
+  internCall1Sig(): i32 {
+    let t = this.tmpBuf;
+    t.clear();
+    t.writeByte(0x60);
+    emitU32(t, 1);
+    t.writeByte(WT_I64 if isFlat64() else WT_I32);
     emitU32(t, 1);
     t.writeByte(WT_I32);
     let tl = t.len as i32;
@@ -726,7 +757,6 @@ class WasmMirFnCtx {
   mergeChildCount: i32*;
   mergeChildPool: i32*;
 
-  @alloc(ManualScratch)
   constructor(
     mod: MirModule,
     fn: MirFunc,
@@ -850,7 +880,6 @@ class WasmMirFnCtx {
     return this.structToGcTypeIdx[sIdx]; }
   }
 
-  @alloc(ManualScratch)
   private allocLoc(wt: i32): i32 {
     let idx = this.extraLocCount;
     if (idx >= this.locWtCap) {
@@ -888,6 +917,26 @@ class WasmMirFnCtx {
   private globalSet(idx: i32): void { this.b.writeByte(0x24); emitU32(this.b, idx); }
   private i32Const(v: i32): void { this.b.writeByte(0x41); emitI32(this.b, v); }
   private i64Const(v: i64): void { this.b.writeByte(0x42); emitI64(this.b, v); }
+  private ptrConst(v: i32): void {
+    if (isFlat64()) { this.b.writeByte(0x42); emitI64(this.b, v as i64); }
+    else { this.b.writeByte(0x41); emitI32(this.b, v); }
+  }
+  private ptrAdd(): void { this.b.writeByte(0x7c if isFlat64() else 0x6a); }
+  private ptrMul(): void { this.b.writeByte(0x7e if isFlat64() else 0x6c); }
+  private ptrShl(): void { this.b.writeByte(0x86 if isFlat64() else 0x74); }
+  private ptrShrU(): void { this.b.writeByte(0x88 if isFlat64() else 0x76); }
+  private ptrGtU(): void { this.b.writeByte(0x56 if isFlat64() else 0x4b); }
+  private ptrLeU(): void { this.b.writeByte(0x57 if isFlat64() else 0x4d); }
+  private ptrLtS(): void { this.b.writeByte(0x53 if isFlat64() else 0x48); }
+  private ptrAnd(): void { this.b.writeByte(0x83 if isFlat64() else 0x71); }
+  private ptrEqz(): void { this.b.writeByte(0x50 if isFlat64() else 0x45); }
+  private ptrConstFromI32Val(valId: i32): void {
+    unsafe {
+      if (isFlat64() && !mirIsI64(this.mod, this.fn.valTy[valId])) {
+        this.b.writeByte(0xad if !mirIsSignedInt(this.mod, this.fn.valTy[valId]) else 0xac);
+      }
+    }
+  }
   private drop(): void { this.b.writeByte(0x1a); }
 
   private emitZero(ty: i32): void {
@@ -1045,7 +1094,6 @@ class WasmMirFnCtx {
     } }
   }
 
-  @alloc(ManualScratch)
   private assignPooledLocals(
     vc: i32,
     isPoolCand: u8*,
@@ -1191,11 +1239,11 @@ class WasmMirFnCtx {
     if (aligned < 8) aligned = 8;
     let b = this.b;
     if (this.allocFnIdx >= 0) {
-      this.i32Const(aligned);
+      this.ptrConst(aligned);
       b.writeByte(0x10); emitU32(b, this.allocFnIdx); // call alloc(aligned)
       this.localTee(dstLocal);
       this.i32Const(0);
-      this.i32Const(aligned);
+      this.ptrConst(aligned);
       b.writeByte(0xfc); emitU32(b, 11); b.writeByte(0x00); // memory.fill
       return;
     }
@@ -1203,54 +1251,61 @@ class WasmMirFnCtx {
     if (growPages < 16) growPages = 16;
     if (this.sharedMem && this.bumpMemAddr >= 0) {
       // Lazy atomic init of bump counter from 0 -> bumpStart.
-      this.i32Const(this.bumpMemAddr);
-      this.i32Const(0);
-      this.i32Const(this.bumpStart);
-      b.writeByte(0xfe); b.writeByte(0x48); emitU32(b, 2); emitU32(b, 0); // i32.atomic.rmw.cmpxchg
-      this.drop();
-      // Atomic fetch-add.
-      this.i32Const(this.bumpMemAddr);
-      this.i32Const(aligned);
-      b.writeByte(0xfe); b.writeByte(0x1e); emitU32(b, 2); emitU32(b, 0); // i32.atomic.rmw.add
+      this.ptrConst(this.bumpMemAddr);
+      this.ptrConst(0);
+      this.ptrConst(this.bumpStart);
+      if (isFlat64()) {
+        b.writeByte(0xfe); b.writeByte(0x49); emitU32(b, 3); emitU32(b, 0); // i64.atomic.rmw.cmpxchg
+        this.drop();
+        this.ptrConst(this.bumpMemAddr);
+        this.ptrConst(aligned);
+        b.writeByte(0xfe); b.writeByte(0x1f); emitU32(b, 3); emitU32(b, 0); // i64.atomic.rmw.add
+      } else {
+        b.writeByte(0xfe); b.writeByte(0x48); emitU32(b, 2); emitU32(b, 0); // i32.atomic.rmw.cmpxchg
+        this.drop();
+        this.ptrConst(this.bumpMemAddr);
+        this.ptrConst(aligned);
+        b.writeByte(0xfe); b.writeByte(0x1e); emitU32(b, 2); emitU32(b, 0); // i32.atomic.rmw.add
+      }
       this.localSet(dstLocal);
       // Grow linear memory if dstLocal + aligned > memory.size * 65536
       this.localGet(dstLocal);
-      this.i32Const(aligned);
-      b.writeByte(0x6a); // i32.add
+      this.ptrConst(aligned);
+      this.ptrAdd();
       b.writeByte(0x3f); b.writeByte(0x00); // memory.size
-      this.i32Const(16);
-      b.writeByte(0x74); // i32.shl
-      b.writeByte(0x4b); // i32.gt_u
+      this.ptrConst(16);
+      this.ptrShl();
+      this.ptrGtU();
       b.writeByte(0x04); b.writeByte(0x40);
-      this.i32Const(growPages);
+      this.ptrConst(growPages);
       b.writeByte(0x40); b.writeByte(0x00); // memory.grow
       this.drop();
       b.writeByte(0x0b);
     } else {
       // Grow linear memory if bump + aligned > memory.size * 65536
       this.globalGet(this.bumpGlobalIdx);
-      this.i32Const(aligned);
-      b.writeByte(0x6a); // i32.add
+      this.ptrConst(aligned);
+      this.ptrAdd();
       b.writeByte(0x3f); b.writeByte(0x00); // memory.size
-      this.i32Const(16);
-      b.writeByte(0x74); // i32.shl
-      b.writeByte(0x4b); // i32.gt_u
+      this.ptrConst(16);
+      this.ptrShl();
+      this.ptrGtU();
       b.writeByte(0x04); b.writeByte(0x40);
-      this.i32Const(growPages);
+      this.ptrConst(growPages);
       b.writeByte(0x40); b.writeByte(0x00); // memory.grow
       this.drop();
       b.writeByte(0x0b);
 
       this.globalGet(this.bumpGlobalIdx);
       this.localTee(dstLocal);
-      this.i32Const(aligned);
-      b.writeByte(0x6a);
+      this.ptrConst(aligned);
+      this.ptrAdd();
       this.globalSet(this.bumpGlobalIdx);
     }
 
     this.localGet(dstLocal);
     this.i32Const(0);
-    this.i32Const(aligned);
+    this.ptrConst(aligned);
     b.writeByte(0xfc); emitU32(b, 11); b.writeByte(0x00); // memory.fill
   }
 
@@ -1258,7 +1313,7 @@ class WasmMirFnCtx {
     if (this.sharedMem && this.spLimitGlobalIdx >= 0) {
       this.globalGet(this.spLimitGlobalIdx);
     } else {
-      this.i32Const(this.stackLimit);
+      this.ptrConst(this.stackLimit);
     }
   }
 
@@ -1267,19 +1322,19 @@ class WasmMirFnCtx {
     if (aligned < 8) aligned = 8;
     let b = this.b;
     this.globalGet(this.spGlobalIdx);
-    this.i32Const(aligned);
-    b.writeByte(0x6a);
+    this.ptrConst(aligned);
+    this.ptrAdd();
     this.emitStackLimit();
-    b.writeByte(0x4d); // i32.le_u
+    this.ptrLeU();
     b.writeByte(0x04); b.writeByte(0x40);
     this.globalGet(this.spGlobalIdx);
     this.localTee(dstLocal);
-    this.i32Const(aligned);
-    b.writeByte(0x6a);
+    this.ptrConst(aligned);
+    this.ptrAdd();
     this.globalSet(this.spGlobalIdx);
     this.localGet(dstLocal);
     this.i32Const(0);
-    this.i32Const(aligned);
+    this.ptrConst(aligned);
     b.writeByte(0xfc); emitU32(b, 11); b.writeByte(0x00);
     b.writeByte(0x05);
     this.emitBumpAllocZero(aligned, dstLocal);
@@ -1293,22 +1348,21 @@ class WasmMirFnCtx {
     if (aligned < 8) aligned = 8;
     let b = this.b;
     this.localGet(this.savedSpLocal);
-    this.i32Const(aligned);
-    b.writeByte(0x6a);
+    this.ptrConst(aligned);
+    this.ptrAdd();
     this.emitStackLimit();
-    b.writeByte(0x4d); // i32.le_u
+    this.ptrLeU();
     b.writeByte(0x04); b.writeByte(0x40);
     this.localGet(this.savedSpLocal);
     this.localTee(dstLocal);
-    this.i32Const(aligned);
-    b.writeByte(0x6a);
+    this.ptrConst(aligned);
+    this.ptrAdd();
     this.localSet(this.savedSpLocal); // advance savedSp past returned struct so TERM_RET preserves it!
     b.writeByte(0x05);
     this.emitBumpAllocZero(aligned, dstLocal);
     b.writeByte(0x0b);
   }
 
-  @alloc(ManualScratch)
   emitFunctionBody(): ByteBuffer {
     let fn = this.fn;
     let mod = this.mod;
@@ -1855,7 +1909,7 @@ class WasmMirFnCtx {
 
     // Scratch locals
     if (fn.blkCount > 0 && !isSingleStraight && !useStructured) this.pcLocal = this.allocLoc(WT_I32);
-    if (this.usesShadowStack) this.savedSpLocal = this.allocLoc(WT_I32);
+    if (this.usesShadowStack) this.savedSpLocal = this.allocLoc(WT_I64 if isFlat64() else WT_I32);
     this.scrI32 = this.allocLoc(WT_I32);
     this.scrI32_2 = this.allocLoc(WT_I32);
     this.scrI64 = this.allocLoc(WT_I64);
@@ -2031,7 +2085,6 @@ class WasmMirFnCtx {
     return out; }
   }
 
-  @alloc(ManualScratch)
   private prepareStructuredCfg(): bool {
     let fn = this.fn;
     let n = fn.blkCount;
@@ -2194,7 +2247,6 @@ class WasmMirFnCtx {
     this.emitStructuredTree(tgtBlk);
   }
 
-  @alloc(ManualScratch)
   private recordInstLoc(ii: i32): void {
     if (!this.emitLineMap) return;
     let locId = this.fn.getInstLocId(ii);
@@ -2285,7 +2337,6 @@ class WasmMirFnCtx {
     b.writeByte(0x00);
   }
 
-  @alloc(ManualScratch)
   private emitStructuredNode(bi: i32): void {
     let fn = this.fn;
     let b = this.b;
@@ -2479,7 +2530,6 @@ class WasmMirFnCtx {
     b.writeByte(0x0b); // end if
   }
 
-  @alloc(ManualScratch)
   private emitEdgeCopies(targetBlk: i32, argStart: i32, argCount: i32): void {
     let fn = this.fn;
     let mod = this.mod;
@@ -2662,20 +2712,21 @@ class WasmMirFnCtx {
           b.writeByte(0xd0); // ref.null $t
           emitI32(b, gcIdx);
         } else {
-          this.i32Const(0);
+          this.ptrConst(0);
         }
         this.emitStoreVal(dst);
         return;
       }
       case MIR_OP_STR_ADDR: {
-        this.i32Const(imm as i32);
+        this.ptrConst(imm as i32);
         this.emitStoreVal(dst);
         return;
       }
       case MIR_OP_FN_ADDR: {
         let origIdx = imm as i32;
         let mapped = this.fnMap[origIdx] if (origIdx >= 0 && origIdx < mod.fnCount) else origIdx;
-        this.i32Const(mapped);
+        if (mirIsI64(mod, ty)) this.i64Const(mapped as i64);
+        else this.i32Const(mapped);
         this.emitStoreVal(dst);
         return;
       }
@@ -3108,9 +3159,11 @@ class WasmMirFnCtx {
             }
           }
         } else if (ex == CAST_PTRTOINT) {
-          if (dst64) b.writeByte(0xad);
+          if (!src64 && dst64) b.writeByte(0xad);
+          else if (src64 && !dst64) b.writeByte(0xa7);
         } else if (ex == CAST_INTTOPTR) {
-          if (src64) b.writeByte(0xa7);
+          if (src64 && !dst64) b.writeByte(0xa7);
+          else if (!src64 && dst64) b.writeByte(0xad);
         }
         this.emitStoreVal(dst);
         return;
@@ -3173,7 +3226,7 @@ class WasmMirFnCtx {
           let al = (sz + 7) & ~7;
           let addr = this.staticSlotCursor[0];
           this.staticSlotCursor[0] = addr + al;
-          this.i32Const(addr);
+          this.ptrConst(addr);
           this.localSet(dLoc);
         } else if (imm == (2 as i64)) {
           let sz = ex if ex > 0 else 8;
@@ -3230,20 +3283,22 @@ class WasmMirFnCtx {
       case MIR_OP_FIELD_ADDR: {
         this.emitLoadVal(fn.argPool[ast]);
         if (ex != 0) {
-          this.i32Const(ex);
-          b.writeByte(0x6a); // i32.add
+          this.ptrConst(ex);
+          this.ptrAdd();
         }
         this.emitStoreVal(dst);
         return;
       }
       case MIR_OP_INDEX_ADDR: {
+        let idxVal = fn.argPool[ast + 1];
         this.emitLoadVal(fn.argPool[ast]);
-        this.emitLoadVal(fn.argPool[ast + 1]);
+        this.emitLoadVal(idxVal);
+        this.ptrConstFromI32Val(idxVal);
         if (ex > 1) {
-          this.i32Const(ex);
-          b.writeByte(0x6c); // i32.mul
+          this.ptrConst(ex);
+          this.ptrMul();
         }
-        b.writeByte(0x6a); // i32.add
+        this.ptrAdd();
         this.emitStoreVal(dst);
         return;
       }
@@ -3282,32 +3337,54 @@ class WasmMirFnCtx {
       }
       case MIR_OP_MEM_COPY: {
         this.emitLoadVal(fn.argPool[ast]);
+        this.ptrConstFromI32Val(fn.argPool[ast]);
         this.emitLoadVal(fn.argPool[ast + 1]);
+        this.ptrConstFromI32Val(fn.argPool[ast + 1]);
         this.emitLoadVal(fn.argPool[ast + 2]);
+        this.ptrConstFromI32Val(fn.argPool[ast + 2]);
         b.writeByte(0xfc); emitU32(b, 10); b.writeByte(0x00); b.writeByte(0x00);
         return;
       }
       case MIR_OP_MEM_FILL: {
         this.emitLoadVal(fn.argPool[ast]);
+        this.ptrConstFromI32Val(fn.argPool[ast]);
         this.emitLoadVal(fn.argPool[ast + 1]);
         this.emitLoadVal(fn.argPool[ast + 2]);
+        this.ptrConstFromI32Val(fn.argPool[ast + 2]);
         b.writeByte(0xfc); emitU32(b, 11); b.writeByte(0x00);
         return;
       }
       case MIR_OP_MEM_ZEROIZE: {
         this.emitLoadVal(fn.argPool[ast]);
+        this.ptrConstFromI32Val(fn.argPool[ast]);
         this.i32Const(0);
         this.emitLoadVal(fn.argPool[ast + 1]);
+        this.ptrConstFromI32Val(fn.argPool[ast + 1]);
         b.writeByte(0xfc); emitU32(b, 11); b.writeByte(0x00);
         return;
       }
       case MIR_OP_MEM_GROW: {
-        this.emitLoadVal(fn.argPool[ast]);
+        let gArg = fn.argPool[ast];
+        this.emitLoadVal(gArg);
+        this.ptrConstFromI32Val(gArg);
         b.writeByte(0x40); b.writeByte(0x00);
+        if (isFlat64() && !mirIsI64(mod, fn.valTy[dst])) {
+          b.writeByte(0xa7); // i32.wrap_i64
+        }
         this.emitStoreVal(dst);
         return;
       }
       case MIR_OP_CALL: {
+        if (ex >= 0 && ex < mod.fnCount) {
+          let cf = mod.getFunc(ex);
+          if (cf.linkage == LINK_IMPORT && (cf.fnFlags & FN_FLAG_VARIADIC) != 0) {
+            if (ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID) {
+              this.emitZero(ty);
+              this.emitStoreVal(dst);
+            }
+            return;
+          }
+        }
         for (let k = 0; k < ac; k += 1) {
           this.emitLoadVal(fn.argPool[ast + k]);
         }
@@ -3322,7 +3399,9 @@ class WasmMirFnCtx {
         for (let k = 1; k < ac; k += 1) {
           this.emitLoadVal(fn.argPool[ast + k]);
         }
-        this.emitLoadVal(fn.argPool[ast]); // table index
+        let tblVal = fn.argPool[ast];
+        this.emitLoadVal(tblVal); // table index
+        if (mirIsI64(mod, fn.valTy[tblVal])) b.writeByte(0xa7); // i32.wrap_i64 for table32
         b.writeByte(0x11); emitU32(b, ex); b.writeByte(0x00);
         if (ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID) {
           this.emitStoreVal(dst);
@@ -3978,6 +4057,15 @@ class WasmMirFnCtx {
   private emitBuiltin(id: i32, ty: i32, dst: i32, ast: i32, ac: i32): void {
     let fn = this.fn;
     let b = this.b;
+    if (id == BUILTIN_SETJMP) {
+      this.i32Const(0);
+      this.emitStoreVal(dst);
+      return;
+    }
+    if (id == BUILTIN_LONGJMP) {
+      b.writeByte(0x00); // unreachable
+      return;
+    }
     // Scalar float math
     let mathOp = 0;
     switch (id) {
@@ -4162,13 +4250,20 @@ class WasmMirFnCtx {
     if (id == BUILTIN_MIR_SP_SAVE) {
       if (dst >= 0) {
         this.globalGet(this.spGlobalIdx);
+        unsafe {
+          if (isFlat64() && !mirIsI64(this.mod, fn.valTy[dst])) b.writeByte(0xa7);
+        }
         this.emitStoreVal(dst);
       }
       return;
     }
     if (id == BUILTIN_MIR_SP_RESTORE) {
       if (ac >= 1) {
-        unsafe { this.emitLoadVal(fn.argPool[ast]); }
+        unsafe {
+          let sv = fn.argPool[ast];
+          this.emitLoadVal(sv);
+          this.ptrConstFromI32Val(sv);
+        }
         this.globalSet(this.spGlobalIdx);
       }
       return;
@@ -4177,109 +4272,128 @@ class WasmMirFnCtx {
       // Dynamic-size aligned zero-filled stack alloc (spills to __bump if over stackLimit).
       let align = getStackAlignment();
       if (align < 8) align = 8;
-      unsafe { if (ac >= 1) this.emitLoadVal(fn.argPool[ast]);
-      else this.i32Const(align); }
-      this.i32Const(align - 1);
-      b.writeByte(0x6a); // i32.add
-      this.i32Const(-align);
-      b.writeByte(0x71); // i32.and
-      this.localTee(this.scrI32);
-      this.i32Const(align);
-      b.writeByte(0x48); // i32.lt_s
+      let szScr = this.scrI64 if isFlat64() else this.scrI32;
+      let ptrScr = this.scrI64_2 if isFlat64() else this.scrI32_2;
+      unsafe {
+        if (ac >= 1) {
+          this.emitLoadVal(fn.argPool[ast]);
+          this.ptrConstFromI32Val(fn.argPool[ast]);
+        } else {
+          this.ptrConst(align);
+        }
+      }
+      this.ptrConst(align - 1);
+      this.ptrAdd();
+      this.ptrConst(-align);
+      this.ptrAnd();
+      this.localTee(szScr);
+      this.ptrConst(align);
+      this.ptrLtS();
       b.writeByte(0x04); b.writeByte(0x40);
-      this.i32Const(align);
-      this.localSet(this.scrI32);
+      this.ptrConst(align);
+      this.localSet(szScr);
       b.writeByte(0x0b);
 
       this.globalGet(this.spGlobalIdx);
-      this.localGet(this.scrI32);
-      b.writeByte(0x6a);
+      this.localGet(szScr);
+      this.ptrAdd();
       this.emitStackLimit();
-      b.writeByte(0x4d); // i32.le_u
+      this.ptrLeU();
       b.writeByte(0x04); b.writeByte(0x40);
       this.globalGet(this.spGlobalIdx);
-      this.localTee(this.scrI32_2);
-      this.localGet(this.scrI32);
-      b.writeByte(0x6a);
+      this.localTee(ptrScr);
+      this.localGet(szScr);
+      this.ptrAdd();
       this.globalSet(this.spGlobalIdx);
-      this.localGet(this.scrI32_2);
+      this.localGet(ptrScr);
       this.i32Const(0);
-      this.localGet(this.scrI32);
+      this.localGet(szScr);
       b.writeByte(0xfc); emitU32(b, 11); b.writeByte(0x00); // memory.fill
       b.writeByte(0x05);
       // Spill to scratchAlloc()/alloc() (if present) or __bump (growing memory if needed)
       if (this.spillAllocFnIdx >= 0) {
-        this.localGet(this.scrI32);
-        b.writeByte(0x10); emitU32(b, this.spillAllocFnIdx); // call spillAlloc(scrI32)
-        this.localSet(this.scrI32_2);
+        this.localGet(szScr);
+        b.writeByte(0x10); emitU32(b, this.spillAllocFnIdx); // call spillAlloc(szScr)
+        this.localSet(ptrScr);
       } else if (this.sharedMem && this.bumpMemAddr >= 0) {
-        this.i32Const(this.bumpMemAddr);
-        this.i32Const(0);
-        this.i32Const(this.bumpStart);
-        b.writeByte(0xfe); b.writeByte(0x48); emitU32(b, 2); emitU32(b, 0); // cmpxchg
-        this.drop();
-        this.i32Const(this.bumpMemAddr);
-        this.localGet(this.scrI32);
-        b.writeByte(0xfe); b.writeByte(0x1e); emitU32(b, 2); emitU32(b, 0); // atomic.rmw.add
-        this.localSet(this.scrI32_2);
-        this.localGet(this.scrI32_2);
-        this.localGet(this.scrI32);
-        b.writeByte(0x6a);
+        this.ptrConst(this.bumpMemAddr);
+        this.ptrConst(0);
+        this.ptrConst(this.bumpStart);
+        if (isFlat64()) {
+          b.writeByte(0xfe); b.writeByte(0x49); emitU32(b, 3); emitU32(b, 0); // i64.cmpxchg
+          this.drop();
+          this.ptrConst(this.bumpMemAddr);
+          this.localGet(szScr);
+          b.writeByte(0xfe); b.writeByte(0x1f); emitU32(b, 3); emitU32(b, 0); // i64.rmw.add
+        } else {
+          b.writeByte(0xfe); b.writeByte(0x48); emitU32(b, 2); emitU32(b, 0); // i32.cmpxchg
+          this.drop();
+          this.ptrConst(this.bumpMemAddr);
+          this.localGet(szScr);
+          b.writeByte(0xfe); b.writeByte(0x1e); emitU32(b, 2); emitU32(b, 0); // i32.rmw.add
+        }
+        this.localSet(ptrScr);
+        this.localGet(ptrScr);
+        this.localGet(szScr);
+        this.ptrAdd();
         b.writeByte(0x3f); b.writeByte(0x00); // memory.size
-        this.i32Const(16);
-        b.writeByte(0x74); // shl
-        b.writeByte(0x4b); // gt_u
+        this.ptrConst(16);
+        this.ptrShl();
+        this.ptrGtU();
         b.writeByte(0x04); b.writeByte(0x40);
-        this.localGet(this.scrI32);
-        this.i32Const(65535);
-        b.writeByte(0x6a);
-        this.i32Const(16);
-        b.writeByte(0x76); // i32.shr_u
-        this.i32Const(16);
-        b.writeByte(0x6a);
+        this.localGet(szScr);
+        this.ptrConst(65535);
+        this.ptrAdd();
+        this.ptrConst(16);
+        this.ptrShrU();
+        this.ptrConst(16);
+        this.ptrAdd();
         b.writeByte(0x40); b.writeByte(0x00); // memory.grow
         this.drop();
         b.writeByte(0x0b);
       } else {
         this.globalGet(this.bumpGlobalIdx);
-        this.localGet(this.scrI32);
-        b.writeByte(0x6a);
+        this.localGet(szScr);
+        this.ptrAdd();
         b.writeByte(0x3f); b.writeByte(0x00); // memory.size
-        this.i32Const(16);
-        b.writeByte(0x74); // shl
-        b.writeByte(0x4b); // gt_u
+        this.ptrConst(16);
+        this.ptrShl();
+        this.ptrGtU();
         b.writeByte(0x04); b.writeByte(0x40);
-        this.localGet(this.scrI32);
-        this.i32Const(65535);
-        b.writeByte(0x6a);
-        this.i32Const(16);
-        b.writeByte(0x76); // i32.shr_u
-        this.i32Const(16);
-        b.writeByte(0x6a);
+        this.localGet(szScr);
+        this.ptrConst(65535);
+        this.ptrAdd();
+        this.ptrConst(16);
+        this.ptrShrU();
+        this.ptrConst(16);
+        this.ptrAdd();
         b.writeByte(0x40); b.writeByte(0x00); // memory.grow
         this.drop();
         b.writeByte(0x0b);
         this.globalGet(this.bumpGlobalIdx);
-        this.localTee(this.scrI32_2);
-        this.localGet(this.scrI32);
-        b.writeByte(0x6a);
+        this.localTee(ptrScr);
+        this.localGet(szScr);
+        this.ptrAdd();
         this.globalSet(this.bumpGlobalIdx);
       }
-      this.localGet(this.scrI32_2);
+      this.localGet(ptrScr);
       this.i32Const(0);
-      this.localGet(this.scrI32);
+      this.localGet(szScr);
       b.writeByte(0xfc); emitU32(b, 11); b.writeByte(0x00); // memory.fill
       b.writeByte(0x0b);
 
-      this.localGet(this.scrI32_2);
+      this.localGet(ptrScr);
       this.emitStoreVal(dst);
       return;
     }
     if (id == BUILTIN_CALL_INDIRECT1) {
       unsafe { if (ac >= 2) this.emitLoadVal(fn.argPool[ast + 1]);
       else this.i32Const(0);
-      if (ac >= 1) this.emitLoadVal(fn.argPool[ast]);
-      else this.i32Const(0); }
+      if (ac >= 1) {
+        let tv = fn.argPool[ast];
+        this.emitLoadVal(tv);
+        if (mirIsI64(this.mod, fn.valTy[tv])) b.writeByte(0xa7);
+      } else this.i32Const(0); }
       b.writeByte(0x11); emitU32(b, this.typeCall1Idx); b.writeByte(0x00);
       this.emitStoreVal(dst);
       return;
@@ -4291,8 +4405,11 @@ class WasmMirFnCtx {
       else this.i32Const(0);
       if (ac >= 4) this.emitLoadVal(fn.argPool[ast + 3]);
       else this.i32Const(0);
-      if (ac >= 1) this.emitLoadVal(fn.argPool[ast]);
-      else this.i32Const(0); }
+      if (ac >= 1) {
+        let tv = fn.argPool[ast];
+        this.emitLoadVal(tv);
+        if (mirIsI64(this.mod, fn.valTy[tv])) b.writeByte(0xa7);
+      } else this.i32Const(0); }
       b.writeByte(0x11); emitU32(b, this.typeCallRangeIdx); b.writeByte(0x00);
       this.emitStoreVal(dst);
       return;
@@ -4433,7 +4550,6 @@ class WasmMirFnCtx {
   }
 }
 
-@alloc(ManualScratch)
 function emitIndexedLocalName(buf: ByteBuffer, prefixByte: i32, idx: i32): void {
   let m = scratchMark();
   unsafe { let digits = scratchAlloc(16) as u8*;
@@ -4794,7 +4910,6 @@ function wbcHashFuncKey(
   outHi[0] = hi; }
 }
 
-@alloc(ManualScratch)
 export function emitWasmMir(mod: MirModule): ByteBuffer {
   let out = new ByteBuffer(8192);
   let m1 = scratchMarkPool(1);
@@ -4845,7 +4960,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
   let defCount = 0;
   for (let i = 0; i < fnCount; i += 1) {
     let f = mod.getFunc(i);
-    if (f.linkage == LINK_IMPORT) {
+    if (f.linkage == LINK_IMPORT && (f.fnFlags & FN_FLAG_VARIADIC) == 0) {
       fnMap[i] = impCount;
       impCount += 1;
     } else {
@@ -4937,7 +5052,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
       if (found) break;
     }
   }
-  let typeCall1Idx = sigs.internI32Sig(1) if needTable else 0;
+  let typeCall1Idx = sigs.internCall1Sig() if needTable else 0;
   let typeCallRangeIdx = sigs.internI32Sig(3) if needTable else 0;
 
   if (gcStructCount > 0) {
@@ -4959,7 +5074,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
       threadJoinSigIdx = sigs.internI32Sig(1);
     }
     if (needTable) {
-      typeCall1Idx = sigs.internI32Sig(1);
+      typeCall1Idx = sigs.internCall1Sig();
       typeCallRangeIdx = sigs.internI32Sig(3);
     }
   }
@@ -5001,7 +5116,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
     emitU32(impSec, totalImpEntries);
     for (let i = 0; i < fnCount; i += 1) {
       let f = mod.getFunc(i);
-      if (f.linkage != LINK_IMPORT) continue;
+      if (f.linkage != LINK_IMPORT || (f.fnFlags & FN_FLAG_VARIADIC) != 0) continue;
       let mPtr = f.impModPtr if f.impModLen > 0 else ("env" as usize);
       let mLen = f.impModLen if f.impModLen > 0 else 3;
       let sPtr = f.impSymPtr if f.impSymLen > 0 else f.namePtr;
@@ -5031,7 +5146,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
       emitName(impSec, "env" as u8*, 3);
       emitName(impSec, "memory" as u8*, 6);
       impSec.writeByte(0x02);
-      impSec.writeByte(0x03); // shared + max
+      impSec.writeByte(0x07 if isFlat64() else 0x03); // shared + max (+ memory64)
       emitU32(impSec, 64);
       emitU32(impSec, 4096);
     }
@@ -5044,7 +5159,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
     emitU32(fnSec, defCount);
     for (let i = 0; i < fnCount; i += 1) {
       let f = mod.getFunc(i);
-      if (f.linkage == LINK_IMPORT) continue;
+      if (f.linkage == LINK_IMPORT && (f.fnFlags & FN_FLAG_VARIADIC) == 0) continue;
       emitU32(fnSec, fnTypeIdx[i]);
     }
     emitSection(out, 3, fnSec);
@@ -5126,7 +5241,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
   if (!importMem) {
     let memSec = newScratchBufPool1(16);
     emitU32(memSec, 1);
-    memSec.writeByte(0x00);
+    memSec.writeByte(0x04 if isFlat64() else 0x00); // memory64 min-only vs memory32 min-only
     emitU32(memSec, minPages);
     emitSection(out, 5, memSec);
   }
@@ -5163,15 +5278,26 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
     globSec.writeByte(0x0b);
   }
   // __bump
-  globSec.writeByte(WT_I32); globSec.writeByte(0x01);
-  globSec.writeByte(0x41); emitI32(globSec, bumpStart); globSec.writeByte(0x0b);
-  // __sp (0 in sharedMem mode for lazy per-thread stack init)
-  globSec.writeByte(WT_I32); globSec.writeByte(0x01);
-  globSec.writeByte(0x41); emitI32(globSec, 0 if sharedMem else stackBase); globSec.writeByte(0x0b);
-  if (sharedMem) {
-    // __spLimit
+  if (isFlat64()) {
+    globSec.writeByte(WT_I64); globSec.writeByte(0x01);
+    globSec.writeByte(0x42); emitI64(globSec, bumpStart as i64); globSec.writeByte(0x0b);
+    globSec.writeByte(WT_I64); globSec.writeByte(0x01);
+    globSec.writeByte(0x42); emitI64(globSec, 0 as i64 if sharedMem else (stackBase as i64)); globSec.writeByte(0x0b);
+    if (sharedMem) {
+      globSec.writeByte(WT_I64); globSec.writeByte(0x01);
+      globSec.writeByte(0x42); emitI64(globSec, 0 as i64); globSec.writeByte(0x0b);
+    }
+  } else {
     globSec.writeByte(WT_I32); globSec.writeByte(0x01);
-    globSec.writeByte(0x41); emitI32(globSec, 0); globSec.writeByte(0x0b);
+    globSec.writeByte(0x41); emitI32(globSec, bumpStart); globSec.writeByte(0x0b);
+    // __sp (0 in sharedMem mode for lazy per-thread stack init)
+    globSec.writeByte(WT_I32); globSec.writeByte(0x01);
+    globSec.writeByte(0x41); emitI32(globSec, 0 if sharedMem else stackBase); globSec.writeByte(0x0b);
+    if (sharedMem) {
+      // __spLimit
+      globSec.writeByte(WT_I32); globSec.writeByte(0x01);
+      globSec.writeByte(0x41); emitI32(globSec, 0); globSec.writeByte(0x0b);
+    }
   }
   emitSection(out, 6, globSec);
 
@@ -5348,7 +5474,16 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
     emitU32(codeSec, defCount);
     for (let i = 0; i < fnCount; i += 1) {
       let f = mod.getFunc(i);
-      if (f.linkage == LINK_IMPORT) continue;
+      if (f.linkage == LINK_IMPORT && (f.fnFlags & FN_FLAG_VARIADIC) == 0) continue;
+      if (f.linkage == LINK_IMPORT) {
+        sharedVb.clear();
+        emitU32(sharedVb, 0); // 0 extra locals
+        sharedVb.writeByte(0x00); // unreachable (variadic C import not callable on WASM)
+        sharedVb.writeByte(0x0b); // end
+        emitU32(codeSec, sharedVb.len);
+        codeSec.writeBytes(sharedVb.data, sharedVb.len);
+        continue;
+      }
       if (vdispSigIdx[i] >= 0) {
         sharedVb.clear();
         emitU32(sharedVb, 0); // 0 extra locals
@@ -5356,6 +5491,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
           sharedVb.writeByte(0x20); emitU32(sharedVb, pi);
         }
         sharedVb.writeByte(0x20); emitU32(sharedVb, 0); // __fp
+        unsafe { if (f.paramCount > 0 && mirIsI64(mod, f.valTy[0])) sharedVb.writeByte(0xa7); }
         sharedVb.writeByte(0x11); emitU32(sharedVb, vdispSigIdx[i]); sharedVb.writeByte(0x00); // call_indirect
         sharedVb.writeByte(0x0b); // end
         emitU32(codeSec, sharedVb.len);
@@ -5532,7 +5668,9 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
       let off = mod.strOffset[si];
       let slen = mod.strLen[si];
       dataSec.writeByte(0x00);
-      dataSec.writeByte(0x41); emitI32(dataSec, off); dataSec.writeByte(0x0b);
+      if (isFlat64()) { dataSec.writeByte(0x42); emitI64(dataSec, off as i64); }
+      else { dataSec.writeByte(0x41); emitI32(dataSec, off); }
+      dataSec.writeByte(0x0b);
       emitU32(dataSec, slen + 1);
       if (slen > 0) dataSec.writeBytes(mod.strPtr[si] as u8*, slen);
       dataSec.writeByte(0x00);
@@ -5548,7 +5686,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
     let nIdx = 0;
     for (let i = 0; i < mod.fnCount; i += 1) {
       let f = mod.getFunc(i);
-      if (f.linkage == LINK_IMPORT) {
+      if (f.linkage == LINK_IMPORT && (f.fnFlags & FN_FLAG_VARIADIC) == 0) {
         emitU32(fnNamesSub, nIdx);
         emitName(fnNamesSub, f.namePtr as u8*, f.nameLen);
         nIdx += 1;
@@ -5561,7 +5699,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
     }
     for (let i = 0; i < mod.fnCount; i += 1) {
       let f = mod.getFunc(i);
-      if (f.linkage != LINK_IMPORT) {
+      if (f.linkage != LINK_IMPORT || (f.fnFlags & FN_FLAG_VARIADIC) != 0) {
         emitU32(fnNamesSub, nIdx);
         emitName(fnNamesSub, f.namePtr as u8*, f.nameLen);
         nIdx += 1;

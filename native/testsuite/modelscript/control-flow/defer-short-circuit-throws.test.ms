@@ -37,7 +37,7 @@ function shortCircuitAnd(cond: bool, fail: bool): i32 throws i32 {
   let ok = false;
   try {
     try {
-      critical {
+      synchronized (gLog) {
         try {
           ok = cond && mayThrowBool(fail);
         } finally {
@@ -59,7 +59,7 @@ function ternaryThrow(cond: bool, fail: bool): i32 throws i32 {
   let v = 0;
   try {
     try {
-      critical {
+      synchronized (gLog) {
         try {
           v = mayThrowI32(fail) if cond else 5;
         } finally {
@@ -80,7 +80,7 @@ function tryBlockShortCircuit(cond: bool, fail: bool): i32 {
   let caught = 0;
   try {
     let g = new Guard(1);
-    critical {
+    synchronized (gLog) {
       try {
         let ok = cond && mayThrowBool(fail);
         if (ok) log(8);

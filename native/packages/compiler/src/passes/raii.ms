@@ -19,6 +19,7 @@ import { TK_ANDAND, TK_EQ, TK_NEQ } from "../parse/tokens";
 import {
   AstNode,
   DECL_FLAG_RC_MANAGED,
+  DECL_FLAG_UNION_OVERLAY,
   NodeKind,
   appendChild,
   makeBlock,
@@ -32,9 +33,13 @@ import {
   makeTypeView,
   newNode,
 } from "../ir/ast";
+import { beginElabDeclIndex, endElabDeclIndex } from "../elaborate/decls";
 import { getRcReuse } from "./alloc-config";
-import { inferExprTypeNodeRef } from "./monomorph";
-import { isClosesMethodOnType } from "./resources";
+import { inferExprTypeNodeRef, monoIdxAdd, monoIdxBuild, monoIdxClear } from "./monomorph";
+import { beginClosesFnCache, endClosesFnCache, isClosesMethodOnType } from "./resources";
+
+// Rung 4 flag mirrored from `passes/alloc-analysis.ms` (bit 6 of `NodeKind.Let.op`).
+const LET_FLAG_RC_LOCAL: i32 = 64;
 
 function raiiNextPow2(n: i32, minCap: i32): i32 {
   let cap = minCap;
@@ -102,6 +107,9 @@ class RaiiPass {
   private ownCounter: i32;
   private hasRcReuseOrAlloc: bool;
   private hasRcRelease: bool;
+  private hasRcAllocLocal: bool;
+  private hasRcReleaseLocal: bool;
+  private hasRcRetainLocal: bool;
   private indexed: bool;
   private typesHead: RaiiDeclNode?;
   private typesTail: RaiiDeclNode?;
@@ -133,6 +141,9 @@ class RaiiPass {
     this.ownCounter = 0;
     this.hasRcReuseOrAlloc = false;
     this.hasRcRelease = false;
+    this.hasRcAllocLocal = false;
+    this.hasRcReleaseLocal = false;
+    this.hasRcRetainLocal = false;
     this.indexed = false;
     this.typesHead = null;
     this.typesTail = null;
@@ -437,6 +448,9 @@ class RaiiPass {
     }
 
     this.hasRcRelease = this.hasFnNamed(String.fromCString("rcRelease" as usize));
+    this.hasRcAllocLocal = this.hasFnNamed(String.fromCString("rcAllocLocal" as usize));
+    this.hasRcReleaseLocal = this.hasFnNamed(String.fromCString("rcReleaseLocal" as usize));
+    this.hasRcRetainLocal = this.hasFnNamed(String.fromCString("rcRetainLocal" as usize));
   }
 
   private findIndexedCleanupFn(typeName: String): String {
@@ -459,9 +473,13 @@ class RaiiPass {
       }
     } }
     if (closesCount == 1) return singleCloses;
-    // Zero-annotation fallback: if `typeName` implements `Close` or `AutoCloseable`
-    // and defines a non-throwing 0-arg `close()` method, use it as the RAII cleanup hook.
+    // Zero-annotation fallback: if `typeName` implements `Closeable`, `MustClose`,
+    // `ThrowingCloseable`, `Close`, or `AutoCloseable`, prefer non-throwing 0-arg
+    // `TypeName_dispose` for `ThrowingCloseable`, else non-throwing 0-arg `TypeName_close`.
     if (this.typeBuckets != 0) {
+      let closeableIfSv = String.fromCString("Closeable" as usize);
+      let mustCloseIfSv = String.fromCString("MustClose" as usize);
+      let throwingCloseIfSv = String.fromCString("ThrowingCloseable" as usize);
       let closeIfSv = String.fromCString("Close" as usize);
       let autoCloseIfSv = String.fromCString("AutoCloseable" as usize);
       let tb = (fnv1a32Raii(tPtr, tLen) as i32) & this.typeMask;
@@ -474,14 +492,37 @@ class RaiiPass {
             if (td.nameLen == tLen && bytesSliceEqual(td.namePtr, tLen, tPtr, tLen)) {
               let implCur = td.typeNode;
               let hasCloseImpl = false;
+              let hasThrowingCloseImpl = false;
               while (implCur != null) {
-                if (implCur.kind == NodeKind.TypeNamed && (implCur.hasName(closeIfSv) || implCur.hasName(autoCloseIfSv))) {
-                  hasCloseImpl = true;
-                  break;
+                if (implCur.kind == NodeKind.TypeNamed) {
+                  if (implCur.hasName(throwingCloseIfSv)) {
+                    hasCloseImpl = true;
+                    hasThrowingCloseImpl = true;
+                  } else if (
+                    implCur.hasName(closeableIfSv) ||
+                    implCur.hasName(mustCloseIfSv) ||
+                    implCur.hasName(closeIfSv) ||
+                    implCur.hasName(autoCloseIfSv)
+                  ) {
+                    hasCloseImpl = true;
+                  }
                 }
                 implCur = implCur.next;
               }
               if (hasCloseImpl) {
+                if (hasThrowingCloseImpl) {
+                  let db = new ByteBuffer(tLen + 10);
+                  db.writeView(typeName);
+                  db.writeString("_dispose" as u8*);
+                  let disposeFnName = db.toView();
+                  let disposeFn = this.findFnNamed(disposeFnName);
+                  if (disposeFn != null && disposeFn.throwsType == null) {
+                    let dp0 = disposeFn.firstChild;
+                    if (dp0 == null || (dp0.kind == NodeKind.Param && dp0.next == null)) {
+                      return disposeFnName;
+                    }
+                  }
+                }
                 let nb = new ByteBuffer(tLen + 8);
                 nb.writeView(typeName);
                 nb.writeString("_close" as u8*);
@@ -604,6 +645,20 @@ class RaiiPass {
     return expr.kind == NodeKind.Ident && expr.hasName(name);
   }
 
+  private nodeRefsIdent(n: AstNode?, varName: String, depth: i32): bool {
+    if (n == null || depth > 32) return false;
+    if (n.kind == NodeKind.Ident && n.hasName(varName)) return true;
+    if (this.nodeRefsIdent(n.left, varName, depth + 1)) return true;
+    if (this.nodeRefsIdent(n.right, varName, depth + 1)) return true;
+    if (this.nodeRefsIdent(n.extra, varName, depth + 1)) return true;
+    let ch = n.firstChild;
+    while (ch != null) {
+      if (this.nodeRefsIdent(ch, varName, depth + 1)) return true;
+      ch = ch.next;
+    }
+    return false;
+  }
+
   private exprMovesVar(expr: AstNode?, varName: String, depth: i32): bool {
     if (expr == null || depth > 16) return false;
     if (this.exprIsIdent(expr, varName)) return true;
@@ -613,20 +668,20 @@ class RaiiPass {
     if (expr.kind == NodeKind.Ternary) {
       return this.exprMovesVar(expr.right, varName, depth + 1) || this.exprMovesVar(expr.extra, varName, depth + 1);
     }
+    if (expr.kind == NodeKind.Lambda) {
+      let p = expr.firstChild;
+      while (p != null) {
+        if (p.kind == NodeKind.Param && p.hasName(varName)) return false;
+        p = p.next;
+      }
+      return this.nodeRefsIdent(expr.right, varName, depth + 1);
+    }
     if (expr.kind == NodeKind.RecordLit) {
-      let valField = String.fromCString("value" as usize);
-      let errField = String.fromCString("error" as usize);
-      let isUnion = expr.nameLen > 9 && expr.nameView().startsWith(String.fromCString("__Union__" as usize));
-      let vPrefix = String.fromCString("_v" as usize);
       let prop = expr.firstChild;
       while (prop != null) {
         let pn = prop;
         if (pn.kind == NodeKind.Prop) {
-          let matchProp =
-            pn.hasName(valField) ||
-            pn.hasName(errField) ||
-            (isUnion && pn.nameLen >= 2 && pn.nameView().startsWith(vPrefix));
-          if (matchProp && this.exprMovesVar(pn.right, varName, depth + 1)) {
+          if (this.exprMovesVar(pn.right, varName, depth + 1)) {
             return true;
           }
         }
@@ -678,8 +733,56 @@ class RaiiPass {
     return copy;
   }
 
-  private makeRetainStmt(varName: String, line: i32, col: i32): AstNode {
-    let retainCall = makeCall(makeIdent("rcRetain" as usize, 8, line, col), line, col);
+  private rewriteRcAllocToLocal(n: AstNode?, depth: i32): void {
+    if (n == null || depth > 24) return;
+    if (n.kind == NodeKind.Lambda) return;
+    if (n.kind == NodeKind.Call && n.left != null) {
+      let cal = n.left;
+      if (cal.kind == NodeKind.Ident && cal.hasName(String.fromCString("rcAlloc" as usize))) {
+        n.left = makeIdent("rcAllocLocal" as usize, 12, cal.line, cal.col);
+      }
+    }
+    this.rewriteRcAllocToLocal(n.left, depth + 1);
+    this.rewriteRcAllocToLocal(n.right, depth + 1);
+    this.rewriteRcAllocToLocal(n.extra, depth + 1);
+    let c = n.firstChild;
+    while (c != null) {
+      this.rewriteRcAllocToLocal(c, depth + 1);
+      c = c.next;
+    }
+  }
+
+  private substIdentInAst(n: AstNode?, fromName: String, toName: String, depth: i32): void {
+    if (n == null || depth > 32) return;
+    if (n.kind == NodeKind.Ident && n.hasName(fromName)) {
+      n.namePtr = toName.data as usize;
+      n.nameLen = toName.len as i32;
+      return;
+    }
+    if (n.kind == NodeKind.Lambda) return;
+    this.substIdentInAst(n.left, fromName, toName, depth + 1);
+    this.substIdentInAst(n.right, fromName, toName, depth + 1);
+    this.substIdentInAst(n.extra, fromName, toName, depth + 1);
+    let c = n.firstChild;
+    while (c != null) {
+      this.substIdentInAst(c, fromName, toName, depth + 1);
+      c = c.next;
+    }
+  }
+
+  private sameConcreteTypeNode(a: AstNode?, b: AstNode?): bool {
+    if (a == null || b == null) return false;
+    if (a.kind != NodeKind.TypeNamed || b.kind != NodeKind.TypeNamed) return false;
+    if (a.firstChild != null || b.firstChild != null) return false;
+    if (a.nameLen <= 0 || a.nameLen != b.nameLen) return false;
+    return bytesSliceEqual(a.namePtr, a.nameLen, b.namePtr, b.nameLen);
+  }
+
+  private makeRetainStmt(varName: String, isRcLocal: bool, line: i32, col: i32): AstNode {
+    let useLocal = isRcLocal && this.hasRcRetainLocal;
+    let fnPtr = ("rcRetainLocal" as usize) if useLocal else ("rcRetain" as usize);
+    let fnLen = 13 if useLocal else 8;
+    let retainCall = makeCall(makeIdent(fnPtr, fnLen, line, col), line, col);
     let ptrCast = newNode(NodeKind.Cast, line, col);
     ptrCast.left = makeIdentView(varName, line, col);
     ptrCast.typeNode = makeType("usize" as usize, 5, line, col);
@@ -723,9 +826,18 @@ class RaiiPass {
     return es;
   }
 
-  private makeDeallocStmt(raiiAlias: String, isRcOwned: bool, line: i32, col: i32): AstNode {
-    let fnPtr = ("rcRelease" as usize) if isRcOwned else ("Heap_deallocate" as usize);
-    let fnLen = 9 if isRcOwned else 15;
+  private makeDeallocStmt(raiiAlias: String, isRcOwned: bool, isRcLocal: bool, line: i32, col: i32): AstNode {
+    let fnPtr: usize = "Heap_deallocate" as usize;
+    let fnLen = 15;
+    if (isRcOwned) {
+      if (isRcLocal && this.hasRcReleaseLocal) {
+        fnPtr = "rcReleaseLocal" as usize;
+        fnLen = 14;
+      } else {
+        fnPtr = "rcRelease" as usize;
+        fnLen = 9;
+      }
+    }
     let deallocCall = makeCall(makeIdent(fnPtr, fnLen, line, col), line, col);
     let ptrCast = newNode(NodeKind.Cast, line, col);
     ptrCast.left = makeIdentView(raiiAlias, line, col);
@@ -750,15 +862,215 @@ class RaiiPass {
     return false;
   }
 
-  private tryBuildRcReuseBlock(
+  // Rung 3 unique-owner Perceus in-place reuse (zero RC header):
+  // Reuses `raiiAlias` when a uniquely-owned `Heap_allocate` local is overwritten with a
+  // same-type `Heap_allocate` expression, running any old destructor before reinitializing in place.
+  private tryBuildUniqueHeapReuseBlock(
     rhsExpr: AstNode,
     varName: String,
+    varType: AstNode?,
     own: String,
+    dtorOwn: String,
     raiiAlias: String,
+    dtor: DestructorEntry?,
     line: i32,
     col: i32
   ): AstNode? {
-    if (!getRcReuse() || !this.hasRcReuseOrAlloc) return null;
+    if (!getRcReuse() || varType == null) return null;
+
+    let szExpr: AstNode? = null;
+    let castTy: AstNode? = null;
+    let initStart: AstNode? = null;
+    let initEnd: AstNode? = null;
+    let origTmpName = String.new(0, 0);
+
+    if (rhsExpr.kind == NodeKind.Block) {
+      let s0 = rhsExpr.firstChild;
+      if (s0 != null && s0.kind == NodeKind.Let && s0.right != null && s0.nameLen > 0) {
+        let castN = s0.right;
+        let callN = castN.left if (castN != null && castN.kind == NodeKind.Cast) else null;
+        let callCallee = callN.left if callN != null else null;
+        let callArg0 = callN.firstChild if callN != null else null;
+        if (
+          callN != null && callN.kind == NodeKind.Call && callCallee != null &&
+          callCallee.kind == NodeKind.Ident &&
+          callCallee.hasName(String.fromCString("Heap_allocate" as usize)) &&
+          callArg0 != null && callArg0.next == null &&
+          castN != null && castN.typeNode != null &&
+          this.sameConcreteTypeNode(varType, castN.typeNode)
+        ) {
+          let tmpNm = s0.nameView();
+          // Walk middle init statements (ctor call / field assigns) until trailing `tmpNm` ident.
+          let cur = s0.next;
+          let ok = false;
+          while (cur != null) {
+            if (cur.next == null) {
+              if (cur.kind == NodeKind.Ident && cur.hasName(tmpNm)) ok = true;
+              break;
+            }
+            if (cur.kind != NodeKind.ExprStmt) break;
+            let ex = cur.left;
+            if (ex == null) break;
+            if (ex.kind == NodeKind.Call) {
+              let c0 = ex.firstChild;
+              if (c0 == null || c0.kind != NodeKind.Ident || !c0.hasName(tmpNm)) break;
+              let arg = c0.next;
+              let argBad = false;
+              while (arg != null) {
+                if (this.astRefsIdent(arg, varName, 0) || this.astRefsIdent(arg, raiiAlias, 0)) {
+                  argBad = true;
+                  break;
+                }
+                arg = arg.next;
+              }
+              if (argBad) break;
+            } else if (ex.kind == NodeKind.Assign && ex.left != null && ex.right != null) {
+              let lhs = ex.left;
+              let lhsBase = lhs.left;
+              if (lhs.kind != NodeKind.Member || lhsBase == null || lhsBase.kind != NodeKind.Ident || !lhsBase.hasName(tmpNm)) {
+                break;
+              }
+              if (this.astRefsIdent(ex.right, varName, 0) || this.astRefsIdent(ex.right, raiiAlias, 0)) {
+                break;
+              }
+            } else {
+              break;
+            }
+            if (initStart == null) initStart = cur;
+            initEnd = cur;
+            cur = cur.next;
+          }
+          if (ok) {
+            szExpr = callArg0;
+            castTy = castN.typeNode;
+            origTmpName = tmpNm;
+          }
+        }
+      }
+    } else if (rhsExpr.kind == NodeKind.Cast && rhsExpr.typeNode != null) {
+      let callN = rhsExpr.left;
+      let callCallee = callN.left if callN != null else null;
+      let callArg0 = callN.firstChild if callN != null else null;
+      if (
+        callN != null && callN.kind == NodeKind.Call && callCallee != null &&
+        callCallee.kind == NodeKind.Ident &&
+        callCallee.hasName(String.fromCString("Heap_allocate" as usize)) &&
+        callArg0 != null && callArg0.next == null &&
+        this.sameConcreteTypeNode(varType, rhsExpr.typeNode)
+      ) {
+        szExpr = callArg0;
+        castTy = rhsExpr.typeNode;
+      }
+    }
+
+    if (szExpr == null || castTy == null) return null;
+    if (this.astRefsIdent(szExpr, varName, 0) || this.astRefsIdent(szExpr, raiiAlias, 0)) {
+      return null;
+    }
+
+    let blk = makeBlock(line, col);
+    let newName = this.freshRaiiTmpName(this.ownCounter);
+    this.ownCounter += 1;
+
+    // let __new_p: T = (0 as usize) as T;
+    let zeroUsize = newNode(NodeKind.Cast, line, col);
+    zeroUsize.left = makeInt(0, line, col);
+    zeroUsize.typeNode = makeType("usize" as usize, 5, line, col);
+    let initNull = newNode(NodeKind.Cast, line, col);
+    initNull.left = zeroUsize;
+    initNull.typeNode = this.cloneTypeNode(castTy, line, col, 0);
+    let newLet = makeLetView(newName, initNull, line, col);
+    newLet.typeNode = this.cloneTypeNode(castTy, line, col, 0);
+    appendChild(blk, newLet);
+
+    // if (__own && (__raii as usize) != 0) { [dtor(__raii);] __new_p = __raii; }
+    // else { __new_p = Heap_allocate(szExpr) as T; }
+    let nonNullCmp = newNode(NodeKind.Binary, line, col);
+    nonNullCmp.op = TK_NEQ;
+    let ptrChk = newNode(NodeKind.Cast, line, col);
+    ptrChk.left = makeIdentView(raiiAlias, line, col);
+    ptrChk.typeNode = makeType("usize" as usize, 5, line, col);
+    nonNullCmp.left = ptrChk;
+    nonNullCmp.right = makeInt(0, line, col);
+    let cond = newNode(NodeKind.Binary, line, col);
+    cond.op = TK_ANDAND;
+    cond.left = makeIdentView(own, line, col);
+    cond.right = nonNullCmp;
+
+    let reuseThen = makeBlock(line, col);
+    if (dtor != null) {
+      let dtorCall = makeCall(makeIdentView(dtor.fnName, line, col), line, col);
+      appendChild(dtorCall, makeIdentView(raiiAlias, line, col));
+      let cs = newNode(NodeKind.ExprStmt, line, col);
+      cs.left = dtorCall;
+      if (!dtorOwn.equals(own)) {
+        let dThen = makeBlock(line, col);
+        appendChild(dThen, cs);
+        let dIf = newNode(NodeKind.If, line, col);
+        dIf.left = makeIdentView(dtorOwn, line, col);
+        dIf.right = dThen;
+        appendChild(reuseThen, dIf);
+      } else {
+        appendChild(reuseThen, cs);
+      }
+    }
+    appendChild(reuseThen, this.makeAssignStmt(newName, makeIdentView(raiiAlias, line, col), line, col));
+
+    let allocElse = makeBlock(line, col);
+    let allocCall = makeCall(makeIdent("Heap_allocate" as usize, 13, line, col), line, col);
+    szExpr.next = null;
+    appendChild(allocCall, szExpr);
+    let allocCast = newNode(NodeKind.Cast, line, col);
+    allocCast.left = allocCall;
+    allocCast.typeNode = this.cloneTypeNode(castTy, line, col, 0);
+    appendChild(allocElse, this.makeAssignStmt(newName, allocCast, line, col));
+
+    let reuseIf = newNode(NodeKind.If, line, col);
+    reuseIf.left = cond;
+    reuseIf.right = reuseThen;
+    reuseIf.extra = allocElse;
+    appendChild(blk, reuseIf);
+
+    if (initStart != null && initEnd != null) {
+      initEnd.next = null;
+      let curInit: AstNode? = initStart;
+      while (curInit != null) {
+        let nxtInit = curInit.next;
+        curInit.next = null;
+        this.substIdentInAst(curInit, origTmpName, newName, 0);
+        appendChild(blk, curInit);
+        curInit = nxtInit;
+      }
+    }
+
+    appendChild(blk, this.makeAssignStmt(raiiAlias, makeIdentView(newName, line, col), line, col));
+    appendChild(blk, this.makeAssignStmt(varName, makeIdentView(newName, line, col), line, col));
+    appendChild(blk, this.makeAssignStmt(own, makeBool(1, line, col), line, col));
+    if (!dtorOwn.equals(own)) {
+      appendChild(blk, this.makeAssignStmt(dtorOwn, makeBool(1, line, col), line, col));
+    }
+    return blk;
+  }
+
+  private tryBuildRcReuseBlock(
+    rhsExpr: AstNode,
+    varName: String,
+    varType: AstNode?,
+    own: String,
+    dtorOwn: String,
+    raiiAlias: String,
+    dtor: DestructorEntry?,
+    isHeapOwned: bool,
+    isRcOwned: bool,
+    isRcLocal: bool,
+    line: i32,
+    col: i32
+  ): AstNode? {
+    if (!getRcReuse()) return null;
+    if (!isRcOwned && isHeapOwned) {
+      return this.tryBuildUniqueHeapReuseBlock(rhsExpr, varName, varType, own, dtorOwn, raiiAlias, dtor, line, col);
+    }
+    if (!isRcOwned || !this.hasRcReuseOrAlloc) return null;
 
     let innerExpr: AstNode? = rhsExpr;
     let dtorArg: AstNode? = null;
@@ -811,7 +1123,8 @@ class RaiiPass {
         if (
           callN != null && callN.kind == NodeKind.Call && callCallee != null &&
           callCallee.kind == NodeKind.Ident &&
-          callCallee.hasName(String.fromCString("rcAlloc" as usize)) &&
+          (callCallee.hasName(String.fromCString("rcAlloc" as usize)) ||
+            callCallee.hasName(String.fromCString("rcAllocLocal" as usize))) &&
           callArg0 != null && callArg0.next == null &&
           castN != null && castN.typeNode != null &&
           s1.left != null && s1.left.kind == NodeKind.Call
@@ -823,14 +1136,15 @@ class RaiiPass {
         }
       }
     } else if (innerExpr != null && innerExpr.kind == NodeKind.Cast && innerExpr.typeNode != null) {
-      // Match Form C: `rcAlloc(sz) as T` (no constructor)
+      // Match Form C: `rcAlloc(sz) as T` / `rcAllocLocal(sz) as T` (no constructor)
       let callN = innerExpr.left;
       let callCallee = callN.left if callN != null else null;
       let callArg0 = callN.firstChild if callN != null else null;
       if (
         callN != null && callN.kind == NodeKind.Call && callCallee != null &&
         callCallee.kind == NodeKind.Ident &&
-        callCallee.hasName(String.fromCString("rcAlloc" as usize)) &&
+        (callCallee.hasName(String.fromCString("rcAlloc" as usize)) ||
+          callCallee.hasName(String.fromCString("rcAllocLocal" as usize))) &&
         callArg0 != null && callArg0.next == null
       ) {
         szExpr = callArg0;
@@ -946,15 +1260,17 @@ class RaiiPass {
     varName: String,
     varType: AstNode?,
     own: String,
+    dtorOwn: String,
     raiiAlias: String,
     dtor: DestructorEntry?,
     isHeapOwned: bool,
     isRcOwned: bool,
+    isRcLocal: bool,
     line: i32,
     col: i32
   ): AstNode {
-    if (isRcOwned && rhsExpr.kind != NodeKind.Null) {
-      let reuseBlk = this.tryBuildRcReuseBlock(rhsExpr, varName, own, raiiAlias, line, col);
+    if ((isRcOwned || isHeapOwned) && rhsExpr.kind != NodeKind.Null) {
+      let reuseBlk = this.tryBuildRcReuseBlock(rhsExpr, varName, varType, own, dtorOwn, raiiAlias, dtor, isHeapOwned, isRcOwned, isRcLocal, line, col);
       if (reuseBlk != null) return reuseBlk;
     }
     let blk = makeBlock(line, col);
@@ -984,7 +1300,7 @@ class RaiiPass {
         appendChild(thenBlk, cs);
       }
       if (isHeapOwned || isRcOwned) {
-        appendChild(thenBlk, this.makeDeallocStmt(raiiAlias, isRcOwned, line, col));
+        appendChild(thenBlk, this.makeDeallocStmt(raiiAlias, isRcOwned, isRcLocal, line, col));
       }
     }
 
@@ -1027,7 +1343,7 @@ class RaiiPass {
 
     let needsRcRetain = isRcOwned && this.isExistingValueExpr(rhsExpr, 0);
     if (needsRcRetain) {
-      appendChild(blk, this.makeRetainStmt(tmpName, line, col));
+      appendChild(blk, this.makeRetainStmt(tmpName, isRcLocal, line, col));
     }
 
     let guardCond = c1;
@@ -1062,15 +1378,66 @@ class RaiiPass {
     return blk;
   }
 
+  private isMustCloseFieldType(ty: AstNode?, depth: i32): bool {
+    if (ty == null || depth >= 16) return false;
+    if (ty.kind != NodeKind.TypeNamed) return false;
+    if (ty.hasName(String.fromCString("__array" as usize)) && ty.firstChild != null) {
+      return this.isMustCloseFieldType(ty.firstChild, depth + 1);
+    }
+    if (ty.hasName(String.fromCString("opt" as usize)) && ty.firstChild != null) {
+      return this.isMustCloseFieldType(ty.firstChild, depth + 1);
+    }
+    if (ty.firstChild != null || ty.nameLen <= 0) return false;
+    return this.isMustCloseStructNameDepth(ty.nameView(), depth + 1);
+  }
+
+  private isMustCloseStructNameDepth(typeName: String, depth: i32): bool {
+    if (typeName.len <= 0 || depth >= 16) return false;
+    this.buildDeclIndex();
+    let nLen = typeName.len as i32;
+    let nPtr = typeName.data as usize;
+    let b = (fnv1a32Raii(nPtr, nLen) as i32) & this.typeMask;
+    let mustCloseSv = String.fromCString("MustClose" as usize);
+    unsafe {
+      let slot = (this.typeBuckets as usize*)[b];
+      if (slot == 0) return false;
+      let cur: RaiiDeclNode? = slot as RaiiDeclNode;
+      while (cur != null) {
+        let d = cur.node;
+        if (d.kind == NodeKind.Struct && d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) {
+          let tn = d.typeNode;
+          while (tn != null) {
+            if (tn.kind == NodeKind.TypeNamed && tn.hasName(mustCloseSv)) return true;
+            tn = tn.next;
+          }
+          let f = d.firstChild;
+          while (f != null) {
+            if (f.kind == NodeKind.Field && this.isMustCloseFieldType(f.typeNode, depth + 1)) return true;
+            f = f.next;
+          }
+          return false;
+        }
+        cur = cur.next;
+      }
+    }
+    return false;
+  }
+
+  private isMustCloseStructName(typeName: String): bool {
+    return this.isMustCloseStructNameDepth(typeName, 0);
+  }
+
   private elideReturnsInStmt(
     stmt: AstNode,
     varName: String,
     varType: AstNode?,
     own: String,
+    dtorOwn: String,
     raiiAlias: String,
     dtor: DestructorEntry?,
     isHeapOwned: bool,
     isRcOwned: bool,
+    isRcLocal: bool,
     depth: i32
   ): AstNode {
     if (depth > 128) return stmt;
@@ -1085,6 +1452,31 @@ class RaiiPass {
       blk.next = next;
       return blk;
     }
+    // Move elision for move-only inline `MustClose` value structs:
+    // clear `__ownN = false;` before `let b = a;` / `let w = W { f: a };` / `b = a;`
+    // so only the new owner runs static `Type_close(&x)` on exit.
+    // Note: for `let b = a;`, the caller splices `__ownN = false;` as a sibling in the
+    // enclosing `Block` so `b` stays in the same lexical scope!
+    if (
+      !isHeapOwned &&
+      !isRcOwned &&
+      dtor != null &&
+      this.isInlineValueStructName(dtor.typeName) &&
+      this.isMustCloseStructName(dtor.typeName)
+    ) {
+      if (k == NodeKind.ExprStmt && n.left != null && n.left.kind == NodeKind.Assign && n.left.op == TK_EQ) {
+        let asg = n.left;
+        if (asg.right != null && !this.exprIsIdent(asg.left, varName) && this.exprMovesVar(asg.right, varName, 0)) {
+          let next = n.next;
+          n.next = null;
+          let blk = makeBlock(n.line, n.col);
+          appendChild(blk, this.makeOwnClearStmt(own, n.line, n.col));
+          appendChild(blk, n);
+          blk.next = next;
+          return blk;
+        }
+      }
+    }
     if (k == NodeKind.Block && n.op == 1) {
       let fc = n.firstChild;
       if (fc != null && fc.kind == NodeKind.Let && this.exprIsIdent(fc.right, varName)) {
@@ -1097,15 +1489,26 @@ class RaiiPass {
     // Destroy/free-before-overwrite on `varName = rhs;` for RAII, Heap, and RC locals.
     if ((dtor != null || isHeapOwned || isRcOwned) && k == NodeKind.ExprStmt) {
       let ex = n.left;
-      if (ex != null && ex.kind == NodeKind.Assign && ex.op == TK_EQ && this.exprIsIdent(ex.left, varName) && ex.right != null) {
-        let next = n.next;
-        let blk = this.buildReassignBlock(ex.right, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, n.line, n.col);
-        blk.next = next;
-        return blk;
+      if (ex != null && ex.kind == NodeKind.Assign && ex.op == TK_EQ && this.exprIsIdent(ex.left, varName)) {
+        let exR = ex.right;
+        if (exR != null) {
+          let next = n.next;
+          if (isRcLocal && this.hasRcAllocLocal) this.rewriteRcAllocToLocal(exR, 0);
+          let blk = this.buildReassignBlock(exR, varName, varType, own, dtorOwn, raiiAlias, dtor, isHeapOwned, isRcOwned, isRcLocal, n.line, n.col);
+          blk.next = next;
+          return blk;
+        }
       }
     }
     switch (k) {
       case NodeKind.Block: {
+        let isMoveOnlyMc = (
+          !isHeapOwned &&
+          !isRcOwned &&
+          dtor != null &&
+          this.isInlineValueStructName(dtor.typeName) &&
+          this.isMustCloseStructName(dtor.typeName)
+        );
         let prev: AstNode? = null;
         let cur = n.firstChild;
         while (cur != null) {
@@ -1114,7 +1517,22 @@ class RaiiPass {
             break;
           }
           let nxt = cn.next;
-          let repl = this.elideReturnsInStmt(cn, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+          if (
+            isMoveOnlyMc &&
+            cn.kind == NodeKind.Let &&
+            !this.isCompilerTemp(cn.nameView()) &&
+            cn.right != null &&
+            this.exprMovesVar(cn.right, varName, 0)
+          ) {
+            let clearStmt = this.makeOwnClearStmt(own, cn.line, cn.col);
+            clearStmt.next = cn;
+            if (prev == null) n.firstChild = clearStmt;
+            else prev.next = clearStmt;
+            prev = cn;
+            cur = nxt;
+            continue;
+          }
+          let repl = this.elideReturnsInStmt(cn, varName, varType, own, dtorOwn, raiiAlias, dtor, isHeapOwned, isRcOwned, isRcLocal, depth + 1);
           if (repl != cn) {
             repl.next = nxt;
             if (prev == null) n.firstChild = repl;
@@ -1128,38 +1546,41 @@ class RaiiPass {
       case NodeKind.If: {
         let r = n.right;
         if (r != null) {
-          n.right = this.elideReturnsInStmt(r, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+          n.right = this.elideReturnsInStmt(r, varName, varType, own, dtorOwn, raiiAlias, dtor, isHeapOwned, isRcOwned, isRcLocal, depth + 1);
         }
         let ex = n.extra;
         if (ex != null) {
-          n.extra = this.elideReturnsInStmt(ex, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+          n.extra = this.elideReturnsInStmt(ex, varName, varType, own, dtorOwn, raiiAlias, dtor, isHeapOwned, isRcOwned, isRcLocal, depth + 1);
         }
         return n;
       }
       case NodeKind.While: {
         let r = n.right;
-        if (r != null) n.right = this.elideReturnsInStmt(r, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+        if (r != null) n.right = this.elideReturnsInStmt(r, varName, varType, own, dtorOwn, raiiAlias, dtor, isHeapOwned, isRcOwned, isRcLocal, depth + 1);
         return n;
       }
       case NodeKind.For: {
         let fc = n.firstChild;
-        if (fc != null) n.firstChild = this.elideReturnsInStmt(fc, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+        if (fc != null) n.firstChild = this.elideReturnsInStmt(fc, varName, varType, own, dtorOwn, raiiAlias, dtor, isHeapOwned, isRcOwned, isRcLocal, depth + 1);
         let step = n.right;
         if (
           (dtor != null || isHeapOwned || isRcOwned) &&
           step != null &&
           step.kind == NodeKind.Assign &&
           step.op == TK_EQ &&
-          this.exprIsIdent(step.left, varName) &&
-          step.right != null
+          this.exprIsIdent(step.left, varName)
         ) {
-          n.right = this.buildReassignBlock(step.right, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, step.line, step.col);
+          let stepR = step.right;
+          if (stepR != null) {
+            if (isRcLocal && this.hasRcAllocLocal) this.rewriteRcAllocToLocal(stepR, 0);
+            n.right = this.buildReassignBlock(stepR, varName, varType, own, dtorOwn, raiiAlias, dtor, isHeapOwned, isRcOwned, isRcLocal, step.line, step.col);
+          }
         }
         return n;
       }
       case NodeKind.Defer: {
         let l = n.left;
-        if (l != null) n.left = this.elideReturnsInStmt(l, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+        if (l != null) n.left = this.elideReturnsInStmt(l, varName, varType, own, dtorOwn, raiiAlias, dtor, isHeapOwned, isRcOwned, isRcLocal, depth + 1);
         return n;
       }
       default: {}
@@ -1167,17 +1588,165 @@ class RaiiPass {
     return n;
   }
 
+  private nodeMentionsIdent(node: AstNode?, varName: String, depth: i32): bool {
+    if (node == null || depth > 48) return false;
+    if (node.kind == NodeKind.Ident && node.hasName(varName)) return true;
+    if (this.nodeMentionsIdent(node.left, varName, depth + 1)) return true;
+    if (this.nodeMentionsIdent(node.right, varName, depth + 1)) return true;
+    if (this.nodeMentionsIdent(node.extra, varName, depth + 1)) return true;
+    let ch = node.firstChild;
+    while (ch != null) {
+      if (this.nodeMentionsIdent(ch, varName, depth + 1)) return true;
+      ch = ch.next;
+    }
+    return false;
+  }
+
+  private nodeHasUnsafeEagerUse(node: AstNode?, varName: String, depth: i32): bool {
+    if (node == null || depth > 48) return false;
+    let k = node.kind;
+    if (k == NodeKind.Lambda || k == NodeKind.Try || k == NodeKind.Defer ||
+        k == NodeKind.While || k == NodeKind.For || k == NodeKind.ForIn ||
+        k == NodeKind.If || k == NodeKind.Return || k == NodeKind.Throw ||
+        k == NodeKind.Match) {
+      if (this.nodeMentionsIdent(node, varName, depth + 1)) return true;
+    }
+    let nl = node.left;
+    let nr = node.right;
+    if (k == NodeKind.Assign) {
+      if (nl != null && nl.kind == NodeKind.Ident && nl.hasName(varName)) return true;
+      if (nr != null && nr.kind == NodeKind.Ident && nr.hasName(varName)) return true;
+    }
+    if (k == NodeKind.Let && nr != null && nr.kind == NodeKind.Ident && nr.hasName(varName)) {
+      return true;
+    }
+    if (k == NodeKind.Unary && nl != null && nl.kind == NodeKind.Ident && nl.hasName(varName)) {
+      // Bail on `&x` / address-of or unary ops taking the raw pointer.
+      return true;
+    }
+    if (k == NodeKind.Cast && nl != null && nl.kind == NodeKind.Ident && nl.hasName(varName)) {
+      return true;
+    }
+    if (k == NodeKind.Call) {
+      // Bail if `varName` is passed as an explicit argument (may be retained by callee).
+      let arg = node.firstChild;
+      while (arg != null) {
+        if (this.nodeMentionsIdent(arg, varName, depth + 1)) return true;
+        arg = arg.next;
+      }
+    }
+    if (k == NodeKind.RecordLit || k == NodeKind.ArrayLit) {
+      if (this.nodeMentionsIdent(node, varName, depth + 1)) return true;
+    }
+    if (this.nodeHasUnsafeEagerUse(node.left, varName, depth + 1)) return true;
+    if (this.nodeHasUnsafeEagerUse(node.right, varName, depth + 1)) return true;
+    if (this.nodeHasUnsafeEagerUse(node.extra, varName, depth + 1)) return true;
+    let ch = node.firstChild;
+    while (ch != null) {
+      if (this.nodeHasUnsafeEagerUse(ch, varName, depth + 1)) return true;
+      ch = ch.next;
+    }
+    return false;
+  }
+
+  private tryInsertEagerLastUseFree(
+    start: AstNode?,
+    varName: String,
+    own: String,
+    dtorOwn: String,
+    raiiAlias: String,
+    dtor: DestructorEntry?,
+    ln: i32,
+    cl: i32
+  ): void {
+    let lastUse: AstNode? = null;
+    let cur = start;
+    while (cur != null) {
+      let cn = cur;
+      if (cn.kind == NodeKind.Let && cn.hasName(varName)) break;
+      if (this.nodeMentionsIdent(cn, varName, 0)) {
+        if (this.nodeHasUnsafeEagerUse(cn, varName, 0)) return;
+        let ck = cn.kind;
+        if (ck != NodeKind.ExprStmt && ck != NodeKind.Let) return;
+        lastUse = cn;
+      }
+      cur = cn.next;
+    }
+    let lu = lastUse;
+    if (lu == null || lu.next == null) return;
+
+    let eagerBlk = makeBlock(ln, cl);
+    let clearOwn = newNode(NodeKind.Assign, ln, cl);
+    clearOwn.op = TK_EQ;
+    clearOwn.left = makeIdentView(own, ln, cl);
+    clearOwn.right = makeBool(0, ln, cl);
+    let clearStmt = newNode(NodeKind.ExprStmt, ln, cl);
+    clearStmt.left = clearOwn;
+    appendChild(eagerBlk, clearStmt);
+
+    if (dtor != null) {
+      let ptrName = String.fromCString("__raii_ptr" as usize);
+      let ptrCast = newNode(NodeKind.Cast, ln, cl);
+      ptrCast.left = makeIdentView(raiiAlias, ln, cl);
+      ptrCast.typeNode = makeType("usize" as usize, 5, ln, cl);
+      appendChild(eagerBlk, makeLetView(ptrName, ptrCast, ln, cl));
+      let dtorCall = makeCall(makeIdentView(dtor.fnName, ln, cl), ln, cl);
+      appendChild(dtorCall, makeIdentView(raiiAlias, ln, cl));
+      let callStmt = newNode(NodeKind.ExprStmt, ln, cl);
+      callStmt.left = dtorCall;
+      let dtorThen = makeBlock(ln, cl);
+      appendChild(dtorThen, callStmt);
+      let dtorGuard = newNode(NodeKind.If, ln, cl);
+      dtorGuard.left = makeIdentView(dtorOwn, ln, cl);
+      dtorGuard.right = dtorThen;
+      appendChild(eagerBlk, dtorGuard);
+      let deallocCall = makeCall(makeIdent("Heap_deallocate" as usize, 15, ln, cl), ln, cl);
+      appendChild(deallocCall, makeIdentView(ptrName, ln, cl));
+      let ds = newNode(NodeKind.ExprStmt, ln, cl);
+      ds.left = deallocCall;
+      appendChild(eagerBlk, ds);
+    } else {
+      appendChild(eagerBlk, this.makeDeallocStmt(raiiAlias, false, false, ln, cl));
+    }
+
+    let nonNullCmp = newNode(NodeKind.Binary, ln, cl);
+    nonNullCmp.op = TK_NEQ;
+    nonNullCmp.left = makeIdentView(raiiAlias, ln, cl);
+    nonNullCmp.right = newNode(NodeKind.Null, ln, cl);
+
+    let guardCond = newNode(NodeKind.Binary, ln, cl);
+    guardCond.op = TK_ANDAND;
+    guardCond.left = makeIdentView(own, ln, cl);
+    guardCond.right = nonNullCmp;
+
+    let guardIf = newNode(NodeKind.If, ln, cl);
+    guardIf.left = guardCond;
+    guardIf.right = eagerBlk;
+
+    guardIf.next = lu.next;
+    lu.next = guardIf;
+  }
+
   private elideReturnsInSiblings(
     start: AstNode?,
     varName: String,
     varType: AstNode?,
     own: String,
+    dtorOwn: String,
     raiiAlias: String,
     dtor: DestructorEntry?,
     isHeapOwned: bool,
     isRcOwned: bool,
+    isRcLocal: bool,
     prevNode: AstNode?
   ): void {
+    let isMoveOnlyMc = (
+      !isHeapOwned &&
+      !isRcOwned &&
+      dtor != null &&
+      this.isInlineValueStructName(dtor.typeName) &&
+      this.isMustCloseStructName(dtor.typeName)
+    );
     let prev = prevNode;
     let cur = start;
     while (cur != null) {
@@ -1186,7 +1755,21 @@ class RaiiPass {
         break;
       }
       let nxt = cn.next;
-      let repl = this.elideReturnsInStmt(cn, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, 0);
+      if (
+        isMoveOnlyMc &&
+        cn.kind == NodeKind.Let &&
+        !this.isCompilerTemp(cn.nameView()) &&
+        cn.right != null &&
+        this.exprMovesVar(cn.right, varName, 0)
+      ) {
+        let clearStmt = this.makeOwnClearStmt(own, cn.line, cn.col);
+        clearStmt.next = cn;
+        if (prev != null) prev.next = clearStmt;
+        prev = cn;
+        cur = nxt;
+        continue;
+      }
+      let repl = this.elideReturnsInStmt(cn, varName, varType, own, dtorOwn, raiiAlias, dtor, isHeapOwned, isRcOwned, isRcLocal, 0);
       if (repl != cn) {
         repl.next = nxt;
         if (prev != null) prev.next = repl;
@@ -1393,7 +1976,11 @@ class RaiiPass {
           let dtor = null if isUsingGuarded else this.findDtorForType(ty);
           let isHeapOwned = n.isLetHeapOwned();
           let isRcOwned = n.isLetRcOwned();
+          let isRcLocal = isRcOwned && (n.op & LET_FLAG_RC_LOCAL) != 0 && this.hasRcReleaseLocal;
           let isEscaping = n.isLetEscapes();
+          if (isRcLocal && this.hasRcAllocLocal) {
+            this.rewriteRcAllocToLocal(initExpr, 0);
+          }
           let isBorrowedSingleton = (
             dtor != null &&
             !isRcOwned &&
@@ -1449,7 +2036,7 @@ class RaiiPass {
                 appendChild(thenBlk, callStmt);
               }
               if (isHeapOwned || isRcOwned) {
-                appendChild(thenBlk, this.makeDeallocStmt(raiiAlias, isRcOwned, n.line, n.col));
+                appendChild(thenBlk, this.makeDeallocStmt(raiiAlias, isRcOwned, isRcLocal, n.line, n.col));
               }
             }
 
@@ -1492,7 +2079,10 @@ class RaiiPass {
             if (dtor != null && !isRcOwned) {
               this.elideClosesInSiblings(deferNode, varName, dtor.typeName, dtorOwn);
             }
-            this.elideReturnsInSiblings(nxt, varName, ty, own, raiiAlias, dtor, isHeapOwned, isRcOwned, deferNode);
+            this.elideReturnsInSiblings(nxt, varName, ty, own, dtorOwn, raiiAlias, dtor, isHeapOwned, isRcOwned, isRcLocal, deferNode);
+            if (isHeapOwned && !isRcOwned && !isEscaping) {
+              this.tryInsertEagerLastUseFree(nxt, varName, own, dtorOwn, raiiAlias, dtor, n.line, n.col);
+            }
             nxt = deferNode.next;
           }
         }
@@ -1710,6 +2300,7 @@ class RaiiPass {
   private shouldSkipFieldDropType(d: AstNode): bool {
     let nv = d.nameView();
     if (nv.len >= 2 && nv.startsWith(String.fromCString("__" as usize))) return true;
+    if ((d.op & DECL_FLAG_UNION_OVERLAY) != 0) return true;
     if (this.hasDeclAnn(d, String.fromCString("reference" as usize))) return true;
     if (this.hasDeclAnn(d, String.fromCString("__compact_enum" as usize))) return true;
     // Tagged enums are compacted into `@__compact_enum` in `lowerUnions`, which runs AFTER
@@ -1731,7 +2322,8 @@ class RaiiPass {
     while (cur != null) {
       let d = cur.node;
       if (d.kind == NodeKind.Struct && d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) {
-        return !this.hasDeclAnn(d, String.fromCString("reference" as usize));
+        return (d.op & DECL_FLAG_UNION_OVERLAY) == 0 &&
+          !this.hasDeclAnn(d, String.fromCString("reference" as usize));
       }
       cur = cur.next;
     } }
@@ -2185,6 +2777,7 @@ class RaiiPass {
               }
               fnNode.right = body;
               appendChild(this.prog, fnNode);
+              monoIdxAdd(fnNode);
               this.indexFnDecl(fnNode);
               this.addDtorEntry(tName, dtorFnName);
               changed = true;
@@ -2201,6 +2794,8 @@ class RaiiPass {
     this.hasRcReuseOrAlloc = this.hasFnNamed(String.fromCString("rcReuseOrAlloc" as usize));
     this.collectDestructors();
     this.synthesizeFieldDestructors();
+    beginElabDeclIndex(this.prog);
+    beginClosesFnCache(this.prog);
     let cur = this.prog.firstChild;
     while (cur != null) {
       let d = cur;
@@ -2210,6 +2805,8 @@ class RaiiPass {
       }
       cur = d.next;
     }
+    endClosesFnCache();
+    endElabDeclIndex();
   }
 }
 
@@ -2220,6 +2817,8 @@ export function synthesizeFieldDestructorsOnly(prog: AstNode): void {
 }
 
 export function lowerRaii(prog: AstNode): void {
+  monoIdxBuild(prog);
   let pass = new RaiiPass(prog);
   pass.run();
+  monoIdxClear();
 }

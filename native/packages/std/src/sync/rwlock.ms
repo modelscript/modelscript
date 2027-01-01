@@ -2,6 +2,7 @@
 // Writer-fair reader-writer lock backed by a bit-packed inline atomic i32 state:
 //   `0 = unlocked`, `-1 = write-locked`, `0x40000000 = writer-waiting`, bits `0..29` = active reader count.
 // New readers block while `RW_WRITER_WAITING` is set so waiting writers cannot starve.
+import { Closeable } from "@modelscript/std/core/closeable";
 import { panic } from "@modelscript/std/core/panic";
 
 const RW_UNLOCKED: i32 = 0;
@@ -112,9 +113,7 @@ export class RwLock {
 }
 
 // RAII scope guard for a shared read lock on `RwLock`.
-@local
-@resource
-export class ReadGuard {
+export class ReadGuard implements Closeable {
   private lock: RwLock;
   private active: bool;
 
@@ -124,19 +123,20 @@ export class ReadGuard {
     lock.lockRead();
   }
 
-  @closes
   unlock(): void {
     if (this.active) {
       this.active = false;
       this.lock.unlockRead();
     }
   }
+
+  close(): void {
+    this.unlock();
+  }
 }
 
 // RAII scope guard for an exclusive write lock on `RwLock`.
-@local
-@resource
-export class WriteGuard {
+export class WriteGuard implements Closeable {
   private lock: RwLock;
   private active: bool;
 
@@ -146,17 +146,20 @@ export class WriteGuard {
     lock.lockWrite();
   }
 
-  @closes
   unlock(): void {
     if (this.active) {
       this.active = false;
       this.lock.unlockWrite();
     }
   }
+
+  close(): void {
+    this.unlock();
+  }
 }
 
 // Reader-writer lock owning a value of type `T`.
-// Because `@scoped` guards cannot escape their defining scope, use `new RwReadGuard<T>(rwl)` /
+// Because scope-bound guards cannot escape their defining scope, use `new RwReadGuard<T>(rwl)` /
 // `new RwWriteGuard<T>(rwl)` directly in the caller scope, or use `get()` / `set()` / `withRead()` / `withWrite()`.
 export class RwLocked<T> {
   lock: RwLock;
@@ -205,9 +208,7 @@ export class RwLocked<T> {
 }
 
 // RAII shared-read guard for `RwLocked<T>`.
-@local
-@resource
-export class RwReadGuard<T> {
+export class RwReadGuard<T> implements Closeable {
   private target: RwLocked<T>;
   private active: bool;
 
@@ -224,19 +225,20 @@ export class RwReadGuard<T> {
     return this.target.value;
   }
 
-  @closes
   unlock(): void {
     if (this.active) {
       this.active = false;
       this.target.lock.unlockRead();
     }
   }
+
+  close(): void {
+    this.unlock();
+  }
 }
 
 // RAII exclusive-write guard for `RwLocked<T>`.
-@local
-@resource
-export class RwWriteGuard<T> {
+export class RwWriteGuard<T> implements Closeable {
   private target: RwLocked<T>;
   private active: bool;
 
@@ -260,11 +262,14 @@ export class RwWriteGuard<T> {
     this.target.value = v;
   }
 
-  @closes
   unlock(): void {
     if (this.active) {
       this.active = false;
       this.target.lock.unlockWrite();
     }
+  }
+
+  close(): void {
+    this.unlock();
   }
 }

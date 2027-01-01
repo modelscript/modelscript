@@ -623,7 +623,7 @@ export function loadPackageDefaultsFromDir(entryFile: String): void {
   }
 }
 
-// Resolve conditional export value (string or { <target>, wasm, default, node, import })
+// Resolve conditional export value (string or { <target>, <fallbacks>, wasm, default, node, import })
 function resolveExportTarget(json: String, valPos: isize): String {
   let pos = skipJsonWs(json, valPos);
   if (pos >= json.len) return emptyStr();
@@ -634,8 +634,26 @@ function resolveExportTarget(json: String, valPos: isize): String {
   if (ch == '{') {
     let v: isize = -1;
     let state = getPackageTargetState();
-    if (state.target.isValid() && state.target.len > 0) {
-      v = findJsonObjKey(json, pos, state.target);
+    let tgt = state.target;
+    if (tgt.isValid() && tgt.len > 0) {
+      v = findJsonObjKey(json, pos, tgt);
+      if (v < 0) {
+        if (tgt == "macos" || tgt == "darwin") {
+          v = findJsonObjKey(json, pos, "darwin");
+          if (v < 0) v = findJsonObjKey(json, pos, "posix");
+        } else if (tgt == "ios") {
+          v = findJsonObjKey(json, pos, "darwin");
+          if (v < 0) v = findJsonObjKey(json, pos, "posix");
+        } else if (tgt == "android" || tgt == "linux") {
+          v = findJsonObjKey(json, pos, "posix");
+        } else if (tgt == "win32") {
+          v = findJsonObjKey(json, pos, "windows");
+        } else if (tgt == "windows") {
+          v = findJsonObjKey(json, pos, "win32");
+        } else if (tgt == "baremetal" || tgt == "bare-metal" || tgt == "embedded" || tgt == "kernel") {
+          v = findJsonObjKey(json, pos, "freestanding");
+        }
+      }
     }
     if (v < 0) v = findJsonObjKey(json, pos, "wasm");
     if (v < 0) v = findJsonObjKey(json, pos, "default");

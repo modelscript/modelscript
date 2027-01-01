@@ -71,7 +71,6 @@ export function isShadowed(shadowHead: usize, name: String): bool {
   return false;
 }
 
-@alloc(ManualScratch)
 function pushShadow(shadowHead: usize, name: String): usize {
   if (name.len <= 0 || (name.data as usize) == 0) return shadowHead;
   let ssPtr = scratchAlloc(sizeof(ShadowedSymbol));
@@ -417,6 +416,11 @@ function mangleNodeRefs(node: AstNode, privHead: usize, shadowHead: usize): void
       } else if (r != null) {
         mangleAstRefs(r, privHead, shadowHead);
       }
+      return;
+    }
+    case NodeKind.SyncStmt: {
+      mangleChildren(node.firstChild, privHead, shadowHead);
+      mangleAstRefs(node.right, privHead, shadowHead);
       return;
     }
     case NodeKind.ForIn: {

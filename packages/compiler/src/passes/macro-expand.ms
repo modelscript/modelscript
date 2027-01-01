@@ -10,14 +10,17 @@ import {
   NK_CALL,
   NK_ENTITY,
   NK_EXPR_STMT,
+  NK_FIELD,
   NK_FN,
   NK_IDENT,
   NK_IF,
   NK_INT,
   NK_LET,
   NK_MACRO_FN,
+  NK_MEMBER,
   NK_PARAM,
   NK_RETURN,
+  NK_STRUCT,
   NK_TYPE_NAMED,
   NK_WHILE,
   appendChild,
@@ -736,6 +739,174 @@ function expandMacrosInNode(progPtr: usize, nodePtr: usize, depth: i32): void {
 }
 
 @unsafe
+function concatNameWithSuffix(aPtr: usize, aLen: i32, sfxPtr: usize, sfxLen: i32, outLenPtr: usize): usize {
+  let tot: i32 = aLen + sfxLen;
+  let buf: usize = alloc(tot + 1);
+  for (let i: i32 = 0; i < aLen; i++) store<u8>(buf + (i as usize), load<u8>(aPtr + (i as usize)));
+  for (let j: i32 = 0; j < sfxLen; j++) store<u8>(buf + ((aLen + j) as usize), load<u8>(sfxPtr + (j as usize)));
+  store<u8>(buf + (tot as usize), 0);
+  store<i32>(outLenPtr, tot);
+  return buf;
+}
+
+function findProgramFn(progPtr: usize, namePtr: usize, nameLen: i32): usize {
+  let c: usize = (progPtr as AstNode).firstChild;
+  while (c != 0) {
+    let d: AstNode = c as AstNode;
+    if (d.kind == NK_FN && mStrEq(d.namePtr, d.nameLen, namePtr, nameLen)) return c;
+    c = d.next;
+  }
+  return 0;
+}
+
+function hasProgramFn(progPtr: usize, namePtr: usize, nameLen: i32): bool {
+  return findProgramFn(progPtr, namePtr, nameLen) != 0;
+}
+
+@unsafe
+function hasDeriveModuleAnn(annPtr: usize): bool {
+  let cur: usize = annPtr;
+  while (cur != 0) {
+    let a: AstNode = cur as AstNode;
+    if (a.kind == NK_ANNOTATION && sliceEq(a.namePtr, a.nameLen, "derive" as usize, 6)) {
+      let arg: usize = a.firstChild;
+      if (arg == 0) arg = a.left;
+      while (arg != 0) {
+        let an: AstNode = arg as AstNode;
+        if (an.kind == NK_IDENT && sliceEq(an.namePtr, an.nameLen, "Module" as usize, 6)) return true;
+        arg = an.next;
+      }
+    }
+    cur = a.next;
+  }
+  return false;
+}
+
+@unsafe
+function makeTypeNamedNode(namePtr: usize, nameLen: i32, line: i32, col: i32): usize {
+  let p: usize = newNode(NK_TYPE_NAMED, line, col);
+  let n: AstNode = p as AstNode;
+  n.namePtr = namePtr;
+  n.nameLen = nameLen;
+  return p;
+}
+
+@unsafe
+function emitDeriveModuleFns(progPtr: usize, stPtr: usize): void {
+  let st: AstNode = stPtr as AstNode;
+  let lenOut: usize = alloc(4);
+  let cpName: usize = concatNameWithSuffix(st.namePtr, st.nameLen, "_collectParams" as usize, 14, lenOut);
+  let cpLen: i32 = load<i32>(lenOut);
+  let zgName: usize = concatNameWithSuffix(st.namePtr, st.nameLen, "_zeroGrad" as usize, 9, lenOut);
+  let zgLen: i32 = load<i32>(lenOut);
+
+  let cpFnPtr: usize = newNode(NK_FN, st.line, st.col);
+  let cpFn: AstNode = cpFnPtr as AstNode;
+  cpFn.op = 1; // export
+  cpFn.namePtr = cpName;
+  cpFn.nameLen = cpLen;
+  cpFn.extra = makeTypeNamedNode("void" as usize, 4, st.line, st.col);
+
+  let pM1: usize = newNode(NK_PARAM, st.line, st.col);
+  (pM1 as AstNode).namePtr = "m" as usize;
+  (pM1 as AstNode).nameLen = 1;
+  (pM1 as AstNode).typeNode = makeTypeNamedNode(st.namePtr, st.nameLen, st.line, st.col);
+  appendChild(cpFnPtr, pM1);
+
+  let pOut: usize = newNode(NK_PARAM, st.line, st.col);
+  (pOut as AstNode).namePtr = "out" as usize;
+  (pOut as AstNode).nameLen = 3;
+  let paramListTyNode: usize = makeTypeNamedNode("ParamListF32" as usize, 12, st.line, st.col);
+  (pOut as AstNode).typeNode = paramListTyNode;
+  appendChild(cpFnPtr, pOut);
+
+  let cpBlk: usize = newNode(NK_BLOCK, st.line, st.col);
+  cpFn.right = cpBlk;
+
+  let zgFnPtr: usize = newNode(NK_FN, st.line, st.col);
+  let zgFn: AstNode = zgFnPtr as AstNode;
+  zgFn.op = 1; // export
+  zgFn.namePtr = zgName;
+  zgFn.nameLen = zgLen;
+  zgFn.extra = makeTypeNamedNode("void" as usize, 4, st.line, st.col);
+
+  let pM2: usize = newNode(NK_PARAM, st.line, st.col);
+  (pM2 as AstNode).namePtr = "m" as usize;
+  (pM2 as AstNode).nameLen = 1;
+  (pM2 as AstNode).typeNode = makeTypeNamedNode(st.namePtr, st.nameLen, st.line, st.col);
+  appendChild(zgFnPtr, pM2);
+
+  let zgBlk: usize = newNode(NK_BLOCK, st.line, st.col);
+  zgFn.right = zgBlk;
+
+  let fPtr: usize = st.firstChild;
+  while (fPtr != 0) {
+    let f: AstNode = fPtr as AstNode;
+    if (f.kind == NK_FIELD && f.typeNode != 0) {
+      let ft: AstNode = f.typeNode as AstNode;
+      if (ft.kind == NK_TYPE_NAMED && ft.nameLen > 0) {
+        let fCpName: usize = concatNameWithSuffix(ft.namePtr, ft.nameLen, "_collectParams" as usize, 14, lenOut);
+        let fCpLen: i32 = load<i32>(lenOut);
+        let fCpFn: usize = findProgramFn(progPtr, fCpName, fCpLen);
+        if (fCpFn != 0) {
+          let fp0: usize = (fCpFn as AstNode).firstChild;
+          if (fp0 != 0 && (fp0 as AstNode).next != 0) {
+            let fp1Ty: usize = ((fp0 as AstNode).next as AstNode).typeNode;
+            if (fp1Ty != 0 && (fp1Ty as AstNode).kind == NK_TYPE_NAMED) {
+              (paramListTyNode as AstNode).namePtr = (fp1Ty as AstNode).namePtr;
+              (paramListTyNode as AstNode).nameLen = (fp1Ty as AstNode).nameLen;
+            }
+          }
+          let callCp: usize = newNode(NK_CALL, f.line, f.col);
+          let idCp: usize = newNode(NK_IDENT, f.line, f.col);
+          (idCp as AstNode).namePtr = fCpName;
+          (idCp as AstNode).nameLen = fCpLen;
+          (callCp as AstNode).left = idCp;
+          let mem1: usize = newNode(NK_MEMBER, f.line, f.col);
+          let mId1: usize = newNode(NK_IDENT, f.line, f.col);
+          (mId1 as AstNode).namePtr = "m" as usize;
+          (mId1 as AstNode).nameLen = 1;
+          (mem1 as AstNode).left = mId1;
+          (mem1 as AstNode).namePtr = f.namePtr;
+          (mem1 as AstNode).nameLen = f.nameLen;
+          appendChild(callCp, mem1);
+          let outId: usize = newNode(NK_IDENT, f.line, f.col);
+          (outId as AstNode).namePtr = "out" as usize;
+          (outId as AstNode).nameLen = 3;
+          appendChild(callCp, outId);
+          let es1: usize = newNode(NK_EXPR_STMT, f.line, f.col);
+          (es1 as AstNode).left = callCp;
+          appendChild(cpBlk, es1);
+        }
+        let fZgName: usize = concatNameWithSuffix(ft.namePtr, ft.nameLen, "_zeroGrad" as usize, 9, lenOut);
+        let fZgLen: i32 = load<i32>(lenOut);
+        if (hasProgramFn(progPtr, fZgName, fZgLen)) {
+          let callZg: usize = newNode(NK_CALL, f.line, f.col);
+          let idZg: usize = newNode(NK_IDENT, f.line, f.col);
+          (idZg as AstNode).namePtr = fZgName;
+          (idZg as AstNode).nameLen = fZgLen;
+          (callZg as AstNode).left = idZg;
+          let mem2: usize = newNode(NK_MEMBER, f.line, f.col);
+          let mId2: usize = newNode(NK_IDENT, f.line, f.col);
+          (mId2 as AstNode).namePtr = "m" as usize;
+          (mId2 as AstNode).nameLen = 1;
+          (mem2 as AstNode).left = mId2;
+          (mem2 as AstNode).namePtr = f.namePtr;
+          (mem2 as AstNode).nameLen = f.nameLen;
+          appendChild(callZg, mem2);
+          let es2: usize = newNode(NK_EXPR_STMT, f.line, f.col);
+          (es2 as AstNode).left = callZg;
+          appendChild(zgBlk, es2);
+        }
+      }
+    }
+    fPtr = f.next;
+  }
+  if (!hasProgramFn(progPtr, cpName, cpLen)) appendChild(progPtr, cpFnPtr);
+  if (!hasProgramFn(progPtr, zgName, zgLen)) appendChild(progPtr, zgFnPtr);
+}
+
+@unsafe
 export function macroExpandProgram(progPtr: usize): void {
   let prog = progPtr as AstNode;
   let qListHeadPtr: usize = alloc(8);
@@ -803,6 +974,16 @@ export function macroExpandProgram(progPtr: usize): void {
     }
     cur = decl.next;
   }
+  // Expand @derive(Module) structs
+  cur = prog.firstChild;
+  while (cur != 0) {
+    let ds: AstNode = cur as AstNode;
+    if (ds.kind == NK_STRUCT && ds.extra != 0 && hasDeriveModuleAnn(ds.extra)) {
+      emitDeriveModuleFns(progPtr, cur);
+    }
+    cur = ds.next;
+  }
+
   let qListHead: usize = load<usize>(qListHeadPtr);
   if (qListHead != 0) {
     appendQueryPullDispatcher(progPtr, qListHead);

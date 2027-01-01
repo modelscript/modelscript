@@ -174,7 +174,6 @@ export function modalBuildSparseSchurMat(
 // Small Hessenberg Eigenvector & Implicit Restart Helpers
 // ============================================================================
 
-@alloc(ManualScratch)
 function computeHessenbergEigenvectorLastMag(
   hMat: f64*,
   m: i32,
@@ -480,7 +479,6 @@ function applyDoubleShiftQr(
 // Sparse Shift-Invert Implicitly Restarted Arnoldi Driver
 // ============================================================================
 
-@alloc(ManualScratch)
 export function modalSparseShiftInvert(
   nX: i32,
   nY: i32,

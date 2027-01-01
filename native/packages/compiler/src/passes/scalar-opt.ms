@@ -32,7 +32,7 @@ import {
   makeTypeView,
   newNode,
 } from "../ir/ast";
-import { findConcreteDecl, findConcreteMethodDecl, inferExprTypeNodeRef } from "./monomorph";
+import { findConcreteDecl, findConcreteMethodDecl, fnScopePrewarm, inferExprTypeNodeRef, monoIdxAdd, monoIdxBuild, monoIdxClear } from "./monomorph";
 
 class ScalarOptSpec {
   scalarName: String;
@@ -342,6 +342,7 @@ class ScalarOptPass {
     appendChild(st, makeField("hasVal" as usize, 6, makeType("bool" as usize, 4, line, col), line, col));
     appendChild(st, makeField("val" as usize, 3, cloneSimpleType(tyCopy), line, col));
     appendChild(this.prog, st);
+    monoIdxAdd(st);
     return spec;
   }
 
@@ -1227,6 +1228,7 @@ class ScalarOptPass {
       let sd = sc;
       if (sd.kind == NodeKind.Fn && sd.right != null) {
         this.curFn = sd;
+        fnScopePrewarm(sd);
         this.syncClosuresInNode(sd.right, 0);
         this.curFn = null;
       } else if (sd.kind == NodeKind.GlobalLet && sd.right != null && sd.typeNode != null) {
@@ -1243,6 +1245,7 @@ class ScalarOptPass {
       if (d.kind == NodeKind.Fn && d.right != null) {
         this.curFn = d;
         this.narrowed = null;
+        fnScopePrewarm(d);
         d.right = this.lowerStmt(d.right, 0);
         this.narrowed = null;
         this.curFn = null;
@@ -1257,6 +1260,8 @@ class ScalarOptPass {
 }
 
 export function lowerScalarOptionals(prog: AstNode): void {
+  monoIdxBuild(prog);
   let pass = new ScalarOptPass(prog);
   pass.run();
+  monoIdxClear();
 }

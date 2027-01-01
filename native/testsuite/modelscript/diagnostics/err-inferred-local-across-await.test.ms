@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // expect-error: cannot hold @local value across 'await'
+import { Mutex, MutexGuard } from "@modelscript/std/sync/mutex";
 
-@local
+// No `@local` annotation on `InnerGuard` or `GuardBox` — inferred transitively from `MutexGuard`.
 struct InnerGuard {
+  guard: MutexGuard;
   token: i32;
 }
 
-// No `@local` annotation on `GuardBox` — inferred transitively from field `g: InnerGuard`.
 struct GuardBox {
   g: InnerGuard;
 }
@@ -15,8 +16,8 @@ async function ping(): i32 {
   return 1;
 }
 
-async function badAcrossAwait(): i32 {
-  let box = GuardBox { g: InnerGuard { token: 7 } };
+async function badAcrossAwait(m: Mutex): i32 {
+  let box = GuardBox { g: InnerGuard { guard: new MutexGuard(m), token: 7 } };
   let r = await ping();
   return r + box.g.token;
 }

@@ -2,6 +2,7 @@
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc, scratchAllocPool } from "@modelscript/std/mem/arena";
 import { String } from "@modelscript/std/text/string";
+import { targetPtrSize } from "../emit/config";
 import { AstNode, NodeKind } from "./ast";
 import { parseUnitExpr } from "./units";
 
@@ -16,22 +17,31 @@ import {
   internArrayType,
   internFnType,
   isArrayType,
+  isFamType,
+  famElemType,
+  makeFamType,
   isFnType,
   isNewtypeId,
   isNullableType,
   isPtrType,
+  isReadonlyPtr,
   isStructId,
   isTypedPtr,
   isUnitType,
   LocalInfo,
   makeNullableType,
   makePtrType,
+  makeReadonlyPtrType,
   makeUnitType,
   NewtypeInfo,
   ptrElemType,
   StructInfo,
+  TY_BF16,
   TY_BOOL,
+  TY_F16,
   TY_F32,
+  TY_I128,
+  TY_U128,
   TY_F64,
   TY_I16,
   TY_I32,
@@ -74,18 +84,25 @@ export function typeByteSize(ty: i32): i32 {
   if (isNullableType(ty)) return typeByteSize(unwrapNullable(ty));
   if (isUnitType(ty)) return typeByteSize(unitBaseType(ty));
   if (isArrayType(ty)) return typeByteSize(arrayElemType(ty)) * arrayLen(ty);
+  if (ty == TY_USIZE || ty == TY_STR || isPtrType(ty) || isFnType(ty) || isStructId(ty)) {
+    return targetPtrSize();
+  }
   switch (ty) {
     case TY_U8:
     case TY_I8: return 1;
     case TY_U16:
-    case TY_I16: return 2;
+    case TY_I16:
+    case TY_F16:
+    case TY_BF16: return 2;
     case TY_F64:
     case TY_I64:
     case TY_U64: return 8;
     case TY_V128:
     case TY_F32X4:
     case TY_F64X2:
-    case TY_I32X4: return 16;
+    case TY_I32X4:
+    case TY_I128:
+    case TY_U128: return 16;
     case TY_VOID:
     case TY_NEVER: return 0;
     default: return 4;
@@ -114,6 +131,7 @@ export class CheckContext {
   dataLen: i32;
   // Symbolic block flag
   inSymBlock: bool;
+  inAssignLhs: bool;
   symBlockCount: i32;
   writeEmitMeta: bool;
   // Per-function state
@@ -139,6 +157,12 @@ export class CheckContext {
   fnBuckets: usize;
   globalBuckets: usize;
   newtypeBuckets: usize;
+  structByIdPtr: usize;
+  structByIdCap: i32;
+  structByIdIndexed: i32;
+  newtypeByIdPtr: usize;
+  newtypeByIdCap: i32;
+  newtypeByIdIndexed: i32;
   argTypesTop: i32;
   argTypesCap: i32;
   argTypesPtr: usize;
@@ -157,6 +181,7 @@ export class CheckContext {
     this.constEvalOk = false;
     this.usePool1 = false;
     this.inSymBlock = false;
+    this.inAssignLhs = false;
     this.isSsa = false;
     this.inNoUnsafe = false;
     this.inferRet = false;
@@ -164,6 +189,12 @@ export class CheckContext {
     this.fnBuckets = alloc(256 * 8);
     this.globalBuckets = alloc(256 * 8);
     this.newtypeBuckets = alloc(256 * 8);
+    this.structByIdPtr = 0;
+    this.structByIdCap = 0;
+    this.structByIdIndexed = -1;
+    this.newtypeByIdPtr = 0;
+    this.newtypeByIdCap = 0;
+    this.newtypeByIdIndexed = -1;
     this.argTypesCap = 256;
     this.argTypesPtr = alloc(1024);
     this.argTypesTop = 0;
@@ -172,19 +203,16 @@ export class CheckContext {
   unwrapNewtypeOnce(ty: i32): i32 {
     if (!isNewtypeId(ty)) return ty;
     let id = ty - TY_NEWTYPE_BASE;
-    let cur = this.firstNewtype;
-    while (cur != 0) {
+    let cur = this.findNewtypeById(id);
+    if (cur != 0) {
       unsafe { let nt = (cur as NewtypeInfo);
-      if (nt.id == id) {
-        let tn = nt.typeNode;
-        if (nt.baseType == 0 && tn != null) {
-          nt.baseType = -1;
-          let bt = this.resolveTypeNode(tn);
-          nt.baseType = bt if bt != 0 else TY_I32;
-        }
-        return nt.baseType if nt.baseType > 0 else TY_I32;
+      let tn = nt.typeNode;
+      if (nt.baseType == 0 && tn != null) {
+        nt.baseType = -1;
+        let bt = this.resolveTypeNode(tn);
+        nt.baseType = bt if bt != 0 else TY_I32;
       }
-      cur = nt.next; }
+      return nt.baseType if nt.baseType > 0 else TY_I32; }
     }
     return TY_I32;
   }
@@ -213,8 +241,12 @@ export class CheckContext {
     if (isArrayType(u)) {
       return internArrayType(this.unwrapPhysicalType(arrayElemType(u)), arrayLen(u));
     }
+    if (isFamType(u)) {
+      return makeFamType(this.unwrapPhysicalType(famElemType(u)));
+    }
     if (isTypedPtr(u)) {
       let elem = ptrElemType(u);
+      if (isReadonlyPtr(u)) return makeReadonlyPtrType(this.unwrapPhysicalType(elem));
       return makePtrType(this.unwrapPhysicalType(elem));
     }
     return u;
@@ -269,8 +301,11 @@ export class CheckContext {
       }
       return false;
     }
-    // String type: compatible with u8* and usize, incompatible with integers/bools
-    if ((expected == TY_STR && (actual == TY_PTR_U8 || actual == TY_USIZE)) || ((expected == TY_PTR_U8 || expected == TY_USIZE) && actual == TY_STR)) return true;
+    // String type: compatible with u8*, readonly u8*, and usize, incompatible with integers/bools
+    if (
+      (expected == TY_STR && (actual == TY_PTR_U8 || actual == TY_USIZE || (isReadonlyPtr(actual) && ptrElemType(actual) == TY_U8))) ||
+      ((expected == TY_PTR_U8 || expected == TY_USIZE || (isReadonlyPtr(expected) && ptrElemType(expected) == TY_U8)) && actual == TY_STR)
+    ) return true;
     if (expected == TY_STR || actual == TY_STR) return false;
     // Disallow bool <-> integers/pointers
     if ((expected == TY_BOOL) != (actual == TY_BOOL)) return false;
@@ -300,7 +335,14 @@ export class CheckContext {
       if (expected == TY_USIZE && isFnType(actual)) return true;
       return false;
     }
-    // Inline fixed-size array types
+    // Inline fixed-size array types and flexible array members
+    if (isFamType(actual)) {
+      if (expected == TY_USIZE || (isTypedPtr(expected) && this.isCompatibleType(ptrElemType(expected), famElemType(actual)))) {
+        return true;
+      }
+      if (isFamType(expected)) return this.isCompatibleType(famElemType(expected), famElemType(actual));
+      return false;
+    }
     if (isArrayType(expected) || isArrayType(actual)) {
       if (isArrayType(expected) && isArrayType(actual)) {
         return arrayLen(expected) == arrayLen(actual) && this.isCompatibleType(arrayElemType(expected), arrayElemType(actual));
@@ -310,7 +352,14 @@ export class CheckContext {
       }
       return false;
     }
-    // Allow usize <-> typed T*, and Struct* <-> Struct for the same struct
+    // Allow usize <-> typed T*, and Struct* <-> Struct for the same struct; enforce readonly pointer qualifier
+    if (isTypedPtr(expected) && !isReadonlyPtr(expected) && isReadonlyPtr(actual)) return false;
+    if (isReadonlyPtr(expected) && isTypedPtr(actual)) {
+      let ee = ptrElemType(expected);
+      let ae = ptrElemType(actual);
+      if (ee == ae) return true;
+      return this.isCompatibleType(ee, ae);
+    }
     if ((expected == TY_USIZE && isTypedPtr(actual)) || (isTypedPtr(expected) && actual == TY_USIZE)) return true;
     if (isTypedPtr(expected) && isStructId(actual) && ptrElemType(expected) == actual) return true;
     if (isStructId(expected) && isTypedPtr(actual) && ptrElemType(actual) == expected) return true;
@@ -323,7 +372,9 @@ export class CheckContext {
     if (expInt && actInt) return true;
     // Allow i32/u32/i64/u64 conversions
     if ((expected == TY_I64 || expected == TY_U64) && (actual == TY_I32 || actual == TY_U32 || actual == TY_I64 || actual == TY_U64)) return true;
+    if ((expected == TY_I128 || expected == TY_U128) && (actual == TY_I32 || actual == TY_U32 || actual == TY_I64 || actual == TY_U64 || actual == TY_I128 || actual == TY_U128)) return true;
     if (expected == TY_F64 && actual == TY_F32) return true;
+    if ((expected == TY_F32 || expected == TY_F64) && (actual == TY_F16 || actual == TY_BF16)) return true;
     // Allow struct/class pointer widening to usize in low-level & managed code;
     // forbid implicit i32/usize -> Class/Struct coercion (require explicit `as` cast).
     if (expected == TY_USIZE && isStructId(actual)) return true;
@@ -331,11 +382,31 @@ export class CheckContext {
   }
 
   findNewtypeById(id: i32): usize {
-    let cur = this.firstNewtype;
-    while (cur != 0) {
-      unsafe { let nt = (cur as NewtypeInfo);
-      if (nt.id == id) return cur;
-      cur = nt.next; }
+    if (id < 0) return 0;
+    let cnt = this.newtypeCount;
+    if (this.newtypeByIdIndexed != cnt) {
+      if (cnt + 1 > this.newtypeByIdCap) {
+        let nc = 64;
+        while (nc < cnt + 1) nc = nc * 2;
+        this.newtypeByIdPtr = alloc((nc * 8) as usize);
+        this.newtypeByIdCap = nc;
+      }
+      unsafe {
+        let arr = this.newtypeByIdPtr as usize*;
+        for (let z = 0; z < this.newtypeByIdCap; z += 1) arr[z] = 0;
+        let cur = this.firstNewtype;
+        while (cur != 0) {
+          let nt = (cur as NewtypeInfo);
+          if (nt.id >= 0 && nt.id < this.newtypeByIdCap && arr[nt.id] == 0) {
+            arr[nt.id] = cur;
+          }
+          cur = nt.next;
+        }
+      }
+      this.newtypeByIdIndexed = cnt;
+    }
+    if (id < this.newtypeByIdCap) {
+      unsafe { return (this.newtypeByIdPtr as usize*)[id]; }
     }
     return 0;
   }
@@ -381,11 +452,31 @@ export class CheckContext {
   }
 
   findStructById(id: i32): usize {
-    let cur = this.firstStruct;
-    while (cur != 0) {
-      unsafe { let st = (cur as StructInfo);
-      if (st.id == id) return cur;
-      cur = st.next; }
+    if (id < 0) return 0;
+    let cnt = this.structCount;
+    if (this.structByIdIndexed != cnt) {
+      if (cnt + 1 > this.structByIdCap) {
+        let nc = 128;
+        while (nc < cnt + 1) nc = nc * 2;
+        this.structByIdPtr = alloc((nc * 8) as usize);
+        this.structByIdCap = nc;
+      }
+      unsafe {
+        let arr = this.structByIdPtr as usize*;
+        for (let z = 0; z < this.structByIdCap; z += 1) arr[z] = 0;
+        let cur = this.firstStruct;
+        while (cur != 0) {
+          let st = (cur as StructInfo);
+          if (st.id >= 0 && st.id < this.structByIdCap && arr[st.id] == 0) {
+            arr[st.id] = cur;
+          }
+          cur = st.next;
+        }
+      }
+      this.structByIdIndexed = cnt;
+    }
+    if (id < this.structByIdCap) {
+      unsafe { return (this.structByIdPtr as usize*)[id]; }
     }
     return 0;
   }
@@ -432,10 +523,20 @@ export class CheckContext {
 
   findLocal(namePtr: usize, nameLen: i32): usize {
     let cur = this.firstLocal;
-    while (cur != 0) {
-      unsafe { let l = (cur as LocalInfo);
-      if (bytesSliceEqual(l.namePtr, l.nameLen, namePtr, nameLen)) return cur;
-      cur = l.next; }
+    if (cur == 0) return 0;
+    unsafe {
+      let b0: u8 = (namePtr as u8*)[0] if (nameLen > 0 && namePtr != 0) else 0u8;
+      while (cur != 0) {
+        let l = (cur as LocalInfo);
+        if (
+          l.nameLen == nameLen &&
+          (nameLen <= 0 || (l.namePtr as u8*)[0] == b0) &&
+          bytesSliceEqual(l.namePtr, nameLen, namePtr, nameLen)
+        ) {
+          return cur;
+        }
+        cur = l.next;
+      }
     }
     return 0;
   }
@@ -455,101 +556,122 @@ export class CheckContext {
     let node = tyNode;
     let p = node.namePtr;
     let l = node.nameLen;
-    // T? -> nullable type
     let fc = node.firstChild;
-    if (node.kind == NodeKind.TypeNamed && l == 3 && bytesSliceEqual(p, 3, "opt" as usize, 3) && fc != null) {
-      return makeNullableType(this.resolveTypeNode(fc));
-    }
-    // void
-    if (bytesSliceEqual(p, l, "void" as usize, 4)) return TY_VOID;
-    // never
-    if (bytesSliceEqual(p, l, "never" as usize, 5)) return TY_NEVER;
-    // SIMD 128-bit vector types
-    if (bytesSliceEqual(p, l, "v128" as usize, 4)) return TY_V128;
-    if (bytesSliceEqual(p, l, "f32x4" as usize, 5)) return TY_F32X4;
-    if (bytesSliceEqual(p, l, "f64x2" as usize, 5)) return TY_F64X2;
-    if (bytesSliceEqual(p, l, "i32x4" as usize, 5)) return TY_I32X4;
-    // i32
-    if (bytesSliceEqual(p, l, "i32" as usize, 3)) return TY_I32;
-    // i8
-    if (bytesSliceEqual(p, l, "i8" as usize, 2)) return TY_I8;
-    // u8
-    if (bytesSliceEqual(p, l, "u8" as usize, 2)) return TY_U8;
-    // i16
-    if (bytesSliceEqual(p, l, "i16" as usize, 3)) return TY_I16;
-    // u16
-    if (bytesSliceEqual(p, l, "u16" as usize, 3)) return TY_U16;
-    // u32
-    if (bytesSliceEqual(p, l, "u32" as usize, 3)) return TY_U32;
-    // i64
-    if (bytesSliceEqual(p, l, "i64" as usize, 3)) return TY_I64;
-    // u64
-    if (bytesSliceEqual(p, l, "u64" as usize, 3)) return TY_U64;
-    // f32 / f32<unit>
-    if (bytesSliceEqual(p, l, "f32" as usize, 3)) {
-      if (fc != null) {
-        let dim = parseUnitExpr(fc.namePtr, fc.nameLen);
-        if (dim < 0) {
-          checkErrorCode(fc, CheckError.UnknownType, 0, 0);
+    switch (l) {
+      case 2: {
+        if (bytesSliceEqual(p, 2, "i8" as usize, 2)) return TY_I8;
+        if (bytesSliceEqual(p, 2, "u8" as usize, 2)) return TY_U8;
+        if (bytesSliceEqual(p, 2, "Fn" as usize, 2)) {
+          let pc = 0;
+          let a = fc;
+          while (a != null) {
+            pc += 1;
+            a = a.next;
+          }
+          let ptPtr = alloc((pc * 4) as usize) if pc > 0 else 0;
+          let pi = 0;
+          a = fc;
+          while (a != null) {
+            unsafe { (ptPtr as i32*)[pi] = this.resolveTypeNode(a); }
+            pi += 1;
+            a = a.next;
+          }
+          let rn = node.right;
+          let rTy = this.resolveTypeNode(rn) if rn != null else TY_VOID;
+          return internFnType(ptPtr, pc, rTy);
+        }
+        break;
+      }
+      case 3: {
+        if (node.kind == NodeKind.TypeNamed && fc != null && bytesSliceEqual(p, 3, "opt" as usize, 3)) {
+          return makeNullableType(this.resolveTypeNode(fc));
+        }
+        if (bytesSliceEqual(p, 3, "i32" as usize, 3)) return TY_I32;
+        if (bytesSliceEqual(p, 3, "u32" as usize, 3)) return TY_U32;
+        if (bytesSliceEqual(p, 3, "i64" as usize, 3)) return TY_I64;
+        if (bytesSliceEqual(p, 3, "u64" as usize, 3)) return TY_U64;
+        if (bytesSliceEqual(p, 3, "i16" as usize, 3)) return TY_I16;
+        if (bytesSliceEqual(p, 3, "u16" as usize, 3)) return TY_U16;
+        if (bytesSliceEqual(p, 3, "f16" as usize, 3)) return TY_F16;
+        if (bytesSliceEqual(p, 3, "f32" as usize, 3)) {
+          if (fc != null) {
+            let dim = parseUnitExpr(fc.namePtr, fc.nameLen);
+            if (dim < 0) {
+              checkErrorCode(fc, CheckError.UnknownType, 0, 0);
+              return TY_F32;
+            }
+            return makeUnitType(TY_F32, dim);
+          }
           return TY_F32;
         }
-        return makeUnitType(TY_F32, dim);
-      }
-      return TY_F32;
-    }
-    // f64 / f64<unit>
-    if (bytesSliceEqual(p, l, "f64" as usize, 3)) {
-      if (fc != null) {
-        let dim = parseUnitExpr(fc.namePtr, fc.nameLen);
-        if (dim < 0) {
-          checkErrorCode(fc, CheckError.UnknownType, 0, 0);
+        if (bytesSliceEqual(p, 3, "f64" as usize, 3)) {
+          if (fc != null) {
+            let dim = parseUnitExpr(fc.namePtr, fc.nameLen);
+            if (dim < 0) {
+              checkErrorCode(fc, CheckError.UnknownType, 0, 0);
+              return TY_F64;
+            }
+            return makeUnitType(TY_F64, dim);
+          }
           return TY_F64;
         }
-        return makeUnitType(TY_F64, dim);
+        if (bytesSliceEqual(p, 3, "ptr" as usize, 3)) {
+          if (fc != null) {
+            let inner = this.resolveTypeNode(fc);
+            return makePtrType(inner);
+          }
+          return TY_PTR_I32;
+        }
+        if (bytesSliceEqual(p, 3, "fam" as usize, 3)) {
+          if (fc != null) {
+            let elem = this.resolveTypeNode(fc);
+            return makeFamType(elem);
+          }
+          return makeFamType(TY_U8);
+        }
+        break;
       }
-      return TY_F64;
-    }
-    // T* -> struct ptr or TY_PTR_* / TY_PTR_TAG
-    if (bytesSliceEqual(p, l, "ptr" as usize, 3)) {
-      if (fc != null) {
-        let inner = this.resolveTypeNode(fc);
-        return makePtrType(inner);
+      case 4: {
+        if (bytesSliceEqual(p, 4, "void" as usize, 4)) return TY_VOID;
+        if (bytesSliceEqual(p, 4, "bool" as usize, 4)) return TY_BOOL;
+        if (bytesSliceEqual(p, 4, "v128" as usize, 4)) return TY_V128;
+        if (bytesSliceEqual(p, 4, "i128" as usize, 4)) return TY_I128;
+        if (bytesSliceEqual(p, 4, "u128" as usize, 4)) return TY_U128;
+        if (bytesSliceEqual(p, 4, "bf16" as usize, 4)) return TY_BF16;
+        break;
       }
-      return TY_PTR_I32;
-    }
-    // bool
-    if (bytesSliceEqual(p, l, "bool" as usize, 4)) return TY_BOOL;
-    // usize
-    if (bytesSliceEqual(p, l, "usize" as usize, 5)) return TY_USIZE;
-    if (bytesSliceEqual(p, l, "isize" as usize, 5)) return TY_I32; // isize (32-bit on wasm32)
-    // Slice
-    if (bytesSliceEqual(p, l, "Slice" as usize, 5)) return TY_USIZE;
-    // __array -> inline fixed-size array T[N]
-    if (bytesSliceEqual(p, l, "__array" as usize, 7) && fc != null) {
-      let elemTy = this.resolveTypeNode(fc);
-      let rn = node.right;
-      let aLen = rn.intVal if (rn != null && rn.kind == NodeKind.Int) else 0;
-      return internArrayType(elemTy, aLen);
-    }
-    // Fn
-    if (bytesSliceEqual(p, l, "Fn" as usize, 2)) {
-      let pc = 0;
-      let a = fc;
-      while (a != null) {
-        pc += 1;
-        a = a.next;
+      case 5: {
+        if (bytesSliceEqual(p, 5, "usize" as usize, 5)) return TY_USIZE;
+        if (bytesSliceEqual(p, 5, "isize" as usize, 5)) return TY_I32;
+        if (bytesSliceEqual(p, 5, "never" as usize, 5)) return TY_NEVER;
+        if (bytesSliceEqual(p, 5, "Slice" as usize, 5)) return TY_USIZE;
+        if (bytesSliceEqual(p, 5, "f32x4" as usize, 5)) return TY_F32X4;
+        if (bytesSliceEqual(p, 5, "f64x2" as usize, 5)) return TY_F64X2;
+        if (bytesSliceEqual(p, 5, "i32x4" as usize, 5)) return TY_I32X4;
+        break;
       }
-      let ptPtr = alloc((pc * 4) as usize) if pc > 0 else 0;
-      let pi = 0;
-      a = fc;
-      while (a != null) {
-        unsafe { (ptPtr as i32*)[pi] = this.resolveTypeNode(a); }
-        pi += 1;
-        a = a.next;
+      case 6: {
+        if (bytesSliceEqual(p, 6, "VaList" as usize, 6)) return TY_PTR_U8;
+        if (bytesSliceEqual(p, 6, "ro_ptr" as usize, 6)) {
+          if (fc != null) {
+            let inner = this.resolveTypeNode(fc);
+            return makeReadonlyPtrType(inner);
+          }
+          return makeReadonlyPtrType(TY_I32);
+        }
+        break;
       }
-      let rn = node.right;
-      let rTy = this.resolveTypeNode(rn) if rn != null else TY_VOID;
-      return internFnType(ptPtr, pc, rTy);
+      case 7: {
+        if (fc != null && bytesSliceEqual(p, 7, "__array" as usize, 7)) {
+          let elemTy = this.resolveTypeNode(fc);
+          let rn = node.right;
+          let aLen = rn.intVal if (rn != null && rn.kind == NodeKind.Int) else 0;
+          return internArrayType(elemTy, aLen);
+        }
+        break;
+      }
+      default:
+        break;
     }
 
     let ntPtr = this.findNewtype(p, l);
@@ -593,7 +715,6 @@ export class CheckContext {
     unsafe { (this.argTypesPtr as i32*)[idx ] = ty; }
   }
 
-  @alloc(ManualScratch)
   addLocal(namePtr: usize, nameLen: i32, typeId: i32, defBlock: i32): i32 {
     let idx = this.localCount;
     this.localCount += 1;
@@ -641,7 +762,6 @@ export class CheckContext {
     return origTy;
   }
 
-  @alloc(ManualScratch)
   pushNarrowedLocal(namePtr: usize, nameLen: i32): void {
     let origPtr = this.findLocal(namePtr, nameLen);
     if (origPtr == 0) return;
@@ -666,7 +786,6 @@ export class CheckContext {
     this.firstLocal = lPtr; }
   }
 
-  @alloc(ManualScratch)
   pushNarrowedPath(key: String): void {
     if (key.len <= 0) return;
     let kLen = key.len as i32;

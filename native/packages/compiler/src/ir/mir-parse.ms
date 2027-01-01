@@ -267,7 +267,6 @@ class MirParserDriver {
     this.opHashMask = mask; }
   }
 
-  @alloc(ManualScratch)
   ensureLoaded(): bool {
     if (this.tblPtr != 0) return true;
     let scMk = scratchMark();

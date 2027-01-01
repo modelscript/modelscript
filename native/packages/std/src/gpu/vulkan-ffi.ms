@@ -56,162 +56,128 @@ export const VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: i32 = 1;
 export const VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: i32 = 2;
 export const VK_PHYSICAL_DEVICE_TYPE_CPU: i32 = 4;
 
-// Dynamic loader imports (`libdl`).
-@external("dl", "dlopen")
-@alloc(NoRetain)
-declare function vkDlopenRaw(path: usize, flags: i32): usize;
+import { palDlclose, palDlopen, palDlsym } from "@modelscript/std/sys/pal/dynlib";
 
-@external("dl", "dlsym")
-@alloc(NoRetain)
-declare function vkDlsymRaw(handle: usize, symbol: usize): usize;
+// Dynamic loader routed through `@modelscript/std/sys/pal/dynlib`.
+function vkDlopenRaw(path: usize, flags: i32): usize {
+  return palDlopen(path, flags);
+}
 
-@external("dl", "dlclose")
-@alloc(NoRetain)
-declare function vkDlcloseRaw(handle: usize): i32;
+function vkDlsymRaw(handle: usize, symbol: usize): usize {
+  return palDlsym(handle, symbol);
+}
+
+function vkDlcloseRaw(handle: usize): i32 {
+  return palDlclose(handle);
+}
 
 // Vulkan 1.2/1.4 compute pipeline C-ABI imports (`libvulkan.so.1`).
 @external("vulkan", "vkCreateInstance")
-@alloc(NoRetain)
 declare function vkCreateInstanceRaw(createInfo: usize, allocator: usize, instanceOut: usize): i32;
 
 @external("vulkan", "vkDestroyInstance")
-@alloc(NoRetain)
 declare function vkDestroyInstanceRaw(instance: usize, allocator: usize): void;
 
 @external("vulkan", "vkEnumeratePhysicalDevices")
-@alloc(NoRetain)
 declare function vkEnumeratePhysicalDevicesRaw(instance: usize, countPtr: usize, devsPtr: usize): i32;
 
 @external("vulkan", "vkGetPhysicalDeviceProperties")
-@alloc(NoRetain)
 declare function vkGetPhysicalDevicePropertiesRaw(physDev: usize, propsPtr: usize): void;
 
 @external("vulkan", "vkGetPhysicalDeviceMemoryProperties")
-@alloc(NoRetain)
 declare function vkGetPhysicalDeviceMemoryPropertiesRaw(physDev: usize, memPropsPtr: usize): void;
 
 @external("vulkan", "vkGetPhysicalDeviceQueueFamilyProperties")
-@alloc(NoRetain)
 declare function vkGetPhysicalDeviceQueueFamilyPropertiesRaw(physDev: usize, countPtr: usize, propsPtr: usize): void;
 
 @external("vulkan", "vkCreateDevice")
-@alloc(NoRetain)
 declare function vkCreateDeviceRaw(physDev: usize, createInfo: usize, allocator: usize, devOut: usize): i32;
 
 @external("vulkan", "vkDestroyDevice")
-@alloc(NoRetain)
 declare function vkDestroyDeviceRaw(device: usize, allocator: usize): void;
 
 @external("vulkan", "vkGetDeviceQueue")
-@alloc(NoRetain)
 declare function vkGetDeviceQueueRaw(device: usize, queueFamily: u32, queueIdx: u32, queueOut: usize): void;
 
 @external("vulkan", "vkCreateBuffer")
-@alloc(NoRetain)
 declare function vkCreateBufferRaw(device: usize, createInfo: usize, allocator: usize, bufOut: usize): i32;
 
 @external("vulkan", "vkDestroyBuffer")
-@alloc(NoRetain)
 declare function vkDestroyBufferRaw(device: usize, buffer: u64, allocator: usize): void;
 
 @external("vulkan", "vkGetBufferMemoryRequirements")
-@alloc(NoRetain)
 declare function vkGetBufferMemoryRequirementsRaw(device: usize, buffer: u64, reqOut: usize): void;
 
 @external("vulkan", "vkAllocateMemory")
-@alloc(NoRetain)
 declare function vkAllocateMemoryRaw(device: usize, allocInfo: usize, allocator: usize, memOut: usize): i32;
 
 @external("vulkan", "vkFreeMemory")
-@alloc(NoRetain)
 declare function vkFreeMemoryRaw(device: usize, memory: u64, allocator: usize): void;
 
 @external("vulkan", "vkBindBufferMemory")
-@alloc(NoRetain)
 declare function vkBindBufferMemoryRaw(device: usize, buffer: u64, memory: u64, offset: u64): i32;
 
 @external("vulkan", "vkMapMemory")
-@alloc(NoRetain)
 declare function vkMapMemoryRaw(device: usize, memory: u64, offset: u64, size: u64, flags: u32, dataOut: usize): i32;
 
 @external("vulkan", "vkUnmapMemory")
-@alloc(NoRetain)
 declare function vkUnmapMemoryRaw(device: usize, memory: u64): void;
 
 @external("vulkan", "vkCreateShaderModule")
-@alloc(NoRetain)
 declare function vkCreateShaderModuleRaw(device: usize, createInfo: usize, allocator: usize, modOut: usize): i32;
 
 @external("vulkan", "vkDestroyShaderModule")
-@alloc(NoRetain)
 declare function vkDestroyShaderModuleRaw(device: usize, shaderMod: u64, allocator: usize): void;
 
 @external("vulkan", "vkCreateDescriptorSetLayout")
-@alloc(NoRetain)
 declare function vkCreateDescriptorSetLayoutRaw(device: usize, createInfo: usize, allocator: usize, out: usize): i32;
 
 @external("vulkan", "vkDestroyDescriptorSetLayout")
-@alloc(NoRetain)
 declare function vkDestroyDescriptorSetLayoutRaw(device: usize, layout: u64, allocator: usize): void;
 
 @external("vulkan", "vkCreatePipelineLayout")
-@alloc(NoRetain)
 declare function vkCreatePipelineLayoutRaw(device: usize, createInfo: usize, allocator: usize, out: usize): i32;
 
 @external("vulkan", "vkDestroyPipelineLayout")
-@alloc(NoRetain)
 declare function vkDestroyPipelineLayoutRaw(device: usize, layout: u64, allocator: usize): void;
 
 @external("vulkan", "vkCreateComputePipelines")
-@alloc(NoRetain)
 declare function vkCreateComputePipelinesRaw(device: usize, cache: u64, count: u32, createInfos: usize, allocator: usize, out: usize): i32;
 
 @external("vulkan", "vkDestroyPipeline")
-@alloc(NoRetain)
 declare function vkDestroyPipelineRaw(device: usize, pipeline: u64, allocator: usize): void;
 
 @external("vulkan", "vkCreateDescriptorPool")
-@alloc(NoRetain)
 declare function vkCreateDescriptorPoolRaw(device: usize, createInfo: usize, allocator: usize, out: usize): i32;
 
 @external("vulkan", "vkDestroyDescriptorPool")
-@alloc(NoRetain)
 declare function vkDestroyDescriptorPoolRaw(device: usize, pool: u64, allocator: usize): void;
 
 @external("vulkan", "vkAllocateDescriptorSets")
-@alloc(NoRetain)
 declare function vkAllocateDescriptorSetsRaw(device: usize, allocInfo: usize, out: usize): i32;
 
 @external("vulkan", "vkUpdateDescriptorSets")
-@alloc(NoRetain)
 declare function vkUpdateDescriptorSetsRaw(device: usize, writeCount: u32, writes: usize, copyCount: u32, copies: usize): void;
 
 @external("vulkan", "vkCreateCommandPool")
-@alloc(NoRetain)
 declare function vkCreateCommandPoolRaw(device: usize, createInfo: usize, allocator: usize, out: usize): i32;
 
 @external("vulkan", "vkDestroyCommandPool")
-@alloc(NoRetain)
 declare function vkDestroyCommandPoolRaw(device: usize, pool: u64, allocator: usize): void;
 
 @external("vulkan", "vkAllocateCommandBuffers")
-@alloc(NoRetain)
 declare function vkAllocateCommandBuffersRaw(device: usize, allocInfo: usize, out: usize): i32;
 
 @external("vulkan", "vkBeginCommandBuffer")
-@alloc(NoRetain)
 declare function vkBeginCommandBufferRaw(cmdBuf: usize, beginInfo: usize): i32;
 
 @external("vulkan", "vkEndCommandBuffer")
-@alloc(NoRetain)
 declare function vkEndCommandBufferRaw(cmdBuf: usize): i32;
 
 @external("vulkan", "vkCmdBindPipeline")
-@alloc(NoRetain)
 declare function vkCmdBindPipelineRaw(cmdBuf: usize, bindPoint: i32, pipeline: u64): void;
 
 @external("vulkan", "vkCmdBindDescriptorSets")
-@alloc(NoRetain)
 declare function vkCmdBindDescriptorSetsRaw(
   cmdBuf: usize,
   bindPoint: i32,
@@ -224,15 +190,12 @@ declare function vkCmdBindDescriptorSetsRaw(
 ): void;
 
 @external("vulkan", "vkCmdDispatch")
-@alloc(NoRetain)
 declare function vkCmdDispatchRaw(cmdBuf: usize, groupX: u32, groupY: u32, groupZ: u32): void;
 
 @external("vulkan", "vkQueueSubmit")
-@alloc(NoRetain)
 declare function vkQueueSubmitRaw(queue: usize, submitCount: u32, submits: usize, fence: u64): i32;
 
 @external("vulkan", "vkQueueWaitIdle")
-@alloc(NoRetain)
 declare function vkQueueWaitIdleRaw(queue: usize): i32;
 
 export class VulkanBufferHandle {

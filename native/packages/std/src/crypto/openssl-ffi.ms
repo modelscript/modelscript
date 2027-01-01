@@ -5,6 +5,7 @@
 // OpenSSL is absent at runtime.
 // All raw pointer operations, casts, and FFI calls are strictly `unsafe`.
 import { Error, ErrorKind } from "@modelscript/std/core/error";
+import { palDlclose, palDlopen, palDlsym } from "@modelscript/std/sys/pal/dynlib";
 import { String } from "@modelscript/std/text/string";
 
 export const OPENSSL_RTLD_LAZY: i32 = 1;
@@ -20,66 +21,54 @@ export enum OpenSslKeyKind {
   Rsa4096 = 3,
 }
 
-// Dynamic loader imports (`libdl`), matching `db/sqlite-ffi.ms`.
-@external("dl", "dlopen")
-@alloc(NoRetain)
-declare function osslDlopenRaw(path: usize, flags: i32): usize;
+// Dynamic loader routed through `@modelscript/std/sys/pal/dynlib`.
+function osslDlopenRaw(path: usize, flags: i32): usize {
+  return palDlopen(path, flags);
+}
 
-@external("dl", "dlsym")
-@alloc(NoRetain)
-declare function osslDlsymRaw(handle: usize, symbol: usize): usize;
+function osslDlsymRaw(handle: usize, symbol: usize): usize {
+  return palDlsym(handle, symbol);
+}
 
-@external("dl", "dlclose")
-@alloc(NoRetain)
-declare function osslDlcloseRaw(handle: usize): i32;
+function osslDlcloseRaw(handle: usize): i32 {
+  return palDlclose(handle);
+}
 
 // Typed OpenSSL libcrypto C-ABI imports (`libcrypto`).
 @external("crypto", "EVP_MD_CTX_new")
-@alloc(NoRetain)
 declare function evpMdCtxNewRaw(): usize;
 
 @external("crypto", "EVP_MD_CTX_free")
-@alloc(NoRetain)
 declare function evpMdCtxFreeRaw(ctx: usize): void;
 
 @external("crypto", "EVP_DigestSignInit")
-@alloc(NoRetain)
 declare function evpDigestSignInitRaw(ctx: usize, pctx: usize, mdType: usize, engine: usize, pkey: usize): i32;
 
 @external("crypto", "EVP_DigestSign")
-@alloc(NoRetain)
 declare function evpDigestSignRaw(ctx: usize, sigret: usize, siglen: usize, tbs: usize, tbslen: usize): i32;
 
 @external("crypto", "EVP_DigestVerifyInit")
-@alloc(NoRetain)
 declare function evpDigestVerifyInitRaw(ctx: usize, pctx: usize, mdType: usize, engine: usize, pkey: usize): i32;
 
 @external("crypto", "EVP_DigestVerify")
-@alloc(NoRetain)
 declare function evpDigestVerifyRaw(ctx: usize, sigret: usize, siglen: usize, tbs: usize, tbslen: usize): i32;
 
 @external("crypto", "EVP_sha256")
-@alloc(NoRetain)
 declare function evpSha256Raw(): usize;
 
 @external("crypto", "EVP_PKEY_free")
-@alloc(NoRetain)
 declare function evpPkeyFreeRaw(pkey: usize): void;
 
 @external("crypto", "X509_REQ_new")
-@alloc(NoRetain)
 declare function x509ReqNewRaw(): usize;
 
 @external("crypto", "X509_REQ_free")
-@alloc(NoRetain)
 declare function x509ReqFreeRaw(req: usize): void;
 
 @external("crypto", "X509_REQ_sign")
-@alloc(NoRetain)
 declare function x509ReqSignRaw(req: usize, pkey: usize, md: usize): i32;
 
 @external("crypto", "OpenSSL_version_num")
-@alloc(NoRetain)
 declare function openSslVersionNumRaw(): u64;
 
 // Dynamically resolved OpenSSL libcrypto symbol table returned by `loadOpenSslFfi()`.

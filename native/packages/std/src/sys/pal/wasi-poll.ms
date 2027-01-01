@@ -6,7 +6,6 @@
 import { SCRATCH_COUNT } from "@modelscript/std/sys/pal";
 
 @external("wasi_snapshot_preview1", "poll_oneoff")
-@alloc(NoRetain)
 declare function wasiPollOneoff(inPtr: usize, outPtr: usize, nsubs: i32, neventsPtr: usize): i32;
 
 export const POLL_READ: i32 = 1;

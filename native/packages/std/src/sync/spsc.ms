@@ -64,33 +64,28 @@ export class SpscRing<T> {
     atomicStore(&this.head, 0, 0);
   }
 
-  @effects(no_block)
   capacity(): isize {
     return this.cap;
   }
 
-  @effects(no_block)
   len(): isize {
     let tail = atomicLoad(&this.tail, 0);
     let head = atomicLoad(&this.head, 0);
     return ((tail - head) as u32) as isize;
   }
 
-  @effects(no_block)
   isEmpty(): bool {
     let head = atomicLoad(&this.head, 0);
     let tail = atomicLoad(&this.tail, 0);
     return head == tail;
   }
 
-  @effects(no_block)
   isFull(): bool {
     let tail = atomicLoad(&this.tail, 0);
     let head = atomicLoad(&this.head, 0);
     return ((tail - head) as u32) >= (this.cap as u32);
   }
 
-  @effects(no_block)
   tryPush(val: T): bool {
     let tail = atomicLoad(&this.tail, 0);
     let head = atomicLoad(&this.head, 0);
@@ -103,7 +98,6 @@ export class SpscRing<T> {
     return true;
   }
 
-  @effects(no_block)
   tryPop(): T? {
     let head = atomicLoad(&this.head, 0);
     let tail = atomicLoad(&this.tail, 0);

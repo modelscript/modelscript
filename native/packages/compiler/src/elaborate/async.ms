@@ -45,8 +45,15 @@ import {
   TK_PLUS,
   TK_STAR,
 } from "../parse/tokens";
-import { getElabEnumVars, hoistMethods } from "./decls";
+import { findDeclByKindAndNamePtr, getElabEnumVars, hoistMethods } from "./decls";
 import { isElabVoidTypeNode } from "./util";
+
+const MAX_ASYNC_TAIL_DEPTH: i32 = 128;
+
+class AsyncTailEdge {
+  target: AsyncFnInfo;
+  next: AsyncTailEdge?;
+}
 
 class AsyncFnInfo {
   fnNamePtr: usize;
@@ -55,7 +62,84 @@ class AsyncFnInfo {
   futNameLen: i32;
   retType: AstNode?;
   isVoid: bool;
+  fnNode: AstNode?;
+  tailEdges: AsyncTailEdge?;
+  sccIndex: i32;
+  sccLow: i32;
+  onStack: bool;
+  sccId: i32;
+  sccSize: i32;
+  sccHasCycle: bool;
+  lowered: bool;
   next: AsyncFnInfo?;
+}
+
+function newAsyncFnInfo(
+  fnNamePtr: usize,
+  fnNameLen: i32,
+  futNamePtr: usize,
+  futNameLen: i32,
+  retType: AstNode?,
+  isVoid: bool,
+  fnNode: AstNode?
+): AsyncFnInfo {
+  return AsyncFnInfo {
+    fnNamePtr: fnNamePtr,
+    fnNameLen: fnNameLen,
+    futNamePtr: futNamePtr,
+    futNameLen: futNameLen,
+    retType: retType,
+    isVoid: isVoid,
+    fnNode: fnNode,
+    tailEdges: null,
+    sccIndex: -1,
+    sccLow: -1,
+    onStack: false,
+    sccId: -1,
+    sccSize: 0,
+    sccHasCycle: false,
+    lowered: false,
+    next: null,
+  };
+}
+
+class AsyncGroupMember {
+  info: AsyncFnInfo;
+  entryState: AsyncState?;
+  entryStateId: i32;
+  paramScope: AsyncScopeEntry?;
+  paramFields: AsyncScopeEntry?;
+  next: AsyncGroupMember?;
+}
+
+class AsyncTailGroup {
+  membersHead: AsyncGroupMember?;
+  membersTail: AsyncGroupMember?;
+  size: i32;
+}
+
+class AsyncSccStackNode {
+  info: AsyncFnInfo;
+  next: AsyncSccStackNode?;
+}
+
+class AsyncSccState {
+  nextIndex: i32;
+  nextSccId: i32;
+  stack: AsyncSccStackNode?;
+}
+
+class AsyncResolvedTailCall {
+  target: AsyncFnInfo;
+  recvExpr: AstNode?;
+}
+
+class AsyncTailArgTmp {
+  tmpPtr: usize;
+  tmpLen: i32;
+  fieldPtr: usize;
+  fieldLen: i32;
+  next: AsyncTailArgTmp?;
 }
 
 class AsyncVar {
@@ -146,6 +230,83 @@ function makeFutureStructName(fnNamePtr: usize, fnNameLen: i32): String {
   copyBytes(buf + (fnNameLen as usize), "__Future" as usize, 8);
   unsafe { (buf as u8*)[total] = 0 as u8; }
   return String.new(buf, total as isize);
+}
+
+function makeTailGroupStructName(idx: i32): String {
+  unsafe {
+    let buf = alloc(32) as u8*;
+    copyBytes(buf as usize, "__AsyncTailGroup_" as usize, 17);
+    let pos = writeDec(buf, 17, idx);
+    buf[pos] = 0 as u8;
+    return String.new(buf as usize, pos as isize);
+  }
+}
+
+function astTypesEqual(a: AstNode?, b: AstNode?, depth: i32): bool {
+  if (a == null && b == null) return true;
+  if (a == null || b == null || depth > 16) return false;
+  if (a.kind != b.kind) return false;
+  if (!nameEq(a.namePtr, a.nameLen, b.namePtr, b.nameLen)) return false;
+  if (a.op != b.op || a.intVal != b.intVal) return false;
+  if (!astTypesEqual(a.left, b.left, depth + 1)) return false;
+  if (!astTypesEqual(a.right, b.right, depth + 1)) return false;
+  if (!astTypesEqual(a.typeNode, b.typeNode, depth + 1)) return false;
+  let ca = a.firstChild;
+  let cb = b.firstChild;
+  while (ca != null && cb != null) {
+    if (!astTypesEqual(ca, cb, depth + 1)) return false;
+    ca = ca.next;
+    cb = cb.next;
+  }
+  return ca == null && cb == null;
+}
+
+function asyncRetTypesMatch(a: AsyncFnInfo, b: AsyncFnInfo): bool {
+  if (a.isVoid && b.isVoid) return true;
+  if (a.isVoid || b.isVoid) return false;
+  return astTypesEqual(a.retType, b.retType, 0);
+}
+
+function countFnParams(fn: AstNode?): i32 {
+  if (fn == null) return 0;
+  let n = 0;
+  let p = fn.firstChild;
+  while (p != null) {
+    if (p.kind == NodeKind.Param) n += 1;
+    p = p.next;
+  }
+  return n;
+}
+
+function countCallArgs(call: AstNode): i32 {
+  let n = 0;
+  let a = call.firstChild;
+  while (a != null) {
+    n += 1;
+    a = a.next;
+  }
+  return n;
+}
+
+function fnFirstParamIsThis(fn: AstNode?): bool {
+  if (fn == null) return false;
+  let p = fn.firstChild;
+  while (p != null) {
+    if (p.kind == NodeKind.Param) {
+      return nameEq(p.namePtr, p.nameLen, "this" as usize, 4);
+    }
+    p = p.next;
+  }
+  return false;
+}
+
+function addAsyncTailEdge(caller: AsyncFnInfo, target: AsyncFnInfo): void {
+  let cur = caller.tailEdges;
+  while (cur != null) {
+    if (cur.target == target) return;
+    cur = cur.next;
+  }
+  caller.tailEdges = AsyncTailEdge { target: target, next: caller.tailEdges };
 }
 
 function makeSubFieldName(idx: i32): String {
@@ -346,36 +507,17 @@ function findAsyncFnByFutureName(head: AsyncFnInfo?, futPtr: usize, futLen: i32)
 }
 
 function findStructDecl(prog: AstNode, namePtr: usize, nameLen: i32): AstNode? {
-  let cur = prog.firstChild;
-  while (cur != null) {
-    if ((cur.kind == NodeKind.Struct || cur.kind == NodeKind.Class) && nameEq(cur.namePtr, cur.nameLen, namePtr, nameLen)) {
-      return cur;
-    }
-    cur = cur.next;
-  }
-  return null;
+  let st = findDeclByKindAndNamePtr(prog, NodeKind.Struct, namePtr, nameLen);
+  if (st != null) return st;
+  return findDeclByKindAndNamePtr(prog, NodeKind.Class, namePtr, nameLen);
 }
 
 function findFnDecl(prog: AstNode, namePtr: usize, nameLen: i32): AstNode? {
-  let cur = prog.firstChild;
-  while (cur != null) {
-    if (cur.kind == NodeKind.Fn && nameEq(cur.namePtr, cur.nameLen, namePtr, nameLen)) {
-      return cur;
-    }
-    cur = cur.next;
-  }
-  return null;
+  return findDeclByKindAndNamePtr(prog, NodeKind.Fn, namePtr, nameLen);
 }
 
 function findGlobalLetDecl(prog: AstNode, namePtr: usize, nameLen: i32): AstNode? {
-  let cur = prog.firstChild;
-  while (cur != null) {
-    if (cur.kind == NodeKind.GlobalLet && nameEq(cur.namePtr, cur.nameLen, namePtr, nameLen)) {
-      return cur;
-    }
-    cur = cur.next;
-  }
-  return null;
+  return findDeclByKindAndNamePtr(prog, NodeKind.GlobalLet, namePtr, nameLen);
 }
 
 function findMethodDecl(prog: AstNode, typePtr: usize, typeLen: i32, methodPtr: usize, methodLen: i32): AstNode? {
@@ -661,6 +803,7 @@ function isStmtKind(k: i32): bool {
     k == NodeKind.Throw ||
     k == NodeKind.DeleteStmt ||
     k == NodeKind.With ||
+    k == NodeKind.SyncStmt ||
     k == NodeKind.Signal ||
     k == NodeKind.Derived ||
     k == NodeKind.Effect
@@ -770,6 +913,8 @@ class AsyncLowerCtx {
   tryErrVar: AsyncVar?;
   tryDeferTag: i32;
   nextAuxId: i32;
+  tailGroup: AsyncTailGroup?;
+  curFnInfo: AsyncFnInfo?;
 
   constructor(prog: AstNode, asyncFns: AsyncFnInfo?, fnNode: AstNode, futStruct: AstNode, isVoid: bool) {
     this.prog = prog;
@@ -798,6 +943,185 @@ class AsyncLowerCtx {
     this.tryErrVar = null;
     this.tryDeferTag = 0;
     this.nextAuxId = 0;
+    this.tailGroup = null;
+    this.curFnInfo = null;
+  }
+
+  findTailGroupMember(info: AsyncFnInfo): AsyncGroupMember? {
+    let grp = this.tailGroup;
+    if (grp == null) return null;
+    let cur = grp.membersHead;
+    while (cur != null) {
+      if (cur.info == info) return cur;
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  isTailGroupFutureName(namePtr: usize, nameLen: i32): bool {
+    let grp = this.tailGroup;
+    if (grp == null) return false;
+    let cur = grp.membersHead;
+    while (cur != null) {
+      if (nameEq(cur.info.futNamePtr, cur.info.futNameLen, namePtr, nameLen)) return true;
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  resolveTailCallFromCtx(callNode: AstNode): AsyncResolvedTailCall? {
+    let caller = this.curFnInfo;
+    if (caller == null || callNode.kind != NodeKind.Call || callNode.left == null) return null;
+    let cal = callNode.left;
+    let nArgs = countCallArgs(callNode);
+    if (cal.kind == NodeKind.Ident) {
+      if (this.findScope(cal.namePtr, cal.nameLen) != null) return null;
+      let ti = findAsyncFnInfo(this.asyncFns, cal.namePtr, cal.nameLen);
+      if (ti == null || ti.fnNode == null) return null;
+      if (!asyncRetTypesMatch(caller, ti)) return null;
+      if (nArgs != countFnParams(ti.fnNode)) return null;
+      return AsyncResolvedTailCall { target: ti, recvExpr: null };
+    }
+    if (cal.kind == NodeKind.Member && cal.left != null) {
+      let recv = cal.left;
+      if (recv.kind == NodeKind.Ident && this.findScope(recv.namePtr, recv.nameLen) == null) {
+        let sm = findMethodInHierarchy(this.prog, recv.namePtr, recv.nameLen, cal.namePtr, cal.nameLen);
+        if (sm != null) {
+          let sti = findAsyncFnInfo(this.asyncFns, sm.namePtr, sm.nameLen);
+          if (
+            sti != null &&
+            sti.fnNode != null &&
+            !fnFirstParamIsThis(sti.fnNode) &&
+            asyncRetTypesMatch(caller, sti) &&
+            nArgs == countFnParams(sti.fnNode)
+          ) {
+            return AsyncResolvedTailCall { target: sti, recvExpr: null };
+          }
+        }
+      }
+      let rawBaseTy = this.inferExprType(recv, callNode.line, callNode.col);
+      let baseTy = unwrapTypeNode(rawBaseTy);
+      if (baseTy != null && baseTy.nameLen > 0) {
+        let im = findMethodInHierarchy(this.prog, baseTy.namePtr, baseTy.nameLen, cal.namePtr, cal.nameLen);
+        if (im != null) {
+          let iti = findAsyncFnInfo(this.asyncFns, im.namePtr, im.nameLen);
+          if (
+            iti != null &&
+            iti.fnNode != null &&
+            fnFirstParamIsThis(iti.fnNode) &&
+            asyncRetTypesMatch(caller, iti) &&
+            (nArgs + 1) == countFnParams(iti.fnNode)
+          ) {
+            return AsyncResolvedTailCall { target: iti, recvExpr: recv };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  tryEmitTailTransfer(retNode: AstNode, breakTarget: i32, contTarget: i32): bool {
+    if (this.tailGroup == null || this.deferStack != null || this.tryCatchState >= 0) return false;
+    let awExpr = retNode.left;
+    if (awExpr == null || awExpr.kind != NodeKind.Await) return false;
+    let call = awExpr.left;
+    if (call == null || call.kind != NodeKind.Call) return false;
+    let resolved = this.resolveTailCallFromCtx(call);
+    if (resolved == null) return false;
+    let member = this.findTailGroupMember(resolved.target);
+    if (member == null || member.entryStateId < 0) return false;
+
+    let ln = retNode.line;
+    let cl = retNode.col;
+    let preBlk = makeBlock(ln, cl);
+    let recvExpr = resolved.recvExpr;
+    if (recvExpr != null) {
+      recvExpr = this.extractAwaitsInExpr(recvExpr, preBlk);
+    }
+    let prevArg: AstNode? = null;
+    let argCur = call.firstChild;
+    while (argCur != null) {
+      let nxtArg = argCur.next;
+      argCur.next = null;
+      let rwArg = this.extractAwaitsInExpr(argCur, preBlk);
+      if (rwArg != null) {
+        rwArg.next = nxtArg;
+        if (prevArg == null) call.firstChild = rwArg;
+        else prevArg.next = rwArg;
+        prevArg = rwArg;
+      }
+      argCur = nxtArg;
+    }
+    if (preBlk.firstChild != null) {
+      this.lowerStmtList(preBlk.firstChild, breakTarget, contTarget);
+    }
+
+    // Build `{ let __tt_0 = ...; ...; this.<p0> = __tt_0; ...; this.__state = entry; continue; }`
+    let xferBlk = makeBlock(ln, cl);
+    let tmpsHead: AsyncTailArgTmp? = null;
+    let tmpsTail: AsyncTailArgTmp? = null;
+    let pf = member.paramFields;
+
+    if (recvExpr != null && pf != null) {
+      let tName = this.freshAuxName("__tt_" as usize, 5);
+      let letTmp = newNode(NodeKind.Let, ln, cl);
+      letTmp.namePtr = tName.data as usize;
+      letTmp.nameLen = tName.len as i32;
+      letTmp.typeNode = cloneAstTree(pf.typeNode, 0);
+      letTmp.right = this.rewriteExpr(recvExpr);
+      appendChild(xferBlk, letTmp);
+      let recTmp = AsyncTailArgTmp {
+        tmpPtr: tName.data as usize,
+        tmpLen: tName.len as i32,
+        fieldPtr: pf.fieldPtr,
+        fieldLen: pf.fieldLen,
+        next: null,
+      };
+      tmpsHead = recTmp;
+      tmpsTail = recTmp;
+      pf = pf.next;
+    }
+
+    let arg = call.firstChild;
+    while (arg != null && pf != null) {
+      let nxt = arg.next;
+      arg.next = null;
+      let tName = this.freshAuxName("__tt_" as usize, 5);
+      let letTmp = newNode(NodeKind.Let, arg.line, arg.col);
+      letTmp.namePtr = tName.data as usize;
+      letTmp.nameLen = tName.len as i32;
+      letTmp.typeNode = cloneAstTree(pf.typeNode, 0);
+      letTmp.right = this.rewriteExpr(arg);
+      appendChild(xferBlk, letTmp);
+      let recTmp = AsyncTailArgTmp {
+        tmpPtr: tName.data as usize,
+        tmpLen: tName.len as i32,
+        fieldPtr: pf.fieldPtr,
+        fieldLen: pf.fieldLen,
+        next: null,
+      };
+      if (tmpsTail != null) tmpsTail.next = recTmp;
+      else tmpsHead = recTmp;
+      tmpsTail = recTmp;
+      pf = pf.next;
+      arg = nxt;
+    }
+
+    let tCur = tmpsHead;
+    while (tCur != null) {
+      appendChild(xferBlk, makeAssignStmt(
+        makeThisMember(tCur.fieldPtr, tCur.fieldLen, ln, cl),
+        makeIdent(tCur.tmpPtr, tCur.tmpLen, ln, cl),
+        ln,
+        cl
+      ));
+      tCur = tCur.next;
+    }
+
+    appendChild(xferBlk, makeStateAssign(member.entryStateId, ln, cl));
+    appendChild(xferBlk, newNode(NodeKind.Continue, ln, cl));
+    this.emit(xferBlk);
+    return true;
   }
 
   freshAuxName(prefixPtr: usize, prefixLen: i32): String {
@@ -1601,6 +1925,21 @@ class AsyncLowerCtx {
       this.curScope = savedDef;
       return;
     }
+    if (k == NodeKind.SyncStmt) {
+      let t = stmt.firstChild;
+      while (t != null) {
+        let rewritten = this.rewriteExpr(t);
+        if (rewritten != null && rewritten != t) {
+          t.left = rewritten.left;
+          t.right = rewritten.right;
+        }
+        t = t.next;
+      }
+      let savedS = this.curScope;
+      this.rewriteNonAwaitingStmt(stmt.right);
+      this.curScope = savedS;
+      return;
+    }
     if (k == NodeKind.With) {
       stmt.left = this.rewriteExpr(stmt.left);
       let savedW = this.curScope;
@@ -1790,7 +2129,8 @@ class AsyncLowerCtx {
     let unwrappedSub = unwrapTypeNode(subTy);
     if (
       unwrappedSub != null &&
-      nameEq(unwrappedSub.namePtr, unwrappedSub.nameLen, this.futStruct.namePtr, this.futStruct.nameLen)
+      (nameEq(unwrappedSub.namePtr, unwrappedSub.nameLen, this.futStruct.namePtr, this.futStruct.nameLen) ||
+        this.isTailGroupFutureName(unwrappedSub.namePtr, unwrappedSub.nameLen))
     ) {
       let mb = new ByteBuffer(128);
       mb.writeString("recursive 'async' function '" as u8*);
@@ -2069,6 +2409,9 @@ class AsyncLowerCtx {
     }
 
     if (k == NodeKind.Return) {
+      if (this.tryEmitTailTransfer(stmt, breakTarget, contTarget)) {
+        return;
+      }
       if (stmt.left != null) {
         let preBlk = makeBlock(ln, cl);
         stmt.left = this.extractAwaitsInExpr(stmt.left, preBlk);
@@ -2835,6 +3178,55 @@ class AsyncLowerCtx {
       return;
     }
 
+    if (k == NodeKind.SyncStmt) {
+      if (!hasAwait(stmt.right)) {
+        // Preserve `NodeKind.SyncStmt` for `thread-safety.ms` and `passes/synchronized.ms`.
+        this.rewriteNonAwaitingStmt(stmt);
+        this.emit(stmt);
+        return;
+      }
+      // Mode 5: `synchronized (target) { ... await ... }` ->
+      // emit async fiber-parking acquire and `try { body } finally { unlock }`.
+      let firstTarget = stmt.firstChild;
+      if (firstTarget == null) {
+        if (stmt.right != null) this.lowerStmt(stmt.right, breakTarget, contTarget);
+        return;
+      }
+      let lockPtrExpr = makeMember(cloneAstTree(firstTarget, 0), "__lock" as usize, 6, ln, cl);
+      let addrNode = newNode(NodeKind.Unary, ln, cl);
+      addrNode.op = TK_AMP;
+      addrNode.left = lockPtrExpr;
+      let acqCall = makeCall(makeIdent("__sync_async_lock" as usize, 17, ln, cl), ln, cl);
+      appendChild(acqCall, addrNode);
+      let acqAwait = newNode(NodeKind.Await, ln, cl);
+      acqAwait.left = acqCall;
+      let acqStmt = newNode(NodeKind.ExprStmt, ln, cl);
+      acqStmt.left = acqAwait;
+      this.lowerStmt(acqStmt, breakTarget, contTarget);
+      let unlockAddr = newNode(NodeKind.Unary, ln, cl);
+      unlockAddr.op = TK_AMP;
+      unlockAddr.left = makeMember(cloneAstTree(firstTarget, 0), "__lock" as usize, 6, ln, cl);
+      let relCall = makeCall(makeIdent("__sync_async_unlock" as usize, 19, ln, cl), ln, cl);
+      appendChild(relCall, unlockAddr);
+      let relStmt = newNode(NodeKind.ExprStmt, ln, cl);
+      relStmt.left = relCall;
+      let savedDefers = this.deferStack;
+      let tag = this.nextScopeTag;
+      this.nextScopeTag += 1;
+      this.deferStack = AsyncDeferEntry {
+        stmt: relStmt,
+        isErr: 0,
+        scopeTag: tag,
+        next: savedDefers,
+      };
+      if (stmt.right != null) {
+        this.lowerStmt(stmt.right, breakTarget, contTarget);
+      }
+      this.emitPendingDefers(tag - 1, false, ln, cl);
+      this.deferStack = savedDefers;
+      return;
+    }
+
     if (
       k == NodeKind.With ||
       k == NodeKind.Signal ||
@@ -2867,50 +3259,68 @@ class AsyncLowerCtx {
   }
 }
 
-function lowerOneAsyncFn(prog: AstNode, asyncFns: AsyncFnInfo?, fn: AstNode, info: AsyncFnInfo): void {
+function appendBlockOnAndPwcMethods(futStruct: AstNode, fn: AstNode, info: AsyncFnInfo): void {
   let ln = fn.line;
   let cl = fn.col;
-  let body = fn.right;
-  if (body == null) return;
 
-  // 1. Synthesize value `struct <fn>__Future`
-  let futStruct = newNode(NodeKind.Struct, ln, cl);
-  futStruct.fileId = fn.fileId;
-  futStruct.namePtr = info.futNamePtr;
-  futStruct.nameLen = info.futNameLen;
-  futStruct.op = fn.op & 1; // preserve export flag if exported
-
-  // Core state-machine fields
-  appendChild(futStruct, makeField("__state" as usize, 7, makeType("i32" as usize, 3, ln, cl), ln, cl));
-  appendChild(futStruct, makeField("__done" as usize, 6, makeType("bool" as usize, 4, ln, cl), ln, cl));
+  // Build `blockOn(): RetTy` method
+  let blockOnFn = newNode(NodeKind.Fn, ln, cl);
+  blockOnFn.fileId = fn.fileId;
+  blockOnFn.namePtr = "blockOn" as usize;
+  blockOnFn.nameLen = 7;
+  blockOnFn.typeNode = cloneAsyncAnnotations(fn.typeNode);
   if (!info.isVoid && info.retType != null) {
-    appendChild(futStruct, makeField("__result" as usize, 8, cloneAstTree(info.retType, 0), ln, cl));
+    blockOnFn.extra = cloneAstTree(info.retType, 0);
+  } else {
+    blockOnFn.extra = makeType("void" as usize, 4, ln, cl);
   }
-
-  let ctx = new AsyncLowerCtx(prog, asyncFns, fn, futStruct, info.isVoid);
-
-  // Hoist parameters into struct fields
-  let p = fn.firstChild;
-  while (p != null) {
-    if (p.kind == NodeKind.Param && p.nameLen > 0) {
-      let hoisted = ctx.allocHoistedVar(p.namePtr, p.nameLen, p.typeNode, p.line, p.col, false);
-      ctx.pushHoistedScope(p.namePtr, p.nameLen, hoisted);
-    }
-    p = p.next;
+  let boBody = makeBlock(ln, cl);
+  let boPollCall = makeCall(makeThisMember("poll" as usize, 4, ln, cl), ln, cl);
+  let boNotPoll = newNode(NodeKind.Unary, ln, cl);
+  boNotPoll.op = TK_BANG;
+  boNotPoll.left = boPollCall;
+  let boWhile = newNode(NodeKind.While, ln, cl);
+  boWhile.left = boNotPoll;
+  let boWhileBody = makeBlock(ln, cl);
+  appendChild(boWhileBody, makeCall(makeIdent("threadYield" as usize, 11, ln, cl), ln, cl));
+  boWhile.right = boWhileBody;
+  appendChild(boBody, boWhile);
+  if (!info.isVoid) {
+    let boRet = newNode(NodeKind.Return, ln, cl);
+    boRet.left = makeThisMember("__result" as usize, 8, ln, cl);
+    appendChild(boBody, boRet);
   }
-  let paramScope = ctx.curScope;
+  blockOnFn.right = boBody;
+  appendChild(futStruct, blockOnFn);
 
-  // 2. Lower function body into state-machine states
-  let entryState = ctx.newState(ln, cl);
-  ctx.curState = entryState;
-  ctx.lowerStmt(body, -1, -1);
-  ctx.curScope = paramScope;
-  // Implicit completion at end of body
-  ctx.emit(makeStateAssign(-1, ln, cl));
-  ctx.emit(makeAssignStmt(makeThisMember("__done" as usize, 6, ln, cl), makeBool(1, ln, cl), ln, cl));
-  ctx.emit(makeReturnBool(1, ln, cl));
+  // Build `pollWithContext(cx: usize): bool` delegating to `this.poll()`
+  let pwcFn = newNode(NodeKind.Fn, ln, cl);
+  pwcFn.fileId = fn.fileId;
+  pwcFn.namePtr = "pollWithContext" as usize;
+  pwcFn.nameLen = 15;
+  pwcFn.typeNode = cloneAsyncAnnotations(fn.typeNode);
+  let pwcParam = newNode(NodeKind.Param, ln, cl);
+  pwcParam.namePtr = "cx" as usize;
+  pwcParam.nameLen = 2;
+  pwcParam.typeNode = makeType("usize" as usize, 5, ln, cl);
+  appendChild(pwcFn, pwcParam);
+  pwcFn.extra = makeType("bool" as usize, 4, ln, cl);
+  let pwcBody = makeBlock(ln, cl);
+  let pwcSink = newNode(NodeKind.Let, ln, cl);
+  pwcSink.namePtr = "_" as usize;
+  pwcSink.nameLen = 1;
+  pwcSink.right = makeIdent("cx" as usize, 2, ln, cl);
+  appendChild(pwcBody, pwcSink);
+  let pwcRet = newNode(NodeKind.Return, ln, cl);
+  pwcRet.left = makeCall(makeThisMember("poll" as usize, 4, ln, cl), ln, cl);
+  appendChild(pwcBody, pwcRet);
+  pwcFn.right = pwcBody;
+  appendChild(futStruct, pwcFn);
+}
 
-  // 3. Build `poll(): bool` method with `while (true) { if (this.__state == 0) ... }`
+function appendPollStateDispatchMethod(futStruct: AstNode, ctx: AsyncLowerCtx, fn: AstNode): void {
+  let ln = fn.line;
+  let cl = fn.col;
   let pollFn = newNode(NodeKind.Fn, ln, cl);
   pollFn.fileId = fn.fileId;
   pollFn.namePtr = "poll" as usize;
@@ -2953,66 +3363,91 @@ function lowerOneAsyncFn(prog: AstNode, asyncFns: AsyncFnInfo?, fn: AstNode, inf
   appendChild(pollBody, makeReturnBool(1, ln, cl));
   pollFn.right = pollBody;
   appendChild(futStruct, pollFn);
+}
 
-  // 4. Build `blockOn(): RetTy` method
-  let blockOnFn = newNode(NodeKind.Fn, ln, cl);
-  blockOnFn.fileId = fn.fileId;
-  blockOnFn.namePtr = "blockOn" as usize;
-  blockOnFn.nameLen = 7;
-  blockOnFn.typeNode = cloneAsyncAnnotations(fn.typeNode);
+function lowerOneAsyncFn(prog: AstNode, asyncFns: AsyncFnInfo?, fn: AstNode, info: AsyncFnInfo): void {
+  info.lowered = true;
+  let ln = fn.line;
+  let cl = fn.col;
+  let body = fn.right;
+  if (body == null) return;
+
+  // 1. Synthesize value `struct <fn>__Future`
+  let futStruct = newNode(NodeKind.Struct, ln, cl);
+  futStruct.fileId = fn.fileId;
+  futStruct.namePtr = info.futNamePtr;
+  futStruct.nameLen = info.futNameLen;
+  futStruct.op = fn.op & 1; // preserve export flag if exported
+
+  // Core state-machine fields
+  appendChild(futStruct, makeField("__state" as usize, 7, makeType("i32" as usize, 3, ln, cl), ln, cl));
+  appendChild(futStruct, makeField("__done" as usize, 6, makeType("bool" as usize, 4, ln, cl), ln, cl));
   if (!info.isVoid && info.retType != null) {
-    blockOnFn.extra = cloneAstTree(info.retType, 0);
-  } else {
-    blockOnFn.extra = makeType("void" as usize, 4, ln, cl);
+    appendChild(futStruct, makeField("__result" as usize, 8, cloneAstTree(info.retType, 0), ln, cl));
   }
-  let boBody = makeBlock(ln, cl);
-  let boPollCall = makeCall(makeThisMember("poll" as usize, 4, ln, cl), ln, cl);
-  let boNotPoll = newNode(NodeKind.Unary, ln, cl);
-  boNotPoll.op = TK_BANG;
-  boNotPoll.left = boPollCall;
-  let boWhile = newNode(NodeKind.While, ln, cl);
-  boWhile.left = boNotPoll;
-  let boWhileBody = makeBlock(ln, cl);
-  appendChild(boWhileBody, makeCall(makeIdent("threadYield" as usize, 11, ln, cl), ln, cl));
-  boWhile.right = boWhileBody;
-  appendChild(boBody, boWhile);
-  if (!info.isVoid) {
-    let boRet = newNode(NodeKind.Return, ln, cl);
-    boRet.left = makeThisMember("__result" as usize, 8, ln, cl);
-    appendChild(boBody, boRet);
+
+  let ctx = new AsyncLowerCtx(prog, asyncFns, fn, futStruct, info.isVoid);
+  ctx.curFnInfo = info;
+
+  // Hoist parameters into struct fields (recording declaration order for self-tail-transfer)
+  let pfHead: AsyncScopeEntry? = null;
+  let pfTail: AsyncScopeEntry? = null;
+  let p = fn.firstChild;
+  while (p != null) {
+    if (p.kind == NodeKind.Param && p.nameLen > 0) {
+      let hoisted = ctx.allocHoistedVar(p.namePtr, p.nameLen, p.typeNode, p.line, p.col, false);
+      ctx.pushHoistedScope(p.namePtr, p.nameLen, hoisted);
+      let pf = AsyncScopeEntry {
+        srcPtr: p.namePtr,
+        srcLen: p.nameLen,
+        fieldPtr: hoisted.namePtr,
+        fieldLen: hoisted.nameLen,
+        typeNode: hoisted.typeNode,
+        isLocalShadow: false,
+        next: null,
+      };
+      if (pfTail != null) pfTail.next = pf;
+      else pfHead = pf;
+      pfTail = pf;
+    }
+    p = p.next;
   }
-  blockOnFn.right = boBody;
-  appendChild(futStruct, blockOnFn);
+  let paramScope = ctx.curScope;
 
-  // 4b. Build `pollWithContext(cx: usize): bool` delegating to `this.poll()`
-  let pwcFn = newNode(NodeKind.Fn, ln, cl);
-  pwcFn.fileId = fn.fileId;
-  pwcFn.namePtr = "pollWithContext" as usize;
-  pwcFn.nameLen = 15;
-  pwcFn.typeNode = cloneAsyncAnnotations(fn.typeNode);
-  let pwcParam = newNode(NodeKind.Param, ln, cl);
-  pwcParam.namePtr = "cx" as usize;
-  pwcParam.nameLen = 2;
-  pwcParam.typeNode = makeType("usize" as usize, 5, ln, cl);
-  appendChild(pwcFn, pwcParam);
-  pwcFn.extra = makeType("bool" as usize, 4, ln, cl);
-  let pwcBody = makeBlock(ln, cl);
-  let pwcSink = newNode(NodeKind.Let, ln, cl);
-  pwcSink.namePtr = "_" as usize;
-  pwcSink.nameLen = 1;
-  pwcSink.right = makeIdent("cx" as usize, 2, ln, cl);
-  appendChild(pwcBody, pwcSink);
-  let pwcRet = newNode(NodeKind.Return, ln, cl);
-  pwcRet.left = makeCall(makeThisMember("poll" as usize, 4, ln, cl), ln, cl);
-  appendChild(pwcBody, pwcRet);
-  pwcFn.right = pwcBody;
-  appendChild(futStruct, pwcFn);
+  // 2. Lower function body into state-machine states
+  let entryState = ctx.newState(ln, cl);
+  if (info.sccHasCycle) {
+    let selfMember = AsyncGroupMember {
+      info: info,
+      entryState: entryState,
+      entryStateId: entryState.id,
+      paramScope: paramScope,
+      paramFields: pfHead,
+      next: null,
+    };
+    ctx.tailGroup = AsyncTailGroup {
+      membersHead: selfMember,
+      membersTail: selfMember,
+      size: 1,
+    };
+  }
+  ctx.curState = entryState;
+  ctx.lowerStmt(body, -1, -1);
+  ctx.curScope = paramScope;
+  // Implicit completion at end of body
+  ctx.emit(makeStateAssign(-1, ln, cl));
+  ctx.emit(makeAssignStmt(makeThisMember("__done" as usize, 6, ln, cl), makeBool(1, ln, cl), ln, cl));
+  ctx.emit(makeReturnBool(1, ln, cl));
 
-  // 5. Append future struct to program and hoist its methods (`poll`, `blockOn`, `pollWithContext`)
+  // 3. Build `poll(): bool`, `blockOn(): RetTy`, and `pollWithContext(cx: usize): bool`
+  appendPollStateDispatchMethod(futStruct, ctx, fn);
+  appendBlockOnAndPwcMethods(futStruct, fn, info);
+
+  // 4. Append future struct to program and hoist its methods (`poll`, `blockOn`, `pollWithContext`)
   appendChild(prog, futStruct);
   hoistMethods(prog, futStruct);
 
-  // 6. Rewrite original `async function foo(...)` to return `foo__Future { __state: 0, __done: false, p0: p0, ... }`
+  // 5. Rewrite original `async function foo(...)` to return `foo__Future { __state: 0, __done: false, p0: p0, ... }`
   fn.op = fn.op & (~DECL_FLAG_ASYNC);
   fn.extra = makeType(info.futNamePtr, info.futNameLen, ln, cl);
 
@@ -3035,6 +3470,223 @@ function lowerOneAsyncFn(prog: AstNode, asyncFns: AsyncFnInfo?, fn: AstNode, inf
   let newBody = makeBlock(ln, cl);
   appendChild(newBody, retFut);
   fn.right = newBody;
+}
+
+function lowerTailGroup(prog: AstNode, asyncFns: AsyncFnInfo?, sccId: i32, groupId: i32): void {
+  // Collect all members belonging to `sccId`
+  let grp = AsyncTailGroup { membersHead: null, membersTail: null, size: 0 };
+  let firstInfo: AsyncFnInfo? = null;
+  let firstFn: AstNode? = null;
+  let anyExport = 0;
+
+  let cur = asyncFns;
+  while (cur != null) {
+    if (cur.sccId == sccId && !cur.lowered && cur.fnNode != null) {
+      cur.lowered = true;
+      let mFn = cur.fnNode;
+      if (firstInfo == null) {
+        firstInfo = cur;
+        firstFn = mFn;
+      }
+      if ((mFn.op & 1) != 0) anyExport = 1;
+      let m = AsyncGroupMember {
+        info: cur,
+        entryState: null,
+        entryStateId: -1,
+        paramScope: null,
+        paramFields: null,
+        next: null,
+      };
+      if (grp.membersTail != null) grp.membersTail.next = m;
+      else grp.membersHead = m;
+      grp.membersTail = m;
+      grp.size += 1;
+    }
+    cur = cur.next;
+  }
+  if (firstInfo == null || firstFn == null || grp.size <= 0) return;
+
+  let ln = firstFn.line;
+  let cl = firstFn.col;
+  let grpName = makeTailGroupStructName(groupId);
+  let groupStruct = newNode(NodeKind.Struct, ln, cl);
+  groupStruct.fileId = firstFn.fileId;
+  groupStruct.namePtr = grpName.data as usize;
+  groupStruct.nameLen = grpName.len as i32;
+  groupStruct.op = anyExport;
+
+  appendChild(groupStruct, makeField("__state" as usize, 7, makeType("i32" as usize, 3, ln, cl), ln, cl));
+  appendChild(groupStruct, makeField("__done" as usize, 6, makeType("bool" as usize, 4, ln, cl), ln, cl));
+  if (!firstInfo.isVoid && firstInfo.retType != null) {
+    appendChild(groupStruct, makeField("__result" as usize, 8, cloneAstTree(firstInfo.retType, 0), ln, cl));
+  }
+
+  let ctx = new AsyncLowerCtx(prog, asyncFns, firstFn, groupStruct, firstInfo.isVoid);
+  ctx.tailGroup = grp;
+
+  // Phase A: allocate entry states and unique param fields for every member before lowering bodies
+  let m = grp.membersHead;
+  while (m != null) {
+    let mFn = m.info.fnNode;
+    if (mFn != null) {
+      let entrySt = ctx.newState(mFn.line, mFn.col);
+      m.entryState = entrySt;
+      m.entryStateId = entrySt.id;
+      ctx.curScope = null;
+      let pfHead: AsyncScopeEntry? = null;
+      let pfTail: AsyncScopeEntry? = null;
+      let p = mFn.firstChild;
+      while (p != null) {
+        if (p.kind == NodeKind.Param && p.nameLen > 0) {
+          let hoisted = ctx.allocHoistedVar(p.namePtr, p.nameLen, p.typeNode, p.line, p.col, false);
+          ctx.pushHoistedScope(p.namePtr, p.nameLen, hoisted);
+          let pf = AsyncScopeEntry {
+            srcPtr: p.namePtr,
+            srcLen: p.nameLen,
+            fieldPtr: hoisted.namePtr,
+            fieldLen: hoisted.nameLen,
+            typeNode: hoisted.typeNode,
+            isLocalShadow: false,
+            next: null,
+          };
+          if (pfTail != null) pfTail.next = pf;
+          else pfHead = pf;
+          pfTail = pf;
+        }
+        p = p.next;
+      }
+      m.paramScope = ctx.curScope;
+      m.paramFields = pfHead;
+    }
+    m = m.next;
+  }
+
+  // Phase B: lower each member body into the shared trampoline state machine
+  m = grp.membersHead;
+  while (m != null) {
+    let mFn = m.info.fnNode;
+    let mEntry = m.entryState;
+    if (mFn != null && mFn.right != null && mEntry != null) {
+      ctx.fnNode = mFn;
+      ctx.curFnInfo = m.info;
+      ctx.curState = mEntry;
+      ctx.curScope = m.paramScope;
+      ctx.deferStack = null;
+      ctx.tryCatchState = -1;
+      ctx.tryCaughtVar = null;
+      ctx.tryErrVar = null;
+      ctx.loopCondState = -1;
+      ctx.loopExitState = -1;
+      ctx.innerLoopDepth = 0;
+      ctx.loopDeferTag = 0;
+      ctx.tryDeferTag = 0;
+      ctx.lowerStmt(mFn.right, -1, -1);
+      ctx.curScope = m.paramScope;
+      ctx.emit(makeStateAssign(-1, mFn.line, mFn.col));
+      ctx.emit(makeAssignStmt(makeThisMember("__done" as usize, 6, mFn.line, mFn.col), makeBool(1, mFn.line, mFn.col), mFn.line, mFn.col));
+      ctx.emit(makeReturnBool(1, mFn.line, mFn.col));
+    }
+    m = m.next;
+  }
+
+  // Emit shared trampoline struct methods
+  appendPollStateDispatchMethod(groupStruct, ctx, firstFn);
+  appendBlockOnAndPwcMethods(groupStruct, firstFn, firstInfo);
+  appendChild(prog, groupStruct);
+  hoistMethods(prog, groupStruct);
+
+  // Emit per-function wrapper `struct <fn>__Future` delegating to `__frame: __AsyncTailGroup_k`
+  m = grp.membersHead;
+  while (m != null) {
+    let mInfo = m.info;
+    let mFn = mInfo.fnNode;
+    if (mFn != null) {
+      let mLn = mFn.line;
+      let mCl = mFn.col;
+      let mFut = newNode(NodeKind.Struct, mLn, mCl);
+      mFut.fileId = mFn.fileId;
+      mFut.namePtr = mInfo.futNamePtr;
+      mFut.nameLen = mInfo.futNameLen;
+      mFut.op = mFn.op & 1;
+
+      appendChild(mFut, makeField("__state" as usize, 7, makeType("i32" as usize, 3, mLn, mCl), mLn, mCl));
+      appendChild(mFut, makeField("__done" as usize, 6, makeType("bool" as usize, 4, mLn, mCl), mLn, mCl));
+      if (!mInfo.isVoid && mInfo.retType != null) {
+        appendChild(mFut, makeField("__result" as usize, 8, cloneAstTree(mInfo.retType, 0), mLn, mCl));
+      }
+      appendChild(mFut, makeField("__frame" as usize, 7, makeType(groupStruct.namePtr, groupStruct.nameLen, mLn, mCl), mLn, mCl));
+
+      // `poll(): bool` delegates to `this.__frame.poll()` and mirrors `__state`, `__done`, `__result`
+      let pollFn = newNode(NodeKind.Fn, mLn, mCl);
+      pollFn.fileId = mFn.fileId;
+      pollFn.namePtr = "poll" as usize;
+      pollFn.nameLen = 4;
+      pollFn.typeNode = cloneAsyncAnnotations(mFn.typeNode);
+      pollFn.extra = makeType("bool" as usize, 4, mLn, mCl);
+      let pBody = makeBlock(mLn, mCl);
+      let resLet = newNode(NodeKind.Let, mLn, mCl);
+      resLet.namePtr = "__res" as usize;
+      resLet.nameLen = 5;
+      resLet.typeNode = makeType("bool" as usize, 4, mLn, mCl);
+      resLet.right = makeCall(makeMember(makeThisMember("__frame" as usize, 7, mLn, mCl), "poll" as usize, 4, mLn, mCl), mLn, mCl);
+      appendChild(pBody, resLet);
+      appendChild(pBody, makeAssignStmt(
+        makeThisMember("__state" as usize, 7, mLn, mCl),
+        makeMember(makeThisMember("__frame" as usize, 7, mLn, mCl), "__state" as usize, 7, mLn, mCl),
+        mLn,
+        mCl
+      ));
+      appendChild(pBody, makeAssignStmt(
+        makeThisMember("__done" as usize, 6, mLn, mCl),
+        makeMember(makeThisMember("__frame" as usize, 7, mLn, mCl), "__done" as usize, 6, mLn, mCl),
+        mLn,
+        mCl
+      ));
+      if (!mInfo.isVoid) {
+        appendChild(pBody, makeAssignStmt(
+          makeThisMember("__result" as usize, 8, mLn, mCl),
+          makeMember(makeThisMember("__frame" as usize, 7, mLn, mCl), "__result" as usize, 8, mLn, mCl),
+          mLn,
+          mCl
+        ));
+      }
+      let pRet = newNode(NodeKind.Return, mLn, mCl);
+      pRet.left = makeIdent("__res" as usize, 5, mLn, mCl);
+      appendChild(pBody, pRet);
+      pollFn.right = pBody;
+      appendChild(mFut, pollFn);
+
+      appendBlockOnAndPwcMethods(mFut, mFn, mInfo);
+      appendChild(prog, mFut);
+      hoistMethods(prog, mFut);
+
+      // Rewrite `function m(p0, ...): m__Future`
+      mFn.op = mFn.op & (~DECL_FLAG_ASYNC);
+      mFn.extra = makeType(mInfo.futNamePtr, mInfo.futNameLen, mLn, mCl);
+
+      let frameRec = newNode(NodeKind.RecordLit, mLn, mCl);
+      frameRec.left = makeIdent(groupStruct.namePtr, groupStruct.nameLen, mLn, mCl);
+      appendChild(frameRec, makeProp("__state" as usize, 7, makeInt(m.entryStateId, mLn, mCl), mLn, mCl));
+      appendChild(frameRec, makeProp("__done" as usize, 6, makeBool(0, mLn, mCl), mLn, mCl));
+      let pf = m.paramFields;
+      while (pf != null) {
+        appendChild(frameRec, makeProp(pf.fieldPtr, pf.fieldLen, makeIdent(pf.srcPtr, pf.srcLen, mLn, mCl), mLn, mCl));
+        pf = pf.next;
+      }
+
+      let wrapRec = newNode(NodeKind.RecordLit, mLn, mCl);
+      wrapRec.left = makeIdent(mInfo.futNamePtr, mInfo.futNameLen, mLn, mCl);
+      appendChild(wrapRec, makeProp("__state" as usize, 7, makeInt(m.entryStateId, mLn, mCl), mLn, mCl));
+      appendChild(wrapRec, makeProp("__done" as usize, 6, makeBool(0, mLn, mCl), mLn, mCl));
+      appendChild(wrapRec, makeProp("__frame" as usize, 7, frameRec, mLn, mCl));
+      let retFut = newNode(NodeKind.Return, mLn, mCl);
+      retFut.left = wrapRec;
+      let newBody = makeBlock(mLn, mCl);
+      appendChild(newBody, retFut);
+      mFn.right = newBody;
+    }
+    m = m.next;
+  }
 }
 
 class AsyncLamList {
@@ -3620,15 +4272,15 @@ function lowerOneAsyncLambda(
 
   // Register synthesized async function in the AsyncFnInfo list and append to prog
   let futName = makeFutureStructName(asyncFn.namePtr, asyncFn.nameLen);
-  let info = AsyncFnInfo {
-    fnNamePtr: asyncFn.namePtr,
-    fnNameLen: asyncFn.nameLen,
-    futNamePtr: futName.data as usize,
-    futNameLen: futName.len as i32,
-    retType: asyncFn.extra,
-    isVoid: isVoid,
-    next: null,
-  };
+  let info = newAsyncFnInfo(
+    asyncFn.namePtr,
+    asyncFn.nameLen,
+    futName.data as usize,
+    futName.len as i32,
+    asyncFn.extra,
+    isVoid,
+    asyncFn
+  );
   let lt = list.tail;
   if (lt != null) lt.next = info;
   else list.head = info;
@@ -3763,6 +4415,269 @@ function lowerAsyncLambdasInNode(
   }
 }
 
+function resolveTailCallTargetForScan(
+  prog: AstNode,
+  asyncFns: AsyncFnInfo?,
+  caller: AsyncFnInfo,
+  scope: LamScopeVar?,
+  callNode: AstNode
+): AsyncFnInfo? {
+  if (callNode.kind != NodeKind.Call || callNode.left == null) return null;
+  let cal = callNode.left;
+  let nArgs = countCallArgs(callNode);
+  if (cal.kind == NodeKind.Ident) {
+    if (findLamScope(scope, cal.namePtr, cal.nameLen) != null) return null;
+    let ti = findAsyncFnInfo(asyncFns, cal.namePtr, cal.nameLen);
+    if (ti == null || ti.fnNode == null) return null;
+    if (!asyncRetTypesMatch(caller, ti)) return null;
+    if (nArgs != countFnParams(ti.fnNode)) return null;
+    return ti;
+  }
+  if (cal.kind == NodeKind.Member && cal.left != null) {
+    let recv = cal.left;
+    if (recv.kind == NodeKind.Ident && findLamScope(scope, recv.namePtr, recv.nameLen) == null) {
+      let sm = findMethodInHierarchy(prog, recv.namePtr, recv.nameLen, cal.namePtr, cal.nameLen);
+      if (sm != null) {
+        let sti = findAsyncFnInfo(asyncFns, sm.namePtr, sm.nameLen);
+        if (
+          sti != null &&
+          sti.fnNode != null &&
+          !fnFirstParamIsThis(sti.fnNode) &&
+          asyncRetTypesMatch(caller, sti) &&
+          nArgs == countFnParams(sti.fnNode)
+        ) {
+          return sti;
+        }
+      }
+    }
+    let rawBaseTy = inferAsyncLamExprType(prog, asyncFns, scope, recv, callNode.line, callNode.col, 0);
+    let baseTy = unwrapTypeNode(rawBaseTy);
+    if (baseTy != null && baseTy.nameLen > 0) {
+      let im = findMethodInHierarchy(prog, baseTy.namePtr, baseTy.nameLen, cal.namePtr, cal.nameLen);
+      if (im != null) {
+        let iti = findAsyncFnInfo(asyncFns, im.namePtr, im.nameLen);
+        if (
+          iti != null &&
+          iti.fnNode != null &&
+          fnFirstParamIsThis(iti.fnNode) &&
+          asyncRetTypesMatch(caller, iti) &&
+          (nArgs + 1) == countFnParams(iti.fnNode)
+        ) {
+          return iti;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function collectTailAwaitEdgesInStmt(
+  prog: AstNode,
+  asyncFns: AsyncFnInfo?,
+  caller: AsyncFnInfo,
+  scope: LamScopeVar?,
+  stmt: AstNode?,
+  inTry: i32,
+  hasDefer: bool,
+  depth: i32
+): void {
+  if (stmt == null || depth > MAX_ASYNC_TAIL_DEPTH) return;
+  let k = stmt.kind;
+  if (k == NodeKind.Block) {
+    let blkHasDefer = hasDefer || hasDeferStmt(stmt);
+    let blkScope = scope;
+    let ch = stmt.firstChild;
+    while (ch != null) {
+      if (ch.kind == NodeKind.Let || ch.kind == NodeKind.Signal || ch.kind == NodeKind.Derived) {
+        let lTy: AstNode? = ch.typeNode;
+        if (lTy == null && ch.right != null) {
+          lTy = inferAsyncLamExprType(prog, asyncFns, blkScope, ch.right, ch.line, ch.col, 0);
+        }
+        if (ch.nameLen > 0) {
+          blkScope = pushLamScope(blkScope, ch.namePtr, ch.nameLen, lTy);
+        }
+      } else {
+        collectTailAwaitEdgesInStmt(prog, asyncFns, caller, blkScope, ch, inTry, blkHasDefer, depth + 1);
+      }
+      ch = ch.next;
+    }
+    return;
+  }
+  if (k == NodeKind.Return) {
+    if (
+      inTry == 0 &&
+      !hasDefer &&
+      stmt.left != null &&
+      stmt.left.kind == NodeKind.Await &&
+      stmt.left.left != null &&
+      stmt.left.left.kind == NodeKind.Call
+    ) {
+      let target = resolveTailCallTargetForScan(prog, asyncFns, caller, scope, stmt.left.left);
+      if (target != null) {
+        addAsyncTailEdge(caller, target);
+      }
+    }
+    return;
+  }
+  if (k == NodeKind.If || k == NodeKind.ComptimeIf) {
+    collectTailAwaitEdgesInStmt(prog, asyncFns, caller, scope, stmt.right, inTry, hasDefer, depth + 1);
+    collectTailAwaitEdgesInStmt(prog, asyncFns, caller, scope, stmt.extra, inTry, hasDefer, depth + 1);
+    return;
+  }
+  if (k == NodeKind.While) {
+    collectTailAwaitEdgesInStmt(prog, asyncFns, caller, scope, stmt.right, inTry, hasDefer, depth + 1);
+    return;
+  }
+  if (k == NodeKind.For) {
+    let fScope = scope;
+    let init = stmt.extra;
+    if (init != null && init.kind == NodeKind.Let && init.nameLen > 0) {
+      let iTy = init.typeNode if init.typeNode != null else inferAsyncLamExprType(prog, asyncFns, fScope, init.right, init.line, init.col, 0);
+      fScope = pushLamScope(fScope, init.namePtr, init.nameLen, iTy);
+    }
+    collectTailAwaitEdgesInStmt(prog, asyncFns, caller, fScope, stmt.firstChild, inTry, hasDefer, depth + 1);
+    return;
+  }
+  if (k == NodeKind.ForIn) {
+    let fScope = scope;
+    if (stmt.op == 1) {
+      let bc = stmt.firstChild;
+      while (bc != null) {
+        if (bc.nameLen > 0) fScope = pushLamScope(fScope, bc.namePtr, bc.nameLen, null);
+        bc = bc.next;
+      }
+    } else if (stmt.nameLen > 0) {
+      fScope = pushLamScope(fScope, stmt.namePtr, stmt.nameLen, null);
+    }
+    collectTailAwaitEdgesInStmt(prog, asyncFns, caller, fScope, stmt.right, inTry, hasDefer, depth + 1);
+    return;
+  }
+  if (k == NodeKind.Match) {
+    let arm = stmt.firstChild;
+    while (arm != null) {
+      let aScope = scope;
+      if (arm.extLen > 0) aScope = pushLamScope(aScope, arm.extPtr, arm.extLen, null);
+      if (arm.op != 3) {
+        let bc = arm.firstChild;
+        while (bc != null) {
+          if (bc.kind == NodeKind.Ident && bc.nameLen > 0) {
+            aScope = pushLamScope(aScope, bc.namePtr, bc.nameLen, null);
+          }
+          bc = bc.next;
+        }
+      }
+      collectTailAwaitEdgesInStmt(prog, asyncFns, caller, aScope, arm.right, inTry, hasDefer, depth + 1);
+      arm = arm.next;
+    }
+    return;
+  }
+  if (k == NodeKind.Try) {
+    collectTailAwaitEdgesInStmt(prog, asyncFns, caller, scope, stmt.left, inTry + 1, hasDefer, depth + 1);
+    let cScope = scope;
+    if (stmt.nameLen > 0) cScope = pushLamScope(cScope, stmt.namePtr, stmt.nameLen, null);
+    collectTailAwaitEdgesInStmt(prog, asyncFns, caller, cScope, stmt.right, inTry, hasDefer, depth + 1);
+    return;
+  }
+  if (k == NodeKind.SyncStmt) {
+    collectTailAwaitEdgesInStmt(prog, asyncFns, caller, scope, stmt.right, inTry, true, depth + 1);
+    return;
+  }
+}
+
+function collectAllTailAwaitEdges(prog: AstNode, head: AsyncFnInfo?): void {
+  let cur = head;
+  while (cur != null) {
+    let fn = cur.fnNode;
+    if (fn != null && fn.right != null) {
+      let fnScope: LamScopeVar? = null;
+      let p = fn.firstChild;
+      while (p != null) {
+        if (p.kind == NodeKind.Param && p.nameLen > 0) {
+          let pTy = p.typeNode if p.typeNode != null else makeType("i32" as usize, 3, p.line, p.col);
+          fnScope = pushLamScope(fnScope, p.namePtr, p.nameLen, pTy);
+        }
+        p = p.next;
+      }
+      collectTailAwaitEdgesInStmt(prog, head, cur, fnScope, fn.right, 0, false, 0);
+    }
+    cur = cur.next;
+  }
+}
+
+function hasSelfTailEdge(info: AsyncFnInfo): bool {
+  let e = info.tailEdges;
+  while (e != null) {
+    if (e.target == info) return true;
+    e = e.next;
+  }
+  return false;
+}
+
+function tarjanStrongConnect(v: AsyncFnInfo, st: AsyncSccState, depth: i32): void {
+  if (depth > MAX_ASYNC_TAIL_DEPTH) {
+    v.sccIndex = st.nextIndex;
+    v.sccLow = st.nextIndex;
+    st.nextIndex += 1;
+    v.sccId = st.nextSccId;
+    st.nextSccId += 1;
+    v.sccSize = 1;
+    v.sccHasCycle = hasSelfTailEdge(v);
+    return;
+  }
+  v.sccIndex = st.nextIndex;
+  v.sccLow = st.nextIndex;
+  st.nextIndex += 1;
+  st.stack = AsyncSccStackNode { info: v, next: st.stack };
+  v.onStack = true;
+
+  let e = v.tailEdges;
+  while (e != null) {
+    let w = e.target;
+    if (w.sccIndex < 0) {
+      tarjanStrongConnect(w, st, depth + 1);
+      if (w.sccLow < v.sccLow) v.sccLow = w.sccLow;
+    } else if (w.onStack) {
+      if (w.sccIndex < v.sccLow) v.sccLow = w.sccIndex;
+    }
+    e = e.next;
+  }
+
+  if (v.sccLow == v.sccIndex) {
+    let id = st.nextSccId;
+    st.nextSccId += 1;
+    let members: AsyncSccStackNode? = null;
+    let sz = 0;
+    while (st.stack != null) {
+      let top = st.stack;
+      if (top == null) break;
+      st.stack = top.next;
+      let w = top.info;
+      w.onStack = false;
+      w.sccId = id;
+      members = AsyncSccStackNode { info: w, next: members };
+      sz += 1;
+      if (w == v) break;
+    }
+    let m = members;
+    while (m != null) {
+      m.info.sccSize = sz;
+      m.info.sccHasCycle = sz > 1 || hasSelfTailEdge(m.info);
+      m = m.next;
+    }
+  }
+}
+
+function computeAsyncTailSccs(head: AsyncFnInfo?): void {
+  let st = AsyncSccState { nextIndex: 0, nextSccId: 0, stack: null };
+  let cur = head;
+  while (cur != null) {
+    if (cur.sccIndex < 0) {
+      tarjanStrongConnect(cur, st, 0);
+    }
+    cur = cur.next;
+  }
+}
+
 export function lowerAsyncFunctions(prog: AstNode): void {
   // Pass 1: collect all `async function` declarations in the program
   let list = AsyncLamList { head: null, tail: null, nextLamId: 0 };
@@ -3773,15 +4688,15 @@ export function lowerAsyncFunctions(prog: AstNode): void {
     if (cur.kind == NodeKind.Fn && (cur.op & DECL_FLAG_ASYNC) != 0 && cur.right != null) {
       let futName = makeFutureStructName(cur.namePtr, cur.nameLen);
       let isVoid = cur.extra == null || isElabVoidTypeNode(cur.extra);
-      let info = AsyncFnInfo {
-        fnNamePtr: cur.namePtr,
-        fnNameLen: cur.nameLen,
-        futNamePtr: futName.data as usize,
-        futNameLen: futName.len as i32,
-        retType: cur.extra,
-        isVoid: isVoid,
-        next: null,
-      };
+      let info = newAsyncFnInfo(
+        cur.namePtr,
+        cur.nameLen,
+        futName.data as usize,
+        futName.len as i32,
+        cur.extra,
+        isVoid,
+        cur
+      );
       let lt = list.tail;
       if (lt != null) lt.next = info;
       else list.head = info;
@@ -3815,14 +4730,24 @@ export function lowerAsyncFunctions(prog: AstNode): void {
 
   if (list.head == null) return;
 
-  // Pass 2: lower each `async function` into its zero-heap Future state machine
+  // Pass 1.75: detect tail-position `return await` cycles (self & mutual recursion)
+  collectAllTailAwaitEdges(prog, list.head);
+  computeAsyncTailSccs(list.head);
+
+  // Pass 2: lower each `async function` (or mutual tail-transfer SCC) into its zero-heap Future state machine
+  let nextGroupId = 0;
   cur = prog.firstChild;
   while (cur != null) {
     let nxt = cur.next;
     if (cur.kind == NodeKind.Fn && (cur.op & DECL_FLAG_ASYNC) != 0 && cur.right != null) {
       let info = findAsyncFnInfo(list.head, cur.namePtr, cur.nameLen);
-      if (info != null) {
-        lowerOneAsyncFn(prog, list.head, cur, info);
+      if (info != null && !info.lowered) {
+        if (info.sccHasCycle && info.sccSize > 1) {
+          lowerTailGroup(prog, list.head, info.sccId, nextGroupId);
+          nextGroupId += 1;
+        } else {
+          lowerOneAsyncFn(prog, list.head, cur, info);
+        }
       }
     }
     cur = nxt;

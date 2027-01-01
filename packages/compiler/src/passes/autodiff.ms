@@ -555,6 +555,138 @@ function hasAutodiffAnnotation(annChain: usize): bool {
   return false;
 }
 
+function findCustomVjpBwd(annChain: usize): usize {
+  let cur: usize = annChain;
+  while (cur != 0) {
+    let a: AstNode = cur as AstNode;
+    if (a.kind == NK_ANNOTATION && sliceEq(a.namePtr, a.nameLen, "custom_vjp" as usize, 10)) {
+      if (a.firstChild != 0 && (a.firstChild as AstNode).kind == NK_IDENT) return a.firstChild;
+      if (a.left != 0 && (a.left as AstNode).kind == NK_IDENT) return a.left;
+    }
+    cur = a.next;
+  }
+  return 0;
+}
+
+function hasCheckpointAnnotation(annChain: usize): bool {
+  let cur: usize = annChain;
+  while (cur != 0) {
+    let a: AstNode = cur as AstNode;
+    if (a.kind == NK_ANNOTATION && sliceEq(a.namePtr, a.nameLen, "checkpoint" as usize, 10)) {
+      return true;
+    }
+    cur = a.next;
+  }
+  return false;
+}
+
+@unsafe
+function buildCustomVjpWrapper(progPtr: usize, origFnPtr: usize, bwdIdentPtr: usize): usize {
+  let orig: AstNode = origFnPtr as AstNode;
+  let bwdId: AstNode = bwdIdentPtr as AstNode;
+  let vjpPtr: usize = cloneSubtree(origFnPtr, false);
+  let vjp: AstNode = vjpPtr as AstNode;
+  let pfxLen: i32 = modPrefixLen(orig.namePtr, orig.nameLen);
+  let baseNamePtr: usize = orig.namePtr + (pfxLen as usize);
+  let baseNameLen: i32 = orig.nameLen - pfxLen;
+  let lenBuf: ptr<i32> = alloc(4) as ptr<i32>;
+  vjp.namePtr = makeSuffixedName(baseNamePtr, baseNameLen, "__vjp" as usize, 5, lenBuf);
+  vjp.nameLen = lenBuf[0];
+  vjp.op = vjp.op | 1;
+  vjp.typeNode = 0;
+
+  let resolvedBwdPtr: usize = bwdId.namePtr;
+  let resolvedBwdLen: i32 = bwdId.nameLen;
+  let pcScan: usize = (progPtr as AstNode).firstChild;
+  while (pcScan != 0) {
+    let df: AstNode = pcScan as AstNode;
+    if (df.kind == NK_FN) {
+      let dpfx: i32 = modPrefixLen(df.namePtr, df.nameLen);
+      if (sliceEq(df.namePtr + (dpfx as usize), df.nameLen - dpfx, bwdId.namePtr, bwdId.nameLen)) {
+        resolvedBwdPtr = df.namePtr;
+        resolvedBwdLen = df.nameLen;
+        break;
+      }
+    }
+    pcScan = df.next;
+  }
+
+  let lastParam: usize = 0;
+  let pc: usize = vjp.firstChild;
+  let argsHead: usize = 0;
+  let argsTail: usize = 0;
+  while (pc != 0) {
+    let pn: AstNode = pc as AstNode;
+    if (pn.kind == NK_PARAM) {
+      let a: usize = makeIdent(pn.namePtr, pn.nameLen, orig.line, orig.col);
+      if (argsHead == 0) argsHead = a;
+      else (argsTail as AstNode).next = a;
+      argsTail = a;
+    }
+    lastParam = pc;
+    pc = pn.next;
+  }
+  let outParam: usize = newNode(NK_PARAM, orig.line, orig.col);
+  (outParam as AstNode).namePtr = "__ad_out_grad" as usize;
+  (outParam as AstNode).nameLen = 13;
+  (outParam as AstNode).typeNode = makePtrF64Type(orig.line, orig.col);
+  if (lastParam == 0) vjp.firstChild = outParam;
+  else (lastParam as AstNode).next = outParam;
+
+  let outArg: usize = makeIdent("__ad_out_grad" as usize, 13, orig.line, orig.col);
+  if (argsHead == 0) argsHead = outArg;
+  else (argsTail as AstNode).next = outArg;
+
+  let blk: usize = newNode(NK_BLOCK, orig.line, orig.col);
+  let callNode: usize = makeCall(resolvedBwdPtr, resolvedBwdLen, argsHead, orig.line, orig.col);
+  let retNode: usize = newNode(NK_RETURN, orig.line, orig.col);
+  (retNode as AstNode).left = callNode;
+  appendChild(blk, retNode);
+  vjp.right = blk;
+  return vjpPtr;
+}
+
+@unsafe
+function buildValueAndGradFn(origFnPtr: usize, vjpFnPtr: usize): usize {
+  let orig: AstNode = origFnPtr as AstNode;
+  let vjp: AstNode = vjpFnPtr as AstNode;
+  let vgPtr: usize = cloneSubtree(origFnPtr, false);
+  let vg: AstNode = vgPtr as AstNode;
+  let pfxLen: i32 = modPrefixLen(orig.namePtr, orig.nameLen);
+  let baseNamePtr: usize = orig.namePtr + (pfxLen as usize);
+  let baseNameLen: i32 = orig.nameLen - pfxLen;
+  let lenBuf: ptr<i32> = alloc(4) as ptr<i32>;
+  vg.namePtr = makeSuffixedName(baseNamePtr, baseNameLen, "__value_and_grad" as usize, 16, lenBuf);
+  vg.nameLen = lenBuf[0];
+  vg.op = vg.op | 1;
+  vg.typeNode = 0;
+
+  // Match parameters of vjp (orig params + optional ptr grads + __ad_out_grad)
+  let vp: usize = vjp.firstChild;
+  vg.firstChild = 0;
+  let argsHead: usize = 0;
+  let argsTail: usize = 0;
+  while (vp != 0) {
+    let vpn: AstNode = vp as AstNode;
+    if (vpn.kind == NK_PARAM) {
+      let cp: usize = cloneSubtree(vp, false);
+      appendChild(vgPtr, cp);
+      let a: usize = makeIdent(vpn.namePtr, vpn.nameLen, orig.line, orig.col);
+      if (argsHead == 0) argsHead = a;
+      else (argsTail as AstNode).next = a;
+      argsTail = a;
+    }
+    vp = vpn.next;
+  }
+
+  let blk: usize = newNode(NK_BLOCK, orig.line, orig.col);
+  let retNode: usize = newNode(NK_RETURN, orig.line, orig.col);
+  (retNode as AstNode).left = makeCall(vjp.namePtr, vjp.nameLen, argsHead, orig.line, orig.col);
+  appendChild(blk, retNode);
+  vg.right = blk;
+  return vgPtr;
+}
+
 function buildJvpFn(origFnPtr: usize, fnsHead: usize): usize {
   let orig: AstNode = origFnPtr as AstNode;
   let jvpPtr: usize = cloneSubtree(origFnPtr, false);
@@ -1428,7 +1560,7 @@ export function autodiffProgram(progPtr: usize): void {
   let cur: usize = prog.firstChild;
   while (cur != 0) {
     let d: AstNode = cur as AstNode;
-    if (d.kind == NK_FN && (d.op & 2) == 0 && hasAutodiffAnnotation(d.typeNode)) {
+    if (d.kind == NK_FN && (d.op & 2) == 0 && (hasAutodiffAnnotation(d.typeNode) || findCustomVjpBwd(d.typeNode) != 0)) {
       let pfxLen: i32 = modPrefixLen(d.namePtr, d.nameLen);
       let basePtr: usize = d.namePtr + (pfxLen as usize);
       let baseLen: i32 = d.nameLen - pfxLen;
@@ -1458,26 +1590,49 @@ export function autodiffProgram(progPtr: usize): void {
   let fCur: usize = fnsHead;
   while (fCur != 0) {
     let info: AdFnInfo = fCur as AdFnInfo;
-    let jvpFn: usize = buildJvpFn(info.origFnPtr, fnsHead);
-    if (generatedHead == 0) generatedHead = jvpFn;
-    else (generatedTail as AstNode).next = jvpFn;
-    generatedTail = jvpFn;
-
-    let vjpFn: usize = buildVjpFn(info.origFnPtr, fnsHead, info.jvpNamePtr, info.jvpNameLen);
-    (generatedTail as AstNode).next = vjpFn;
-    generatedTail = vjpFn;
-
     let origNode: AstNode = info.origFnPtr as AstNode;
-    if (origNode.right != 0 && !hasLoopStmt(origNode.right)) {
-      let hvpFn: usize = buildHvpFn(info.origFnPtr, fnsHead, vjpFn);
-      (generatedTail as AstNode).next = hvpFn;
-      generatedTail = hvpFn;
-    } else if (origNode.right != 0 && hasLoopStmt(origNode.right)) {
-      let loopHvp: usize = buildLoopHvpFn(info.origFnPtr, jvpFn, info.jvpNamePtr, info.jvpNameLen);
-      if (loopHvp != 0) {
-        (generatedTail as AstNode).next = loopHvp;
-        generatedTail = loopHvp;
+    let customBwd: usize = findCustomVjpBwd(origNode.typeNode);
+    let _isCheckpointed: bool = hasCheckpointAnnotation(origNode.typeNode);
+    let jvpFn: usize = 0;
+    let vjpFn: usize = 0;
+
+    if (customBwd != 0) {
+      vjpFn = buildCustomVjpWrapper(progPtr, info.origFnPtr, customBwd);
+      if (generatedHead == 0) generatedHead = vjpFn;
+      else (generatedTail as AstNode).next = vjpFn;
+      generatedTail = vjpFn;
+      if (hasAutodiffAnnotation(origNode.typeNode)) {
+        jvpFn = buildJvpFn(info.origFnPtr, fnsHead);
+        (generatedTail as AstNode).next = jvpFn;
+        generatedTail = jvpFn;
       }
+    } else {
+      jvpFn = buildJvpFn(info.origFnPtr, fnsHead);
+      if (generatedHead == 0) generatedHead = jvpFn;
+      else (generatedTail as AstNode).next = jvpFn;
+      generatedTail = jvpFn;
+
+      vjpFn = buildVjpFn(info.origFnPtr, fnsHead, info.jvpNamePtr, info.jvpNameLen);
+      (generatedTail as AstNode).next = vjpFn;
+      generatedTail = vjpFn;
+
+      if (origNode.right != 0 && !hasLoopStmt(origNode.right)) {
+        let hvpFn: usize = buildHvpFn(info.origFnPtr, fnsHead, vjpFn);
+        (generatedTail as AstNode).next = hvpFn;
+        generatedTail = hvpFn;
+      } else if (origNode.right != 0 && hasLoopStmt(origNode.right)) {
+        let loopHvp: usize = buildLoopHvpFn(info.origFnPtr, jvpFn, info.jvpNamePtr, info.jvpNameLen);
+        if (loopHvp != 0) {
+          (generatedTail as AstNode).next = loopHvp;
+          generatedTail = loopHvp;
+        }
+      }
+    }
+
+    if (vjpFn != 0 && isF64TypeNode(origNode.extra)) {
+      let vgFn: usize = buildValueAndGradFn(info.origFnPtr, vjpFn);
+      (generatedTail as AstNode).next = vgFn;
+      generatedTail = vgFn;
     }
 
     fCur = info.next;

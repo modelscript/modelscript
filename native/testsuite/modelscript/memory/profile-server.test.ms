@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // msc-flags: --profile=server --explain-alloc
-// expect-stderr: -> Rc [
+// expect-stderr: -> Rc (rung 4 TLS acyclic non-atomic RC) [
 // expect-stderr: -> Stack [non-escaping local]
 // Phase E3: `--profile=server` selects RC as the default escaping fallback for long-running servers,
 // and `@profile(server)` is accepted by the effect pass while allowing allocation and blocking.
@@ -19,7 +19,6 @@ class Session {
 
 let gCurrentSession: Session? = null;
 
-@profile(server)
 function openSession(userId: i32): i32 {
   // Non-escaping local still stays on Stack with zero RC overhead
   let scratch = new Session(userId + 1000);
@@ -31,7 +30,6 @@ function openSession(userId: i32): i32 {
   return check;
 }
 
-@profile(server)
 export function test_profile_server_defaults_to_rc(): i32 {
   arenaInit(4);
   gCurrentSession = null;

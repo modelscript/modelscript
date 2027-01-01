@@ -45,8 +45,12 @@ import {
   ptrElemType,
   StructInfo,
   TY_BOOL,
+  TY_BF16,
+  TY_F16,
   TY_F32,
   TY_F64,
+  TY_F8E4M3,
+  TY_F8E5M2,
   TY_I32,
   TY_I64,
   TY_STRUCT_BASE,
@@ -80,7 +84,16 @@ import {
 } from "../../stage0/lexer";
 import { loadEntryProgramGlr } from "../../src/loader";
 import { constFoldProgram } from "../../src/passes/const-fold";
-import { findFragmentFn, findKernelFn, findVertexFn, getKernelWorkgroupSize, isKernelFn } from "../../src/passes/gpu-lower";
+import {
+  findFragmentFn,
+  findKernelFn,
+  findVertexFn,
+  getKernelSharedFloats,
+  getKernelWorkgroupSize,
+  getKernelWorkgroupSizeY,
+  getKernelWorkgroupSizeZ,
+  isKernelFn,
+} from "../../src/passes/gpu-lower";
 import { macroExpandProgram } from "../../src/passes/macro-expand";
 import { insertSafeBoundsChecksProgram, verifyOwnershipProgramMode } from "../../src/passes/ownership";
 import { Buf, bufByte, bufBytes, bufI32, bufNew, bufStr } from "../../src/buf";
@@ -100,8 +113,9 @@ function scanWgslGpuFlags(nodePtr: usize): i32 {
     if (ri <= -20 && ri >= -23) flags = flags | 1;
     if (ri == -35 || ri == -37 || ri == -38 || ri == -53) flags = flags | 2;
     if (ri <= -30 && ri >= -34) flags = flags | 4;
+    if (ri <= -90 && ri >= -94) flags = flags | 4;
     if (ri == -35) flags = flags | 8;
-    if (ri == -33 || ri == -34) flags = flags | 16;
+    if (ri == -33 || ri == -34 || (ri <= -90 && ri >= -93)) flags = flags | 16;
     if (ri == -39 || ri == -40) flags = flags | 32;
   }
   flags = flags | scanWgslGpuFlags(n.left);
@@ -199,11 +213,52 @@ function isMainName(ptr: usize, len: i32): bool {
   return len == 4 && load<u8>(ptr) == 109 && load<u8>(ptr + 1) == 97 && load<u8>(ptr + 2) == 105 && load<u8>(ptr + 3) == 110;
 }
 
+function emitWgslNamedSharedDecls(b: usize, ctxPtr: usize, nodePtr: usize): void {
+  if (nodePtr == 0) return;
+  let n: AstNode = nodePtr as AstNode;
+  if (n.kind == NK_LET && n.op == 64 && n.intVal > 0) {
+    let elemTy: i32 = ptrElemType(n.resolvedType) if isPtrType(n.resolvedType) else n.resolvedType;
+    wStr(b, "var<workgroup> ");
+    wBytes(b, n.namePtr, n.nameLen);
+    wStr(b, ": array<");
+    emitWType(b, ctxPtr, elemTy);
+    wStr(b, ", ");
+    wI32(b, n.intVal);
+    wStr(b, ">;\n");
+  }
+  emitWgslNamedSharedDecls(b, ctxPtr, n.left);
+  emitWgslNamedSharedDecls(b, ctxPtr, n.right);
+  if (n.kind != NK_PROGRAM && n.kind != NK_LET && n.extra != 0) {
+    emitWgslNamedSharedDecls(b, ctxPtr, n.extra);
+  }
+  let c: usize = n.firstChild;
+  while (c != 0) {
+    emitWgslNamedSharedDecls(b, ctxPtr, c);
+    c = (c as AstNode).next;
+  }
+}
+
+function scanWgslUsesF16(nodePtr: usize): bool {
+  if (nodePtr == 0) return false;
+  let n: AstNode = nodePtr as AstNode;
+  if (n.resolvedType == TY_F16) return true;
+  if (n.left != 0 && scanWgslUsesF16(n.left)) return true;
+  if (n.right != 0 && scanWgslUsesF16(n.right)) return true;
+  if (n.kind != NK_PROGRAM && n.extra != 0 && scanWgslUsesF16(n.extra)) return true;
+  let c: usize = n.firstChild;
+  while (c != 0) {
+    if (scanWgslUsesF16(c)) return true;
+    c = (c as AstNode).next;
+  }
+  return false;
+}
+
 function emitWType(b: usize, ctxPtr: usize, ty: i32): void {
   if (ty == TY_I32 || ty == TY_I64) { wStr(b, "i32"); return; }
   if (ty == TY_U32 || ty == TY_USIZE || ty == TY_U8) { wStr(b, "u32"); return; }
   if (ty == TY_BOOL) { wStr(b, "bool"); return; }
-  if (ty == TY_F64 || ty == TY_F32) { wStr(b, "f32"); return; }
+  if (ty == TY_F16) { wStr(b, "f16"); return; }
+  if (ty == TY_F64 || ty == TY_F32 || ty == TY_BF16 || ty == TY_F8E4M3 || ty == TY_F8E5M2) { wStr(b, "f32"); return; }
   if (ty >= TY_STRUCT_BASE) {
     let ctx: CheckContext = ctxPtr as CheckContext;
     let sPtr: usize = ctx.firstStruct;
@@ -432,8 +487,41 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
       wStr(b, "i32(wid.x)" if wgslInComputeEntry else "i32(_ms_wid.x)");
       return;
     }
+    if (ri == -90) {
+      wStr(b, "i32(wid.y)" if wgslInComputeEntry else "i32(_ms_wid.y)");
+      return;
+    }
+    if (ri == -91) {
+      wStr(b, "i32(wid.z)" if wgslInComputeEntry else "i32(_ms_wid.z)");
+      return;
+    }
     if (ri == -34) {
       wStr(b, "i32(lid.x)" if wgslInComputeEntry else "i32(_ms_lid.x)");
+      return;
+    }
+    if (ri == -92) {
+      wStr(b, "i32(lid.y)" if wgslInComputeEntry else "i32(_ms_lid.y)");
+      return;
+    }
+    if (ri == -93) {
+      wStr(b, "i32(lid.z)" if wgslInComputeEntry else "i32(_ms_lid.z)");
+      return;
+    }
+    if (ri == -94) {
+      wStr(b, "32");
+      return;
+    }
+    if (ri == -95) {
+      let a0: usize = n.firstChild;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
+      let a2: usize = (a1 as AstNode).next if a1 != 0 else 0;
+      wStr(b, "fma(f32(");
+      emitWExpr(b, ctxPtr, a0);
+      wStr(b, "), f32(");
+      emitWExpr(b, ctxPtr, a1);
+      wStr(b, "), f32(");
+      emitWExpr(b, ctxPtr, a2);
+      wStr(b, "))");
       return;
     }
     if (ri == -35) {
@@ -605,6 +693,7 @@ function emitWStmt(b: usize, ctxPtr: usize, nodePtr: usize, ind: i32): void {
     return;
   }
   if (n.kind == NK_LET) {
+    if (n.op == 64) return;
     wIndent(b, ind);
     wStr(b, "var ");
     wBytes(b, n.namePtr, n.nameLen);
@@ -780,11 +869,13 @@ function emitWCfgBody(b: usize, ctxPtr: usize, bodyPtr: usize): void {
         p = pn.next;
       }
     } else if (sn.kind == NK_LET) {
-      wStr(b, "  var ");
-      wBytes(b, sn.namePtr, sn.nameLen);
-      wStr(b, ": ");
-      emitWType(b, ctxPtr, sn.resolvedType);
-      wStr(b, ";\n");
+      if (sn.op != 64) {
+        wStr(b, "  var ");
+        wBytes(b, sn.namePtr, sn.nameLen);
+        wStr(b, ": ");
+        emitWType(b, ctxPtr, sn.resolvedType);
+        wStr(b, ";\n");
+      }
     }
     s = sn.next;
   }
@@ -803,7 +894,7 @@ function emitWCfgBody(b: usize, ctxPtr: usize, bodyPtr: usize): void {
       wStr(b, ": {\n");
       openCase = true;
     } else if (sn.kind == NK_LET) {
-      if (sn.right != 0) {
+      if (sn.op != 64 && sn.right != 0) {
         wStr(b, "        ");
         wBytes(b, sn.namePtr, sn.nameLen);
         wStr(b, " = ");
@@ -844,9 +935,18 @@ function emitWCfgBody(b: usize, ctxPtr: usize, bodyPtr: usize): void {
   wStr(b, "}\n");
 }
 
+let wgslWgSizeY: i32 = 1;
+let wgslWgSizeZ: i32 = 1;
+
 function emitComputeSig(b: usize, wgSize: i32, namePtr: usize, nameLen: i32, fullBuiltins: bool, needSgid: bool): void {
   wStr(b, "@compute @workgroup_size(");
   wI32(b, wgSize);
+  if (wgslWgSizeY > 1 || wgslWgSizeZ > 1) {
+    wStr(b, ", ");
+    wI32(b, wgslWgSizeY);
+    wStr(b, ", ");
+    wI32(b, wgslWgSizeZ);
+  }
   wStr(b, ")\nfn ");
   wBytes(b, namePtr, nameLen);
   wStr(b, "(@builtin(global_invocation_id) gid: vec3<u32>");
@@ -904,6 +1004,9 @@ export function main(): i32 {
   let kernelFn: usize = 0 if isGfxShader else findKernelFn(progPtr);
   let hasKernelAnnot: bool = kernelFn != 0 && isKernelFn(kernelFn);
   let kernelWgSize: i32 = getKernelWorkgroupSize(kernelFn) if kernelFn != 0 else 64;
+  wgslWgSizeY = getKernelWorkgroupSizeY(kernelFn) if kernelFn != 0 else 1;
+  wgslWgSizeZ = getKernelWorkgroupSizeZ(kernelFn) if kernelFn != 0 else 1;
+  let kernelSharedFloats: i32 = getKernelSharedFloats(kernelFn) if kernelFn != 0 else 256;
   macroExpandProgram(progPtr);
   let ctxPtr: usize = checkProgram(progPtr);
   let memErrs: i32 = verifyOwnershipProgramMode(progPtr, strictMem || safeMem, safeMem, 0);
@@ -945,6 +1048,9 @@ export function main(): i32 {
 
   let b: usize = newWBuf(16384);
   wStr(b, "// Generated by ModelScript backends/wgsl/wgsl.ms\n");
+  if (scanWgslUsesF16(progPtr)) {
+    wStr(b, "enable f16;\n");
+  }
   if (isGfxShader) {
     wStr(b, "@group(0) @binding(0) var<uniform> _ms_ubo: array<vec4<f32>, 16>;\n");
     if (usesTexSample) {
@@ -987,7 +1093,12 @@ export function main(): i32 {
       }
     }
     if (usesWorkgroup) {
-      wStr(b, "var<workgroup> _ms_wg: array<f32, 256>;\n");
+      wStr(b, "var<workgroup> _ms_wg: array<f32, ");
+      wI32(b, kernelSharedFloats);
+      wStr(b, ">;\n");
+    }
+    if (kernelFn != 0) {
+      emitWgslNamedSharedDecls(b, ctxPtr, (kernelFn as AstNode).right);
     }
     if (helperNeedsPriv) {
       wStr(b, "var<private> _ms_gid: vec3<u32>;\n");

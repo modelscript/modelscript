@@ -23,6 +23,8 @@ import {
   EFF_MEM_WRITE,
   EFF_NONE,
   EFF_TRAP,
+  FN_FLAG_VARIADIC,
+  LINK_IMPORT,
   instOvfMode,
   MIR_OP_ADD,
   MIR_OP_ATOMIC_CAS,
@@ -298,7 +300,6 @@ class MirVerifyState {
     return ty >= 0 && ty < this.mod.tyCount && this.mod.tyKind[ty] == MIR_TY_LINEAR; }
   }
 
-  @alloc(ManualScratch)
   private verifyLinearBalance(): void {
     let fn = this.fn;
     let mod = this.mod;
@@ -448,7 +449,6 @@ class MirVerifyState {
     if (secErrs > 0) this.errCount += secErrs;
   }
 
-  @alloc(ManualScratch)
   run(): i32 {
     let fn = this.fn;
     let mod = this.mod;
@@ -594,10 +594,12 @@ class MirVerifyState {
             this.emitErr("type" as u8*, "call callee index out of bounds" as u8*, bid, ii);
           } else {
             let callee = mod.getFunc(calleeIdx);
-            if (ac != callee.paramCount) {
+            let isVarImp = callee.linkage == LINK_IMPORT && (callee.fnFlags & FN_FLAG_VARIADIC) != 0;
+            if (ac != callee.paramCount && !(isVarImp && ac >= callee.paramCount)) {
               this.emitErr("type" as u8*, "call argument count mismatch" as u8*, bid, ii);
             } else {
-              for (let pi = 0; pi < ac; pi += 1) {
+              let chkCnt = callee.paramCount if isVarImp else ac;
+              for (let pi = 0; pi < chkCnt; pi += 1) {
                 let av = fn.argPool[as0 + pi];
                 let pt = callee.valTy[callee.paramValStart + pi];
                 if (av >= 0 && av < fn.valCount && !mod.typeEquals(fn.valTy[av], pt)) {

@@ -1,30 +1,40 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { Closeable } from "@modelscript/std/core/closeable";
 import { alloc } from "@modelscript/std/mem/arena";
 import { LockGuard, Locked } from "@modelscript/std/sync/mutex";
 
 let gTxLog: i32 = 0;
 
-@resource
-class Transaction {
+class Transaction implements Closeable {
   id: i32;
+  private active: bool;
 
   constructor(id: i32) {
     this.id = id;
+    this.active = true;
   }
 
-  @closes
   commit(): void {
-    gTxLog = gTxLog * 10 + 1;
+    if (this.active) {
+      this.active = false;
+      gTxLog = gTxLog * 10 + 1;
+    }
   }
 
-  @closes("default")
   rollback(): void {
-    gTxLog = gTxLog * 10 + 9;
+    if (this.active) {
+      this.active = false;
+      gTxLog = gTxLog * 10 + 9;
+    }
+  }
+
+  close(): void {
+    this.rollback();
   }
 }
 
 function runTx(shouldCommit: bool): i32 {
-  using tx = new Transaction(1);
+  let tx = new Transaction(1);
   if (!shouldCommit) {
     return 0;
   }
@@ -32,7 +42,6 @@ function runTx(shouldCommit: bool): i32 {
   return 1;
 }
 
-@local
 struct LocalView {
   val: i32;
 }
@@ -55,7 +64,7 @@ export function test_local_and_resource(): i32 {
 
   if (readLocal(41) != 42) return 5;
 
-  // `@local @resource` LockGuard with early `unlock()` (no double-unlock)
+  // Inferred-local `Closeable` LockGuard with early `unlock()` (no double-unlock)
   let cell = new Locked<i32>(10);
   {
     let g = new LockGuard<i32>(cell);

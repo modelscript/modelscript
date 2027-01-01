@@ -256,7 +256,6 @@ function fpBuildDecimal(num: u32*, digits: u8*, count: i32): i32 {
   return len;
 }
 
-@alloc(ManualScratch)
 function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrunc: bool): f64 {
   let sigDigits = sigDigitsIn;
   let decExp = decExpIn;
@@ -385,8 +384,22 @@ function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrun
   return fpBitsToF64(bits, bitsBuf);
 }
 
-// Parses `[+-]digits[.digits][(e|E)[+-]digits]` with exact IEEE-754 round-to-nearest-even conversion.
-@alloc(ManualScratch)
+function toLowerAsciiByte(b: u8): u8 {
+  if (b >= 65u8 && b <= 90u8) return (b as i32 + 32) as u8;
+  return b;
+}
+
+function eqAsciiIgnoreCase(text: String, start: isize, lit: String): bool {
+  if (text.len - start != lit.len) return false;
+  for (let k: isize = 0; k < lit.len; k += 1) {
+    if (toLowerAsciiByte(strByteAt(text, start + k)) != toLowerAsciiByte(strByteAt(lit, k))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Parses `[+-](digits[.digits][(e|E)[+-]digits] | inf | infinity | nan)` with exact IEEE-754 round-to-nearest-even conversion.
 export function parseF64(text: String): f64 throws Error {
   let n = text.len;
   let i: isize = 0;
@@ -399,6 +412,25 @@ export function parseF64(text: String): f64 throws Error {
     i = 1;
   }
   let start = i;
+  if (start >= n) throw Error.new(ErrorKind.InvalidInput, 0);
+  if (
+    eqAsciiIgnoreCase(text, start, String.fromCString("inf" as usize)) ||
+    eqAsciiIgnoreCase(text, start, String.fromCString("infinity" as usize))
+  ) {
+    let mark = scratchMark();
+    let bitsBuf = scratchAlloc(8);
+    let infBits = ((0xfff00000 as u64) << 32) if negative else ((0x7ff00000 as u64) << 32);
+    let val = fpBitsToF64(infBits, bitsBuf);
+    scratchReset(mark);
+    return val;
+  }
+  if (eqAsciiIgnoreCase(text, start, String.fromCString("nan" as usize))) {
+    let mark = scratchMark();
+    let bitsBuf = scratchAlloc(8);
+    let val = fpBitsToF64((0x7ff80000 as u64) << 32, bitsBuf);
+    scratchReset(mark);
+    return val;
+  }
   let sawDigit = false;
   while (i < n && strByteAt(text, i) >= 48u8 && strByteAt(text, i) <= 57u8) {
     sawDigit = true;

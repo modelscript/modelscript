@@ -368,7 +368,6 @@ export function waterSolveGgaKernelImpl(
   };
 }
 
-@alloc(ManualScratch)
 export function waterSolveGgaKernel(w: WaterNetworkSolver, tol: f64, maxIter: i32): WaterNetworkResult {
   let nn: i32 = w.nNodes if w.nNodes > 0 else 1;
   let np: i32 = w.nPipes if w.nPipes > 0 else 1;
@@ -397,7 +396,6 @@ export function waterSolveGgaKernel(w: WaterNetworkSolver, tol: f64, maxIter: i3
   return res;
 }
 
-@alloc(ManualScratch)
 export function waterHeadSensitivityKernel(w: WaterNetworkSolver, outSensMatrix: f64*): bool {
   let nn: i32 = w.nNodes;
   let np: i32 = w.nPipes;
@@ -693,7 +691,6 @@ function bioChemRk4LoopKernel(
   }
 }
 
-@alloc(ManualScratch)
 export function bioChemIntegrateRk4Kernel(br: BioChemReactor, c: f64*, dt: f64, steps: i32): void {
   let ns: i32 = br.nSpecies if br.nSpecies > 0 else 1;
   let nr: i32 = br.nReactions if br.nReactions > 0 else 1;
@@ -710,7 +707,6 @@ export function bioChemIntegrateRk4Kernel(br: BioChemReactor, c: f64*, dt: f64, 
   scratchReset(saved);
 }
 
-@alloc(ManualScratch)
 export function bioChemStoichRankKernel(br: BioChemReactor): i32 {
   let m: i32 = br.nSpecies;
   let n: i32 = br.nReactions;
@@ -1312,7 +1308,6 @@ function physioPbpkRk4LoopKernel(
   }
 }
 
-@alloc(ManualScratch)
 export function physioPbpkIntegrateRk4Kernel(p: PhysioPBPK, dtHr: f64, steps: i32): void {
   let dim: i32 = 3 + (p.nOrgans if p.nOrgans > 0 else 0);
   let saved: usize = scratchMark();

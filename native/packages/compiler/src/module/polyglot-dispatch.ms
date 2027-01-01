@@ -45,13 +45,12 @@ class NoopPolyglotAdapter implements PolyglotLangAdapter {
     return 0;
   }
 }
-import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
+import { AstNode, NodeKind, appendChild, invalidateAppendChildCache, newNode } from "../ir/ast";
 
 export function detectPolyglotImportLang(pathPtr: usize, pathLen: i32, srcPtr: usize, srcLen: i32): i32 {
   return langDetect(pathPtr, pathLen, srcPtr, srcLen);
 }
 
-@alloc(ManualScratch)
 function pdReadPolyglotFile(pathPtr: usize, pathLen: i32, outLenPtr: usize): usize {
   unsafe {
     if (pathPtr == 0 || pathLen <= 0) {
@@ -563,6 +562,7 @@ export function expandPolyglotImports(prog: AstNode?): i32 {
     cur = nextDecl;
   }
 
+  invalidateAppendChildCache();
   return 0;
 }
 

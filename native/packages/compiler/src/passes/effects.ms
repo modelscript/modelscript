@@ -1,24 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Effect & Capability Lattice Verification Pass (`passes/effects.ms`).
 //
-// Runs after `monomorphProgram` and before `analyzeAndLowerAllocations` / `lowerNewExprs` / `lowerThrows`
-// so `NodeKind.NewExpr`, `NodeKind.Throw`, `fn.throwsType`, and `DECL_FLAG_RETHROWS` are all visible.
+// Runs after `monomorphProgram` and before `analyzeConcurrencyTopology` / `analyzeAndLowerAllocations`
+// / `lowerNewExprs` / `lowerThrows` so `NodeKind.NewExpr`, `NodeKind.Throw`, `fn.throwsType`, and
+// `DECL_FLAG_RETHROWS` are all visible.
 //
-// Supported annotations:
-//   - `@effects(no_alloc, no_throws, no_block, no_unsafe, no_recursion, pure, isr_safe)`
-//   - `@profile(realtime | kernel | embedded | pure)` (on functions or top-level module)
-//   - `@module(realtime | kernel | embedded | pure | no_alloc | no_throws | no_block | no_unsafe | no_recursion | isr_safe)`
-//   - `@interrupt` / `@interrupt(...)` (enforces `isr_safe`: `no_alloc | no_block | no_throws`)
-//   - `@task(...)` (validates task metadata and enforces any specified effect/profile constraints)
-//   - Shorthand annotation: `@pure`
+// Always-on lattice:
+//   - Computes transitive `hasMask` unconditionally for every function in `prog` and exposes
+//     `fnEffectMask(fnNode)` / `fnEffectMaskByName(namePtr, nameLen)`.
+//   - Seeds `reqMask` automatically from `getPkgTarget()` (`kernel`/`embedded` -> `PROFILE_KERNEL`,
+//     `realtime` -> `PROFILE_REALTIME`) for non-stdlib non-`test_*` functions, and from `@interrupt`
+//     roots (`EFF_ISR_SAFE`).
+//   - `@module(...)` and `@task(...)` constraints remain supported; legacy `@effects`, `@profile`,
+//     and `@pure` annotation parsing has been removed.
 import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "../ir/ast";
-import { diagErrorAtFileId } from "../diag";
+import { diagErrorAtFileId, diagFilePathForId } from "../diag";
+import { getPkgTarget } from "../module/package";
 import { TK_STAR } from "../parse/tokens";
-import { inferExprTypeNodeRef } from "./monomorph";
+import { findConcreteDecl, inferExprTypeNodeRef, monoIdxBuild, monoIdxClear } from "./monomorph";
 
 // Effect / capability lattice bitmask (shared positions for required constraints and observed effects).
 export const EFF_NONE: i32 = 0;
@@ -40,14 +43,42 @@ export const PROFILE_PURE: i32 = 23; // EFF_PURE
 export const PROFILE_SERVER: i32 = 0; // EFF_NONE (allows allocation, throwing, and blocking)
 
 const REQ_SRC_NONE: i32 = 0;
-const REQ_SRC_EFFECTS: i32 = 1;
-const REQ_SRC_PROFILE: i32 = 2;
 const REQ_SRC_INTERRUPT: i32 = 3;
 const REQ_SRC_TASK: i32 = 4;
-const REQ_SRC_SHORTHAND: i32 = 5;
 const REQ_SRC_MODULE: i32 = 6;
+const REQ_SRC_TARGET: i32 = 7;
 
 const MAX_SCAN_DEPTH: i32 = 128;
+
+function effectsSliceContains(hayPtr: usize, hayLen: i32, needle: u8*, needleLen: i32): bool {
+  if (needleLen <= 0 || hayLen < needleLen) return false;
+  let limit = hayLen - needleLen;
+  let i = 0;
+  while (i <= limit) {
+    if (bytesSliceEqual(hayPtr + (i as usize), needleLen, needle as usize, needleLen)) {
+      return true;
+    }
+    i += 1;
+  }
+  return false;
+}
+
+function isEffectsStdlibFileId(fileId: i32): bool {
+  if (fileId <= 0) return false;
+  let fp = diagFilePathForId(fileId);
+  if (!fp.isValid() || fp.len <= 0) return false;
+  let p = fp.data as usize;
+  let l = fp.len as i32;
+  if (effectsSliceContains(p, l, "/std/" as u8*, 5)) return true;
+  if (effectsSliceContains(p, l, "\\std\\" as u8*, 5)) return true;
+  if (effectsSliceContains(p, l, "@modelscript/std" as u8*, 16)) return true;
+  return false;
+}
+
+function isTestHarnessFnName(fnNode: AstNode): bool {
+  if (fnNode.nameLen >= 5 && bytesSliceEqual(fnNode.namePtr, 5, "test_" as usize, 5)) return true;
+  return false;
+}
 
 function isPtrTypeNode(ty: AstNode?): bool {
   if (ty == null) return false;
@@ -402,14 +433,7 @@ class EffectChecker {
   }
 
   private findClassDecl(ptr: usize, len: i32): AstNode? {
-    let cur = this.prog.firstChild;
-    while (cur != null) {
-      if (cur.kind == NodeKind.Class && cur.nameLen == len && bytesSliceEqual(cur.namePtr, len, ptr, len)) {
-        return cur;
-      }
-      cur = cur.next;
-    }
-    return null;
+    return findConcreteDecl(this.prog, NodeKind.Class, NodeKind.Class, ptr, len);
   }
 
   private isClassOrStructDecl(ptr: usize, len: i32): bool {
@@ -567,54 +591,6 @@ class EffectChecker {
       let an = cur;
       if (an.kind == NodeKind.Annotation) {
         switch (an.nameView()) {
-          case "effects":
-            let effArg = an.firstChild;
-            while (effArg != null) {
-              if (effArg.kind == NodeKind.Ident) {
-                let eff = parseEffectIdent(effArg.nameView());
-                if (eff < 0) {
-                  let mb = new ByteBuffer(96);
-                  mb.writeString("unknown effect '" as u8*);
-                  mb.writeView(effArg.nameView());
-                  mb.writeString("' in @effects(...)" as u8*);
-                  diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
-                } else {
-                  this.applyConstraint(entry, eff, REQ_SRC_EFFECTS, effArg.namePtr, effArg.nameLen);
-                }
-              }
-              effArg = effArg.next;
-            }
-            break;
-          case "profile":
-            let profArg = an.firstChild;
-            if (profArg != null && profArg.kind == NodeKind.Ident) {
-              let prof = parseProfileIdent(profArg.nameView());
-              if (prof < 0) {
-                let mb = new ByteBuffer(96);
-                mb.writeString("unknown profile '" as u8*);
-                mb.writeView(profArg.nameView());
-                mb.writeString("' in @profile(...); expected realtime, kernel, embedded, pure, or server" as u8*);
-                diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
-              } else {
-                this.applyConstraint(entry, prof, REQ_SRC_PROFILE, profArg.namePtr, profArg.nameLen);
-              }
-            } else if (an.extLen > 0) {
-              let sv = an.extView();
-              let prof = parseProfileIdent(sv);
-              if (prof < 0) {
-                let mb = new ByteBuffer(96);
-                mb.writeString("unknown profile '" as u8*);
-                mb.writeView(sv);
-                mb.writeString("' in @profile(...); expected realtime, kernel, embedded, pure, or server" as u8*);
-                diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
-              } else {
-                this.applyConstraint(entry, prof, REQ_SRC_PROFILE, an.extPtr, an.extLen);
-              }
-            } else {
-              let profMsg: String = "@profile expects a profile name (realtime, kernel, embedded, pure, or server)";
-              diagErrorAtFileId(an.fileId, an.line, an.col, profMsg);
-            }
-            break;
           case "interrupt":
             this.applyConstraint(entry, EFF_ISR_SAFE, REQ_SRC_INTERRUPT, "interrupt" as usize, 9);
             break;
@@ -649,9 +625,6 @@ class EffectChecker {
               taskArg = taskArg.next;
             }
             break;
-          case "pure":
-            this.applyConstraint(entry, EFF_PURE, REQ_SRC_SHORTHAND, "pure" as usize, 4);
-            break;
           default:
             break;
         }
@@ -678,32 +651,6 @@ class EffectChecker {
             }
           }
           modArg = modArg.next;
-        }
-        break;
-      case "profile":
-        let profArg = an.firstChild;
-        if (profArg != null && profArg.kind == NodeKind.Ident) {
-          let prof = parseProfileIdent(profArg.nameView());
-          if (prof >= 0) {
-            this.modEffectsHead = new ModuleEffectEntry(an.fileId, prof, REQ_SRC_PROFILE, profArg.namePtr, profArg.nameLen, this.modEffectsHead);
-          }
-        } else if (an.extLen > 0) {
-          let prof = parseProfileIdent(an.extView());
-          if (prof >= 0) {
-            this.modEffectsHead = new ModuleEffectEntry(an.fileId, prof, REQ_SRC_PROFILE, an.extPtr, an.extLen, this.modEffectsHead);
-          }
-        }
-        break;
-      case "effects":
-        let effArg = an.firstChild;
-        while (effArg != null) {
-          if (effArg.kind == NodeKind.Ident) {
-            let eff = parseEffectIdent(effArg.nameView());
-            if (eff >= 0) {
-              this.modEffectsHead = new ModuleEffectEntry(an.fileId, eff, REQ_SRC_EFFECTS, effArg.namePtr, effArg.nameLen, this.modEffectsHead);
-            }
-          }
-          effArg = effArg.next;
         }
         break;
       default:
@@ -910,16 +857,10 @@ class EffectChecker {
     b.writeString("' violates '" as u8*);
     let lbl = String.new(entry.reqLabelPtr, entry.reqLabelLen as isize);
     switch (entry.reqSourceKind) {
-      case REQ_SRC_EFFECTS: {
-        b.writeString("@effects(" as u8*);
+      case REQ_SRC_TARGET: {
+        b.writeString("target '" as u8*);
         b.writeView(lbl);
-        b.writeString(")" as u8*);
-        break;
-      }
-      case REQ_SRC_PROFILE: {
-        b.writeString("@profile(" as u8*);
-        b.writeView(lbl);
-        b.writeString(")" as u8*);
+        b.writeString("'" as u8*);
         break;
       }
       case REQ_SRC_INTERRUPT: {
@@ -1023,7 +964,7 @@ class EffectChecker {
       cur = cur.next;
     }
 
-    // Apply module-level @module(...) / @profile(...) annotations to functions in the same fileId.
+    // Apply module-level @module(...) annotations to functions in the same fileId.
     if (this.modEffectsHead != null) {
       let fe = this.fnsHead;
       while (fe != null) {
@@ -1041,19 +982,39 @@ class EffectChecker {
       }
     }
 
-    // Fast path: if no function carries any effect/profile/module constraint,
-    // Passes 1–3 can never emit a violation diagnostic.
-    let anyReq = false;
-    let feReq = this.fnsHead;
-    while (feReq != null) {
-      let feReqCur = feReq;
-      if (feReqCur.reqMask != 0) {
-        anyReq = true;
-        break;
+    // Seed reqMask automatically from package target for non-stdlib, non-test_* functions.
+    let pkgTarget = getPkgTarget();
+    let targetMask: i32 = 0;
+    let targetLabelPtr: usize = 0;
+    let targetLabelLen: i32 = 0;
+    if (pkgTarget.len > 0) {
+      if (pkgTarget.equals(String.fromCString("realtime" as usize))) {
+        targetMask = PROFILE_REALTIME;
+        targetLabelPtr = "realtime" as usize;
+        targetLabelLen = 8;
+      } else if (pkgTarget.equals(String.fromCString("kernel" as usize))) {
+        targetMask = PROFILE_KERNEL;
+        targetLabelPtr = "kernel" as usize;
+        targetLabelLen = 6;
+      } else if (pkgTarget.equals(String.fromCString("embedded" as usize))) {
+        targetMask = PROFILE_EMBEDDED;
+        targetLabelPtr = "embedded" as usize;
+        targetLabelLen = 8;
       }
-      feReq = feReqCur.next;
     }
-    if (!anyReq) return;
+    if (targetMask != 0) {
+      let feT = this.fnsHead;
+      while (feT != null) {
+        let feTCur = feT;
+        let fnT = feTCur.fnNode;
+        if (!isEffectsStdlibFileId(fnT.fileId) && !isTestHarnessFnName(fnT)) {
+          this.applyConstraint(feTCur, targetMask, REQ_SRC_TARGET, targetLabelPtr, targetLabelLen);
+        }
+        feT = feTCur.next;
+      }
+    }
+
+    // Always-on effect lattice: compute transitive hasMask unconditionally for every function.
 
     // Pass 1: Collect direct effects and call-graph edges for every function.
     let fe = this.fnsHead;
@@ -1162,9 +1123,47 @@ class EffectChecker {
       fe = feCur.next;
     }
   }
+
+  public lookupMaskByNode(fnNode: AstNode): i32 {
+    let slot = (fnv1aEffectBytes(fnNode.namePtr, fnNode.nameLen) & FN_BUCKET_MASK) as i32;
+    let cur: EffectFnEntry? = null;
+    unsafe {
+      let p = this.fnBuckets[slot];
+      if (p != 0) cur = p as EffectFnEntry;
+    }
+    while (cur != null) {
+      if (cur.fnNode == fnNode) return cur.hasMask;
+      cur = cur.hashNext;
+    }
+    return 0;
+  }
+
+  public lookupMaskByName(namePtr: usize, nameLen: i32): i32 {
+    if (nameLen <= 0) return 0;
+    let found = this.findFnByName(namePtr, nameLen);
+    if (found != null) return found.hasMask;
+    return 0;
+  }
 }
 
+let gLastEffectsChecker: EffectChecker? = null;
+
 export function checkEffects(prog: AstNode): void {
+  monoIdxBuild(prog);
   let checker = new EffectChecker(prog);
+  gLastEffectsChecker = checker;
   checker.run();
+  monoIdxClear();
+}
+
+export function fnEffectMask(fnNode: AstNode): i32 {
+  let checker = gLastEffectsChecker;
+  if (checker == null) return 0;
+  return checker.lookupMaskByNode(fnNode);
+}
+
+export function fnEffectMaskByName(namePtr: usize, nameLen: i32): i32 {
+  let checker = gLastEffectsChecker;
+  if (checker == null) return 0;
+  return checker.lookupMaskByName(namePtr, nameLen);
 }

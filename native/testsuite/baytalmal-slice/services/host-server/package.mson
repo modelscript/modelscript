@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+{
+  "name": "@baytalmal/host-server",
+  "version": "0.1.0",
+  "description": "Multi-tenant dual-store (SQLite & PostgreSQL) host server for the Bayt al-Mal fiscal core",
+  "exports": {
+    ".": "./server-core.ms",
+  },
+  "target": "native",
+  "memory": "auto",
+  "nativeDeps": {
+    "sqlite3": { "header": "sqlite3.h", "link": "dynamic" },
+  },
+}

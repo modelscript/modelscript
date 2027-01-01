@@ -165,7 +165,6 @@ export class Gss {
     this.initStorage(initNodeCap, initEdgeCap);
   }
 
-  @alloc(ManualScratch)
   static createScratch(initNodeCap: i32, initEdgeCap: i32): Gss {
     unsafe { let g = scratchAlloc(sizeof(Gss) as usize) as Gss;
     g.useScratch = true;
@@ -174,14 +173,12 @@ export class Gss {
     return g; }
   }
 
-  @alloc(ManualScratch)
   private allocBuf(bytes: usize): usize {
     this.allocatedBytes = this.allocatedBytes + bytes;
     if (this.useScratch) return scratchAlloc(bytes);
     return alloc(bytes);
   }
 
-  @alloc(ManualScratch)
   private initStorage(initNodeCap: i32, initEdgeCap: i32): void {
     let nCap = initNodeCap if initNodeCap >= 16 else 64;
     let eCap = initEdgeCap if initEdgeCap >= 16 else 128;
@@ -332,7 +329,6 @@ export class Gss {
     this.epsHashUsed = 0;
   }
 
-  @alloc(ManualScratch)
   private growNodes(): void {
     let oldCap = this.nodeCap;
     let newCap = oldCap * 2;
@@ -368,7 +364,6 @@ export class Gss {
     this.nodeCap = newCap;
   }
 
-  @alloc(ManualScratch)
   private growEdges(): void {
     let oldCap = this.edgeCap;
     let newCap = oldCap * 2;
@@ -401,7 +396,6 @@ export class Gss {
     this.edgeCap = newCap;
   }
 
-  @alloc(ManualScratch)
   private growFrontierHash(): void {
     let oldCap = this.frontierCap;
     let newCap = oldCap * 2;
@@ -444,7 +438,6 @@ export class Gss {
     this.frontierMask = newMask;
   }
 
-  @alloc(ManualScratch)
   private growEdgeHash(): void {
     let oldCap = this.edgeHashCap;
     let newCap = oldCap * 2;
@@ -492,7 +485,6 @@ export class Gss {
     this.edgeHashMask = newMask;
   }
 
-  @alloc(ManualScratch)
   private growEpsHash(): void {
     let oldCap = this.epsHashCap;
     let newCap = oldCap * 2;
@@ -535,7 +527,6 @@ export class Gss {
     this.epsHashMask = newMask;
   }
 
-  @alloc(ManualScratch)
   private growDetStack(): void {
     let newCap = this.detCap * 2;
     let cnt = this.detLen;
@@ -561,7 +552,6 @@ export class Gss {
     this.detCap = newCap;
   }
 
-  @alloc(ManualScratch)
   private growHeadLists(): void {
     let newCap = this.headListCap * 2;
     let newBytes = (newCap as usize) * 4usize;
@@ -574,7 +564,6 @@ export class Gss {
     this.headListCap = newCap;
   }
 
-  @alloc(ManualScratch)
   private ensureIterCap(need: i32): void {
     if (need <= this.iterCap) return;
     let newCap = this.iterCap;

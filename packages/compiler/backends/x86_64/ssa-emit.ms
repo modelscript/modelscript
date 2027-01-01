@@ -70,6 +70,8 @@ import {
   OP_VEC_FMA,
   OP_VEC_HADD,
   OP_VEC_LOAD,
+  OP_VEC_MAX,
+  OP_VEC_MIN,
   OP_VEC_MUL,
   OP_VEC_SPLAT,
   OP_VEC_STORE,
@@ -84,6 +86,8 @@ import {
   TERM_RET,
   TERM_UNREACHABLE,
   VF_CONST,
+  VF_VEC4,
+  VF_VEC8,
   ssaBlockPtr,
   ssaInstPtr,
 } from "../../src/ir/ssa-ir";
@@ -1066,7 +1070,7 @@ function isVec4Val(ctx: EmitCtx, v: i32): bool {
 @unsafe
 function vecKind(ctx: EmitCtx, v: i32): i32 {
   if (v < 0 || v >= ctx.f.valCount) return 0;
-  if ((ctx.f.valFlagsPtr[v] & VF_VEC4) != 0) return 2;
+  if ((ctx.f.valFlagsPtr[v] & (VF_VEC4 | VF_VEC8)) != 0) return 2;
   if (ctx.ra.valIsVecPtr[v] != 0) return 1;
   return 0;
 }
@@ -2992,6 +2996,16 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
   if (op == OP_VEC_MUL) {
     let vk: i32 = vecKind(ctx, inst.dstVal);
     emitSseBinInst(ctx, inst, 0x59, vk if vk != 0 else 1);
+    return;
+  }
+  if (op == OP_VEC_MIN) {
+    let vk: i32 = vecKind(ctx, inst.dstVal);
+    emitSseBinInst(ctx, inst, 0x5d, vk if vk != 0 else 1);
+    return;
+  }
+  if (op == OP_VEC_MAX) {
+    let vk: i32 = vecKind(ctx, inst.dstVal);
+    emitSseBinInst(ctx, inst, 0x5f, vk if vk != 0 else 1);
     return;
   }
   if (op == OP_VEC_FMA) {

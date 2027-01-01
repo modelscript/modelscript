@@ -274,7 +274,6 @@ export function wbLspHostHotSwapTblb(host: WbLspLangHost, blobPtr: usize, blobLe
 
 // Open or update a document: lex -> GLR parse -> emit diagnostics -> auto-index into WorkspaceIndex.
 // Returns number of indexed symbols (or -1 on failure).
-@alloc(ManualScratch)
 export function wbLspHostOpenOrUpdateFile(
   host: WbLspLangHost,
   fileId: i32,
@@ -401,7 +400,6 @@ export function wbLspHostCloseFile(host: WbLspLangHost, fileId: i32): i32 {
 // Grammar-Driven LSP Feature Providers (JSON Output)
 // ============================================================================
 
-@alloc(ManualScratch)
 export function wbLspHostDiagnosticsJson(host: WbLspLangHost, fileId: i32, out: ByteBuffer): i32 {
   out.writeByte(91); // '['
   if ((host as usize) == 0) {
@@ -600,7 +598,6 @@ export function wbLspHostHoverJson(
 }
 
 // Emit delta-encoded LSP semantic tokens (`{"data":[dl,ds,len,type,mods,...]}`) from TBLB `SEMT` metadata.
-@alloc(ManualScratch)
 export function wbLspHostSemanticTokensJson(host: WbLspLangHost, fileId: i32, out: ByteBuffer): i32 {
   out.writeString("{\"data\":[" as u8*);
   if ((host as usize) == 0 || host.rt.blobPtr == 0 || host.rt.blobLen <= 0) {
@@ -824,7 +821,6 @@ export function wbLspHostRegisterLintRule(host: WbLspLangHost, ruleId: i32): i32
   return lintRegisterRule(host.lint, -1, ruleId, 1, 1, "rule" as usize, 4);
 }
 
-@alloc(ManualScratch)
 export function wbLspHostStepLints(host: WbLspLangHost, budget: i32): i32 {
   if ((host as usize) == 0) return 0;
   let scMk = scratchMark();

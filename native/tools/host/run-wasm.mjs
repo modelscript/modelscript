@@ -685,7 +685,20 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
     env.memory = opts.sharedMemory;
   }
 
-  return { env, wasi_snapshot_preview1 };
+  const dl = {
+    dlopen: () => 0,
+    dlsym: () => 0,
+    dlclose: () => 0,
+    dlcall0_i32: () => 0,
+    dlcall1_i32: () => 0,
+    dlcall2_i32: () => 0,
+    dlcall1_f64: () => 0.0,
+    dlcall2_f64: () => 0.0,
+    dlcall1_ptr_i32: () => 0,
+    dlcall0_void: () => {},
+    dlcall1_void: () => {},
+  };
+  return { env, wasi_snapshot_preview1, dl };
 }
 
 // Instantiates a WASM file and runs its `main()` (or `_start()`); returns the exit code.

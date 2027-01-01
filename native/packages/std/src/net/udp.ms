@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // UDP datagram socket (`UdpSocket`). Uses the portable socket PAL (`ms_net_udp_*`): real POSIX
 // datagram sockets on hosted C23; `ErrorKind.Unsupported` on WASI Preview 1 / freestanding targets.
+import { ThrowingCloseable } from "@modelscript/std/core/throwing-closeable";
 import { Error } from "@modelscript/std/core/error";
 import { Descriptor, INVALID_DESCRIPTOR, closeDescriptor } from "@modelscript/std/sys/pal";
 import { bindUdp, getSocketLocalPort, receiveUdpFrom, sendUdpTo } from "@modelscript/std/sys/pal/net";
 import { SocketAddress } from "@modelscript/std/net/address";
 
-@resource
-export class UdpSocket {
+export class UdpSocket implements ThrowingCloseable {
   private descriptor: Descriptor;
 
   constructor(descriptor: Descriptor) {
     this.descriptor = descriptor;
   }
 
-  @closes("default")
   dispose(): void {
     if ((this.descriptor as i32) >= 0) {
       closeDescriptor(this.descriptor as i32);
@@ -46,7 +45,6 @@ export class UdpSocket {
     return n;
   }
 
-  @closes
   close(): void throws Error {
     if ((this.descriptor as i32) < 0) return;
     let fd = this.descriptor as i32;

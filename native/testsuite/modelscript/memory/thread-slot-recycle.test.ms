@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --check-threads --shared-memory
+// msc-flags: --shared-memory
 // Verifies thread slot and shadow-stack recycling beyond the 64-worker pool cap.
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { Atomic } from "@modelscript/std/sync";

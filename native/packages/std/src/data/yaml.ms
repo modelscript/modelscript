@@ -68,44 +68,44 @@ export class YamlValue {
   destructor(): void {}
 
   static nullVal(): YamlValue {
-    return new<Arena> YamlValue(YamlKind.Null);
+    return new YamlValue(YamlKind.Null);
   }
 
   static fromBool(b: bool): YamlValue {
-    let v = new<Arena> YamlValue(YamlKind.Bool);
+    let v = new YamlValue(YamlKind.Bool);
     v.boolVal = b;
     return v;
   }
 
   static fromInt(n: i64): YamlValue {
-    let v = new<Arena> YamlValue(YamlKind.Int);
+    let v = new YamlValue(YamlKind.Int);
     v.intVal = n;
     return v;
   }
 
   static fromFloat(x: f64): YamlValue {
-    let v = new<Arena> YamlValue(YamlKind.Float);
+    let v = new YamlValue(YamlKind.Float);
     v.floatVal = x;
     return v;
   }
 
   static fromStr(s: String): YamlValue {
-    let v = new<Arena> YamlValue(YamlKind.Str);
+    let v = new YamlValue(YamlKind.Str);
     v.strVal = s;
     return v;
   }
 
   static newSeq(): YamlValue {
-    let v = new<Arena> YamlValue(YamlKind.Seq);
-    v.seqVal = new<Arena> Vector<YamlValue>(4);
+    let v = new YamlValue(YamlKind.Seq);
+    v.seqVal = new Vector<YamlValue>(4);
     return v;
   }
 
   static newMap(): YamlValue {
-    let v = new<Arena> YamlValue(YamlKind.Map);
-    v.mapKeys = new<Arena> Vector<String>(8);
-    v.mapIndex = new<Arena> HashMap<String, isize>(8);
-    v.mapVals = new<Arena> Vector<YamlValue>(8);
+    let v = new YamlValue(YamlKind.Map);
+    v.mapKeys = new Vector<String>(8);
+    v.mapIndex = new HashMap<String, isize>(8);
+    v.mapVals = new Vector<YamlValue>(8);
     return v;
   }
 
@@ -160,8 +160,8 @@ export class YamlValue {
   }
 
   keys(): Vector<String> {
-    if (this.kind != YamlKind.Map) return new<Arena> Vector<String>(0);
-    let out = new<Arena> Vector<String>(this.mapKeys.len);
+    if (this.kind != YamlKind.Map) return new Vector<String>(0);
+    let out = new Vector<String>(this.mapKeys.len);
     for (let i: isize = 0; i < this.mapKeys.len; i += 1) {
       out.push(this.mapKeys.get(i));
     }
@@ -240,7 +240,7 @@ function stripYamlComment(s: String): String {
 }
 
 function parseDoubleQuoted(raw: String, lineNum: i32): String throws Error {
-  let buf = new<Arena> ByteBuffer(raw.len);
+  let buf = new ByteBuffer(raw.len);
   let i: isize = 1;
   let closed = false;
   while (i < raw.len) {
@@ -275,7 +275,7 @@ function parseDoubleQuoted(raw: String, lineNum: i32): String throws Error {
 }
 
 function parseSingleQuoted(raw: String, lineNum: i32): String throws Error {
-  let buf = new<Arena> ByteBuffer(raw.len);
+  let buf = new ByteBuffer(raw.len);
   let i: isize = 1;
   let closed = false;
   while (i < raw.len) {
@@ -609,7 +609,7 @@ class YamlParser {
   constructor(lines: Vector<YamlLine>) {
     this.lines = lines;
     this.idx = 0;
-    this.anchors = new<Arena> HashMap<String, YamlValue>(8);
+    this.anchors = new HashMap<String, YamlValue>(8);
   }
 
   destructor(): void {}
@@ -840,7 +840,7 @@ class YamlParser {
 }
 
 export function parseYaml(text: String): YamlValue throws Error {
-  let lines = new<Arena> Vector<YamlLine>(16);
+  let lines = new Vector<YamlLine>(16);
   let data = text.data;
   let len = text.len;
   let pos: isize = 0;
@@ -889,7 +889,7 @@ export function parseYaml(text: String): YamlValue throws Error {
   }
 
   if (lines.len == 0) return YamlValue.nullVal();
-  let parser = new<Arena> YamlParser(lines);
+  let parser = new YamlParser(lines);
   let rootIndent = lines.get(0).indent;
   let root = parser.parseNode(rootIndent, 0);
   if (parser.idx < lines.len) {

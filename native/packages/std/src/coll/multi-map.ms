@@ -11,6 +11,7 @@ export class MultiMap<K, V> {
 
   constructor(initCap: isize = 8) {
     this.map = new HashMap<K, Vector<V>>(initCap);
+    this.map.ownRcValues();
     this.valueCount = 0;
   }
 
@@ -19,7 +20,7 @@ export class MultiMap<K, V> {
     if (existing != null) {
       existing.push(value);
     } else {
-      let bucket = new<Arena> Vector<V>(8);
+      let bucket = new Vector<V>(8);
       bucket.push(value);
       this.map.put(key, bucket);
     }

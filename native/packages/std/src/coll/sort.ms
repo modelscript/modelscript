@@ -270,7 +270,6 @@ export function binarySearchSlice<T>(items: T[], target: T): isize {
 }
 
 // Stable merge sort over `data[lo, hi)`; `scratch` must hold at least `hi` elements.
-@alloc(NoRetain)
 function stableMergeSortRange<T>(data: T*, scratch: T*, lo: isize, hi: isize): void {
   if (hi - lo < 2) return;
   let mid = lo + ((hi - lo) >> 1);
@@ -305,7 +304,6 @@ function stableMergeSortRange<T>(data: T*, scratch: T*, lo: isize, hi: isize): v
 }
 
 // Stable merge sort of fat slice `items` in ascending order (in-place, scratch-backed).
-@alloc(ManualScratch)
 export function stableSortSlice<T>(items: T[]): void {
   if (items.len < 2) return;
   let esz: usize = (sizeof(usize) as usize) if comptimeIsRefType<T>() else (sizeof(T) as usize);
@@ -353,7 +351,6 @@ function stableMergeSortByRange<T>(data: T*, scratch: T*, lo: isize, hi: isize, 
 }
 
 // Stable merge sort of fat slice `items` in-place using comparator `cmp(a, b)` (< 0 if a < b).
-@alloc(ManualScratch)
 export function stableSortSliceBy<T>(items: T[], cmp: (T, T) => i32): void rethrows {
   if (items.len < 2) return;
   let esz: usize = (sizeof(usize) as usize) if comptimeIsRefType<T>() else (sizeof(T) as usize);

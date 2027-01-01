@@ -318,7 +318,6 @@ function isOffsetInsideCommentOrString(srcPtr: usize, srcLen: i32, off: i32): bo
   return false;
 }
 
-@alloc(ManualScratch)
 export function closedLoopValidatePatch(
   srcPtr: usize,
   srcLen: i32,
@@ -624,7 +623,6 @@ function findDeclIdentSpan(
   return false;
 }
 
-@alloc(ManualScratch)
 function suggestNamingFix(
   ap: usize,
   srcPtr: usize,
@@ -705,7 +703,6 @@ function parseUnsignedDigits(p: usize, len: i32, outVal: i32*): bool {
   return true;
 }
 
-@alloc(ManualScratch)
 function suggestMultiplicityFix(
   ap: usize,
   srcPtr: usize,
@@ -858,7 +855,6 @@ function skipWsAndCommentsBack(srcPtr: usize, pos: i32): i32 {
   return i;
 }
 
-@alloc(ManualScratch)
 function suggestMissingDelimFix(
   ap: usize,
   srcPtr: usize,
@@ -1041,7 +1037,6 @@ function sliceContainsScalarImport(srcPtr: usize, lo: i32, hi: i32): bool {
   return false;
 }
 
-@alloc(ManualScratch)
 function suggestScalarImportFix(
   ap: usize,
   srcPtr: usize,

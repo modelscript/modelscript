@@ -21,7 +21,6 @@ import {
 } from "./power-flow";
 
 // 1. BFS Connected-Component Island Detection
-@alloc(ManualScratch)
 export function pfDetectIslandsKernel(pf: PowerFlowSolver, outIslandIds: i32*): i32 {
   let n: i32 = pf.nBuses;
   let savedPos: usize = scratchMark();
@@ -62,7 +61,6 @@ export function pfDetectIslandsKernel(pf: PowerFlowSolver, outIslandIds: i32*): 
 }
 
 // 2. N-1 Contingency Screening: outages each in-service branch, re-solves AC NR, returns violation count
-@alloc(ManualScratch)
 export function pfContingencyScreenKernel(pf: PowerFlowSolver, outMaxVmDev: f64*): i32 {
   let n: i32 = pf.nBuses;
   let nb: i32 = pf.nBranches;
@@ -121,7 +119,6 @@ export function pfContingencyScreenKernel(pf: PowerFlowSolver, outMaxVmDev: f64*
 }
 
 // 3. P-V Continuation Power Flow: scales injections until collapse, returns max load factor lambda
-@alloc(ManualScratch)
 export function pfContinuationStepKernel(
   pf: PowerFlowSolver,
   stepScale: f64,

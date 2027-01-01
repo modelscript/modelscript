@@ -2680,6 +2680,9 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
     lowerExprInStmt(n.left, hoistBlkPtr);
     if (n.right != 0) lowerExprInStmt(n.right, hoistBlkPtr);
     if (n.extra != 0) lowerExprInStmt(n.extra, hoistBlkPtr);
+    if (n.firstChild == 0) {
+      return;
+    }
     let loExpr = n.right if n.right != 0 else makeElabInt(0, n.line, n.col);
     if (n.firstChild != 0) {
       let stepExpr = n.firstChild;

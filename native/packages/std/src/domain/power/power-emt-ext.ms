@@ -85,7 +85,6 @@ function computeBergeronPhasorY(
   }
 }
 
-@alloc(ManualScratch)
 export function emtInitSteadyStateKernel(s: EmtSolver, freqHz: f64): bool {
   if (s.nNodes <= 0) return false;
   let n: i32 = s.nNodes;

@@ -27,118 +27,95 @@ export const WGPU_REQUEST_ADAPTER_STATUS_SUCCESS: u32 = 1 as u32;
 export const WGPU_REQUEST_DEVICE_STATUS_SUCCESS: u32 = 1 as u32;
 export const WGPU_MAP_ASYNC_STATUS_SUCCESS: u32 = 1 as u32;
 
-// Dynamic loader imports (`libdl`).
-@external("dl", "dlopen")
-@alloc(NoRetain)
-declare function wgDlopenRaw(path: usize, flags: i32): usize;
+import { palDlclose, palDlopen, palDlsym } from "@modelscript/std/sys/pal/dynlib";
 
-@external("dl", "dlsym")
-@alloc(NoRetain)
-declare function wgDlsymRaw(handle: usize, symbol: usize): usize;
+// Dynamic loader routed through `@modelscript/std/sys/pal/dynlib`.
+function wgDlopenRaw(path: usize, flags: i32): usize {
+  return palDlopen(path, flags);
+}
 
-@external("dl", "dlclose")
-@alloc(NoRetain)
-declare function wgDlcloseRaw(handle: usize): i32;
+function wgDlsymRaw(handle: usize, symbol: usize): usize {
+  return palDlsym(handle, symbol);
+}
+
+function wgDlcloseRaw(handle: usize): i32 {
+  return palDlclose(handle);
+}
 
 // `libwgpu_native.so` C API imports.
 @external("wgpu", "wgpuGetVersion")
-@alloc(NoRetain)
 declare function wgpuGetVersionRaw(): u32;
 
 @external("wgpu", "wgpuCreateInstance")
-@alloc(NoRetain)
 declare function wgpuCreateInstanceRaw(desc: usize): usize;
 
 @external("wgpu", "wgpuInstanceRelease")
-@alloc(NoRetain)
 declare function wgpuInstanceReleaseRaw(instance: usize): void;
 
 @external("wgpu", "wgpuInstanceProcessEvents")
-@alloc(NoRetain)
 declare function wgpuInstanceProcessEventsRaw(instance: usize): void;
 
 @external("wgpu", "wgpuInstanceWaitAny")
-@alloc(NoRetain)
 declare function wgpuInstanceWaitAnyRaw(instance: usize, futureCount: usize, futures: usize, timeoutNs: u64): u32;
 
 @external("wgpu", "wgpuAdapterRelease")
-@alloc(NoRetain)
 declare function wgpuAdapterReleaseRaw(adapter: usize): void;
 
 @external("wgpu", "wgpuDeviceGetQueue")
-@alloc(NoRetain)
 declare function wgpuDeviceGetQueueRaw(device: usize): usize;
 
 @external("wgpu", "wgpuDeviceCreateBuffer")
-@alloc(NoRetain)
 declare function wgpuDeviceCreateBufferRaw(device: usize, desc: usize): usize;
 
 @external("wgpu", "wgpuDeviceCreateShaderModule")
-@alloc(NoRetain)
 declare function wgpuDeviceCreateShaderModuleRaw(device: usize, desc: usize): usize;
 
 @external("wgpu", "wgpuDeviceCreateBindGroupLayout")
-@alloc(NoRetain)
 declare function wgpuDeviceCreateBindGroupLayoutRaw(device: usize, desc: usize): usize;
 
 @external("wgpu", "wgpuDeviceCreatePipelineLayout")
-@alloc(NoRetain)
 declare function wgpuDeviceCreatePipelineLayoutRaw(device: usize, desc: usize): usize;
 
 @external("wgpu", "wgpuDeviceCreateComputePipeline")
-@alloc(NoRetain)
 declare function wgpuDeviceCreateComputePipelineRaw(device: usize, desc: usize): usize;
 
 @external("wgpu", "wgpuDeviceCreateBindGroup")
-@alloc(NoRetain)
 declare function wgpuDeviceCreateBindGroupRaw(device: usize, desc: usize): usize;
 
 @external("wgpu", "wgpuDeviceCreateCommandEncoder")
-@alloc(NoRetain)
 declare function wgpuDeviceCreateCommandEncoderRaw(device: usize, desc: usize): usize;
 
 @external("wgpu", "wgpuDevicePoll")
-@alloc(NoRetain)
 declare function wgpuDevicePollRaw(device: usize, wait: u32, submissionIndex: usize): u32;
 
 @external("wgpu", "wgpuDeviceRelease")
-@alloc(NoRetain)
 declare function wgpuDeviceReleaseRaw(device: usize): void;
 
 @external("wgpu", "wgpuQueueWriteBuffer")
-@alloc(NoRetain)
 declare function wgpuQueueWriteBufferRaw(queue: usize, buffer: usize, offset: u64, data: usize, size: usize): void;
 
 @external("wgpu", "wgpuQueueSubmit")
-@alloc(NoRetain)
 declare function wgpuQueueSubmitRaw(queue: usize, count: usize, commands: usize): void;
 
 @external("wgpu", "wgpuQueueRelease")
-@alloc(NoRetain)
 declare function wgpuQueueReleaseRaw(queue: usize): void;
 
 @external("wgpu", "wgpuCommandEncoderBeginComputePass")
-@alloc(NoRetain)
 declare function wgpuCommandEncoderBeginComputePassRaw(encoder: usize, desc: usize): usize;
 
 @external("wgpu", "wgpuComputePassEncoderSetPipeline")
-@alloc(NoRetain)
 declare function wgpuComputePassEncoderSetPipelineRaw(pass: usize, pipeline: usize): void;
 
 @external("wgpu", "wgpuComputePassEncoderSetBindGroup")
-@alloc(NoRetain)
 declare function wgpuComputePassEncoderSetBindGroupRaw(pass: usize, groupIdx: u32, group: usize, dynCount: usize, dynOffsets: usize): void;
 
 @external("wgpu", "wgpuComputePassEncoderDispatchWorkgroups")
-@alloc(NoRetain)
 declare function wgpuComputePassEncoderDispatchWorkgroupsRaw(pass: usize, x: u32, y: u32, z: u32): void;
 
 @external("wgpu", "wgpuComputePassEncoderEnd")
-@alloc(NoRetain)
 declare function wgpuComputePassEncoderEndRaw(pass: usize): void;
 
 @external("wgpu", "wgpuCommandEncoderCopyBufferToBuffer")
-@alloc(NoRetain)
 declare function wgpuCommandEncoderCopyBufferToBufferRaw(
   encoder: usize,
   src: usize,
@@ -149,23 +126,18 @@ declare function wgpuCommandEncoderCopyBufferToBufferRaw(
 ): void;
 
 @external("wgpu", "wgpuCommandEncoderFinish")
-@alloc(NoRetain)
 declare function wgpuCommandEncoderFinishRaw(encoder: usize, desc: usize): usize;
 
 @external("wgpu", "wgpuBufferGetConstMappedRange")
-@alloc(NoRetain)
 declare function wgpuBufferGetConstMappedRangeRaw(buffer: usize, offset: usize, size: usize): usize;
 
 @external("wgpu", "wgpuBufferUnmap")
-@alloc(NoRetain)
 declare function wgpuBufferUnmapRaw(buffer: usize): void;
 
 @external("wgpu", "wgpuBufferDestroy")
-@alloc(NoRetain)
 declare function wgpuBufferDestroyRaw(buffer: usize): void;
 
 @external("wgpu", "wgpuBufferRelease")
-@alloc(NoRetain)
 declare function wgpuBufferReleaseRaw(buffer: usize): void;
 
 export class WgpuContext {

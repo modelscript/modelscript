@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Buffered streams: `BufferedInputStream` (read/readByte/readLine) and `BufferedOutputStream` (auto-flushing RAII).
+import { Closeable } from "@modelscript/std/core/closeable";
 import { copyBytes, moveBytes } from "@modelscript/std/mem/bytes";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
@@ -98,7 +99,7 @@ export class LinesIter {
   }
 }
 
-export class BufferedOutputStream implements OutputStream {
+export class BufferedOutputStream implements Closeable, OutputStream {
   private inner: OutputStream;
   private data: u8*;
   private len: isize;
@@ -113,7 +114,6 @@ export class BufferedOutputStream implements OutputStream {
     this.len = 0;
   }
 
-  @closes
   close(): void {
     if (this.len > 0) {
       this.flush() catch (e) {};

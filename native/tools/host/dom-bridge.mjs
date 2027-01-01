@@ -403,17 +403,108 @@ export function applyDomPatchesFromWasm(wasmMemory, ptr, len, doc, rootElem, onE
  *   - `ms_ui_alloc(len: i32): i32`
  *   - `ms_ui_dispatch_event(handlerId: i32, nodeId: i32, ptr: i32, len: i32): void`
  *   - `ms_ui_on_route(ptr: i32, len: i32): void`
+ *   - `ms_ui_on_fetch_done(reqId: i32, status: i32, ptr: i32, len: i32): void`
  *   - `ms_ui_patch_ptr(): i32`
  *   - `ms_ui_patch_len(): i32`
  *
  * @param {{ exports: Record<string, any> }} wasmInstance
  * @param {Document} doc
  * @param {Node} rootElem
- * @param {{ hydrate?: boolean, history?: History | false, onEvent?: Function }} [options]
+ * @param {{ hydrate?: boolean, history?: History | false, onEvent?: Function, storage?: any, fetch?: Function, setTimeout?: Function, clearTimeout?: Function }} [options]
  */
 export function createWasmDomRuntime(wasmInstance, doc, rootElem, options = {}) {
   const exports = (wasmInstance && wasmInstance.exports) || {};
   const nodes = options && options.hydrate ? hydrateRoot(rootElem) : new Map([[0, rootElem]]);
+  let disposed = false;
+
+  const memStorage = new Map();
+  const rawStorage = options && options.storage ? options.storage : null;
+  const storage = {
+    get(key) {
+      const k = String(key);
+      if (rawStorage) {
+        if (typeof rawStorage.getItem === "function") {
+          const v = rawStorage.getItem(k);
+          return v === undefined ? null : v;
+        }
+        if (typeof rawStorage.get === "function") {
+          const v = rawStorage.get(k);
+          return v === undefined ? null : v;
+        }
+      }
+      return memStorage.has(k) ? memStorage.get(k) : null;
+    },
+    set(key, val) {
+      const k = String(key);
+      const v = String(val);
+      if (rawStorage) {
+        if (typeof rawStorage.setItem === "function") {
+          rawStorage.setItem(k, v);
+          return;
+        }
+        if (typeof rawStorage.set === "function") {
+          rawStorage.set(k, v);
+          return;
+        }
+      }
+      memStorage.set(k, v);
+    },
+    remove(key) {
+      const k = String(key);
+      if (rawStorage) {
+        if (typeof rawStorage.removeItem === "function") {
+          rawStorage.removeItem(k);
+          return;
+        }
+        if (typeof rawStorage.delete === "function") {
+          rawStorage.delete(k);
+          return;
+        }
+        if (typeof rawStorage.remove === "function") {
+          rawStorage.remove(k);
+          return;
+        }
+      }
+      memStorage.delete(k);
+    },
+  };
+
+  const activeTimers = new Map();
+  let nextTimerId = 1;
+  const setTimerImpl = (options && options.setTimeout) || globalThis.setTimeout;
+  const clearTimerImpl = (options && options.clearTimeout) || globalThis.clearTimeout;
+  const timers = {
+    setTimeout(cb, delayMs = 0) {
+      if (disposed) {
+        return 0;
+      }
+      const id = nextTimerId;
+      nextTimerId += 1;
+      const handle = setTimerImpl(() => {
+        activeTimers.delete(id);
+        if (disposed) {
+          return;
+        }
+        if (typeof cb === "function") {
+          cb();
+        }
+      }, delayMs);
+      activeTimers.set(id, handle);
+      return id;
+    },
+    clearTimeout(timerId) {
+      const handle = activeTimers.get(timerId);
+      if (handle !== undefined) {
+        activeTimers.delete(timerId);
+        clearTimerImpl(handle);
+      }
+    },
+    activeCount() {
+      return activeTimers.size;
+    },
+  };
+
+  let nextFetchId = 1;
 
   function writeUtf8ToWasm(str) {
     if (typeof exports.ms_ui_alloc !== "function" || !exports.memory) {
@@ -481,11 +572,62 @@ export function createWasmDomRuntime(wasmInstance, doc, rootElem, options = {}) 
     return null;
   }
 
+  async function fetchBridge(method, url, body = "") {
+    const reqId = nextFetchId;
+    nextFetchId += 1;
+    const fetchImpl = (options && options.fetch) || globalThis.fetch;
+    if (typeof fetchImpl !== "function") {
+      throw new Error("createWasmDomRuntime.fetchBridge: no fetch implementation available");
+    }
+    const upperMethod = String(method || "GET").toUpperCase();
+    const init = { method: upperMethod };
+    if (upperMethod !== "GET" && upperMethod !== "HEAD" && body !== undefined && body !== null && body !== "") {
+      init.body = String(body);
+    }
+    const resp = await fetchImpl(String(url), init);
+    const status = resp && typeof resp.status === "number" ? resp.status : 200;
+    const text =
+      resp && typeof resp.text === "function"
+        ? await resp.text()
+        : resp && resp.body !== undefined
+          ? String(resp.body)
+          : "";
+    let patchResult = null;
+    if (!disposed && typeof exports.ms_ui_on_fetch_done === "function") {
+      const { ptr, len } = writeUtf8ToWasm(text);
+      exports.ms_ui_on_fetch_done(reqId, status, ptr, len);
+      patchResult = flushPendingPatches();
+    }
+    return {
+      reqId,
+      status,
+      ok: status >= 200 && status < 300,
+      body: text,
+      patchResult,
+    };
+  }
+
+  function dispose() {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    for (const handle of activeTimers.values()) {
+      clearTimerImpl(handle);
+    }
+    activeTimers.clear();
+    nodes.clear();
+  }
+
   return {
     nodes,
     applyPatches,
     flushPendingPatches,
     navigate,
+    storage,
+    timers,
+    fetchBridge,
+    dispose,
   };
 }
 
@@ -704,7 +846,7 @@ function assert(cond, msg) {
   }
 }
 
-function runSelfTest() {
+async function runSelfTest() {
   const doc = createMockDocument();
   const root = doc.createElement("main");
   const enc = createSelfTestEncoder();
@@ -1079,8 +1221,95 @@ function runSelfTest() {
   }
   assert(threwMissingPortal, "expected missing portal target to throw");
 
+  // Verify createWasmDomRuntime browser capability helpers: storage, timers + dispose, and fetchBridge -> ms_ui_on_fetch_done + auto-flush
+  const fetchCalls = [];
+  const fetchDoneLog = [];
+  mockWasm.exports.ms_ui_on_fetch_done = (reqId, status, ptr, len) => {
+    const body = utf8Decoder.decode(memBytes.subarray(ptr, ptr + len));
+    fetchDoneLog.push({ reqId, status, body });
+    const replyEnc = createSelfTestEncoder();
+    replyEnc.setText(2, `fetch:${status}:${body}`);
+    const replyBytes = replyEnc.toBytes();
+    pendingPtr = bumpPtr;
+    pendingLen = replyBytes.byteLength;
+    memBytes.set(replyBytes, pendingPtr);
+    bumpPtr += pendingLen;
+  };
+
+  const mockFetch = async (url, init) => {
+    fetchCalls.push({ url, method: init && init.method, body: init && init.body });
+    return {
+      status: 200,
+      async text() {
+        return '{"ok":true}';
+      },
+    };
+  };
+
+  const clearedHandles = [];
+  const scheduledCbs = [];
+  const capRt = createWasmDomRuntime(mockWasm, doc, hydRoot, {
+    hydrate: true,
+    history: false,
+    fetch: mockFetch,
+    setTimeout: (cb, delay) => {
+      const handle = { cb, delay, cancelled: false };
+      scheduledCbs.push(handle);
+      return handle;
+    },
+    clearTimeout: (handle) => {
+      handle.cancelled = true;
+      clearedHandles.push(handle);
+    },
+  });
+
+  // Storage bridge (in-memory fallback)
+  assert(capRt.storage.get("theme") === null, "missing storage key should return null");
+  capRt.storage.set("theme", "dark");
+  assert(capRt.storage.get("theme") === "dark", "storage.get should return set value");
+  capRt.storage.remove("theme");
+  assert(capRt.storage.get("theme") === null, "storage.remove should delete key");
+
+  // Async fetchBridge -> ms_ui_on_fetch_done -> auto-flush patch to DOM
+  const fetchRes = await capRt.fetchBridge("POST", "/api/ping", "hello");
+  assert(fetchRes.status === 200 && fetchRes.ok === true, "fetchBridge should return status 200 ok");
+  assert(
+    fetchCalls.length === 1 && fetchCalls[0].method === "POST" && fetchCalls[0].body === "hello",
+    "mockFetch args mismatch",
+  );
+  assert(
+    fetchDoneLog.length === 1 && fetchDoneLog[0].reqId === 1 && fetchDoneLog[0].body === '{"ok":true}',
+    "ms_ui_on_fetch_done mismatch",
+  );
+  assert(
+    hydTitle.textContent === 'fetch:200:{"ok":true}',
+    `expected auto-flushed fetch patch, got ${hydTitle.textContent}`,
+  );
+
+  // Timers + dispose auto-cancels pending timers and clears node map
+  let timerFired = 0;
+  const tid1 = capRt.timers.setTimeout(() => {
+    timerFired += 1;
+  }, 50);
+  const tid2 = capRt.timers.setTimeout(() => {
+    timerFired += 10;
+  }, 100);
+  assert(capRt.timers.activeCount() === 2, `expected 2 active timers, got ${capRt.timers.activeCount()}`);
+  capRt.timers.clearTimeout(tid1);
+  assert(capRt.timers.activeCount() === 1, "clearTimeout should decrement activeCount");
+  assert(clearedHandles.length === 1 && scheduledCbs[0].cancelled === true, "tid1 should be cancelled");
+
+  capRt.dispose();
+  assert(capRt.timers.activeCount() === 0, "dispose should clear remaining timers");
+  assert(clearedHandles.length === 2 && scheduledCbs[1].cancelled === true, "dispose should cancel tid2");
+  assert(capRt.nodes.size === 0, "dispose should clear nodes map");
+  // Even if a stale callback fires after dispose, it must not execute
+  scheduledCbs[1].cb();
+  assert(timerFired === 0, `expected 0 timer callbacks after dispose, got ${timerFired}`);
+  assert(tid2 > 0, "tid2 should be positive");
+
   console.log(
-    `dom-bridge self-test PASSED (${res.opCount} ops, all 12 opcodes verified, dir="rtl", UTF-8="مرحبا", event handlerId=42, node removal, tree structure, error checks, applyDomPatchesFromWasm slice, hydrateRoot, OP_HYDRATE_BIND, incremental patches, OP_INSERT_BEFORE, OP_SET_PROP, OP_MOUNT_PORTAL, listener dedup, reverse WASM dispatch, navigate verified)`,
+    `dom-bridge self-test PASSED (${res.opCount} ops, all 12 opcodes verified, dir="rtl", UTF-8="مرحبا", event handlerId=42, node removal, tree structure, error checks, applyDomPatchesFromWasm slice, hydrateRoot, OP_HYDRATE_BIND, incremental patches, OP_INSERT_BEFORE, OP_SET_PROP, OP_MOUNT_PORTAL, listener dedup, reverse WASM dispatch, navigate, storage, timers+dispose, fetchBridge verified)`,
   );
 }
 
@@ -1092,5 +1321,8 @@ const isNodeSelfTest =
   decodeURIComponent(import.meta.url).endsWith(process.argv[1].replace(/\\/g, "/"));
 
 if (isNodeSelfTest) {
-  runSelfTest();
+  runSelfTest().catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
 }

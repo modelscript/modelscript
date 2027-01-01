@@ -28,6 +28,8 @@ import {
   OP_VEC_FMA,
   OP_VEC_HADD,
   OP_VEC_LOAD,
+  OP_VEC_MAX,
+  OP_VEC_MIN,
   OP_VEC_SPLAT,
   OP_XOR,
   SsaBlock,
@@ -828,7 +830,7 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
     }
 
     let isVec: i32 = 0;
-    if ((vFlags & (VF_VEC2 | 32)) != 0 || op == OP_VEC_LOAD || (op >= OP_VEC_ADD && op <= OP_VEC_SPLAT)) {
+    if ((vFlags & (VF_VEC2 | 32 | 64)) != 0 || op == OP_VEC_LOAD || (op >= OP_VEC_ADD && op <= OP_VEC_SPLAT) || op == OP_VEC_MIN || op == OP_VEC_MAX) {
       isVec = 1;
     }
     res.valIsVecPtr[v] = isVec;

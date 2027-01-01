@@ -98,6 +98,13 @@ function ivIntArr(n: i32, initVal: i32): i32* {
   return arr; }
 }
 
+function ivGetBound(map: i32*, vc: i32, v: i32, fallback: i32): i32 {
+  unsafe {
+    if (v >= 0 && v < vc && map[v] >= 0) return map[v];
+  }
+  return fallback;
+}
+
 function ivConstF64(bld: MirBuilder, v: f64): i32 {
   return bld.appendInst0(MIR_OP_CONST_FLOAT, TY_MIR_F64, 0, 0, f64ToBits(v), 0);
 }
@@ -215,7 +222,6 @@ export function mirEmitSimdNegLoHiAdd(bld: MirBuilder, aVec: i32, bVec: i32, loc
 // Rewrites every f64 FADD/FSUB/FMUL/FDIV/FMA carrying FPR_RTN or FPR_RTP into
 // an RNE operation widened outward by `|raw| * 2^-52 + DBL_MIN`.
 // Guarantees identical bit-level behavior on WASM-MIR and C23-MIR without fesetround.
-@alloc(ManualScratch)
 export function mirLowerFpRounding(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0 || fn.instCount <= 0) return 0;
   let scMark = scratchMark();
@@ -472,47 +478,71 @@ function buildIntervalKernel(
           hiMap[dst] = c;
         } else if (op == MIR_OP_COPY && ac >= 1) {
           let a = primalFn.argPool[as0];
-          loMap[dst] = loMap[a] if loMap[a] >= 0 else z;
-          hiMap[dst] = hiMap[a] if hiMap[a] >= 0 else z;
+          loMap[dst] = ivGetBound(loMap, vc, a, z);
+          hiMap[dst] = ivGetBound(hiMap, vc, a, z);
         } else if (op == MIR_OP_FNEG && ac >= 1) {
           let a = primalFn.argPool[as0];
-          loMap[dst] = ivFneg(bld, hiMap[a]);
-          hiMap[dst] = ivFneg(bld, loMap[a]);
+          loMap[dst] = ivFneg(bld, ivGetBound(hiMap, vc, a, z));
+          hiMap[dst] = ivFneg(bld, ivGetBound(loMap, vc, a, z));
         } else if (op == MIR_OP_FADD && ac >= 2) {
           let a = primalFn.argPool[as0];
           let b = primalFn.argPool[as0 + 1];
-          loMap[dst] = ivFaddR(bld, loMap[a], loMap[b], FPR_RTN);
-          hiMap[dst] = ivFaddR(bld, hiMap[a], hiMap[b], FPR_RTP);
+          loMap[dst] = ivFaddR(bld, ivGetBound(loMap, vc, a, z), ivGetBound(loMap, vc, b, z), FPR_RTN);
+          hiMap[dst] = ivFaddR(bld, ivGetBound(hiMap, vc, a, z), ivGetBound(hiMap, vc, b, z), FPR_RTP);
         } else if (op == MIR_OP_FSUB && ac >= 2) {
           let a = primalFn.argPool[as0];
           let b = primalFn.argPool[as0 + 1];
-          loMap[dst] = ivFsubR(bld, loMap[a], hiMap[b], FPR_RTN);
-          hiMap[dst] = ivFsubR(bld, hiMap[a], loMap[b], FPR_RTP);
+          loMap[dst] = ivFsubR(bld, ivGetBound(loMap, vc, a, z), ivGetBound(hiMap, vc, b, z), FPR_RTN);
+          hiMap[dst] = ivFsubR(bld, ivGetBound(hiMap, vc, a, z), ivGetBound(loMap, vc, b, z), FPR_RTP);
         } else if (op == MIR_OP_FMUL && ac >= 2) {
           let a = primalFn.argPool[as0];
           let b = primalFn.argPool[as0 + 1];
-          emitIvMul(bld, loMap[a], hiMap[a], loMap[b], hiMap[b], pair);
+          emitIvMul(
+            bld,
+            ivGetBound(loMap, vc, a, z),
+            ivGetBound(hiMap, vc, a, z),
+            ivGetBound(loMap, vc, b, z),
+            ivGetBound(hiMap, vc, b, z),
+            pair
+          );
           loMap[dst] = pair[0];
           hiMap[dst] = pair[1];
         } else if (op == MIR_OP_FDIV && ac >= 2) {
           let a = primalFn.argPool[as0];
           let b = primalFn.argPool[as0 + 1];
-          emitIvDiv(bld, loMap[a], hiMap[a], loMap[b], hiMap[b], errSlot, pair);
+          emitIvDiv(
+            bld,
+            ivGetBound(loMap, vc, a, z),
+            ivGetBound(hiMap, vc, a, z),
+            ivGetBound(loMap, vc, b, z),
+            ivGetBound(hiMap, vc, b, z),
+            errSlot,
+            pair
+          );
           loMap[dst] = pair[0];
           hiMap[dst] = pair[1];
         } else if (op == MIR_OP_FMA && ac >= 3) {
           let a = primalFn.argPool[as0];
           let b = primalFn.argPool[as0 + 1];
           let c = primalFn.argPool[as0 + 2];
-          emitIvMul(bld, loMap[a], hiMap[a], loMap[b], hiMap[b], pair);
-          loMap[dst] = ivFaddR(bld, pair[0], loMap[c], FPR_RTN);
-          hiMap[dst] = ivFaddR(bld, pair[1], hiMap[c], FPR_RTP);
+          emitIvMul(
+            bld,
+            ivGetBound(loMap, vc, a, z),
+            ivGetBound(hiMap, vc, a, z),
+            ivGetBound(loMap, vc, b, z),
+            ivGetBound(hiMap, vc, b, z),
+            pair
+          );
+          loMap[dst] = ivFaddR(bld, pair[0], ivGetBound(loMap, vc, c, z), FPR_RTN);
+          hiMap[dst] = ivFaddR(bld, pair[1], ivGetBound(hiMap, vc, c, z), FPR_RTP);
         } else if (op == MIR_OP_BUILTIN && ex == BUILTIN_F64_SQRT && ac >= 1) {
           let a = primalFn.argPool[as0];
-          let neg = ivFcmp(bld, MIR_CC_SLT, loMap[a], z);
+          let aLo = ivGetBound(loMap, vc, a, z);
+          let aHi = ivGetBound(hiMap, vc, a, z);
+          let neg = ivFcmp(bld, MIR_CC_SLT, aLo, z);
           ivSetErrFlag(bld, errSlot, neg);
-          let cLo = ivMax(bld, loMap[a], z);
-          let cHi = ivMax(bld, hiMap[a], z);
+          let cLo = ivMax(bld, aLo, z);
+          let cHi = ivMax(bld, aHi, z);
           let sLo = ivSqrt(bld, cLo);
           let sHi = ivSqrt(bld, cHi);
           let eps = ivConstF64(bld, F64_OUTWARD_EPS);
@@ -521,8 +551,8 @@ function buildIntervalKernel(
           hiMap[dst] = ivFaddR(bld, sHi, ivFaddR(bld, ivFmulR(bld, sHi, eps, FPR_RTP), minP, FPR_RTP), FPR_RTP);
         } else if (op == MIR_OP_BUILTIN && ex == BUILTIN_F64_ABS && ac >= 1) {
           let a = primalFn.argPool[as0];
-          let aLo = loMap[a];
-          let aHi = hiMap[a];
+          let aLo = ivGetBound(loMap, vc, a, z);
+          let aHi = ivGetBound(hiMap, vc, a, z);
           let pos = ivFcmp(bld, MIR_CC_SGE, aLo, z);
           let neg = ivFcmp(bld, MIR_CC_SLE, aHi, z);
           let maxMag = ivMax(bld, ivFneg(bld, aLo), aHi);
@@ -531,24 +561,28 @@ function buildIntervalKernel(
         } else if (op == MIR_OP_BUILTIN && ex == BUILTIN_F64_MIN && ac >= 2) {
           let a = primalFn.argPool[as0];
           let b = primalFn.argPool[as0 + 1];
-          loMap[dst] = ivMin(bld, loMap[a], loMap[b]);
-          hiMap[dst] = ivMin(bld, hiMap[a], hiMap[b]);
+          loMap[dst] = ivMin(bld, ivGetBound(loMap, vc, a, z), ivGetBound(loMap, vc, b, z));
+          hiMap[dst] = ivMin(bld, ivGetBound(hiMap, vc, a, z), ivGetBound(hiMap, vc, b, z));
         } else if (op == MIR_OP_BUILTIN && ex == BUILTIN_F64_MAX && ac >= 2) {
           let a = primalFn.argPool[as0];
           let b = primalFn.argPool[as0 + 1];
-          loMap[dst] = ivMax(bld, loMap[a], loMap[b]);
-          hiMap[dst] = ivMax(bld, hiMap[a], hiMap[b]);
+          loMap[dst] = ivMax(bld, ivGetBound(loMap, vc, a, z), ivGetBound(loMap, vc, b, z));
+          hiMap[dst] = ivMax(bld, ivGetBound(hiMap, vc, a, z), ivGetBound(hiMap, vc, b, z));
         } else if (op == MIR_OP_SELECT && ac >= 3) {
           let cond = primalFn.argPool[as0];
           let tv = primalFn.argPool[as0 + 1];
           let fv = primalFn.argPool[as0 + 2];
-          let hullLo = ivMin(bld, loMap[tv], loMap[fv]);
-          let hullHi = ivMax(bld, hiMap[tv], hiMap[fv]);
+          let tLo = ivGetBound(loMap, vc, tv, z);
+          let tHi = ivGetBound(hiMap, vc, tv, z);
+          let fLo = ivGetBound(loMap, vc, fv, z);
+          let fHi = ivGetBound(hiMap, vc, fv, z);
+          let hullLo = ivMin(bld, tLo, fLo);
+          let hullHi = ivMax(bld, tHi, fHi);
           if (cond >= 0 && cond < vc && isFcmpMap[cond] != 0) {
             let defT = fcmpDefOk[cond];
             let defF = fcmpDefBad[cond];
-            loMap[dst] = ivSelF64(bld, defT, loMap[tv], ivSelF64(bld, defF, loMap[fv], hullLo));
-            hiMap[dst] = ivSelF64(bld, defT, hiMap[tv], ivSelF64(bld, defF, hiMap[fv], hullHi));
+            loMap[dst] = ivSelF64(bld, defT, tLo, ivSelF64(bld, defF, fLo, hullLo));
+            hiMap[dst] = ivSelF64(bld, defT, tHi, ivSelF64(bld, defF, fHi, hullHi));
           } else {
             loMap[dst] = hullLo;
             hiMap[dst] = hullHi;
@@ -560,8 +594,8 @@ function buildIntervalKernel(
       } else if (op == MIR_OP_FCMP && ac >= 2 && dst >= 0 && dst < vc) {
         let a = primalFn.argPool[as0];
         let b = primalFn.argPool[as0 + 1];
-        let aLo = loMap[a]; let aHi = hiMap[a];
-        let bLo = loMap[b]; let bHi = hiMap[b];
+        let aLo = ivGetBound(loMap, vc, a, z); let aHi = ivGetBound(hiMap, vc, a, z);
+        let bLo = ivGetBound(loMap, vc, b, z); let bHi = ivGetBound(hiMap, vc, b, z);
         let defT = bld.appendInst0(MIR_OP_CONST_BOOL, TY_MIR_BOOL, 0, 0, 0 as i64, 0);
         let defF = bld.appendInst0(MIR_OP_CONST_BOOL, TY_MIR_BOOL, 0, 0, 0 as i64, 0);
         if (ex == MIR_CC_SLT) {

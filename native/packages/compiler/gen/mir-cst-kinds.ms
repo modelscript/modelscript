@@ -196,53 +196,57 @@ export const MIR_CST_F_ANNS: i32 = 83;
 export const MIR_TOK_OP_EQGT: i32 = 500;
 
 export function mirCstIsNamedRule(kind: i32): bool {
-  if (kind == MIR_CST_R_MIR_MODULE) return true;
-  if (kind == MIR_CST_R_MOD_ITEM) return true;
-  if (kind == MIR_CST_R_DATA_DECL) return true;
-  if (kind == MIR_CST_R_TYPE_DECL) return true;
-  if (kind == MIR_CST_R_STRUCT_DECL) return true;
-  if (kind == MIR_CST_R_GLOBAL_DECL) return true;
-  if (kind == MIR_CST_R_STR_DECL) return true;
-  if (kind == MIR_CST_R_CERT_DECL) return true;
-  if (kind == MIR_CST_R_LOC_DECL) return true;
-  if (kind == MIR_CST_R_FN_DECL) return true;
-  if (kind == MIR_CST_R_WORD) return true;
-  if (kind == MIR_CST_R_DOTTED_IDENT) return true;
-  if (kind == MIR_CST_R_I32_VAL) return true;
-  if (kind == MIR_CST_R_I64_VAL) return true;
-  if (kind == MIR_CST_R_TYPE_REF) return true;
-  if (kind == MIR_CST_R_VAL_REF) return true;
-  if (kind == MIR_CST_R_BLOCK_REF) return true;
-  if (kind == MIR_CST_R_I32_LIST) return true;
-  if (kind == MIR_CST_R_TYPE_REF_LIST) return true;
-  if (kind == MIR_CST_R_VAL_REF_LIST) return true;
-  if (kind == MIR_CST_R_ARG_LIST) return true;
-  if (kind == MIR_CST_R_STRUCT_FIELD_DECL) return true;
-  if (kind == MIR_CST_R_STRUCT_HEADER) return true;
-  if (kind == MIR_CST_R_FN_WG) return true;
-  if (kind == MIR_CST_R_FN_IMPORT) return true;
-  if (kind == MIR_CST_R_FN_SIG_ATTRS) return true;
-  if (kind == MIR_CST_R_FN_LAYOUT_ATTRS) return true;
-  if (kind == MIR_CST_R_REGION_DECL) return true;
-  if (kind == MIR_CST_R_BB_DECL) return true;
-  if (kind == MIR_CST_R_BB_PARAM) return true;
-  if (kind == MIR_CST_R_BB_PARAM_LIST) return true;
-  if (kind == MIR_CST_R_BB_ITEM) return true;
-  if (kind == MIR_CST_R_JMP_STMT) return true;
-  if (kind == MIR_CST_R_BR_STMT) return true;
-  if (kind == MIR_CST_R_SWITCH_STMT) return true;
-  if (kind == MIR_CST_R_RET_STMT) return true;
-  if (kind == MIR_CST_R_YIELD_STMT) return true;
-  if (kind == MIR_CST_R_UNREACHABLE_STMT) return true;
-  if (kind == MIR_CST_R_NONE_STMT) return true;
-  if (kind == MIR_CST_R_PMETA_STMT) return true;
-  if (kind == MIR_CST_R_INST_STMT) return true;
-  if (kind == MIR_CST_R_SWITCH_CASE) return true;
-  if (kind == MIR_CST_R_SWITCH_CASE_LIST) return true;
-  if (kind == MIR_CST_R_INST_DST) return true;
-  if (kind == MIR_CST_R_INST_ANN) return true;
-  if (kind == MIR_CST_R_VAL_META_ANN) return true;
-  if (kind == MIR_CST_R_VERIFY_META_ANN) return true;
-  if (kind == MIR_CST_R_UNCERT_META_ANN) return true;
-  return false;
+  switch (kind) {
+    case MIR_CST_R_MIR_MODULE:
+    case MIR_CST_R_MOD_ITEM:
+    case MIR_CST_R_DATA_DECL:
+    case MIR_CST_R_TYPE_DECL:
+    case MIR_CST_R_STRUCT_DECL:
+    case MIR_CST_R_GLOBAL_DECL:
+    case MIR_CST_R_STR_DECL:
+    case MIR_CST_R_CERT_DECL:
+    case MIR_CST_R_LOC_DECL:
+    case MIR_CST_R_FN_DECL:
+    case MIR_CST_R_WORD:
+    case MIR_CST_R_DOTTED_IDENT:
+    case MIR_CST_R_I32_VAL:
+    case MIR_CST_R_I64_VAL:
+    case MIR_CST_R_TYPE_REF:
+    case MIR_CST_R_VAL_REF:
+    case MIR_CST_R_BLOCK_REF:
+    case MIR_CST_R_I32_LIST:
+    case MIR_CST_R_TYPE_REF_LIST:
+    case MIR_CST_R_VAL_REF_LIST:
+    case MIR_CST_R_ARG_LIST:
+    case MIR_CST_R_STRUCT_FIELD_DECL:
+    case MIR_CST_R_STRUCT_HEADER:
+    case MIR_CST_R_FN_WG:
+    case MIR_CST_R_FN_IMPORT:
+    case MIR_CST_R_FN_SIG_ATTRS:
+    case MIR_CST_R_FN_LAYOUT_ATTRS:
+    case MIR_CST_R_REGION_DECL:
+    case MIR_CST_R_BB_DECL:
+    case MIR_CST_R_BB_PARAM:
+    case MIR_CST_R_BB_PARAM_LIST:
+    case MIR_CST_R_BB_ITEM:
+    case MIR_CST_R_JMP_STMT:
+    case MIR_CST_R_BR_STMT:
+    case MIR_CST_R_SWITCH_STMT:
+    case MIR_CST_R_RET_STMT:
+    case MIR_CST_R_YIELD_STMT:
+    case MIR_CST_R_UNREACHABLE_STMT:
+    case MIR_CST_R_NONE_STMT:
+    case MIR_CST_R_PMETA_STMT:
+    case MIR_CST_R_INST_STMT:
+    case MIR_CST_R_SWITCH_CASE:
+    case MIR_CST_R_SWITCH_CASE_LIST:
+    case MIR_CST_R_INST_DST:
+    case MIR_CST_R_INST_ANN:
+    case MIR_CST_R_VAL_META_ANN:
+    case MIR_CST_R_VERIFY_META_ANN:
+    case MIR_CST_R_UNCERT_META_ANN:
+      return true;
+    default:
+      return false;
+  }
 }

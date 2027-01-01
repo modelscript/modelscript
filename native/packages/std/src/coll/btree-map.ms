@@ -3,6 +3,7 @@
 // (minimum degree `T = 4`, up to 7 keys and 8 children per node).
 // Key type `K` must provide `compare(other: K): i32` (`i32`, `i64`, `u64`, `usize`,
 // `String`, `Duration`, `DateTime`, or any user type implementing `Ord<K>`).
+import { Closeable } from "@modelscript/std/core/closeable";
 import { alloc } from "@modelscript/std/mem/arena";
 import { Allocator } from "@modelscript/std/mem/allocator";
 import { Heap } from "@modelscript/std/mem/heap";
@@ -106,13 +107,15 @@ function allocBTreeNode<K, V>(isLeaf: bool, backingHeap: bool, customAlloc: Allo
     return n;
   }
   if (backingHeap) {
-    let n = new<Heap> BTreeNode<K, V>(isLeaf);
     unsafe {
+      let n = Heap.allocate(sizeof(BTreeNode<K, V>)) as BTreeNode<K, V>;
       n.keys = Heap.allocate((MAX_KEYS * kSz) as usize) as K*;
       n.values = Heap.allocate((MAX_KEYS * vSz) as usize) as V*;
       n.children = Heap.allocate((MAX_CHILDREN * cSz) as usize) as usize*;
+      n.numKeys = 0;
+      n.isLeaf = isLeaf;
+      return n;
     }
-    return n;
   }
   let n = new BTreeNode<K, V>(isLeaf);
   unsafe {
@@ -138,7 +141,7 @@ function freeBTreeNode<K, V>(node: BTreeNode<K, V>, backingHeap: bool, customAll
   }
 }
 
-export class BTreeMap<K, V> {
+export class BTreeMap<K, V> implements Closeable {
   private root: BTreeNode<K, V>?;
   private count: isize;
   private backingHeap: bool;
@@ -154,7 +157,7 @@ export class BTreeMap<K, V> {
   // Construct a map whose header and B-tree nodes live on the TLSF `Heap` (0 arena bytes).
   // `free()` recursively reclaims every node and returns all blocks to TLSF free lists.
   static withHeap(): BTreeMap<K, V> {
-    let m = new<Heap> BTreeMap<K, V>();
+    let m = new BTreeMap<K, V>();
     m.backingHeap = true;
     m.allocator = null;
     return m;
@@ -168,7 +171,10 @@ export class BTreeMap<K, V> {
     return m;
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     this.clear();
   }

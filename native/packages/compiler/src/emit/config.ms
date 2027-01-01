@@ -42,6 +42,28 @@ export const X64_CPU_V3: i32 = 2; // x86-64-v3: AVX2 + FMA + BMI1/BMI2 + POPCNT 
 let gX64CpuLevel: i32 = X64_CPU_V1;
 let gX64CpuExplicit: bool = false;
 
+// Pointer/address model (`--addr-model=linear32|flat64`)
+export const ADDR_MODEL_LINEAR32: i32 = 0;
+export const ADDR_MODEL_FLAT64: i32 = 1;
+
+let gAddrModel: i32 = ADDR_MODEL_LINEAR32;
+
+export function setAddrModel(m: i32): void {
+  if (m == ADDR_MODEL_LINEAR32 || m == ADDR_MODEL_FLAT64) gAddrModel = m;
+}
+
+export function getAddrModel(): i32 {
+  return gAddrModel;
+}
+
+export function isFlat64(): bool {
+  return gAddrModel == ADDR_MODEL_FLAT64;
+}
+
+export function targetPtrSize(): i32 {
+  return 8 if gAddrModel == ADDR_MODEL_FLAT64 else 4;
+}
+
 export function setX64CpuLevel(lvl: i32): void {
   if (lvl >= X64_CPU_V1 && lvl <= X64_CPU_V3) gX64CpuLevel = lvl;
 }

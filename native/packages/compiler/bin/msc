@@ -13,6 +13,16 @@ if [ "${1:-}" = "build" ]; then
   exec node "$NATIVE_ROOT/tools/host/msc-build.mjs" "$@"
 fi
 
+if [ "${1:-}" = "web" ]; then
+  shift
+  exec node "$NATIVE_ROOT/tools/host/msc-web.mjs" "$@"
+fi
+
+if [ "${1:-}" = "bindgen" ]; then
+  shift
+  exec node "$NATIVE_ROOT/tools/host/msc-bindgen.mjs" "$@"
+fi
+
 if [ -z "${MSC_USE_WASM:-}" ] && [ -x "$NATIVE_BIN" ] && { [ ! -e "$WASM_BIN" ] || [ ! "$WASM_BIN" -nt "$NATIVE_BIN" ]; }; then
   exec "$NATIVE_BIN" "$@"
 fi

@@ -4,27 +4,35 @@
 // register swap (~15 ns) and per-fiber shadow-stack slabs. Gracefully reports
 // `nativeFiberSupported() == false` on unsupported targets (use `FiberScheduler`).
 
+import { Closeable } from "@modelscript/std/core/closeable";
 import { alloc } from "@modelscript/std/mem/arena";
+import {
+  palNativeFiberCreate,
+  palNativeFiberDestroy,
+  palNativeFiberResume,
+  palNativeFiberSupported,
+  palNativeFiberYield,
+} from "@modelscript/std/sys/pal/fiber";
 
-@external("env", "ms_native_fiber_supported")
-@alloc(NoRetain)
-declare function msNativeFiberSupported(): i32;
+function msNativeFiberSupported(): i32 {
+  return palNativeFiberSupported();
+}
 
-@external("env", "ms_native_fiber_create")
-@alloc(NoRetain)
-declare function msNativeFiberCreate(stackBytes: i32, fnIdx: i32, arg: i32): i32;
+function msNativeFiberCreate(stackBytes: i32, fnIdx: i32, arg: i32): i32 {
+  return palNativeFiberCreate(stackBytes, fnIdx, arg);
+}
 
-@external("env", "ms_native_fiber_resume")
-@alloc(NoRetain)
-declare function msNativeFiberResume(id: i32): i32;
+function msNativeFiberResume(id: i32): i32 {
+  return palNativeFiberResume(id);
+}
 
-@external("env", "ms_native_fiber_yield")
-@alloc(NoRetain)
-declare function msNativeFiberYield(): void;
+function msNativeFiberYield(): void {
+  palNativeFiberYield();
+}
 
-@external("env", "ms_native_fiber_destroy")
-@alloc(NoRetain)
-declare function msNativeFiberDestroy(id: i32): void;
+function msNativeFiberDestroy(id: i32): void {
+  palNativeFiberDestroy(id);
+}
 
 export function nativeFiberSupported(): bool {
   unsafe {
@@ -56,8 +64,7 @@ export function nativeFiberDestroy(id: i32): void {
   }
 }
 
-@resource
-export class NativeFiber {
+export class NativeFiber implements Closeable {
   private handle: i32;
   private finished: bool;
   private active: bool;
@@ -100,7 +107,6 @@ export class NativeFiber {
     return false;
   }
 
-  @closes
   close(): void {
     if (!this.active) return;
     this.active = false;

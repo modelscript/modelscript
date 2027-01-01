@@ -64,7 +64,6 @@ export function test_soa_containers(): i32 {
   return 0;
 }
 
-@effects(no_alloc)
 function runNdViewKernels(aPtr: f64*, bPtr: f64*, mAPtr: f64*, mBPtr: f64*, mOutPtr: f64*, t3Ptr: f64*): i32 {
   // NdView1 slicing, reverse, contiguity
   let va = NdView1<f64>.fromPtr(aPtr, 7);

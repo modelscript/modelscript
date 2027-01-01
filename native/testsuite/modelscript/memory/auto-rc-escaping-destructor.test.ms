@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // msc-flags: --explain-alloc
-// expect-stderr: -> Rc [
+// expect-stderr: -> Rc (rung 4 TLS acyclic non-atomic RC) [
 // expect-stderr: -> Stack [non-escaping local]
 // Phase E1B: Auto-RC promotion for escaping classes with `destructor()` even under default `--alloc-fallback=arena`.
 // Non-escaping locals stay on Stack with zero RC overhead; escaping instances auto-promote to RC

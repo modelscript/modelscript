@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// msc-flags: --target=realtime
 // expect-error: requires a 'decreases' measure
-@profile(realtime)
-@verified
 function spinWait(x: i32): i32 {
   let v = x;
   while (v > 0) {

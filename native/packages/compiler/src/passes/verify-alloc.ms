@@ -4,10 +4,13 @@
 // Runs immediately after `analyzeAndLowerAllocations(prog)` as a small, self-contained TCB check
 // verifying that no `__stackAlloc(...)` pointer or `@local`/`@scoped` local directly escapes via
 // `return`, global variable assignment, or field assignment (excluding a type's own constructor).
+import { alloc } from "@modelscript/std/mem/arena";
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { diagErrorAtFileId } from "../diag";
 import { AstNode, DECL_FLAG_DECLARE, NodeKind } from "../ir/ast";
+import { isTypeInferredLocal, isTypeInferredScoped } from "./resources";
 
 class LocalTag {
   name: String;
@@ -336,63 +339,89 @@ function sumDirectStackBytes(node: AstNode?, depth: i32): i32 {
   return total;
 }
 
+const VA_FN_BUCKETS: i32 = 4096;
+const VA_FN_MASK: i32 = 4095;
+
+function fnv1aVerifyAlloc(ptr: usize, len: i32): u32 {
+  unsafe {
+    let b = ptr as u8*;
+    let h: u32 = 2166136261 as u32;
+    let i = 0;
+    while (i < len) {
+      h = (h ^ (b[i] as u32)) * (16777619 as u32);
+      i += 1;
+    }
+    return h;
+  }
+}
+
 class FnStackEntry {
-  name: String;
+  namePtr: usize;
+  nameLen: i32;
   directBytes: i32;
   wcsuBytes: i32;
   state: i32; // 0 = unvisited, 1 = visiting (cycle), 2 = done
   fnNode: AstNode;
   next: FnStackEntry?;
+  hashNext: FnStackEntry?;
 
-  constructor(name: String, directBytes: i32, fnNode: AstNode, next: FnStackEntry?) {
-    this.name = name;
+  constructor(namePtr: usize, nameLen: i32, directBytes: i32, fnNode: AstNode, next: FnStackEntry?) {
+    this.namePtr = namePtr;
+    this.nameLen = nameLen;
     this.directBytes = directBytes;
     this.wcsuBytes = directBytes;
     this.state = 0;
     this.fnNode = fnNode;
     this.next = next;
+    this.hashNext = null;
   }
 }
 
-function findFnStackEntry(head: FnStackEntry?, name: String): FnStackEntry? {
-  let cur = head;
+function findFnStackEntry(buckets: usize, namePtr: usize, nameLen: i32): FnStackEntry? {
+  if (nameLen <= 0 || namePtr == 0) return null;
+  let slot = (fnv1aVerifyAlloc(namePtr, nameLen) as i32) & VA_FN_MASK;
+  let cur: FnStackEntry? = null;
+  unsafe {
+    let p = (buckets as usize*)[slot];
+    if (p != 0) cur = p as FnStackEntry;
+  }
   while (cur != null) {
-    if (cur.name.equals(name)) return cur;
-    cur = cur.next;
+    if (cur.nameLen == nameLen && bytesSliceEqual(cur.namePtr, cur.nameLen, namePtr, nameLen)) return cur;
+    cur = cur.hashNext;
   }
   return null;
 }
 
-function maxCalleeStackInNode(node: AstNode?, table: FnStackEntry?, depth: i32, nodeDepth: i32): i32 {
+function maxCalleeStackInNode(node: AstNode?, buckets: usize, depth: i32, nodeDepth: i32): i32 {
   if (node == null || depth > 12 || nodeDepth > 48) return 0;
   let best: i32 = 0;
   if (node.kind == NodeKind.Call && node.left != null && node.left.kind == NodeKind.Ident) {
-    let entry = findFnStackEntry(table, node.left.nameView());
+    let entry = findFnStackEntry(buckets, node.left.namePtr, node.left.nameLen);
     if (entry != null) {
-      let sub = computeCallGraphStackBytes(entry, table, depth + 1);
+      let sub = computeCallGraphStackBytes(entry, buckets, depth + 1);
       if (sub > best) best = sub;
     }
   }
-  let l = maxCalleeStackInNode(node.left, table, depth, nodeDepth + 1);
+  let l = maxCalleeStackInNode(node.left, buckets, depth, nodeDepth + 1);
   if (l > best) best = l;
-  let r = maxCalleeStackInNode(node.right, table, depth, nodeDepth + 1);
+  let r = maxCalleeStackInNode(node.right, buckets, depth, nodeDepth + 1);
   if (r > best) best = r;
-  let ex = maxCalleeStackInNode(node.extra, table, depth, nodeDepth + 1);
+  let ex = maxCalleeStackInNode(node.extra, buckets, depth, nodeDepth + 1);
   if (ex > best) best = ex;
   let ch = node.firstChild;
   while (ch != null) {
-    let cs = maxCalleeStackInNode(ch, table, depth, nodeDepth + 1);
+    let cs = maxCalleeStackInNode(ch, buckets, depth, nodeDepth + 1);
     if (cs > best) best = cs;
     ch = ch.next;
   }
   return best;
 }
 
-function computeCallGraphStackBytes(entry: FnStackEntry, table: FnStackEntry?, depth: i32): i32 {
+function computeCallGraphStackBytes(entry: FnStackEntry, buckets: usize, depth: i32): i32 {
   if (entry.state == 2) return entry.wcsuBytes;
   if (entry.state == 1 || depth > 12) return entry.directBytes;
   entry.state = 1;
-  let total = entry.directBytes + maxCalleeStackInNode(entry.fnNode.right, table, depth, 0);
+  let total = entry.directBytes + maxCalleeStackInNode(entry.fnNode.right, buckets, depth, 0);
   entry.wcsuBytes = total;
   entry.state = 2;
   return total;
@@ -401,14 +430,34 @@ function computeCallGraphStackBytes(entry: FnStackEntry, table: FnStackEntry?, d
 export function verifyAllocPlacement(prog: AstNode): void {
   let localTypes: LocalTypeEntry? = null;
   let stackTable: FnStackEntry? = null;
+  let fnBuckets = alloc((VA_FN_BUCKETS * 8) as usize);
+  unsafe {
+    let bp = fnBuckets as usize*;
+    let z = 0;
+    while (z < VA_FN_BUCKETS) {
+      bp[z] = 0;
+      z += 1;
+    }
+  }
   let cur = prog.firstChild;
   while (cur != null) {
     if ((cur.kind == NodeKind.Struct || cur.kind == NodeKind.Class) &&
-        (hasLocalAnn(cur.extra) || hasLocalAnn(cur.typeNode))) {
+        (hasLocalAnn(cur.extra) || hasLocalAnn(cur.typeNode) ||
+         (cur.nameLen > 0 && (isTypeInferredLocal(prog, cur.nameView()) || isTypeInferredScoped(prog, cur.nameView()))))) {
       localTypes = new LocalTypeEntry(cur.nameView(), localTypes);
     } else if (cur.kind == NodeKind.Fn && cur.right != null && (cur.op & DECL_FLAG_DECLARE) == 0) {
       let directStack = sumDirectStackBytes(cur.right, 0);
-      stackTable = new FnStackEntry(cur.nameView(), directStack, cur, stackTable);
+      let fe = new FnStackEntry(cur.namePtr, cur.nameLen, directStack, cur, stackTable);
+      stackTable = fe;
+      if (cur.nameLen > 0 && cur.namePtr != 0) {
+        let slot = (fnv1aVerifyAlloc(cur.namePtr, cur.nameLen) as i32) & VA_FN_MASK;
+        unsafe {
+          let bp = fnBuckets as usize*;
+          let prev = bp[slot];
+          if (prev != 0) fe.hashNext = prev as FnStackEntry;
+          bp[slot] = fe as usize;
+        }
+      }
     }
     cur = cur.next;
   }
@@ -417,9 +466,9 @@ export function verifyAllocPlacement(prog: AstNode): void {
     if (cur.kind == NodeKind.Fn && cur.right != null && (cur.op & DECL_FLAG_DECLARE) == 0) {
       verifyStmt(cur.right, cur, prog, localTypes, null, 0);
       verifyBorrowsStmt(cur.right, null, 0);
-      let entry = findFnStackEntry(stackTable, cur.nameView());
+      let entry = findFnStackEntry(fnBuckets, cur.namePtr, cur.nameLen);
       if (entry != null) {
-        let wcsu = computeCallGraphStackBytes(entry, stackTable, 0);
+        let wcsu = computeCallGraphStackBytes(entry, fnBuckets, 0);
         if (wcsu > SHADOW_STACK_WCSU_LIMIT) {
           let mb = new ByteBuffer(128);
           mb.writeString("verify-alloc: static call-graph shadow stack usage in '" as u8*);

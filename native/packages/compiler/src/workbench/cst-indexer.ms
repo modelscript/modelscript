@@ -212,7 +212,6 @@ function wbHashBytes(ptr: usize, len: i32): i32 {
 // Walks a 20 B relative-span `CstArena` iteratively from `rootId` in source order.
 // Computes absolute spans once via `arena.fillAbsStarts`, then extracts schema-matched
 // symbols with parent IDs and dotted FQNs into `WorkspaceIndex`.
-@alloc(ManualScratch)
 export function wbCstIndexRootIntoWorkspace(
   arena: CstArena,
   rootId: i32,
@@ -426,7 +425,6 @@ function wbWriteJsonEscaped(out: ByteBuffer, ptr: usize, len: i32): void {
 }
 
 // Emit a JSON outline array directly from a 20 B relative-span `CstArena` + `WbCstIndexSchema`.
-@alloc(ManualScratch)
 export function wbCstCollectOutline(
   arena: CstArena,
   rootId: i32,

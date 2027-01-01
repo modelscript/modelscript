@@ -11,10 +11,16 @@ import {
   TK_AMPEQ,
   TK_ANDAND,
   TK_ANDANDEQ,
+  TK_BACKSLASH,
   TK_BANG,
   TK_CARET,
   TK_CARETEQ,
   TK_DOTDOT,
+  TK_DOTEQ,
+  TK_DOTMINUSEQ,
+  TK_DOTPLUSEQ,
+  TK_DOTSLASHEQ,
+  TK_DOTSTAREQ,
   TK_EQ,
   TK_EQEQ,
   TK_GT,
@@ -56,6 +62,7 @@ import {
   CST_F_HEAD,
   CST_F_LHS,
   CST_F_MID,
+  CST_F_NAME,
   CST_F_OP,
   CST_F_PATTERN,
   CST_F_RHS,
@@ -63,6 +70,7 @@ import {
   CST_F_TAIL,
   CST_F_TEXT,
   CST_F_THEN_BRANCH,
+  CST_F_VALUE,
   CST_R_ARG,
   CST_R_ARG_LIST,
   CST_R_ARITH_EXPR,
@@ -98,6 +106,7 @@ import {
   CST_R_NEW_EXPR,
   CST_R_QTY_LIT,
   CST_R_QUOTE_EXPR,
+  CST_R_QUOTE_SPLICE_EXPR,
   CST_R_RECORD_LIT,
   CST_R_RETURN_STMT,
   CST_R_SIZEOF_TYPE_EXPR,
@@ -114,6 +123,7 @@ import {
   TOK_KW_IN,
   TOK_KW_IS,
   TOK_KW_TRUE,
+  TOK_OP_DOTDOTDOT,
 } from "../../gen/cst-kinds";
 
 import { CstLoweringContext, glrIncLowerError, hexDigitVal } from "./helpers";
@@ -135,7 +145,6 @@ function compoundBinOpCst(aOp: i32): i32 {
 
 
 export extend CstLoweringContext {
-  @alloc(ManualScratch)
   decodeTemplateChunk(tokId: i32, stripHead: i32, stripTail: i32, outLen: i32*): usize {
     let rawLen = this.textLen(tokId);
     let rawPtr = this.textPtr(tokId);
@@ -235,7 +244,13 @@ export extend CstLoweringContext {
         appendChild(callNode, this.lowerExprCst(aid));
       } else if (ak == CST_R_ARG) {
         let gv = this.children(aid);
-        if (gv.count == 1 && this.node(gv.items[0]).kind == CST_R_EXPR) {
+        if (gv.count >= 2 && this.tokIs(gv.items[0], TOK_OP_DOTDOTDOT)) {
+          let sp = newNode(NodeKind.Spread, 1, 1);
+          this.setNodeSpan(sp, aid);
+          let valId = this.childByField(aid, CST_F_VALUE);
+          sp.left = this.lowerExprCst(valId if valId >= 0 else gv.items[1]);
+          appendChild(callNode, sp);
+        } else if (gv.count == 1 && this.node(gv.items[0]).kind == CST_R_EXPR) {
           appendChild(callNode, this.lowerExprCst(gv.items[0]));
         } else if (gv.count >= 3 && this.node(gv.items[2]).kind == CST_R_EXPR) {
           let pn = newNode(NodeKind.Prop, 1, 1);
@@ -362,6 +377,23 @@ export extend CstLoweringContext {
         if (this.node(qv.items[j]).kind == CST_R_BLOCK) appendChild(callNode, this.lowerBlockCst(qv.items[j]));
       }
       return callNode;
+    }
+    if (fk == CST_R_QUOTE_SPLICE_EXPR) {
+      let sp = newNode(NodeKind.QuoteSplice, 1, 1);
+      this.setNodeSpan(sp, first);
+      let exprId = this.childByField(first, CST_F_EXPR);
+      if (exprId >= 0) {
+        sp.op = 1;
+        sp.left = this.lowerExprCst(exprId);
+      } else {
+        let nameId = this.childByField(first, CST_F_NAME);
+        sp.op = 0;
+        if (nameId >= 0) {
+          sp.namePtr = this.textPtr(nameId);
+          sp.nameLen = this.textLen(nameId);
+        }
+      }
+      return sp;
     }
     if (fk == CST_R_QNAME) {
       let qv = this.children(first);
@@ -1044,6 +1076,15 @@ export extend CstLoweringContext {
         i += 1;
         continue;
       }
+      if (this.litEq(cid, "'" as usize)) {
+        let prNode = newNode(NodeKind.Prime, 1, 1);
+        this.setNodeSpan(prNode, cid);
+        prNode.intVal = 1;
+        prNode.left = expr;
+        expr = prNode;
+        i += 1;
+        continue;
+      }
       i += 1;
     }
     return expr; }
@@ -1174,6 +1215,7 @@ export extend CstLoweringContext {
     if (this.litEq(opTok, "-" as usize) || this.litEq(opTok, ".-" as usize)) return TK_MINUS;
     if (this.litEq(opTok, "*" as usize) || this.litEq(opTok, ".*" as usize)) return TK_STAR;
     if (this.litEq(opTok, "/" as usize) || this.litEq(opTok, "./" as usize)) return TK_SLASH;
+    if (this.litEq(opTok, "\\" as usize)) return TK_BACKSLASH;
     if (this.litEq(opTok, "%" as usize)) return TK_PERCENT;
     return 0;
   }
@@ -1383,6 +1425,11 @@ export extend CstLoweringContext {
     if (this.litEq(opId, "&&=" as usize)) return TK_ANDANDEQ;
     if (this.litEq(opId, "||=" as usize)) return TK_OROREQ;
     if (this.litEq(opId, "??=" as usize)) return TK_QMARK_QMARKEQ;
+    if (this.litEq(opId, ".=" as usize)) return TK_DOTEQ;
+    if (this.litEq(opId, ".+=" as usize)) return TK_DOTPLUSEQ;
+    if (this.litEq(opId, ".-=" as usize)) return TK_DOTMINUSEQ;
+    if (this.litEq(opId, ".*=" as usize)) return TK_DOTSTAREQ;
+    if (this.litEq(opId, "./=" as usize)) return TK_DOTSLASHEQ;
     return 0;
   }
 

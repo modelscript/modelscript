@@ -12,7 +12,7 @@ import {
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { printError } from "@modelscript/std/sys/bootstrap/io";
 import { exit } from "@modelscript/std/sys/bootstrap/sys";
-import { AstNode, DECL_FLAG_DECLARE, DECL_FLAG_EXPORT, NodeKind, newNode } from "../ir/ast";
+import { AstNode, DECL_FLAG_DECLARE, DECL_FLAG_EXPORT, NodeKind, invalidateAppendChildCache, newNode } from "../ir/ast";
 import { CST_ERROR, CstArena, CstNode } from "../parse/cst";
 import { HashMap } from "@modelscript/std/coll/hash-map";
 import { String } from "@modelscript/std/text/string";
@@ -192,7 +192,6 @@ function isDotDot(data: u8*, start: isize, len: isize): bool {
   unsafe { return len == 2 && (data[start] as i32) == '.' && (data[start + 1] as i32) == '.'; }
 }
 
-@alloc(ManualScratch)
 function canonicalizePath(raw: String): String {
   if (raw.len <= 0) {
     return String.new(alloc(1), 0);
@@ -282,7 +281,187 @@ function endsWithExt4(s: String, e0: i32, e1: i32, e2: i32, e3: i32): bool {
     (s.data[off + 3] as i32) == e3; }
 }
 
-@alloc(ManualScratch)
+function isCppScopedImport(spec: String): bool {
+  if (!spec.isValid() || spec.len <= 4) return false;
+  unsafe {
+    return (spec.data[0] as i32) == 'c' &&
+      (spec.data[1] as i32) == 'p' &&
+      (spec.data[2] as i32) == 'p' &&
+      (spec.data[3] as i32) == ':';
+  }
+}
+
+function fnv1a64Bytes(data: u8*, len: isize): u64 {
+  let h: u64 = 0xcbf29ce484222325 as u64;
+  let prime: u64 = 0x100000001b3 as u64;
+  if ((data as usize) == 0 || len <= 0) return h;
+  for (let i: isize = 0; i < len; i += 1) {
+    unsafe {
+      let b = (data[i] as u64) & (0xff as u64);
+      h = (h ^ b) * prime;
+    }
+  }
+  return h;
+}
+
+function joinLoaderStr2(a: String, b: String): String {
+  let total = a.len + b.len;
+  unsafe {
+    let out = alloc((total + 1) as usize) as u8*;
+    for (let i: isize = 0; i < a.len; i += 1) {
+      out[i] = a.data[i];
+    }
+    for (let i: isize = 0; i < b.len; i += 1) {
+      out[a.len + i] = b.data[i];
+    }
+    out[total] = 0 as u8;
+    return String.fromBytes(out, total);
+  }
+}
+
+function joinLoaderStr3(a: String, b: String, c: String): String {
+  let total = a.len + b.len + c.len;
+  unsafe {
+    let out = alloc((total + 1) as usize) as u8*;
+    let pos: isize = 0;
+    for (let i: isize = 0; i < a.len; i += 1) {
+      out[pos] = a.data[i];
+      pos += 1;
+    }
+    for (let i: isize = 0; i < b.len; i += 1) {
+      out[pos] = b.data[i];
+      pos += 1;
+    }
+    for (let i: isize = 0; i < c.len; i += 1) {
+      out[pos] = c.data[i];
+      pos += 1;
+    }
+    out[total] = 0 as u8;
+    return String.fromBytes(out, total);
+  }
+}
+
+function trimLoaderTail(s: String): String {
+  if (!s.isValid() || s.len <= 0) return String.new(0, 0);
+  let end = s.len;
+  while (end > 0) {
+    unsafe {
+      let ch = s.data[end - 1] as i32;
+      if (ch == '\n' || ch == '\r' || ch == ' ' || ch == '\t') {
+        end -= 1;
+      } else {
+        break;
+      }
+    }
+  }
+  return s.slice(0, end);
+}
+
+function loaderFileExists(path: String, probeBuf: usize): bool {
+  if (!path.isValid() || path.len <= 0) return false;
+  let probe = readFile(path.data as usize, path.len, probeBuf, 16);
+  return probe >= 0 || probe == -2;
+}
+
+function tryResolveCppIndex(cacheDir: String, headerKey: String, probeBuf: usize): String {
+  if (!cacheDir.isValid() || cacheDir.len <= 0 || !headerKey.isValid() || headerKey.len <= 0) {
+    return String.new(0, 0);
+  }
+  let hHex = formatHash64Hex(fnv1a64Bytes(headerKey.data, headerKey.len));
+  let idxPath = joinLoaderStr3(cacheDir, String.fromCString("/index_" as usize), joinLoaderStr2(hHex, String.fromCString(".txt" as usize)));
+  let entryRaw = readFileToStringView(idxPath);
+  if (!entryRaw.isValid() || entryRaw.len <= 0) {
+    return String.new(0, 0);
+  }
+  let entry = trimLoaderTail(entryRaw);
+  if (!entry.isValid() || entry.len <= 0) {
+    return String.new(0, 0);
+  }
+  let candidate = String.new(0, 0);
+  unsafe {
+    let c0 = entry.data[0] as i32;
+    if (c0 == '/' || c0 == '\\') {
+      candidate = entry;
+    } else {
+      candidate = joinLoaderStr3(cacheDir, String.fromCString("/" as usize), entry);
+    }
+  }
+  if (loaderFileExists(candidate, probeBuf)) {
+    return canonicalizePath(candidate);
+  }
+  return String.new(0, 0);
+}
+
+function resolveCppBridgeInDir(cacheDir: String, importerPath: String, rawHeader: String, probeBuf: usize): String {
+  let hit = tryResolveCppIndex(cacheDir, rawHeader, probeBuf);
+  if (hit.isValid() && hit.len > 0) return hit;
+
+  unsafe {
+    if (rawHeader.len > 2 && (rawHeader.data[0] as i32) == '.' && (rawHeader.data[1] as i32) == '/') {
+      let stripped = rawHeader.slice(2, rawHeader.len);
+      hit = tryResolveCppIndex(cacheDir, stripped, probeBuf);
+      if (hit.isValid() && hit.len > 0) return hit;
+    }
+  }
+
+  let absHeader = buildImportPathRaw(importerPath, rawHeader);
+  hit = tryResolveCppIndex(cacheDir, absHeader, probeBuf);
+  if (hit.isValid() && hit.len > 0) return hit;
+
+  return String.new(0, 0);
+}
+
+function resolveCppBridgeImport(importerPath: String, rawHeader: String, probeBuf: usize): String {
+  let cppSub = String.fromCString("/cpp" as usize);
+  if (gLoaderQueryDb != 0) {
+    unsafe {
+      let db = gLoaderQueryDb as CompilerDb;
+      if (db.cacheDir.isValid() && db.cacheDir.len > 0) {
+        let dbCppDir = joinLoaderStr2(db.cacheDir, cppSub);
+        let hit = resolveCppBridgeInDir(dbCppDir, importerPath, rawHeader, probeBuf);
+        if (hit.isValid() && hit.len > 0) return hit;
+      }
+    }
+  }
+
+  let cwdCache = String.fromCString(".msc-cache/cpp" as usize);
+  let hitCwd = resolveCppBridgeInDir(cwdCache, importerPath, rawHeader, probeBuf);
+  if (hitCwd.isValid() && hitCwd.len > 0) return hitCwd;
+
+  // Walk up parent directories of the importing file (bounded to 16 levels).
+  let dirLen = dirnameLen(importerPath);
+  if (dirLen > 1) {
+    unsafe {
+      let ch = importerPath.data[dirLen - 1] as i32;
+      if (ch == '/' || ch == '\\') dirLen -= 1;
+    }
+  }
+  let cacheRel = String.fromCString("/.msc-cache/cpp" as usize);
+  for (step in 0..16) {
+    if (dirLen <= 0) break;
+    let curDir = String.fromBytes(importerPath.data, dirLen);
+    let candCache = joinLoaderStr2(curDir, cacheRel);
+    let hitParent = resolveCppBridgeInDir(candCache, importerPath, rawHeader, probeBuf);
+    if (hitParent.isValid() && hitParent.len > 0) return hitParent;
+    unsafe {
+      if (dirLen == 1 && (importerPath.data[0] as i32) == '/') break;
+    }
+    let nextLen = dirLen;
+    unsafe {
+      while (nextLen > 0 && (importerPath.data[nextLen - 1] as i32) != '/') {
+        nextLen -= 1;
+      }
+      if (nextLen > 1 && (importerPath.data[nextLen - 1] as i32) == '/') {
+        nextLen -= 1;
+      }
+    }
+    if (nextLen == dirLen) break;
+    dirLen = nextLen;
+  }
+
+  return String.new(0, 0);
+}
+
 function buildImportPathRaw(base: String, rel: String): String {
   if (rel.len > 0) {
     unsafe { let c0 = rel.data[0] as i32;
@@ -303,7 +482,6 @@ function buildImportPathRaw(base: String, rel: String): String {
   return res; }
 }
 
-@alloc(ManualScratch)
 function buildImportPath(
   base: String,
   rel: String,
@@ -329,7 +507,6 @@ function buildImportPath(
   return res; }
 }
 
-@alloc(ManualScratch)
 function buildImportPath4(
   base: String,
   rel: String,
@@ -357,7 +534,6 @@ function buildImportPath4(
   return res; }
 }
 
-@alloc(ManualScratch)
 function buildImportIndexPath(
   base: String,
   rel: String,
@@ -390,7 +566,6 @@ function buildImportIndexPath(
   return res; }
 }
 
-@alloc(ManualScratch)
 function buildImportIndexPath4(
   base: String,
   rel: String,
@@ -426,15 +601,8 @@ function buildImportIndexPath4(
 }
 
 function hasCstErrorNode(arena: CstArena, nodeId: i32, depth: i32): bool {
-  if ((arena as usize) == 0 || depth > 1024 || nodeId < 0) return false;
-  unsafe { let n = arena.nodePtr(nodeId) as CstNode;
-  if (n.kind == CST_ERROR) return true;
-  let ch = n.firstChild;
-  while (ch >= 0) {
-    if (hasCstErrorNode(arena, ch, depth + 1)) return true;
-    ch = (arena.nodePtr(ch) as CstNode).nextSibling;
-  } }
-  return false;
+  if ((arena as usize) == 0 || nodeId < 0) return false;
+  return arena.hasError(nodeId);
 }
 
 function emitSimpleLoaderError(path: String, msg: u8*): void {
@@ -688,6 +856,11 @@ class ModuleLoader {
       if (!shadowed && node.right != null) this.rewriteNamespaceRefs(node.right, ns, expHead, depth + 1);
       return;
     }
+    if (k == NodeKind.SyncStmt) {
+      if (node.firstChild != null) this.rewriteNamespaceChain(node.firstChild, ns, expHead, depth + 1);
+      if (node.right != null) this.rewriteNamespaceRefs(node.right, ns, expHead, depth + 1);
+      return;
+    }
     if (node.typeNode != null) this.rewriteNamespaceChain(node.typeNode, ns, expHead, depth + 1);
     if (node.throwsType != null) this.rewriteNamespaceChain(node.throwsType, ns, expHead, depth + 1);
     if (node.left != null) this.rewriteNamespaceRefs(node.left, ns, expHead, depth + 1);
@@ -720,7 +893,6 @@ class ModuleLoader {
     return curHead;
   }
 
-  @alloc(ManualScratch)
   private loadModule(path: String, mergedProg: AstNode): LoadedPath {
     let existingLp = this.findLoaded(path);
     if ((existingLp as usize) != 0) return existingLp;
@@ -914,13 +1086,30 @@ class ModuleLoader {
       if (decl.kind == NodeKind.Import) {
         let targetLp = 0 as LoadedPath;
         let importSpec = decl.nameView();
-        unsafe { let firstCh = (importSpec.data[0] as i32) if importSpec.len > 0 else 0;
-        if (firstCh != '.' && firstCh != '/' && firstCh != 0) {
-          let pkgRes = resolvePackageImport(path, importSpec);
-          if (pkgRes.isValid() && pkgRes.len > 0) {
-            targetLp = this.loadModule(canonicalizePath(pkgRes), mergedProg);
+        if (isCppScopedImport(importSpec)) {
+          let cppHeader = importSpec.slice(4, importSpec.len);
+          let cppMsPath = resolveCppBridgeImport(path, cppHeader, this.probeBuf);
+          if (cppMsPath.isValid() && cppMsPath.len > 0) {
+            targetLp = this.loadModule(canonicalizePath(cppMsPath), mergedProg);
+          } else {
+            diagErrorAtFileId(
+              fid,
+              decl.line,
+              decl.col,
+              `C++ bridge bindings not found for '${cppHeader}'; run: node tools/cpp-bridge/bridge.mjs --header ${cppHeader}`
+            );
+            cur = decl.next;
+            continue;
           }
-        } }
+        } else {
+          unsafe { let firstCh = (importSpec.data[0] as i32) if importSpec.len > 0 else 0;
+          if (firstCh != '.' && firstCh != '/' && firstCh != 0) {
+            let pkgRes = resolvePackageImport(path, importSpec);
+            if (pkgRes.isValid() && pkgRes.len > 0) {
+              targetLp = this.loadModule(canonicalizePath(pkgRes), mergedProg);
+            }
+          } }
+        }
         if ((targetLp as usize) == 0) {
           if (endsWithExt4(importSpec, '.', 'm', 's', 'x')) {
             let directMsxPath = buildImportPathRaw(path, importSpec);
@@ -1053,6 +1242,7 @@ class ModuleLoader {
       cur = nextDecl;
     }
     this.mergedTail = tail;
+    invalidateAppendChildCache();
     lp.loadedDone = true;
     return lp;
   }
@@ -1339,7 +1529,6 @@ export function canonicalizeLoaderPath(raw: String): String {
 // Parses and lowers a single source file into an unmangled AST without touching
 // the module graph, returning `null` on any parse/CST/lowering error so callers
 // can safely fall back to full `loadEntryProgram` with rich diagnostics.
-@alloc(ManualScratch)
 export function parseSingleFileAstForDelta(src: String, fid: i32): AstNode? {
   if (!src.isValid()) return null;
   ensureAotTablesLoaded();

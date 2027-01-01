@@ -81,6 +81,8 @@ import {
   OP_VEC_FMA,
   OP_VEC_HADD,
   OP_VEC_LOAD,
+  OP_VEC_MAX,
+  OP_VEC_MIN,
   OP_VEC_MUL,
   OP_VEC_SPLAT,
   OP_VEC_STORE,
@@ -860,7 +862,7 @@ function emitSsaInstWasm(ctx: WasmSsaCtx, inst: SsaInst): void {
   if (op == OP_VEC_ADD) {
     emitGetVal(ctx, inst.arg0, WASM_V128);
     emitGetVal(ctx, inst.arg1, WASM_V128);
-    emitByte(b, 0xfd); emitU32(b, 0xf0); // f64x2.add -> 0xFD 0xF0 0x01
+    emitByte(b, 0xfd); emitU32(b, 0xe4 if inst.ty == TY_F32 else 0xf0); // f32x4.add / f64x2.add
     emitSetOrDropDst(ctx, inst.dstVal);
     return;
   }
@@ -868,7 +870,7 @@ function emitSsaInstWasm(ctx: WasmSsaCtx, inst: SsaInst): void {
   if (op == OP_VEC_SUB) {
     emitGetVal(ctx, inst.arg0, WASM_V128);
     emitGetVal(ctx, inst.arg1, WASM_V128);
-    emitByte(b, 0xfd); emitU32(b, 0xf1); // f64x2.sub -> 0xFD 0xF1 0x01
+    emitByte(b, 0xfd); emitU32(b, 0xe5 if inst.ty == TY_F32 else 0xf1); // f32x4.sub / f64x2.sub
     emitSetOrDropDst(ctx, inst.dstVal);
     return;
   }
@@ -876,7 +878,23 @@ function emitSsaInstWasm(ctx: WasmSsaCtx, inst: SsaInst): void {
   if (op == OP_VEC_MUL) {
     emitGetVal(ctx, inst.arg0, WASM_V128);
     emitGetVal(ctx, inst.arg1, WASM_V128);
-    emitByte(b, 0xfd); emitU32(b, 0xf2); // f64x2.mul -> 0xFD 0xF2 0x01
+    emitByte(b, 0xfd); emitU32(b, 0xe6 if inst.ty == TY_F32 else 0xf2); // f32x4.mul / f64x2.mul
+    emitSetOrDropDst(ctx, inst.dstVal);
+    return;
+  }
+
+  if (op == OP_VEC_MIN) {
+    emitGetVal(ctx, inst.arg0, WASM_V128);
+    emitGetVal(ctx, inst.arg1, WASM_V128);
+    emitByte(b, 0xfd); emitU32(b, 0xe8 if inst.ty == TY_F32 else 0xf4); // f32x4.min / f64x2.min
+    emitSetOrDropDst(ctx, inst.dstVal);
+    return;
+  }
+
+  if (op == OP_VEC_MAX) {
+    emitGetVal(ctx, inst.arg0, WASM_V128);
+    emitGetVal(ctx, inst.arg1, WASM_V128);
+    emitByte(b, 0xfd); emitU32(b, 0xe9 if inst.ty == TY_F32 else 0xf5); // f32x4.max / f64x2.max
     emitSetOrDropDst(ctx, inst.dstVal);
     return;
   }
@@ -884,16 +902,16 @@ function emitSsaInstWasm(ctx: WasmSsaCtx, inst: SsaInst): void {
   if (op == OP_VEC_FMA) {
     emitGetVal(ctx, inst.arg0, WASM_V128);
     emitGetVal(ctx, inst.arg1, WASM_V128);
-    emitByte(b, 0xfd); emitU32(b, 0xf2); // f64x2.mul
+    emitByte(b, 0xfd); emitU32(b, 0xe6 if inst.ty == TY_F32 else 0xf2); // mul
     emitGetVal(ctx, inst.arg2, WASM_V128);
-    emitByte(b, 0xfd); emitU32(b, 0xf0); // f64x2.add
+    emitByte(b, 0xfd); emitU32(b, 0xe4 if inst.ty == TY_F32 else 0xf0); // add
     emitSetOrDropDst(ctx, inst.dstVal);
     return;
   }
 
   if (op == OP_VEC_SPLAT) {
-    emitGetVal(ctx, inst.arg0, WASM_F64);
-    emitByte(b, 0xfd); emitU32(b, 0x14); // f64x2.splat
+    emitGetVal(ctx, inst.arg0, WASM_F32 if inst.ty == TY_F32 else WASM_F64);
+    emitByte(b, 0xfd); emitU32(b, 0x13 if inst.ty == TY_F32 else 0x14); // f32x4.splat / f64x2.splat
     emitSetOrDropDst(ctx, inst.dstVal);
     return;
   }

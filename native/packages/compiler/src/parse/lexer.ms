@@ -570,7 +570,6 @@ export class DslLexer {
     this.tokCap = nc;
   }
 
-  @alloc(ManualScratch)
   relexIncremental(
     prevSrc: usize,
     prevLen: i32,
@@ -820,6 +819,20 @@ export class DslLexer {
             continue;
           }
           if (ic == '\'') {
+            let prevB = b[i - 1] as i32 if i > 0 else 0;
+            let isPrimePrev =
+              (prevB >= 'A' && prevB <= 'Z') ||
+              (prevB >= 'a' && prevB <= 'z') ||
+              (prevB >= '0' && prevB <= '9') ||
+              prevB == '_' ||
+              prevB == ')' ||
+              prevB == ']' ||
+              prevB == '}' ||
+              prevB == '\'';
+            if (isPrimePrev) {
+              i += 1;
+              continue;
+            }
             i += 1;
             if (i < this.srcLen && (b[i] as i32) == '\\' && i + 1 < this.srcLen) i += 2;
             else if (i < this.srcLen) i += 1;
@@ -1389,6 +1402,22 @@ export class DslLexer {
         continue;
       }
       if (this.singleQuoteIdent == 0 && c == '\'') {
+        if (this.tokCount > 0) {
+          let prevTok = (this.toksPtr + (((this.tokCount - 1) * sizeof(Token)) as usize)) as Token;
+          let pk = prevTok.kind;
+          let canPrime =
+            pk == LEX_IDENT ||
+            this.isContextualTok(pk) ||
+            pk == (LEX_PUNCT_BASE + ')') ||
+            pk == (LEX_PUNCT_BASE + ']') ||
+            pk == (LEX_PUNCT_BASE + '}') ||
+            pk == (LEX_PUNCT_BASE + '\'');
+          if (canPrime && prevTok.end == i) {
+            this.pushTok(LEX_PUNCT_BASE + '\'', i, i + 1);
+            i += 1;
+            continue;
+          }
+        }
         let start = i;
         i += 1;
         if (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) == '\\' && i + 1 < this.srcLen) i += 2;

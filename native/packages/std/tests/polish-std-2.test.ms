@@ -91,7 +91,7 @@ export function test_unicode_graphemes_and_normalization(): i32 {
     if (pair[0] != 0x0043 || pair[1] != 0x0327) return 22;
   }
   if (composeCanonical(0x0043, 0x0327) != 0x00C7) return 23;
-  if (composeCanonical(0x00DC, 0x0301) != -1) return 24;
+  if (composeCanonical(0x00DC, 0x0301) != 0x01D7) return 24; // Ǘ (Ü + acute)
   if (composeCanonical(0x0061, 0x0062) != -1) return 25;
   if (composeCanonical(0x0079, 0x0308) != 0x00FF) return 26; // ÿ
   if (composeCanonical(0x0041, 0x030A) != 0x00C5) return 27; // Å

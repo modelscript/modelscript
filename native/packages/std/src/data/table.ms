@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-GC columnar `Table` (`DataFrame`) with contiguous typed buffers, SIMD aggregations,
 // CSV loading, and relational operators (`@modelscript/std/data/table`).
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Heap } from "@modelscript/std/mem/heap";
 import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
@@ -62,7 +63,7 @@ function initTableHeap(t: Table): Table {
 // Columnar table (DataFrame) backed by contiguous typed vectors.
 // Arena-backed by default (`new Table()` / `Table.create()`); use `Table.withHeap()`
 // for deterministic TLSF heap backing reclaimed by the idempotent `destructor()`.
-export class Table {
+export class Table implements Closeable {
   names: Vector<String>;
   kinds: Vector<ColumnKind>;
   slotIndices: Vector<isize>;
@@ -99,7 +100,10 @@ export class Table {
     }
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (!this.backingHeap || this.destroyed) return;
     if ((this.i64Cols as usize) != 0) {
@@ -115,6 +119,7 @@ export class Table {
       }
       cols.free();
       Heap.deallocate(colsPtr);
+      this.i64Cols = 0 as Vector<Vector<i64>>;
     }
     if ((this.f64Cols as usize) != 0) {
       let cols = this.f64Cols;
@@ -129,6 +134,7 @@ export class Table {
       }
       cols.free();
       Heap.deallocate(colsPtr);
+      this.f64Cols = 0 as Vector<Vector<f64>>;
     }
     if ((this.strCols as usize) != 0) {
       let cols = this.strCols;
@@ -143,6 +149,7 @@ export class Table {
       }
       cols.free();
       Heap.deallocate(colsPtr);
+      this.strCols = 0 as Vector<Vector<String>>;
     }
     if ((this.boolCols as usize) != 0) {
       let cols = this.boolCols;
@@ -157,16 +164,19 @@ export class Table {
       }
       cols.free();
       Heap.deallocate(colsPtr);
+      this.boolCols = 0 as Vector<Vector<u8>>;
     }
     if ((this.names as usize) != 0) {
       let namesPtr = this.names as usize;
       this.names.free();
       Heap.deallocate(namesPtr);
+      this.names = 0 as Vector<String>;
     }
     if ((this.kinds as usize) != 0) {
       let kindsPtr = this.kinds as usize;
       this.kinds.free();
       Heap.deallocate(kindsPtr);
+      this.kinds = 0 as Vector<ColumnKind>;
     }
     if ((this.nullCols as usize) != 0) {
       let cols = this.nullCols;
@@ -183,11 +193,13 @@ export class Table {
       }
       cols.free();
       Heap.deallocate(colsPtr);
+      this.nullCols = 0 as Vector<usize>;
     }
     if ((this.slotIndices as usize) != 0) {
       let idxPtr = this.slotIndices as usize;
       this.slotIndices.free();
       Heap.deallocate(idxPtr);
+      this.slotIndices = 0 as Vector<isize>;
     }
     this.backingHeap = false;
     this.destroyed = true;

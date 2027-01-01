@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Workspace package manifest for the Bayt al-Mal fine-grained .msx web application.
+{
+  name: "@baytalmal/web",
+  version: "0.1.0",
+  exports: {
+    ".": "./app.msx",
+  },
+  target: "web",
+  memory: "auto",
+  verify: {
+    contracts: false,
+    leanCerts: [],
+  },
+}

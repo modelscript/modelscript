@@ -7,6 +7,7 @@
 //   [offset -16: flags (i32)]       (bit 0: RC_FLAG_RAW_DTOR, bit 1: RC_FLAG_HAS_DTOR)
 //   [offset -12: payloadCap (i32)]  (payload capacity in bytes for Perceus in-place reuse)
 //   [offset -8:  dtorFn (usize)]    (optional destructor: closure `(usize) => void` or raw `(usize) => i32` if flags & 1)
+import { Closeable } from "@modelscript/std/core/closeable";
 import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes, zeroBytes } from "@modelscript/std/mem/bytes";
 import { Heap } from "@modelscript/std/mem/heap";
@@ -21,13 +22,15 @@ const RC_COLOR_GRAY: i32 = 8;
 const RC_COLOR_WHITE: i32 = 12;
 const RC_FLAG_BUFFERED: i32 = 16;
 const RC_FLAG_CYCLIC: i32 = 32;
+export const RC_FLAG_LOCAL: i32 = 64; // Rung 4: TLS acyclic non-atomic RC allocation
 // 24-bit magic tag stored in upper bits of `flags` (`hdr + 8`) to guard against
 // stray `rcRetain` / `rcRelease` calls on non-RC (e.g. arena-allocated) pointers.
 const RC_MAGIC_MASK: i32 = ~255;
 const RC_MAGIC_TAG: i32 = 0x52430000; // "RC\0\0"
 
 const RC_INITIAL_CYCLE_CAP: i32 = 512; // Power-of-two open-addressed hash table (<= 50% load factor)
-const RC_INITIAL_PURPLE_CAP: i32 = 256;
+const RC_INITIAL_PURPLE_CAP: i32 = 256; // Initial per-thread purple root buffer size (grows dynamically, no fixed cap)
+const RC_INITIAL_TP_CAP: i32 = 16;      // Initial per-thread purple buffer table slots (grows dynamically)
 const RC_INITIAL_DEFERRED_CAP: i32 = 32;
 const RC_CYCLE_EMPTY: usize = 0;
 const RC_CYCLE_TOMBSTONE: usize = 1;
@@ -64,6 +67,13 @@ let gCycleTombstones: i32 = 0;
 let gPurpleRoots: usize = 0;
 let gPurpleCap: i32 = 0;
 let gPurpleCount: i32 = 0;
+// Growable per-thread purple root buffer table for worker threads (tid > 0).
+// Slot 0 / tid <= 0 uses the direct globals above with zero table lookup overhead.
+let gTpTids: usize = 0;
+let gTpRoots: usize = 0;
+let gTpCaps: usize = 0;
+let gTpCounts: usize = 0;
+let gTpTableCap: i32 = 0;
 let gCycleOp: i32 = 0;
 let gCollectedCount: i32 = 0;
 // Scratch deferred-dtor list populated only while holding `RC_CYCLE_LOCK_ADDR` during Phase 3,
@@ -142,6 +152,119 @@ function ensureCycleTableForInsert(): bool {
       return rehashCycleTable(doubled);
     }
     return rehashCycleTable(gCycleCap);
+  }
+  return true;
+}
+
+function ensureTpTableCap(needed: i32): bool {
+  if (gTpTableCap >= needed && gTpTids != 0) return true;
+  let newCap = gTpTableCap * 2 if gTpTableCap > 0 else RC_INITIAL_TP_CAP;
+  while (newCap < needed) {
+    let doubled = newCap << 1;
+    if (doubled <= newCap) return false;
+    newCap = doubled;
+  }
+  let ptrBytes = (newCap as usize) * (sizeof(usize) as usize);
+  let intBytes = (newCap as usize) * 4;
+  let newTids = Heap.allocate(intBytes);
+  let newRoots = Heap.allocate(ptrBytes);
+  let newCaps = Heap.allocate(intBytes);
+  let newCounts = Heap.allocate(intBytes);
+  if (newTids == 0 || newRoots == 0 || newCaps == 0 || newCounts == 0) {
+    if (newTids != 0) Heap.deallocate(newTids);
+    if (newRoots != 0) Heap.deallocate(newRoots);
+    if (newCaps != 0) Heap.deallocate(newCaps);
+    if (newCounts != 0) Heap.deallocate(newCounts);
+    return false;
+  }
+  zeroBytes(newRoots, ptrBytes);
+  zeroBytes(newCaps, intBytes);
+  zeroBytes(newCounts, intBytes);
+  unsafe {
+    let tidsArr = newTids as i32*;
+    for (let i: i32 = 0; i < newCap; i += 1) tidsArr[i] = -1;
+    if (gTpTableCap > 0 && gTpTids != 0) {
+      copyBytes(newTids, gTpTids, (gTpTableCap as usize) * 4);
+      copyBytes(newRoots, gTpRoots, (gTpTableCap as usize) * (sizeof(usize) as usize));
+      copyBytes(newCaps, gTpCaps, (gTpTableCap as usize) * 4);
+      copyBytes(newCounts, gTpCounts, (gTpTableCap as usize) * 4);
+      Heap.deallocate(gTpTids);
+      Heap.deallocate(gTpRoots);
+      Heap.deallocate(gTpCaps);
+      Heap.deallocate(gTpCounts);
+    }
+  }
+  gTpTids = newTids;
+  gTpRoots = newRoots;
+  gTpCaps = newCaps;
+  gTpCounts = newCounts;
+  gTpTableCap = newCap;
+  return true;
+}
+
+// Returns per-thread purple buffer slot index >= 0 for `tid > 0`, or -1 for main thread / fallback.
+function findOrCreateTpSlot(tid: i32, create: bool): i32 {
+  if (tid <= 0) return -1;
+  if (gTpTids != 0 && gTpTableCap > 0) {
+    unsafe {
+      let tids = gTpTids as i32*;
+      let freeSlot: i32 = -1;
+      for (let i: i32 = 0; i < gTpTableCap; i += 1) {
+        let cur = tids[i];
+        if (cur == tid) return i;
+        if (cur < 0 && freeSlot < 0) freeSlot = i;
+      }
+      if (!create) return -1;
+      if (freeSlot >= 0) {
+        tids[freeSlot] = tid;
+        return freeSlot;
+      }
+    }
+  } else if (!create) {
+    return -1;
+  }
+  let oldCap = gTpTableCap;
+  if (!ensureTpTableCap(oldCap + 1)) return -1;
+  unsafe {
+    (gTpTids as i32*)[oldCap] = tid;
+  }
+  return oldCap;
+}
+
+function ensurePurpleBufCapSlot(slot: i32, needed: i32): bool {
+  if (needed <= 0) return true;
+  if (slot < 0) return ensurePurpleCap(needed);
+  let curRoots: usize = 0;
+  let curCap: i32 = 0;
+  let curCount: i32 = 0;
+  unsafe {
+    curRoots = (gTpRoots as usize*)[slot];
+    curCap = (gTpCaps as i32*)[slot];
+    curCount = (gTpCounts as i32*)[slot];
+  }
+  if (curRoots != 0 && needed <= curCap) return true;
+  let newCap = curCap if curCap > 0 else RC_INITIAL_PURPLE_CAP;
+  while (newCap < needed) {
+    let doubled = newCap << 1;
+    if (doubled <= newCap) return false;
+    newCap = doubled;
+  }
+  let slotBytes = sizeof(usize) as usize;
+  let newBytes = (newCap as usize) * slotBytes;
+  if (newBytes / slotBytes != (newCap as usize)) return false;
+  let newBuf = Heap.allocate(newBytes);
+  if (newBuf == 0) return false;
+  let oldUsedBytes = (curCount as usize) * slotBytes;
+  if (curRoots != 0 && oldUsedBytes > 0) {
+    copyBytes(newBuf, curRoots, oldUsedBytes);
+  }
+  if (newBytes > oldUsedBytes) {
+    zeroBytes(newBuf + oldUsedBytes, newBytes - oldUsedBytes);
+  }
+  if (curRoots != 0) Heap.deallocate(curRoots);
+  unsafe {
+    (gTpRoots as usize*)[slot] = newBuf;
+    (gTpCaps as i32*)[slot] = newCap;
   }
   return true;
 }
@@ -247,14 +370,32 @@ function removeCycleTracer(ptr: usize): void {
   }
 }
 
-function clearPurpleRootEntry(ptr: usize): void {
-  if (gPurpleRoots == 0 || gPurpleCount <= 0 || ptr == 0) return;
+function clearPurpleRootInBuf(rootsPtr: usize, count: i32, ptr: usize): bool {
+  if (rootsPtr == 0 || count <= 0 || ptr == 0) return false;
   unsafe {
-    let roots = gPurpleRoots as usize*;
-    for (let i: i32 = 0; i < gPurpleCount; i += 1) {
+    let roots = rootsPtr as usize*;
+    for (let i: i32 = 0; i < count; i += 1) {
       if (roots[i] == ptr) {
         roots[i] = 0;
-        return;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function clearPurpleRootEntry(ptr: usize): void {
+  if (ptr == 0) return;
+  if (clearPurpleRootInBuf(gPurpleRoots, gPurpleCount, ptr)) return;
+  if (gTpTids != 0 && gTpTableCap > 0) {
+    unsafe {
+      let tids = gTpTids as i32*;
+      let rootsArr = gTpRoots as usize*;
+      let countsArr = gTpCounts as i32*;
+      for (let s: i32 = 0; s < gTpTableCap; s += 1) {
+        if (tids[s] > 0 && clearPurpleRootInBuf(rootsArr[s], countsArr[s], ptr)) {
+          return;
+        }
       }
     }
   }
@@ -332,7 +473,15 @@ function rcPossibleRoot(ptr: usize): void {
     unsafe {
       let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
       if ((flags & RC_FLAG_BUFFERED) == 0) {
-        if (ensurePurpleCap(gPurpleCount + 1)) {
+        let slot = findOrCreateTpSlot(threadId(), true);
+        if (slot >= 0) {
+          let cnt = (gTpCounts as i32*)[slot];
+          if (ensurePurpleBufCapSlot(slot, cnt + 1)) {
+            atomicOr<i32>((hdr + 8) as i32*, RC_FLAG_BUFFERED, 0);
+            (((gTpRoots as usize*)[slot]) as usize*)[cnt] = ptr;
+            (gTpCounts as i32*)[slot] = cnt + 1;
+          }
+        } else if (ensurePurpleCap(gPurpleCount + 1)) {
           atomicOr<i32>((hdr + 8) as i32*, RC_FLAG_BUFFERED, 0);
           (gPurpleRoots as usize*)[gPurpleCount] = ptr;
           gPurpleCount += 1;
@@ -510,19 +659,89 @@ export function rcCycleVisitChild(child: usize): void {
   }
 }
 
+function anyPurpleRootsLocked(): bool {
+  if (gPurpleCount > 0 && gPurpleRoots != 0) return true;
+  if (gTpTids != 0 && gTpTableCap > 0) {
+    unsafe {
+      let tids = gTpTids as i32*;
+      let counts = gTpCounts as i32*;
+      let rootsArr = gTpRoots as usize*;
+      for (let s: i32 = 0; s < gTpTableCap; s += 1) {
+        if (tids[s] > 0 && counts[s] > 0 && rootsArr[s] != 0) return true;
+      }
+    }
+  }
+  return false;
+}
+
+// Returns total buffered purple roots across main and all worker thread buffers.
+export function rcPurpleCount(): i32 {
+  acquireRcLock();
+  let total = gPurpleCount;
+  if (gTpTids != 0 && gTpTableCap > 0) {
+    unsafe {
+      let tids = gTpTids as i32*;
+      let counts = gTpCounts as i32*;
+      for (let s: i32 = 0; s < gTpTableCap; s += 1) {
+        if (tids[s] > 0) total += counts[s];
+      }
+    }
+  }
+  releaseRcLock();
+  return total;
+}
+
+export function rcCycleTrackedCount(): i32 {
+  acquireRcLock();
+  let n = gCycleCount;
+  releaseRcLock();
+  return n;
+}
+
 // Internal bounded Bacon-Rajan 3-phase trial-deletion step.
-// Pops at most `maxNodes` buffered purple root slots from the tail of `gPurpleRoots`
-// (O(1) queue pop with no shifting). Returns reclaimed object count when `returnCollected`
-// is true, otherwise returns the number of purple root slots processed.
+// Pops at most `maxNodes` buffered purple root slots from the calling thread's buffer
+// (falling back to another non-empty thread buffer when the caller's buffer is empty).
+// Returns reclaimed object count when `returnCollected` is true, else processed slot count.
 function rcCollectCyclesStep(maxNodes: i32, returnCollected: bool): i32 {
   if (maxNodes <= 0) return 0;
   acquireRcLock();
-  if (gPurpleCount == 0 || gPurpleRoots == 0) {
+  let targetSlot: i32 = -1;
+  let rootsPtr: usize = gPurpleRoots;
+  let n: i32 = gPurpleCount;
+
+  // Prefer calling thread's own growable buffer when running on a worker thread.
+  let mySlot = findOrCreateTpSlot(threadId(), false);
+  if (mySlot >= 0) {
+    unsafe {
+      let mc = (gTpCounts as i32*)[mySlot];
+      let mr = (gTpRoots as usize*)[mySlot];
+      if (mc > 0 && mr != 0) {
+        targetSlot = mySlot;
+        rootsPtr = mr;
+        n = mc;
+      }
+    }
+  }
+  if ((n == 0 || rootsPtr == 0) && gTpTids != 0 && gTpTableCap > 0) {
+    unsafe {
+      let tids = gTpTids as i32*;
+      let counts = gTpCounts as i32*;
+      let rootsArr = gTpRoots as usize*;
+      for (let s: i32 = 0; s < gTpTableCap; s += 1) {
+        if (tids[s] > 0 && counts[s] > 0 && rootsArr[s] != 0) {
+          targetSlot = s;
+          rootsPtr = rootsArr[s];
+          n = counts[s];
+          break;
+        }
+      }
+    }
+  }
+  if (n == 0 || rootsPtr == 0) {
     gCollectedCount = 0;
     releaseRcLock();
     return 0;
   }
-  let n = gPurpleCount;
   let batchCount = maxNodes if maxNodes < n else n;
   let start = n - batchCount;
   gCollectedCount = 0;
@@ -531,7 +750,7 @@ function rcCollectCyclesStep(maxNodes: i32, returnCollected: bool): i32 {
   gWhiteDeferredLen = 0;
 
   unsafe {
-    let roots = gPurpleRoots as usize*;
+    let roots = rootsPtr as usize*;
 
     // Phase 1: MarkGray over `[start, n)`
     let keepEnd = start;
@@ -558,7 +777,11 @@ function rcCollectCyclesStep(maxNodes: i32, returnCollected: bool): i32 {
 
     // Phase 3: CollectWhite (truncate queue to `start` first so the remaining tail is `[0, start)`,
     // then clear BUFFERED on all batch roots before detaching so white children in the batch aren't deferred).
-    gPurpleCount = start;
+    if (targetSlot >= 0) {
+      (gTpCounts as i32*)[targetSlot] = start;
+    } else {
+      gPurpleCount = start;
+    }
     for (let i: i32 = start; i < keepEnd; i += 1) {
       let p = roots[i];
       if (p == 0 || findCycleTracer(p) == 0) continue;
@@ -616,12 +839,16 @@ export function rcCollectCycles(): i32 {
   while (true) {
     let collected = rcCollectCyclesStep(0x7FFFFFFF, true);
     total += collected;
-    if (collected <= 0) break;
     let more = false;
     acquireRcLock();
-    more = gPurpleCount > 0;
+    more = anyPurpleRootsLocked();
     releaseRcLock();
     if (!more) break;
+    if (collected <= 0) {
+      // One sweep drained a non-empty buffer without reclaiming anything; keep draining
+      // remaining buffers up to empty state, guarded only by `anyPurpleRootsLocked()`.
+      continue;
+    }
   }
   return total;
 }
@@ -648,6 +875,88 @@ export function rcAllocDtor(bytes: usize, dtorFn: usize): usize {
 
 export function rcAlloc(bytes: usize): usize {
   return rcAllocDtor(bytes, 0);
+}
+
+// ── Rung 4: TLS acyclic non-atomic RC helpers ────────────────────────────────
+// Identical 24-byte RC header layout with `RC_FLAG_LOCAL` set so mixed-path
+// `rcRetain`/`rcRelease` remain safe while pure local sites avoid atomics & fences.
+export function rcAllocLocalDtor(bytes: usize, dtorFn: usize): usize {
+  let total = bytes + RC_HEADER;
+  if (total < bytes) return 0;
+  let hdr = Heap.allocate(total);
+  if (hdr == 0) return 0;
+  let flags: i32 = RC_MAGIC_TAG | RC_FLAG_LOCAL | (RC_FLAG_HAS_DTOR if dtorFn != 0 else 0);
+  unsafe {
+    (hdr as i32*)[0] = 1;
+    ((hdr + 4) as i32*)[0] = 1;
+    ((hdr + 8) as i32*)[0] = flags;
+    ((hdr + 12) as i32*)[0] = bytes as i32;
+    ((hdr + 16) as usize*)[0] = dtorFn;
+  }
+  return hdr + RC_HEADER;
+}
+
+export function rcAllocLocal(bytes: usize): usize {
+  return rcAllocLocalDtor(bytes, 0);
+}
+
+export function rcRetainLocal(ptr: usize): void {
+  if (ptr < RC_HEADER) return;
+  let hdr = ptr - RC_HEADER;
+  unsafe {
+    let flags = ((hdr + 8) as i32*)[0];
+    if ((flags & RC_MAGIC_MASK) != RC_MAGIC_TAG) return;
+    if ((flags & RC_FLAG_LOCAL) == 0) {
+      rcRetain(ptr);
+      return;
+    }
+    let strongPtr = hdr as i32*;
+    strongPtr[0] = strongPtr[0] + 1;
+  }
+}
+
+export function rcReleaseLocal(ptr: usize): void {
+  if (ptr < RC_HEADER) return;
+  let hdr = ptr - RC_HEADER;
+  let flags: i32 = 0;
+  let cur: i32 = 0;
+  unsafe {
+    flags = ((hdr + 8) as i32*)[0];
+    if ((flags & RC_MAGIC_MASK) != RC_MAGIC_TAG) return;
+    if ((flags & RC_FLAG_LOCAL) == 0) {
+      rcRelease(ptr);
+      return;
+    }
+    let strongPtr = hdr as i32*;
+    cur = strongPtr[0];
+    if (cur <= 0) return;
+    strongPtr[0] = cur - 1;
+  }
+  if (cur == 1) {
+    if ((flags & RC_FLAG_HAS_DTOR) != 0) {
+      let dtorFn: usize = 0;
+      unsafe {
+        dtorFn = ((hdr + 16) as usize*)[0];
+      }
+      if ((flags & RC_FLAG_RAW_DTOR) != 0) {
+        callIndirect1(dtorFn, ptr);
+      } else {
+        invokeRcDtor(dtorFn as (usize) => void, ptr);
+      }
+    }
+    let prevWeak: i32 = 0;
+    unsafe {
+      let weakPtr = (hdr + 4) as i32*;
+      prevWeak = weakPtr[0];
+      weakPtr[0] = prevWeak - 1;
+    }
+    if (prevWeak <= 1) {
+      unsafe {
+        ((hdr + 8) as i32*)[0] = 0;
+      }
+      Heap.deallocate(hdr);
+    }
+  }
 }
 
 export function rcReuseCount(): i32 {
@@ -685,7 +994,7 @@ export function rcReuseOrAlloc(oldPtr: usize, bytes: usize, dtorFn: usize): usiz
           }
         }
         zeroBytes(oldPtr, bytes);
-        let newFlags: i32 = RC_MAGIC_TAG | (RC_FLAG_HAS_DTOR if dtorFn != 0 else 0);
+        let newFlags: i32 = RC_MAGIC_TAG | (flags & RC_FLAG_LOCAL) | (RC_FLAG_HAS_DTOR if dtorFn != 0 else 0);
         atomicStore<i32>((hdr + 8) as i32*, newFlags, 0);
         ((hdr + 16) as usize*)[0] = dtorFn;
         atomicStore<i32>(strongPtr, 1, 0);
@@ -864,7 +1173,7 @@ export function rcWeakUpgrade(ptr: usize): usize {
   return 0;
 }
 
-export class Weak<T> {
+export class Weak<T> implements Closeable {
   ptr: usize;
 
   constructor(ptr: usize) {
@@ -889,18 +1198,21 @@ export class Weak<T> {
     return this.ptr != 0 && rcStrongCount(this.ptr) > 0;
   }
 
-  @closes
   release(): void {
     if (this.ptr != 0) {
       rcWeakRelease(this.ptr);
       this.ptr = 0;
     }
   }
+
+  close(): void {
+    this.release();
+  }
 }
 
 // Typed reference-counted handle wrapping `rcAlloc`/`rcRetain`/`rcRelease`/`rcStrongCount`/`rcWeakCount`.
 // Payload storage of type `T` lives on the TLSF `Heap` with the 24-byte RC header.
-export class Rc<T> {
+export class Rc<T> implements Closeable {
   ptr: usize;
 
   constructor(value: T) {
@@ -971,11 +1283,14 @@ export class Rc<T> {
     return rcWeakCount(this.ptr);
   }
 
-  @closes
   release(): void {
     if (this.ptr != 0) {
       rcRelease(this.ptr);
       this.ptr = 0;
     }
+  }
+
+  close(): void {
+    this.release();
   }
 }

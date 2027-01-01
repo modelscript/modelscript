@@ -105,7 +105,6 @@ function diagLayFitContainers(
   }
 }
 
-@alloc(ManualScratch)
 function diagLayFinalize(sc: DiagramScene, n: i32): void {
   unsafe {
     let isParent: u8* = scratchAlloc(n as usize) as u8*;
@@ -178,7 +177,6 @@ function diagLayDagDst(sc: DiagramScene, revFlag: u8*, e: i32): i32 {
   }
 }
 
-@alloc(ManualScratch)
 export function diagLayoutSugiyama(sc: DiagramScene, hGap: f64, vGap: f64): i32 {
   if ((sc as usize) == 0) return -1;
   let n: i32 = sc.nodeCount;
@@ -489,7 +487,6 @@ export function diagLayoutSugiyama(sc: DiagramScene, hGap: f64, vGap: f64): i32 
   return layerCount;
 }
 
-@alloc(ManualScratch)
 export function diagLayoutForce(sc: DiagramScene, iterations: i32): i32 {
   if ((sc as usize) == 0) return -1;
   let n: i32 = sc.nodeCount;

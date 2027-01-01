@@ -1041,7 +1041,6 @@ export function tensorConv2D(
 }
 
 // Dense linear solve A \ b via partial-pivoted Gaussian elimination.
-@alloc(ManualScratch)
 export function tensorBackslash(a: Tensor, b: Tensor): Tensor {
   if (!tensorIsValid(a) || !tensorIsValid(b)) return tensorNull();
   if (a.rank != 2 || b.rank != 1 || a.s0 != a.s1 || a.s0 != b.s0) return tensorNull();

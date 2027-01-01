@@ -344,9 +344,34 @@ async function main() {
     process.exit(compileFailed.code || 1);
   }
 
+  // Query optional native link flags (`nativeDeps` / `-l...`) from the resolved compiler.
+  const extraLinkFlags = [];
+  try {
+    const lfRes = await runCommand(msc.cmd, [...msc.prefixArgs, "--print-link-flags", opts.inputFile], opts.verbose);
+    if (lfRes.code === 0 && lfRes.stdout) {
+      for (const rawLine of lfRes.stdout.split(/\r?\n/)) {
+        const flag = rawLine.trim();
+        if (flag && !extraLinkFlags.includes(flag)) {
+          extraLinkFlags.push(flag);
+        }
+      }
+    }
+  } catch {
+    // Non-fatal if the compiler binary does not support --print-link-flags.
+  }
+
   // 4. Link native binary
   const tLinkStart = performance.now();
-  const linkArgs = ["-std=c23", opts.optFlag, "-pthread", ...units.map((u) => u.objPath), "-lm", "-o", opts.outBin];
+  const linkArgs = [
+    "-std=c23",
+    opts.optFlag,
+    "-pthread",
+    ...units.map((u) => u.objPath),
+    "-lm",
+    ...extraLinkFlags,
+    "-o",
+    opts.outBin,
+  ];
   const linkRes = await runCommand("clang", linkArgs, opts.verbose);
   const linkMs = performance.now() - tLinkStart;
   if (linkRes.code !== 0) {

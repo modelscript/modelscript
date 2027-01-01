@@ -39,7 +39,6 @@ export function test_bytes_extended(): i32 {
   return 0;
 }
 
-@alloc(ManualScratch)
 export function test_arena_growth_and_reset(): i32 {
   arenaInit(1);
   let mark = arenaMark();
@@ -194,7 +193,6 @@ export function test_box_and_rc(): i32 {
   return 0;
 }
 
-@alloc(ManualScratch)
 export function test_arena_tail_zeroing_and_invalid_reset(): i32 {
   arenaInit(16);
   unsafe {

@@ -20,7 +20,6 @@ export class CscMatrix {
   values: f64*;
 }
 
-@alloc(ManualScratch)
 export function csrToCsc(a: CsrMatrix): CscMatrix {
   let rows: isize = a.rows;
   let cols: isize = a.cols;
@@ -81,7 +80,6 @@ export function csrToCsc(a: CsrMatrix): CscMatrix {
   return out;
 }
 
-@alloc(ManualScratch)
 export function cscToCsr(a: CscMatrix): CsrMatrix {
   let rows: isize = a.rows;
   let cols: isize = a.cols;
@@ -157,7 +155,6 @@ export function sparseLuSymbolicIdentity(n: isize, nnz: isize): SparseLuSymbolic
   return sym;
 }
 
-@alloc(ManualScratch)
 export function sparseLuSymbolic(a: CsrMatrix): SparseLuSymbolic {
   let n: isize = a.rows;
   let nnz: isize = a.nnz;
@@ -305,7 +302,6 @@ export class SparseLuFactor {
   pivTol: f64;
 }
 
-@alloc(ManualScratch)
 function buildPermutedCsc(a: CsrMatrix, invPerm: isize*): CscMatrix {
   let n: isize = a.rows;
   let out = new CscMatrix();
@@ -358,7 +354,6 @@ function buildPermutedCsc(a: CsrMatrix, invPerm: isize*): CscMatrix {
 }
 
 // Gilbert-Peierls left-looking sparse LU factorization with partial pivoting on an already-permuted CSC matrix.
-@alloc(ManualScratch)
 function runGilbertPeierls(
   aCsc: CscMatrix,
   sym: SparseLuSymbolic,
@@ -582,7 +577,6 @@ export function sparseLuRefactorCsr(a: CsrMatrix, factor: SparseLuFactor): bool 
 }
 
 // Triangular forward/backward solve using a previously computed `SparseLuFactor`.
-@alloc(ManualScratch)
 export function sparseLuSolve(factor: SparseLuFactor, b: f64*, outX: f64*): bool {
   if (!factor.valid || factor.n <= 0) return false;
   let n: isize = factor.n;
@@ -651,7 +645,6 @@ export function sparseLuSolveCsc(aCsc: CscMatrix, b: f64*, outX: f64*): bool {
 }
 
 // Direct symmetric LDL^T solver for symmetric CSR matrix A * x = b.
-@alloc(ManualScratch)
 export function sparseLuSolveLdltCsr(a: CsrMatrix, b: f64*, outX: f64*): bool {
   let n: isize = a.rows;
   if (n <= 0 || a.cols != n) return false;

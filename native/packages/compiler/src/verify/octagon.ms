@@ -540,3 +540,338 @@ export class Octagon {
     return res;
   }
 }
+
+// ─── Affine Index & Octagon DBM Disjointness Proofs ──────────────────────────
+
+export class AffineIndex {
+  coeff: i32;
+  offset: i32;
+  hasInner: bool;
+  innerCoeff: i32;
+  innerLo: i32;
+  innerHi: i32;
+
+  constructor(coeff: i32, offset: i32) {
+    this.coeff = coeff;
+    this.offset = offset;
+    this.hasInner = false;
+    this.innerCoeff = 0;
+    this.innerLo = 0;
+    this.innerHi = 0;
+  }
+
+  setInner(innerCoeff: i32, innerLo: i32, innerHi: i32): void {
+    this.hasInner = true;
+    this.innerCoeff = innerCoeff;
+    this.innerLo = innerLo;
+    this.innerHi = innerHi;
+  }
+}
+
+function octAbs64(v: i64): i64 {
+  return (-v) if v < (0 as i64) else v;
+}
+
+function octGcd64(a: i64, b: i64): i64 {
+  let x = octAbs64(a);
+  let y = octAbs64(b);
+  while (y != (0 as i64)) {
+    let t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+
+// Exact mathematical floor(num / den) for den > 0.
+function octFloorDiv64(num: i64, den: i64): i64 {
+  let q = num / den;
+  let r = num % den;
+  if (r != (0 as i64) && num < (0 as i64)) {
+    q = q - (1 as i64);
+  }
+  return q;
+}
+
+// Exact mathematical ceil(num / den) for den > 0.
+function octCeilDiv64(num: i64, den: i64): i64 {
+  let q = num / den;
+  let r = num % den;
+  if (r != (0 as i64) && num > (0 as i64)) {
+    q = q + (1 as i64);
+  }
+  return q;
+}
+
+function octInSafeRange(v: i64): bool {
+  let lim = (OCT_INF / 4) as i64;
+  return v >= -lim && v <= lim;
+}
+
+// Checks via Octagon DBM whether the conjunction:
+//   (lo <= i <= hi - 1 && lo <= j <= hi - 1 if hasBounds)
+//   && (dLo <= i - j <= dHi)   (if hasDiff)
+//   && (sVal == i + j)         (if hasSum)
+//   && (i != j)
+// is UNSAT (returns true when provably disjoint / infeasible).
+function octCheckDisjointBranches(
+  iVar: String,
+  jVar: String,
+  hasBounds: bool,
+  lo: i32,
+  hi: i32,
+  hasDiff: bool,
+  dLo: i32,
+  dHi: i32,
+  hasSum: bool,
+  sVal: i32
+): bool {
+  let branch = 0;
+  while (branch < 2) {
+    let oct = new Octagon(4);
+    let iv = oct.internVar(iVar);
+    let jv = oct.internVar(jVar);
+    if (iv < 0 || jv < 0 || iv == jv) return false;
+    if (hasBounds) {
+      oct.addLower(iv, lo);
+      oct.addUpper(iv, hi - 1);
+      oct.addLower(jv, lo);
+      oct.addUpper(jv, hi - 1);
+    }
+    if (hasDiff) {
+      // dLo <= i - j <= dHi
+      oct.addDiff(iv, jv, dHi);
+      oct.addDiff(jv, iv, -dLo);
+    }
+    if (hasSum) {
+      oct.addSumUpper(iv, jv, sVal);
+      oct.addSumLower(iv, jv, sVal);
+    }
+    if (branch == 0) {
+      // i < j  =>  i - j <= -1
+      oct.addDiff(iv, jv, -1);
+    } else {
+      // j < i  =>  j - i <= -1
+      oct.addDiff(jv, iv, -1);
+    }
+    // If branch is SAT (close() returns true), overlap is feasible.
+    if (oct.close()) return false;
+    branch += 1;
+  }
+  return true;
+}
+
+// Proves via GCD test + Octagon DBM feasibility whether two affine accesses
+//   a1 * iVar + b1 == a2 * jVar + b2
+// are UNSAT (provably disjoint) under:
+//   iVar != jVar && (lo <= iVar < hi && lo <= jVar < hi if hasBounds).
+// Returns true iff provably disjoint (UNSAT).
+export function proveArrayIndicesDisjoint(
+  iVar: String,
+  jVar: String,
+  a1: i32,
+  b1: i32,
+  a2: i32,
+  b2: i32,
+  hasBounds: bool,
+  lo: i32,
+  hi: i32
+): bool {
+  if (hasBounds && hi <= lo + 1) {
+    // At most one iteration exists: iVar != jVar is vacuously UNSAT.
+    return true;
+  }
+  let la1 = a1 as i64;
+  let lb1 = b1 as i64;
+  let la2 = a2 as i64;
+  let lb2 = b2 as i64;
+  let rhs = lb2 - lb1;
+
+  // Both constant / loop-invariant.
+  if (la1 == (0 as i64) && la2 == (0 as i64)) {
+    return rhs != (0 as i64);
+  }
+
+  // Linear Diophantine GCD test: a1 * i - a2 * j == b2 - b1.
+  let g = octGcd64(la1, la2);
+  if (g > (0 as i64) && (rhs % g) != (0 as i64)) {
+    return true;
+  }
+
+  // Interval non-overlap test when iteration bounds are known.
+  if (hasBounds) {
+    let lLo = lo as i64;
+    let lHi = (hi - 1) as i64;
+    let v1a = la1 * lLo + lb1;
+    let v1b = la1 * lHi + lb1;
+    let min1 = v1a if v1a < v1b else v1b;
+    let max1 = v1b if v1a < v1b else v1a;
+    let v2a = la2 * lLo + lb2;
+    let v2b = la2 * lHi + lb2;
+    let min2 = v2a if v2a < v2b else v2b;
+    let max2 = v2b if v2a < v2b else v2a;
+    if (max1 < min2 || max2 < min1) {
+      return true;
+    }
+  }
+
+  if (hasBounds && (!octInSafeRange(lo as i64) || !octInSafeRange((hi - 1) as i64))) {
+    return false;
+  }
+
+  // Same stride: a1 * (i - j) == b2 - b1  =>  i - j == d.
+  if (la1 == la2 && la1 != (0 as i64)) {
+    if ((rhs % la1) != (0 as i64)) return true;
+    let d = rhs / la1;
+    if (!octInSafeRange(d)) return false;
+    let di = d as i32;
+    return octCheckDisjointBranches(iVar, jVar, hasBounds, lo, hi, true, di, di, false, 0);
+  }
+
+  // Opposite stride: a1 * (i + j) == b2 - b1  =>  i + j == s.
+  if (la1 == -la2 && la1 != (0 as i64)) {
+    if ((rhs % la1) != (0 as i64)) return true;
+    let s = rhs / la1;
+    if (!octInSafeRange(s)) return false;
+    let si = s as i32;
+    return octCheckDisjointBranches(iVar, jVar, hasBounds, lo, hi, false, 0, 0, true, si);
+  }
+
+  return false;
+}
+
+// Convenience wrapper using canonical variable names "i" and "j".
+export function proveAffineIndicesDisjoint(
+  a1: i32,
+  b1: i32,
+  a2: i32,
+  b2: i32,
+  hasBounds: bool,
+  lo: i32,
+  hi: i32
+): bool {
+  return proveArrayIndicesDisjoint(
+    String.fromCString("i" as usize),
+    String.fromCString("j" as usize),
+    a1,
+    b1,
+    a2,
+    b2,
+    hasBounds,
+    lo,
+    hi
+  );
+}
+
+// Proves whether two sliced affine accesses:
+//   e1: a1 * i + c1 * k1 + b1   (k1 in [lo1, hi1) if e1.hasInner)
+//   e2: a2 * j + c2 * k2 + b2   (k2 in [lo2, hi2) if e2.hasInner)
+// are provably disjoint (UNSAT) for all i != j in [lo, hi) (when hasBounds).
+export function proveSlicedIndicesDisjoint(
+  e1: AffineIndex,
+  e2: AffineIndex,
+  hasBounds: bool,
+  lo: i32,
+  hi: i32
+): bool {
+  if (!e1.hasInner && !e2.hasInner) {
+    return proveAffineIndicesDisjoint(e1.coeff, e1.offset, e2.coeff, e2.offset, hasBounds, lo, hi);
+  }
+  if (hasBounds && hi <= lo + 1) {
+    return true;
+  }
+
+  let la1 = e1.coeff as i64;
+  let la2 = e2.coeff as i64;
+  let lb1 = e1.offset as i64;
+  let lb2 = e2.offset as i64;
+
+  // Inner term intervals: t1 = c1 * k1, t2 = c2 * k2.
+  let t1Lo: i64 = 0 as i64;
+  let t1Hi: i64 = 0 as i64;
+  let lc1: i64 = 0 as i64;
+  if (e1.hasInner) {
+    if (e1.innerHi <= e1.innerLo) return true; // empty inner loop => no access
+    lc1 = e1.innerCoeff as i64;
+    let p1 = lc1 * (e1.innerLo as i64);
+    let p2 = lc1 * ((e1.innerHi - 1) as i64);
+    t1Lo = p1 if p1 < p2 else p2;
+    t1Hi = p2 if p1 < p2 else p1;
+  }
+
+  let t2Lo: i64 = 0 as i64;
+  let t2Hi: i64 = 0 as i64;
+  let lc2: i64 = 0 as i64;
+  if (e2.hasInner) {
+    if (e2.innerHi <= e2.innerLo) return true;
+    lc2 = e2.innerCoeff as i64;
+    let q1 = lc2 * (e2.innerLo as i64);
+    let q2 = lc2 * ((e2.innerHi - 1) as i64);
+    t2Lo = q1 if q1 < q2 else q2;
+    t2Hi = q2 if q1 < q2 else q1;
+  }
+
+  // Generalized GCD test: a1 * i - a2 * j + c1 * k1 - c2 * k2 == b2 - b1.
+  let rhs = lb2 - lb1;
+  let g = octGcd64(octGcd64(la1, la2), octGcd64(lc1, lc2));
+  if (g > (0 as i64) && (rhs % g) != (0 as i64)) {
+    return true;
+  }
+
+  // Outer-loop interval non-overlap test when bounds are known.
+  if (hasBounds) {
+    let lLo = lo as i64;
+    let lHi = (hi - 1) as i64;
+    let u1a = la1 * lLo;
+    let u1b = la1 * lHi;
+    let min1 = (u1a if u1a < u1b else u1b) + lb1 + t1Lo;
+    let max1 = (u1b if u1a < u1b else u1a) + lb1 + t1Hi;
+    let u2a = la2 * lLo;
+    let u2b = la2 * lHi;
+    let min2 = (u2a if u2a < u2b else u2b) + lb2 + t2Lo;
+    let max2 = (u2b if u2a < u2b else u2a) + lb2 + t2Hi;
+    if (max1 < min2 || max2 < min1) {
+      return true;
+    }
+  }
+
+  // Same non-zero outer stride:
+  //   a1 * (i - j) == (b2 + t2) - (b1 + t1)  in [rLo, rHi].
+  if (la1 == la2 && la1 != (0 as i64)) {
+    let rLo = rhs + t2Lo - t1Hi;
+    let rHi = rhs + t2Hi - t1Lo;
+    let absA = octAbs64(la1);
+    let dLo: i64 = 0 as i64;
+    let dHi: i64 = 0 as i64;
+    if (la1 > (0 as i64)) {
+      dLo = octCeilDiv64(rLo, absA);
+      dHi = octFloorDiv64(rHi, absA);
+    } else {
+      dLo = octCeilDiv64(-rHi, absA);
+      dHi = octFloorDiv64(-rLo, absA);
+    }
+    if (dLo > dHi) {
+      return true;
+    }
+    if (!octInSafeRange(dLo) || !octInSafeRange(dHi)) {
+      return false;
+    }
+    if (hasBounds && (!octInSafeRange(lo as i64) || !octInSafeRange((hi - 1) as i64))) {
+      return false;
+    }
+    return octCheckDisjointBranches(
+      String.fromCString("i" as usize),
+      String.fromCString("j" as usize),
+      hasBounds,
+      lo,
+      hi,
+      true,
+      dLo as i32,
+      dHi as i32,
+      false,
+      0
+    );
+  }
+
+  return false;
+}

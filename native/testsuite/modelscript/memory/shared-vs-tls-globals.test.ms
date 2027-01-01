@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --check-threads --shared-memory
+// msc-flags: --shared-memory
 // Verifies top-level globals are shared across threads while @threadLocal globals remain per-thread.
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { Atomic } from "@modelscript/std/sync";

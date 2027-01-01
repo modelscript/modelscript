@@ -3,11 +3,9 @@
 import { SCRATCH_SIZES } from "@modelscript/std/sys/pal";
 
 @external("wasi_snapshot_preview1", "environ_sizes_get")
-@alloc(NoRetain)
 declare function wasiEnvironSizesGet(countPtr: usize, sizePtr: usize): i32;
 
 @external("wasi_snapshot_preview1", "environ_get")
-@alloc(NoRetain)
 declare function wasiEnvironGet(environPtr: usize, bufPtr: usize): i32;
 
 let gEnvironmentBuffer: usize = 0;

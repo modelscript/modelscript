@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { Closeable } from "@modelscript/std/core/closeable";
 import { alloc } from "@modelscript/std/mem/arena";
 
 let gLog: i32 = 0;
 
-class Handle {
+class Handle implements Closeable {
   id: i32;
 
   constructor(id: i32) {
@@ -16,14 +17,14 @@ class Handle {
 }
 
 function runNormal(): void {
-  using a = new Handle(1);
-  using b = new Handle(2);
+  let a = new Handle(1);
+  let b = new Handle(2);
   gLog = gLog * 10 + 9;
 }
 
 function runEarlyReturn(early: bool): i32 {
-  using a = new Handle(3);
-  using b = new Handle(4);
+  let a = new Handle(3);
+  let b = new Handle(4);
   if (early) {
     return 11;
   }

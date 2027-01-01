@@ -51,6 +51,10 @@ import {
   CAST_ZEXT,
   LINK_EXPORT,
   LINK_IMPORT,
+  instMemOrder,
+  MO_RELAXED,
+  MO_ACQ,
+  MO_REL,
   MIR_CC_EQ,
   MIR_CC_NE,
   MIR_CC_SGE,
@@ -535,38 +539,36 @@ class RvRegAlloc {
         }
       }
 
-      // Compute block loop depth (back-edge fallback when blkLoopDepth is null)
+      // Compute block loop depth deterministically from CFG back-edges
+      // (fn.blkLoopDepth is not serialized in the MIR cache, so using it causes miss/hit drift).
       let blkDepth = alloc(((bc + 1) as usize) * 4) as i32*;
-      let hasLD = (fn.blkLoopDepth as usize) != 0;
       for (let bi = 0; bi < bc; bi += 1) {
-        blkDepth[bi] = fn.blkLoopDepth[bi] if hasLD else 0;
+        blkDepth[bi] = 0;
       }
-      if (!hasLD) {
-        for (let bi = 0; bi < bc; bi += 1) {
-          let top = fn.blkTermOp[bi];
-          if (top == TERM_JMP || top == TERM_BR) {
-            let s0 = fn.blkSucc0[bi];
-            if (s0 >= 0 && s0 <= bi) {
-              for (let j = s0; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
+      for (let bi = 0; bi < bc; bi += 1) {
+        let top = fn.blkTermOp[bi];
+        if (top == TERM_JMP || top == TERM_BR) {
+          let s0 = fn.blkSucc0[bi];
+          if (s0 >= 0 && s0 <= bi) {
+            for (let j = s0; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
+          }
+          if (top == TERM_BR) {
+            let s1 = fn.blkSucc1[bi];
+            if (s1 >= 0 && s1 <= bi) {
+              for (let j = s1; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
             }
-            if (top == TERM_BR) {
-              let s1 = fn.blkSucc1[bi];
-              if (s1 >= 0 && s1 <= bi) {
-                for (let j = s1; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
-              }
-            }
-          } else if (top == TERM_SWITCH) {
-            let s0 = fn.blkSucc0[bi];
-            if (s0 >= 0 && s0 <= bi) {
-              for (let j = s0; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
-            }
-            let ss = fn.blkSwitchStart[bi];
-            let sc = fn.blkSwitchCount[bi];
-            for (let si = 0; si < sc; si += 1) {
-              let tb = fn.switchTargets[ss + si];
-              if (tb >= 0 && tb <= bi) {
-                for (let j = tb; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
-              }
+          }
+        } else if (top == TERM_SWITCH) {
+          let s0 = fn.blkSucc0[bi];
+          if (s0 >= 0 && s0 <= bi) {
+            for (let j = s0; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
+          }
+          let ss = fn.blkSwitchStart[bi];
+          let sc = fn.blkSwitchCount[bi];
+          for (let si = 0; si < sc; si += 1) {
+            let tb = fn.switchTargets[ss + si];
+            if (tb >= 0 && tb <= bi) {
+              for (let j = tb; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
             }
           }
         }
@@ -1290,9 +1292,10 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
             enc.insn(encR(0x33, RV_T1, 0, RV_S1, RV_T1, 0));
             let b = rvTyBits(mod, ty);
             let f3 = 4 if b <= 8 else (5 if b <= 16 else (2 if (b <= 32 || !enc.is64) else 3));
-            enc.fence();
+            let mo = instMemOrder(fn.instFlags[ii] as i32);
+            if (mo != MO_RELAXED && mo != MO_ACQ) enc.fence();
             enc.insn(encI(0x03, RV_T0, f3, RV_T1, 0));
-            enc.fence();
+            if (mo != MO_RELAXED) enc.fence();
             rvStoreVal(enc, ra, savedBytes, dst, RV_T0);
           }
         } else if (op == MIR_OP_STACK_LOAD || op == MIR_OP_LOAD || op == MIR_OP_GLOBAL_LOAD) {
@@ -1313,9 +1316,10 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
             rvLoadVal(enc, ra, savedBytes, a1, RV_T0);
             let b = rvTyBits(mod, fn.valTy[a1]);
             let f3 = 0 if b <= 8 else (1 if b <= 16 else (2 if (b <= 32 || !enc.is64) else 3));
-            enc.fence();
+            let mo = instMemOrder(fn.instFlags[ii] as i32);
+            if (mo != MO_RELAXED) enc.fence();
             enc.insn(encS(0x23, f3, RV_T1, RV_T0, 0));
-            enc.fence();
+            if (mo != MO_RELAXED && mo != MO_REL) enc.fence();
           }
         } else if (op == MIR_OP_ATOMIC_CAS) {
           if (ac >= 3 && dst >= 0) {
@@ -1515,7 +1519,7 @@ function rvEmitFunc(enc: RvEnc, mod: MirModule, fn: MirFunc, fnLabels: i32*, str
         } else if (op == MIR_OP_GLOBAL_ADDR) {
           if (dst >= 0) { enc.li32(RV_T0, extra * 8); rvStoreVal(enc, ra, savedBytes, dst, RV_T0); }
         } else if (op == MIR_OP_FENCE) {
-          enc.fence();
+          if (instMemOrder(fn.instFlags[ii] as i32) != MO_RELAXED) enc.fence();
         } else if (op == MIR_OP_CALL || op == MIR_OP_CALL_INDIRECT) {
           let gArg = 0;
           let fArg = 0;

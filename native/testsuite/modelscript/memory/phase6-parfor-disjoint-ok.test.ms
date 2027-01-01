@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --check-threads --shared-memory
+// msc-flags: --shared-memory
 // Phase 6 test: `parFor` with disjoint affine index writes compiles cleanly and computes exact results.
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";
 import { parFor } from "@modelscript/std/sync/par";

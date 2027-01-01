@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// `struct` is a value type by default; `@reference struct` and `class` keep reference semantics.
+// `struct` is a value type by default; `class` keeps reference semantics.
 import { alloc } from "@modelscript/std/mem/arena";
 
 struct Meters {
   amount: i32;
 }
 
-@reference
-struct Handle {
+class Handle {
   id: i32;
 }
 

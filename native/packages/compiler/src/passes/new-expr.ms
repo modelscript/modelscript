@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Lowering for `new Type(args...)`, `new<Allocator> Type(args...)`, and `delete` / `delete<Allocator>`.
+// Lowering for `new Type(args...)` and `new Type { field: val, ... }`.
 //
-// `new T(a, b)` allocates `sizeof(T)` from the default target allocator (`alloc` or `DefaultAllocator.allocate`),
+// `new T(a, b)` allocates `sizeof(T)` using the static allocation tier selected by `alloc-analysis`
+// (falling back to the default target allocator `alloc` or `DefaultAllocator.allocate`),
 // casts to `T`, and invokes `T_constructor(obj, a, b)` when `T` defines a `constructor`.
-// `new<Alloc> T(a, b)` allocates via `Alloc_allocate(sizeof(T))`, supporting zero-overhead static allocator
-// policies (`Arena`, `Scratch`, `Heap`, kernel slabs/pages, etc.).
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
@@ -26,7 +25,7 @@ import {
 import { cloneAstTree } from "../ir/clone";
 import { freshIndexedName, joinName } from "../ir/names";
 import { diagErrorAtFileIdSpan } from "../diag";
-import { TK_EQ, TK_NEQ, TK_STAR } from "../parse/tokens";
+import { TK_EQ, TK_STAR } from "../parse/tokens";
 import { getPkgTarget } from "../module/package";
 import {
   ALLOC_TIER_HEAP,
@@ -38,8 +37,7 @@ import {
   ALLOC_TIER_STACK_BUF_A,
   ALLOC_TIER_STACK_BUF_B,
 } from "./alloc-analysis";
-import { inferExprTypeNodeRef } from "./monomorph";
-import { findTypeCleanupFn } from "./resources";
+import { inferExprTypeNodeRef, monoIdxBuild, monoIdxClear } from "./monomorph";
 import { isNativeGcMode } from "./mir-opt/gc-lower";
 
 function isNativeGcManagedClass(clsDecl: AstNode?): bool {
@@ -47,15 +45,6 @@ function isNativeGcManagedClass(clsDecl: AstNode?): bool {
   let managed = clsDecl.fileId <= 1;
   if ((clsDecl.intVal & 2) != 0) managed = true;
   else if ((clsDecl.intVal & 4) != 0) managed = false;
-  let an = clsDecl.extra;
-  while (an != null) {
-    if (bytesSliceEqual(an.namePtr, an.nameLen, "managed" as usize, 7)) {
-      managed = true;
-    } else if (bytesSliceEqual(an.namePtr, an.nameLen, "unmanaged" as usize, 9)) {
-      managed = false;
-    }
-    an = an.next;
-  }
   return managed;
 }
 
@@ -538,15 +527,33 @@ class NewExprPass {
     let target = getPkgTarget();
     let isFreestanding = target == "freestanding" || target == "kernel";
     if (isFreestanding) {
-      let errMsg: String = "plain 'new' is disabled on freestanding/kernel targets; use 'new<Allocator> Type(...)'";
-      diagErrorAtFileIdSpan(
-        n.fileId,
-        line,
-        col,
-        n.getEndLine(),
-        n.getEndCol(),
-        errMsg
-      );
+      let isKernelPool = false;
+      let tn = n.typeNode;
+      if (tn != null && tn.kind == NodeKind.TypeNamed && tn.nameLen > 0) {
+        let tName = tn.nameView();
+        if (tName == "Slab" || tName.startsWith("Slab_") ||
+            tName == "DmaPool" || tName.startsWith("DmaPool_") ||
+            tName == "Arena" || tName.startsWith("Arena_")) {
+          isKernelPool = true;
+        }
+      }
+      if (isKernelPool) {
+        if (this.findDeclFast(NodeKind.Fn, NodeKind.Fn, "freestandingStaticAlloc" as usize, 23) != null) {
+          let sc = makeCall(makeIdent("freestandingStaticAlloc" as usize, 23, line, col), line, col);
+          appendChild(sc, szCall);
+          return sc;
+        }
+      } else {
+        let errMsg: String = "plain 'new' is disabled on freestanding/kernel targets; use fallible 'Slab<T>' / 'DmaPool<T>' / 'Arena'";
+        diagErrorAtFileIdSpan(
+          n.fileId,
+          line,
+          col,
+          n.getEndLine(),
+          n.getEndCol(),
+          errMsg
+        );
+      }
     }
     let ac = makeCall(makeIdent("alloc" as usize, 5, line, col), line, col);
     appendChild(ac, szCall);
@@ -1102,21 +1109,15 @@ class NewExprPass {
     appendChild(szCall, makeIdentView(ty.nameView(), line, col));
 
     let allocCall: AstNode? = null;
-    let allocTy = n.extra;
     let inferredTier = n.op;
     let byteBufPoolArg = 0;
-    let useNativeGcAlloc = allocTy == null && isNativeGcManagedClass(clsDecl);
+    let useNativeGcAlloc = isNativeGcManagedClass(clsDecl);
     let initExpr: AstNode? = null;
     if (useNativeGcAlloc) {
       let recLit = newNode(NodeKind.RecordLit, line, col);
       recLit.left = makeIdentView(ty.nameView(), line, col);
+      recLit.intVal = 1;
       initExpr = recLit;
-    } else {
-    if (allocTy != null) {
-      let allocSuffix: String = "_allocate";
-      let allocFn = joinName(allocTy.nameView(), allocSuffix);
-      allocCall = makeCall(makeIdentView(allocFn, line, col), line, col);
-      appendChild(allocCall, szCall);
     } else {
       switch (inferredTier) {
         case ALLOC_TIER_STACK:
@@ -1159,15 +1160,14 @@ class NewExprPass {
           allocCall = this.makeDefaultAllocCall(n, szCall);
         }
       }
+
+      let castNode = newNode(NodeKind.Cast, line, col);
+      castNode.left = allocCall;
+      castNode.typeNode = makeTypeView(ty.nameView(), line, col);
+      initExpr = castNode;
     }
 
-    let castNode = newNode(NodeKind.Cast, line, col);
-    castNode.left = allocCall;
-    castNode.typeNode = makeTypeView(ty.nameView(), line, col);
-    initExpr = castNode;
-    }
-
-    // Record-literal `new<Allocator> Type { field: val, ... }` initializer:
+    // Record-literal `new Type { field: val, ... }` initializer:
     // allocate via the chosen allocator/tier, assign each field, and yield the instance.
     if (n.intVal == 1 || (n.firstChild != null && n.firstChild.kind == NodeKind.Prop)) {
       let tmp = this.freshTmpName();
@@ -1290,80 +1290,6 @@ class NewExprPass {
     appendChild(n, resExpr);
   }
 
-  private lowerDeleteNode(curFn: AstNode?, n: AstNode): void {
-    let objExpr = n.left;
-    if (objExpr == null) return;
-    let line = n.line;
-    let col = n.col;
-    let allocTy = n.extra;
-    let objTy = inferExprTypeNodeRef(this.prog, curFn, objExpr, 0);
-
-    let tmp = this.freshTmpName();
-    let letNode = makeLetView(tmp, objExpr, line, col);
-    let ptrTmp = this.freshTmpName();
-    let ptrCastInit = newNode(NodeKind.Cast, line, col);
-    ptrCastInit.left = makeIdentView(tmp, line, col);
-    ptrCastInit.typeNode = makeType("usize" as usize, 5, line, col);
-    let letPtrNode = makeLetView(ptrTmp, ptrCastInit, line, col);
-
-    n.kind = NodeKind.Block;
-    n.op = 1;
-    n.left = null;
-    n.right = null;
-    n.extra = null;
-    n.typeNode = null;
-    n.firstChild = null;
-    appendChild(n, letNode);
-    if (allocTy != null && allocTy.kind == NodeKind.TypeNamed) {
-      appendChild(n, letPtrNode);
-    }
-
-    if (objTy != null && objTy.kind == NodeKind.TypeNamed) {
-      let isOpt = objTy.nameView() == "opt" && objTy.firstChild != null;
-      let innerTy: AstNode? = objTy.firstChild if isOpt else objTy;
-      if (innerTy != null && innerTy.kind == NodeKind.TypeNamed && innerTy.firstChild == null) {
-        let dtorName = findTypeCleanupFn(this.prog, innerTy.nameView());
-        if (dtorName.len > 0) {
-          let dtorCall = makeCall(makeIdentView(dtorName, line, col), line, col);
-          if (isOpt) {
-            let castObj = newNode(NodeKind.Cast, line, col);
-            castObj.left = makeIdentView(tmp, line, col);
-            castObj.typeNode = makeTypeView(innerTy.nameView(), line, col);
-            appendChild(dtorCall, castObj);
-            let ds = newNode(NodeKind.ExprStmt, line, col);
-            ds.left = dtorCall;
-            let thenBlk = makeBlock(line, col);
-            appendChild(thenBlk, ds);
-            let nonNull = newNode(NodeKind.Binary, line, col);
-            nonNull.op = TK_NEQ;
-            nonNull.left = makeIdentView(tmp, line, col);
-            nonNull.right = newNode(NodeKind.Null, line, col);
-            let guardIf = newNode(NodeKind.If, line, col);
-            guardIf.left = nonNull;
-            guardIf.right = thenBlk;
-            appendChild(n, guardIf);
-          } else {
-            appendChild(dtorCall, makeIdentView(tmp, line, col));
-            let ds = newNode(NodeKind.ExprStmt, line, col);
-            ds.left = dtorCall;
-            appendChild(n, ds);
-          }
-        }
-      }
-    }
-
-    if (allocTy != null && allocTy.kind == NodeKind.TypeNamed) {
-      let at = allocTy;
-      let deallocSuffix: String = "_deallocate";
-      let deallocName = joinName(at.nameView(), deallocSuffix);
-      let deallocCall = makeCall(makeIdentView(deallocName, line, col), line, col);
-      appendChild(deallocCall, makeIdentView(ptrTmp, line, col));
-      let es = newNode(NodeKind.ExprStmt, line, col);
-      es.left = deallocCall;
-      appendChild(n, es);
-    }
-  }
-
   private walkNode(curFn: AstNode?, node: AstNode?, depth: i32): void {
     let p = node;
     while (p != null && depth < 200) {
@@ -1389,9 +1315,6 @@ class NewExprPass {
         case NodeKind.NewExpr:
           this.lowerNewNode(n);
           break;
-        case NodeKind.DeleteStmt:
-          this.lowerDeleteNode(curFn, n);
-          break;
         case NodeKind.Call:
           this.rewriteSuperCall(n);
           break;
@@ -1406,6 +1329,7 @@ class NewExprPass {
   }
 
   public run(): void {
+    monoIdxBuild(this.prog);
     this.rebuildDeclIndex(NEW_EXPR_IDX_INIT_BUCKETS);
     this.collectBaseClasses();
     let cur = this.prog.firstChild;
@@ -1429,6 +1353,7 @@ class NewExprPass {
       }
       cur = d.next;
     }
+    monoIdxClear();
   }
 }
 

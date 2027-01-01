@@ -184,6 +184,7 @@ export class MsxProp {
   next: MsxProp?;
   isProp: bool;
   handlerId: i32;
+  reactiveVal: (() => String)?;
 
   constructor(key: String, value: String, next: MsxProp?) {
     this.key = key;
@@ -191,6 +192,7 @@ export class MsxProp {
     this.next = next;
     this.isProp = false;
     this.handlerId = 0;
+    this.reactiveVal = null;
   }
 }
 
@@ -223,6 +225,7 @@ export class VNode {
   props: MsxProp?;
   children: MsxChild?;
   text: String;
+  reactiveText: (() => String)?;
 
   constructor(
     kind: VNodeKind,
@@ -236,6 +239,7 @@ export class VNode {
     this.props = props;
     this.children = children;
     this.text = text;
+    this.reactiveText = null;
   }
 
   getProp(name: String): String? {
@@ -363,8 +367,38 @@ export function msxProp(key: u8*, handler: (String) => void, next: MsxProp?): Ms
   return msxProp(cstrToString(key), handler, next);
 }
 
+export function msxProp(key: String, getter: () => String, next: MsxProp?): MsxProp {
+  let initial = getter();
+  let p: MsxProp;
+  if (key.startsWith("prop:")) {
+    p = makeMsxProp(key.slice(5, key.len), initial, next, true, 0);
+  } else {
+    p = makeMsxProp(key, initial, next, false, 0);
+  }
+  p.reactiveVal = getter;
+  return p;
+}
+
+export function msxProp(key: u8*, getter: () => String, next: MsxProp?): MsxProp {
+  return msxProp(cstrToString(key), getter, next);
+}
+
 export function msxChild(node: VNode, next: MsxChild?): MsxChild {
   return new MsxChild(node, next);
+}
+
+export function msxChild(items: Vector<VNode>, next: MsxChild?): MsxChild {
+  let list: MsxChild? = null;
+  let i: isize = items.len;
+  while (i > 0) {
+    i -= 1;
+    list = new MsxChild(items.getUnchecked(i), list);
+  }
+  return new MsxChild(msxFragment(list), next);
+}
+
+export function msxChild(getter: () => String, next: MsxChild?): MsxChild {
+  return new MsxChild(msxDynamicText(getter), next);
 }
 
 export function msxChild(text: String, next: MsxChild?): MsxChild {
@@ -395,6 +429,13 @@ export function msxChild(show: bool, next: MsxChild?): MsxChild {
 
 export function msxText(text: String): VNode {
   return new VNode(VNodeKind.Text, "", null, null, text);
+}
+
+export function msxDynamicText(getter: () => String): VNode {
+  let initial = getter();
+  let node = new VNode(VNodeKind.Text, "", null, null, initial);
+  node.reactiveText = getter;
+  return node;
 }
 
 export function msxFragment(children: MsxChild?): VNode {

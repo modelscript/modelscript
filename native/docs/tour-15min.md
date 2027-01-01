@@ -1,10 +1,10 @@
 # ModelScript Native in 15 Minutes
 
-A progressive tour of modern ModelScript (`msc`) — zero GC, zero ceremony, and optional formal verification and physical units.
+A progressive tour of modern ModelScript (`msc`) — zero annotations, unified 6-rung auto memory, and optional formal verification and physical units.
 
 ## 0–2 min: Hello World (Zero Imports)
 
-Hosted `main()` automatically initializes the arena allocator (`arenaInit(16)`). Common helpers like `String`, `Vector`, `HashMap`, `HashSet`, `Error`, `println`, `eprintln`, `format`, and `assertTrue` are available without imports.
+Hosted `main()` automatically initializes the runtime (`arenaInit(16)`), and the compiler's 6-rung auto-memory ladder chooses SROA, stack/scoped arenas, unique-owner heap + Perceus reuse, TLS acyclic RC, budgeted ORC, or (only for hosted multi-threaded cyclic apps) automatic GC — with no `--memory=...` flags or `@value`/`@managed`/`@no_gc` annotations. Common helpers like `String`, `Vector`, `HashMap`, `HashSet`, `Error`, `println`, `eprintln`, `format`, and `assertTrue` are available without imports.
 
 ```ms
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -25,7 +25,7 @@ msc check hello.ms   # Fast typecheck + lint without codegen
 
 ## 2–5 min: Values, Classes, Nullables, and Ternary
 
-Use `struct` for inline value types (copied by value) and `class` for reference types (inheritance, interfaces, invariants). Conditionals use Python-style `a if cond else b`.
+Use `struct` for inline value types (kernel, DMA, MMIO, device drivers — copied by value) and `class` for reference types (inheritance, interfaces, invariants). Conditionals use Python-style `a if cond else b`. Deterministic cleanup uses bare-metal-safe `Closeable` / `MustClose` (lowered statically to `Type_close(&x)`, zero vtable/heap overhead) and `try ... finally` — no `using` or `with` statements needed.
 
 ```ms
 struct Point {
@@ -135,9 +135,25 @@ function kineticEnergy(mass: f64<kg>, speed: f64<m/s>): f64<J> {
 
 Try `msc run verified-physics/main.ms` (or `msc check --verify=infer verified-physics/main.ms` to inspect inferred/checked contracts, and `--verify=strict` for linear/integer contracts that must be statically discharged).
 
-## 14–15 min: Multi-Target Backends
+## 14–15 min: Concurrency, Kernel Pools & Multi-Target Backends
 
-The same compiler targets WebAssembly, native ELF (`x64`/`AArch64`/`RISC-V`), C23, GPU compute (`--emit=wgsl-mir`, `--emit=spirv-mir`), and Lean 4 proofs (`--emit=lean`).
+ModelScript eliminates lock boilerplate and manual allocator modes:
+
+- **Context-synthesized `synchronized (a, b) { ... }`:** Picks elided / MCU IRQ save+mask / SMP `spin_lock_irqsave` / kernel `SpinLock` / hosted futex `Mutex` / `AsyncMutex` (for `await`) automatically, with address-sorted multi-lock ordering and side-table locks for `@repr`/`packed`/`Mmio`.
+- **Zero-annotation concurrency safety:** Alias-island unique-owner moves, Post-Init Freeze (`TS_FROZEN`), and Octagon `parFor` disjointness proofs.
+- **Fallible kernel pools:** `Slab<T>`, `DmaPool<T>`, and owned `Closeable` `Arena` return `T?` / `0` on exhaustion (no `new<Allocator>` or `delete`); `kernel`/`embedded`/`@interrupt`/`realtime` reject unbounded Rung 5+ spills at compile time.
+- **Multi-target backends:** WebAssembly (WasmGC), native ELF (`x64`/`AArch64`/`RISC-V`, TLAB + Immix + `.ms_stackmap` only when needed), C23, GPU compute (`@kernel`, `@workgroup_size`, `--emit=wgsl-mir`, `--emit=spirv-mir`), and Lean 4 proofs (`--emit=lean`).
+
+## Scientific Computing, Autodiff & Interactive Tooling
+
+ModelScript combines Julia-style numerical ergonomics with static checking, zero-allocation lowering, and integrated introspection:
+
+- **Matrices, fused broadcasts & Einstein notation:** Write `[1.0, 2.0; 3.0, 4.0]` (use a trailing `;` for single-row/1×1 matrices like `[7.0, 8.0;]`), zero-copy transpose `A'`, linear solve `A \ b` (Cholesky/LU/QR dispatch), fused zero-alloc broadcast loops (`y .= a .* x .+ b`), and `@einsum`.
+- **Zero-annotation helpers:** Omit parameter types on private and source-module `export function` declarations (e.g., `export function scaleAdd(a, b, s)`). They are monomorphized per call site with full SI unit preservation, and concrete types are required only at binary ABI boundaries (`declare`, `@external`, `@export("C")`, `export interface`, `main`, `--emit=shared`). Stamp explicit annotations anytime with `msc fmt --materialize-types` or the LSP code actions.
+- **Autodiff & interval lifting:** Differentiate directly with `f'(x)` / `f''(x)` (and `x'` → `der(x)` inside `SymBlock`), or use `grad`, `valueAndGrad`, `jvp`, `vjp`, `hvp`, `jacobian`, `hessian`, `vmap`, and verified interval enclosures (`enclose`).
+- **Persistent REPL & `msc inspect`:** Iterate in `msc repl` with hot-reloaded `.so` functions (`:load`, `:reload`, `:type`, `:time`, `:inspect`, `:vars`, `:reset`, `:quit`), and inspect lowering/remarks/targets with `msc inspect [--json|--fn=<name>|--mir|--x64|--wgsl|--lean]`.
+
+See [examples/exceed-julia/main.ms](../examples/exceed-julia/main.ms) for a complete runnable showcase.
 
 Next steps:
 

@@ -38,19 +38,50 @@ export function findKernelFn(progPtr: usize): usize {
   return 0;
 }
 
-export function getKernelWorkgroupSize(fnPtr: usize): i32 {
-  if (fnPtr == 0) return 64;
+function getKernelAnnIntArg(fnPtr: usize, annName: ptr<u8>, annNameLen: i32, argIdx: i32, defaultVal: i32): i32 {
+  if (fnPtr == 0) return defaultVal;
   let d: AstNode = fnPtr as AstNode;
-  if (d.kind != NK_FN) return 64;
+  if (d.kind != NK_FN) return defaultVal;
   let annPtr: usize = d.typeNode;
   while (annPtr != 0) {
     let ann: AstNode = annPtr as AstNode;
-    if (ann.kind == NK_ANNOTATION && sliceEq(ann.namePtr, ann.nameLen, "kernel" as usize, 6)) {
-      return ann.intVal if ann.intVal > 0 else 64;
+    if (ann.kind == NK_ANNOTATION && sliceEq(ann.namePtr, ann.nameLen, annName as usize, annNameLen)) {
+      let c: usize = ann.firstChild;
+      let idx: i32 = 0;
+      while (c != 0) {
+        if (idx == argIdx) {
+          let cn: AstNode = c as AstNode;
+          if (cn.intVal > 0) return cn.intVal;
+          break;
+        }
+        idx += 1;
+        c = (c as AstNode).next;
+      }
+      if (argIdx == 0 && ann.intVal > 0) return ann.intVal;
+      return defaultVal;
     }
     annPtr = ann.next;
   }
-  return 64;
+  return defaultVal;
+}
+
+export function getKernelWorkgroupSize(fnPtr: usize): i32 {
+  return getKernelAnnIntArg(fnPtr, "kernel" as ptr<u8>, 6, 0, 64);
+}
+
+export function getKernelWorkgroupSizeY(fnPtr: usize): i32 {
+  return getKernelAnnIntArg(fnPtr, "kernel" as ptr<u8>, 6, 1, 1);
+}
+
+export function getKernelWorkgroupSizeZ(fnPtr: usize): i32 {
+  return getKernelAnnIntArg(fnPtr, "kernel" as ptr<u8>, 6, 2, 1);
+}
+
+export function getKernelSharedFloats(fnPtr: usize): i32 {
+  let n: i32 = getKernelAnnIntArg(fnPtr, "shared_mem" as ptr<u8>, 10, 0, 256);
+  if (n < 16) return 16;
+  if (n > 16384) return 16384;
+  return n;
 }
 
 function hasFnAnnotation(fnPtr: usize, namePtr: usize, nameLen: i32): bool {

@@ -10,7 +10,7 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { diagError, diagFlushStructured } from "../diag";
 import { getC23EmitDebugLines, getC23StaticMemPages } from "../emit/c23-header";
-import { emitC23Mir, emitC23MirSplit } from "../emit/c23-mir";
+import { emitC23Mir, emitC23MirShared, emitC23MirSplit } from "../emit/c23-mir";
 import { emitElfX64, emitElfX64Bytes, emitObjX64 } from "../emit/x64-mir";
 import { emitAArch64Mir } from "../emit/aarch64-mir";
 import { emitRiscvMir } from "../emit/riscv-mir";
@@ -21,6 +21,7 @@ import { emitIntelXeMir } from "../emit/intel-xe-mir";
 import { CODEGEN_VAL_MISMATCH, validateX64ElfBytes } from "../emit/x64-validate";
 import { validateWasmCodegen } from "../emit/wasm-validate";
 import {
+  getAddrModel,
   getEmitBoundsCheck,
   getEmitSharedMemory,
   getEmitWasmNames,
@@ -75,8 +76,21 @@ export function parsePositiveI32(sv: String): i32 {
 }
 
 let gAllocPhasesEnabled: bool = false;
+let gEmitSharedMode: bool = false;
 let gLastPhaseArena: u64 = 0 as u64;
 let gLastPhaseScratch: u64 = 0 as u64;
+
+export function setEmitSharedMode(enabled: bool): void {
+  gEmitSharedMode = enabled;
+}
+
+export function getEmitSharedMode(): bool {
+  return gEmitSharedMode;
+}
+
+export function isSharedEmitModeName(em: String): bool {
+  return em.equals(String.fromCString("shared" as usize)) || em.equals(String.fromCString("c23-shared" as usize));
+}
 
 export function setAllocPhasesEnabled(enabled: bool): void {
   gAllocPhasesEnabled = enabled;
@@ -137,12 +151,14 @@ export function computeCompileFlagHash(
   h = hashMixI32(h, optMirLevel);
   h = hashMixI32(h, 1 if emitC23Mode else 0);
   h = hashMixI32(h, 1 if emitC23SplitMode else 0);
+  h = hashMixI32(h, 1 if gEmitSharedMode else 0);
   h = hashMixI32(h, 1 if emitWgslMode else 0);
   h = hashMixI32(h, 1 if emitSpirvMode else 0);
   h = hashMixI32(h, 1 if emitElfX64Mode else 0);
   h = hashMixI32(h, 1 if emitObjX64Mode else 0);
   h = hashMixI32(h, emitExtraTarget);
   h = hashMixI32(h, getX64CpuLevel());
+  h = hashMixI32(h, getAddrModel());
   h = hashMixI32(h, 1 if emitMirLocs else 0);
   h = hashMixI32(h, getEmitBoundsCheck());
   h = hashMixI32(h, getEmitSharedMemory());
@@ -166,7 +182,6 @@ export function computeCompileFlagHash(
   return h;
 }
 
-@alloc(ManualScratch)
 export function writeMirBackendOutput(
   mirMod: MirModule,
   outPath: String,
@@ -269,6 +284,7 @@ export function writeMirBackendOutput(
     !emitWgslMode &&
     !emitSpirvMode &&
     !emitC23Mode &&
+    !gEmitSharedMode &&
     !getEmitWasmNames() &&
     getEmitSharedMemory() == 0;
   let wbcInPtr: usize = 0;
@@ -286,7 +302,9 @@ export function writeMirBackendOutput(
   }
   let mirOutBuf = emitWgslMir(mirMod) if emitWgslMode else (
     emitSpirvMir(mirMod) if emitSpirvMode else (
-      emitC23Mir(mirMod) if emitC23Mode else emitWasmMir(mirMod)
+      emitC23MirShared(mirMod) if gEmitSharedMode else (
+        emitC23Mir(mirMod) if emitC23Mode else emitWasmMir(mirMod)
+      )
     )
   );
   if (useWbc) {
@@ -300,7 +318,7 @@ export function writeMirBackendOutput(
     scratchReset(wbcScMark);
   }
   recordAllocPhase("emitWasmMir" as u8*);
-  if (verifyCodegenMode && !emitWgslMode && !emitSpirvMode && !emitC23Mode) {
+  if (verifyCodegenMode && !emitWgslMode && !emitSpirvMode && !emitC23Mode && !gEmitSharedMode) {
     let cvRes = validateWasmCodegen(mirMod, mirOutBuf);
     if (cvRes.status == CODEGEN_VAL_MISMATCH) {
       diagError("post-codegen wasm translation validation mismatch");

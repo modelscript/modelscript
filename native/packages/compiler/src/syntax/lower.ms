@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
 import { ScratchGuard, alloc, scratchAlloc } from "@modelscript/std/mem/arena";
-import { copyBytes } from "@modelscript/std/mem/bytes";
+import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import {
   AstNode,
+  BLOCK_FLAG_THREADED,
   CONTRACT_IMPLEMENTS,
   CONTRACT_REQUIRE,
   DECL_FLAG_ASYNC,
@@ -21,8 +22,10 @@ import {
   DECL_FLAG_SETTER,
   DECL_FLAG_STATIC,
   DECL_FLAG_UNSAFE,
+  DECL_FLAG_UNTAGGED_UNION,
   NodeKind,
   appendChild,
+  invalidateAppendChildCache,
   newNode,
 } from "../ir/ast";
 import { LEX_IDENT, LEX_INT, LEX_STR } from "../parse/lexer";
@@ -70,6 +73,7 @@ import {
   CST_R_SIG_CONTRACT_CLAUSE,
   CST_R_STMT_EXPR,
   CST_R_STRUCT_DECL,
+  CST_R_UNION_DECL,
   CST_R_SWITCH_STMT,
   CST_R_TOP_DECL,
   CST_R_TYPE_ALIAS_DECL,
@@ -80,7 +84,6 @@ import {
   CST_R_UNSAFE_STMT,
   CST_R_WHERE_CLAUSE,
   CST_R_WHILE_STMT,
-  CST_R_WITH_STMT,
   CST_F_ACCESS,
   CST_F_ALIAS,
   CST_F_BASE,
@@ -289,7 +292,7 @@ export extend CstLoweringContext {
         }
       }
     }
-    fnNode.op = flags;
+    fnNode.op = fnNode.op | flags;
     fnNode.extPtr = this.extPtr;
     fnNode.extLen = this.extLen;
     return fnNode;
@@ -297,11 +300,14 @@ export extend CstLoweringContext {
 
   lowerStructDeclCst(stId: i32): AstNode {
     let cv = this.children(stId);
-    let isClass = this.node(stId).kind == CST_R_CLASS_DECL;
+    let dk = this.node(stId).kind;
+    let isClass = dk == CST_R_CLASS_DECL;
+    let isUnion = dk == CST_R_UNION_DECL;
     let sn = newNode(NodeKind.Class if isClass else NodeKind.Struct, 1, 1);
     this.setNodeSpan(sn, stId);
     let modId = this.childByField(stId, CST_F_MODIFIERS);
     if (modId >= 0) sn.op = this.lowerModifiersCst(modId) & (DECL_FLAG_EXPORT | DECL_FLAG_ABSTRACT);
+    if (isUnion) sn.op = sn.op | DECL_FLAG_UNTAGGED_UNION;
     let nameId = this.childByField(stId, CST_F_NAME);
     if (nameId >= 0) {
       sn.namePtr = this.textPtr(nameId);
@@ -373,6 +379,11 @@ export extend CstLoweringContext {
           if (fTyId >= 0) fn2.typeNode = this.lowerTypeRefCst(fTyId);
           let fValId = this.childByField(cid, CST_F_VALUE);
           if (fValId >= 0) fn2.right = this.lowerExprCst(fValId);
+          for (let bi = 0; bi < fv.count; bi++) {
+            if (this.node(fv.items[bi]).kind == CST_R_MMIO_FIELD_DECL) {
+              appendChild(fn2, this.lowerMmioFieldCst(fv.items[bi]));
+            }
+          }
           appendChild(sn, fn2);
         }
       } }
@@ -497,6 +508,7 @@ export extend CstLoweringContext {
         return tn;
       }
       case CST_R_STRUCT_DECL:
+      case CST_R_UNION_DECL:
       case CST_R_CLASS_DECL:
         return this.lowerStructDeclCst(dId);
       case CST_R_IMPORT_DECL:
@@ -885,12 +897,23 @@ export extend CstLoweringContext {
       case CST_R_IF_STMT:
       case CST_R_WHILE_STMT:
       case CST_R_FOR_STMT:
-      case CST_R_SWITCH_STMT:
-      case CST_R_WITH_STMT:
+      case CST_R_SYNC_STMT:
       case CST_R_UNSAFE_STMT:
       case CST_R_RETURN_STMT:
       case CST_R_YIELD_STMT:
         return this.lowerStmtCst(dId);
+      case CST_R_SWITCH_STMT: {
+        let sw = this.lowerStmtCst(dId);
+        let ap = this.annPtr;
+        while (ap != null) {
+          if (ap.nameLen == 8 && bytesSliceEqual(ap.namePtr, 8, "threaded" as usize, 8)) {
+            if (sw != null && sw.kind == NodeKind.Block) sw.op = sw.op | BLOCK_FLAG_THREADED;
+            break;
+          }
+          ap = ap.next;
+        }
+        return sw;
+      }
       case CST_R_EXPR:
       case CST_R_STMT_EXPR: {
         let eNode = this.lowerExprCst(dId);
@@ -951,7 +974,7 @@ export function isTopExecStmtKind(kind: i32): bool {
     case NodeKind.For:
     case NodeKind.ForIn:
     case NodeKind.Match:
-    case NodeKind.With:
+    case NodeKind.SyncStmt:
     case NodeKind.Return:
     case NodeKind.Defer:
     case NodeKind.Block:
@@ -1022,6 +1045,7 @@ export function synthesizeMainFromTopStmts(prog: AstNode?): i32 {
     cur = nxt;
   }
   prog.firstChild = declHead;
+  invalidateAppendChildCache();
 
   // Append implicit `return 0;` so `main(): i32` always returns a valid exit code.
   let retZero = newNode(NodeKind.Int, firstLine, firstCol);
@@ -1043,7 +1067,6 @@ export function synthesizeMainFromTopStmts(prog: AstNode?): i32 {
   return 1;
 }
 
-@alloc(ManualScratch)
 export function lowerGlrCstToAst(arena: CstArena, rootId: i32, srcPtr: usize): AstNode {
   glrResetLowerErrors();
   let _scGuard = new ScratchGuard(0);

@@ -42,10 +42,23 @@ import {
   TY_MIR_U64,
   TY_MIR_VOID,
 } from "../../ir/mir-types";
-import { getMemoryMode, getNativeGcTarget, getWasmGcNative, MEMORY_MODE_GC } from "../alloc-config";
+import {
+  MEMORY_MODE_GC,
+  RUNG56_GC,
+  getForceRung6Test,
+  getMemoryMode,
+  getNativeGcTarget,
+  getSelectedRung56Backend,
+  getWasmGcNative,
+} from "../alloc-config";
 
 export function isNativeGcMode(): bool {
-  return getMemoryMode() == MEMORY_MODE_GC && getNativeGcTarget() && !getWasmGcNative();
+  if (getWasmGcNative() || !getNativeGcTarget()) return false;
+  return (
+    getMemoryMode() == MEMORY_MODE_GC ||
+    getSelectedRung56Backend() == RUNG56_GC ||
+    getForceRung6Test()
+  );
 }
 
 let gGcLowerErrCount: i32 = 0;
@@ -505,7 +518,7 @@ export function runGcLowerPass(mod: MirModule): i32 {
                   gcReportInvalidCast(
                     mod,
                     fn.getInstLocId(ii),
-                    "illegal raw cast between unmanaged pointer and GC reference in --memory=gc mode" as u8*
+                    "illegal raw cast between unmanaged pointer and GC reference in Rung 6 GC mode" as u8*
                   );
                 }
               }

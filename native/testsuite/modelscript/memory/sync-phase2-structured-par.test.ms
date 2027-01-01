@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --check-threads --shared-memory
+// msc-flags: --shared-memory
 // Phase 2A tests: structured syncScope/syncJoin, deadlock-free syncWhen2,
 // deterministic parFor/parReduce/parMap, and closure-based TaskPool/Thread.
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";

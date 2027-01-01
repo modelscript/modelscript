@@ -413,7 +413,6 @@ export function tgOutputSize(g: TensorGraph): i32 {
 }
 
 // Liveness-based static scratch buffer planner.
-@alloc(ManualScratch)
 export function tgPlanScratch(g: TensorGraph): i32 {
   if (!tgIsValid(g)) return 0;
   let n: i32 = g.nodeCount;
@@ -951,7 +950,6 @@ export function tgEvalDual(
 }
 
 // Reverse-mode vector-Jacobian product (VJP) over TensorGraph with full 2D broadcast adjoints.
-@alloc(ManualScratch)
 export function tgVjp(g: TensorGraph, primalsPtr: f64*, cotangent: f64, outGradsPtr: f64*): i32 {
   if (!tgIsValid(g)) return -1;
   let n: i32 = g.nodeCount;

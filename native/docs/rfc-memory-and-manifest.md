@@ -1,31 +1,40 @@
-# RFC: `package.mson` Manifest & Zero-Syntax Dual Memory Runtimes (ORC + Precise Generational GC)
+# RFC: `package.mson` Manifest & Unified 6-Rung Auto-Memory Runtime
 
-- **Status:** Draft
+- **Status:** Adopted (Unified Zero-Annotation Design — Wave C)
 - **Scope:** `native/packages/compiler`, `native/packages/std`, `native/packages/query`
-- **Motivation:** Enable re-implementing large, long-running, multi-threaded full-stack platforms (such as Bayt al-Mal, ~1.6M LOC) in ModelScript Native (`.ms` / `.msx`) with **zero allocator syntax** in everyday Layer 1 user code.
+- **Motivation:** Enable writing everything from bare-metal kernels/MCUs to large, long-running, multi-threaded full-stack platforms (such as Bayt al-Mal, ~1.6M LOC) in ModelScript Native (`.ms` / `.msx`) with **zero allocator syntax and zero manual `--memory=` mode selection**.
 
 ---
 
 ## Summary
 
-ModelScript Native already provides a 6-tier whole-program escape/alias placement engine (`packages/compiler/src/passes/alloc-analysis.ms`), WasmGC support under `--memory=gc`, intrusive reference counting with Perceus reuse and cycle collection (`packages/std/src/mem/rc.ms`), and a `MIR_TY_GCREF` distinction in SSA MIR (`packages/compiler/src/ir/mir.ms`).
+ModelScript Native replaces manual `--memory=auto|rc|gc|static` mode selection and ownership annotations (`@value`, `@reference`, `@managed`, `@unmanaged`, `@no_gc`) with a single **6-Rung Unified Auto-Memory Ladder**:
 
-However, running a 24/7, multi-threaded, 1.6M LOC ERP host and UI platform cleanly requires:
+| Rung  | Strategy                                                                 | Cost / Scope                                                                                                                                           |
+| :---- | :----------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1** | SROA / registers                                                         | 0 allocations; inline `struct` value types and scalarized fields                                                                                       |
+| **2** | Stack & scoped fn/loop/task arenas                                       | O(1) bump + rewind (`Arena` also remains an owned `Closeable` domain object)                                                                           |
+| **3** | Unique-owner heap + deterministic last-use free + Perceus in-place reuse | 0 RC header; deterministic teardown on last use or reassignment                                                                                        |
+| **4** | TLS acyclic non-atomic RC (`CYCLIC = 0`)                                 | Non-atomic refcount with borrow-call RC elision                                                                                                        |
+| **5** | Budgeted ORC                                                             | Growable per-thread purple buffers + bounded incremental cycle sweeps                                                                                  |
+| **6** | Automatic GC                                                             | WasmGC on `web`; TLAB nursery + Immix + `.ms_stackmap` on `native` **only** for hosted multi-threaded cyclic/contended apps with no realtime/ISR paths |
 
-1. A first-class **`package.mson` / `package.json` manifest** to declare workspace layout, `.ms`/`.msx` exports, native C dependencies, verification gates, and memory runtime profile per package.
-2. **Thread-local `Region` pools** and **scalable incremental escape analysis** shared by all memory modes.
-3. **Option A (`--memory=rc`)**: Hardening the existing Nim-ORC model (escape analysis + intrusive RC + Perceus in-place reuse + unbounded incremental cycle collector) for deterministic, zero-STW edge/CLI/real-time workloads.
-4. **Option B (`--memory=gc`)**: A **Precise Generational GC** on native targets (`c23-mir`, `x64-mir`, `aarch64-mir`, `riscv-mir`) paired with native WasmGC on Web/WASM targets for maximum throughput on heavily shared multi-threaded server graphs.
+**Target guardrails:** `kernel`, `embedded`, `@interrupt`, and `realtime` targets reject unbounded Rung 5+ spills at compile time.
 
-### Core Design Principle
+### Core Design Principles
 
-Everyday **Layer 1 user code stays 100% notation-free**: no `with allocator(...)`, no `@alloc(...)`, no `Weak<T>`, and no `.cloneIn(Heap)`. Developers write ordinary `let`, `new`, `String`, `Vector`, `HashMap`, `class`, and `struct` code. Low-level allocator annotations remain strictly optional Layer 2 systems/kernel opt-ins.
+1. **Zero-annotation everyday code:** No `@value`/`@reference`/`@managed`/`@unmanaged`/`@no_gc`, no `using`/`with`, no `new<Allocator>` or `delete`, and no manual `--memory=auto|rc|gc|static` flags. `struct` remains an inline value type (kernel/DMA/MMIO/device drivers); `class` is a reference type. Hardware/ABI attributes (`@external`, `@repr`, `@interrupt`, `@kernel`, `@workgroup_size`) and Pythonic expressions (`a if cond else b`, `0..n`, comprehensions) remain first-class.
+2. **Bare-metal-safe cleanup:** `Closeable` (`close(): void`) and `MustClose extends Closeable` lower statically to inline `Type_close(&x)` with zero vtable/heap overhead, paired with `try ... finally`.
+3. **Fallible typed kernel pools:** `Slab<T>`, `DmaPool<T>`, and owned `Arena` return `T?` / `0` on exhaustion with pool provenance tracking.
+4. **Context-synthesized synchronization:** `synchronized (target1, ...) { ... }` selects among 6 modes automatically — elided, MCU IRQ save+mask, SMP `spin_lock_irqsave`, kernel `SpinLock`, hosted futex `Mutex`, or `AsyncMutex` (for `await`) — with address-sorted multi-lock acquisition and side-table locks for `@repr`/`packed`/`Mmio`.
+5. **Zero-annotation concurrency safety:** Alias-island unique-owner moves, Post-Init Freeze (`TS_FROZEN`), and Octagon `parFor` disjointness proofs.
 
 ```text
-User code (.ms / .msx)   -->   100% annotation-free Layer 1
-package.mson / .json     -->   memory: "auto" | "rc" | "gc" | "static"
-alloc-analysis.ms        -->   Places ~80-90% of short-lived objects on Stack / Scratch / Region
-Escaping fallback tier   -->   Arena (auto/CLI) | ORC (rc/edge) | Precise Gen GC / WasmGC (gc/server)
+User code (.ms / .msx)   -->   100% annotation-free (struct = value, class = ref)
+package.mson / .json     -->   target: "native" | "wasm" | "web" | "embedded" | "kernel" | "realtime"
+alloc-analysis.ms        -->   Places values automatically across Rungs 1–4
+Rung 5 / 6 fallback      -->   Budgeted ORC (hosted) | WasmGC / Immix+stackmap (hosted MT cyclic only)
+kernel/embedded/ISR/RT   -->   Rejects unbounded Rung 5+ spills at compile time
 ```
 
 ---
@@ -62,8 +71,8 @@ Strict JSON files remain valid `.mson` documents without modification.
     ".": "./src/main.ms",
     "./ui": "./src/app.msx",
   },
-  "target": "native", // "native" | "wasm" | "web" | "embedded"
-  "memory": "gc", // "auto" | "rc" | "gc" | "static"
+  "target": "native", // "native" | "wasm" | "web" | "embedded" | "kernel" | "realtime"
+  // No manual "memory" mode required — the 6-rung auto-memory ladder derives placement from `target` & call graph.
   "nativeDeps": {
     "sqlite3": { "header": "sqlite3.h", "link": "static" },
     "libpq": { "header": "libpq-fe.h", "link": "dynamic" },
@@ -77,30 +86,31 @@ Strict JSON files remain valid `.mson` documents without modification.
 
 ### Field Semantics & CLI Precedence
 
-| Field             | Values / Shape                              | Purpose                                                  |
-| :---------------- | :------------------------------------------ | :------------------------------------------------------- |
-| `name`, `version` | `String`                                    | Package identity for workspace resolution and lockfiles  |
-| `workspaces`      | `String[]`                                  | Monorepo glob roots resolved incrementally               |
-| `exports`         | `Record<String, String>`                    | Subpath exports supporting both `.ms` and `.msx` modules |
-| `target`          | `"native" \| "wasm" \| "web" \| "embedded"` | Default compilation target                               |
-| `memory`          | `"auto" \| "rc" \| "gc" \| "static"`        | Default memory management runtime profile                |
-| `nativeDeps`      | `Record<String, { header, link }>`          | C header & `"static" \| "dynamic"` link specification    |
-| `verify`          | `{ contracts: bool, leanCerts: String[] }`  | Contract checking & Lean 4 proof-certificate targets     |
+| Field             | Values / Shape                                                        | Purpose                                                             |
+| :---------------- | :-------------------------------------------------------------------- | :------------------------------------------------------------------ |
+| `name`, `version` | `String`                                                              | Package identity for workspace resolution and lockfiles             |
+| `workspaces`      | `String[]`                                                            | Monorepo glob roots resolved incrementally                          |
+| `exports`         | `Record<String, String>`                                              | Subpath exports supporting both `.ms` and `.msx` modules            |
+| `target`          | `"native" \| "wasm" \| "web" \| "embedded" \| "kernel" \| "realtime"` | Target profile driving auto-memory ladder & `synchronized` lowering |
+| `nativeDeps`      | `Record<String, { header, link }>`                                    | C header & `"static" \| "dynamic"` link specification               |
+| `verify`          | `{ contracts: bool, leanCerts: String[] }`                            | Contract checking & Lean 4 proof-certificate targets                |
 
-**Precedence:** Explicit CLI flags (`--memory=...`, `--target=...`) in `packages/compiler/src/main.ms` always override manifest defaults.
+**Precedence:** Explicit CLI flags (such as `--target=...`) in `packages/compiler/src/main.ms` always override manifest defaults. Manual `--memory=auto|rc|gc|static` modes are retired in favor of automatic rung selection.
 
 ---
 
 ## Part 2 — Shared Compiler & Runtime Foundation
 
-Both `--memory=rc` (Option A) and `--memory=gc` (Option B) sit _behind_ the existing whole-program escape/alias placement engine in `packages/compiler/src/passes/alloc-analysis.ms`, which already classifies allocation sites across:
+All 6 rungs sit behind the whole-program escape/alias placement engine in `packages/compiler/src/passes/alloc-analysis.ms`, which automatically selects per allocation site:
 
-- `Stack` (`__stackAlloc` via `__sp` / native stack, target-aware cutoff from `alloc-config.ms`)
-- `Dual-Scratch` (`scratchAlloc` / pool 0 & pool 1)
-- `Scoped Region` (`regionEnter` / `regionAlloc` / `regionExit`)
-- `Heap + RAII` (`Heap_allocate` / `Heap_deallocate`)
-- `Intrusive RC` (`rcAlloc` / `rcRelease`)
-- `Arena` fallback (default persistent pool under `--memory=auto`)
+- **Rung 1 — SROA / registers** (scalarized fields and inline `struct` values)
+- **Rung 2 — Stack & scoped fn/loop/task arenas** (`__stackAlloc`, `scratchAlloc`, thread-local `Region`; `Arena` remains an owned `Closeable` domain object)
+- **Rung 3 — Unique-owner heap + deterministic last-use free + Perceus in-place reuse** (0 RC header)
+- **Rung 4 — TLS acyclic non-atomic RC** (`CYCLIC = 0`, borrow-call RC elision)
+- **Rung 5 — Budgeted ORC** (growable per-thread purple buffers + bounded incremental cycle sweeps)
+- **Rung 6 — Automatic GC** (WasmGC on `web`; TLAB nursery + Immix + `.ms_stackmap` on `native` only for hosted multi-threaded cyclic/contended apps with no realtime/ISR paths)
+
+`kernel`, `embedded`, `@interrupt`, and `realtime` targets reject unbounded Rung 5+ spills at compile time.
 
 Two shared upgrades benefit every mode:
 
@@ -127,18 +137,17 @@ For a 2,600+ file, ~1.6M LOC monorepo:
 
 ---
 
-## Part 3 — Option A: `--memory=rc` (Zero-Pause ORC Runtime)
+## Part 3 — Rung 4 & Rung 5: TLS Acyclic RC & Budgeted ORC Runtime
 
-Ideal for `ot-edge`, `mes-hardware`, `cli`, `voice-agent`, and deterministic real-time/embedded services where zero stop-the-world pauses, deterministic RAII destruction, and trivial C FFI matter most.
+Used automatically for shared non-cyclic graphs (Rung 4, `CYCLIC = 0`, non-atomic refcount with borrow-call RC elision) and cyclic graphs (Rung 5, budgeted ORC). Zero stop-the-world pauses, deterministic teardown, and trivial C FFI.
 
-### 3.1 First-Class `MEMORY_MODE_RC` Preset
+### 3.1 Automatic Selection (Supersedes `--memory=rc`)
 
-In `packages/compiler/src/passes/alloc-config.ms` and `packages/compiler/src/main.ms`, add `MEMORY_MODE_RC` (`--memory=rc` or `memory: "rc"` in `package.mson`) as a single preset that enables:
+There is no manual `--memory=rc` preset. When escape analysis determines an allocation is shared:
 
-- `allocFallback = ALLOC_FALLBACK_RC`
-- `regionInfer = 1`
-- `rcReuse = 1` (Perceus-style in-place reuse via `payloadCap`)
-- `rcCycleCollect = 1` (automatic cycle reclamation so users never need `Weak<T>`)
+- Acyclic single-thread graphs select **Rung 4** (non-atomic TLS RC, borrow-call elision).
+- Cyclic graphs on hosted targets select **Rung 5** (ORC with Perceus in-place reuse via `payloadCap` and budgeted incremental cycle reclamation so users never need `Weak<T>`).
+- `kernel`, `embedded`, `@interrupt`, and `realtime` targets reject unbounded Rung 5+ spills at compile time and direct callers to fallible `Slab<T>`, `DmaPool<T>`, or owned `Arena`.
 
 ### 3.2 Hardening `packages/std/src/mem/rc.ms`
 
@@ -160,12 +169,12 @@ Required upgrades for production multi-threaded server/UI workloads:
 
 ---
 
-## Part 4 — Option B (Heavy Path): `--memory=gc` (Precise Generational GC on Native + WasmGC on Web)
+## Part 4 — Rung 6: Automatic GC (Hosted Multi-Threaded Cyclic/Contended Only)
 
-Ideal for high-concurrency ERP/API servers and deeply shared multi-threaded object graphs where avoiding atomic refcount traffic maximizes throughput.
+Selected automatically (no `--memory=gc` flag) **only** for hosted multi-threaded cyclic/contended graphs with no realtime/ISR paths:
 
-- **WASM / Web targets:** Continue using native **WasmGC** (`MIR_TY_GCREF` + `@managed` default for `class`).
-- **Native targets (`c23-mir`, `x64-mir`, `aarch64-mir`, `riscv-mir`):** Implement a **Precise Generational GC** composed of one shared MIR lowering pass, two-stage backend root discovery, and a pure-ModelScript GC runtime.
+- **WASM / Web targets:** Uses native **WasmGC** (`MIR_TY_GCREF`).
+- **Native targets (`c23-mir`, `x64-mir`, `aarch64-mir`, `riscv-mir`):** Uses a **Precise Generational GC** (TLAB nursery + Immix old gen + `.ms_stackmap` root maps on native backends, portable shadow stack on C23).
 
 ### 4.1 Shared MIR Lowering Pass (`packages/compiler/src/passes/mir-opt/gc-lower.ms`)
 
@@ -224,11 +233,19 @@ Eliminate shadow-stack push/pop overhead in direct native machine-code backends 
 | `safepoint.ms`  | Global epoch coordination, thread park/resume, `GC_IN_NATIVE` state handling                     |
 | `handle.ms`     | Persistent and scoped `GcHandle` table for C FFI and global roots                                |
 
-**Resource cleanup policy:** ModelScript's existing `@resource` / `@closes` + `defer` handles deterministic cleanup of database connections, transactions, sockets, and file descriptors lexically. GC finalizers are strictly an optional fallback safety net, not the primary resource lifecycle mechanism.
+**Resource cleanup policy:** Deterministic cleanup uses bare-metal-safe `Closeable` (`close(): void`) and `MustClose extends Closeable` (static inline `Type_close(&x)` lowering, zero vtable/heap overhead) plus `try ... finally` (no `using`/`with`). GC finalizers are strictly an optional fallback safety net, not the primary resource lifecycle mechanism.
 
 ---
 
-## Part 5 — Phased Implementation Plan
+## Part 5 — Context-Synthesized `synchronized` & Fallible Kernel Pools
+
+- **`synchronized (target1, ...) { ... }`** (`packages/compiler/src/passes/synchronized.ms`) synthesizes one of 6 locking protocols per statement: (0) elided, (1) MCU IRQ save+mask, (2) SMP `spin_lock_irqsave`, (3) kernel `SpinLock`, (4) hosted futex `Mutex`, or (5) `AsyncMutex` (when the body contains `await`). Multiple targets are deduplicated and acquired in ascending address order to prevent AB/BA deadlock; `@repr`, `@packed`, and `Mmio` targets use side-table lock words to preserve exact hardware layout.
+- **Fallible typed kernel pools** (`Slab<T>`, `DmaPool<T>`, owned `Arena` in `packages/std/src/mem/`) return `T?` / `0` when exhausted or closed, track pool provenance (`MS_ERR_POOL_MISMATCH`, `MS_ERR_DANGLING_ARENA`, `MS_ERR_POOL_LEAK` in `verify/memory-safety.ms`), and require no `new<Allocator>` or `delete` syntax.
+- **Zero-annotation concurrency safety:** Alias-island unique-owner moves, Post-Init Freeze (`TS_FROZEN`), and Octagon `parFor` disjointness proofs eliminate manual `Send`/`Sync`/lifetime annotations.
+
+---
+
+## Part 6 — Phased Implementation Plan
 
 | Milestone                                                  | Scope & Target Files                                                                                                                                                                                                                                                 | Deliverables                                                                                                                                                                                                                                          | Verification Gates                                                                                                          |
 | :--------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |

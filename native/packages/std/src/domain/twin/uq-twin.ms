@@ -110,7 +110,6 @@ function pceEnumExactDeg(
   }
 }
 
-@alloc(ManualScratch)
 function pceFillMultiIndices(dim: i32, maxDeg: i32, cap: i32, outIdx: i32*): void {
   let savedPos: usize = scratchMark();
   let dUse: i32 = dim if dim <= 16 else 16;
@@ -166,7 +165,6 @@ export class PceModel {
     return m;
   }
 
-  @alloc(ManualScratch)
   fitRegression(nSamples: i32, xiSamples: f64*, yVals: f64*, ridgeLambda: f64): bool {
     let savedPos: usize = scratchMark();
     let ok: bool = false;
@@ -182,7 +180,6 @@ export class PceModel {
     return ok;
   }
 
-  @alloc(ManualScratch)
   predict(xi: f64*): f64 {
     let savedPos: usize = scratchMark();
     let pred: f64 = 0.0;
@@ -199,7 +196,6 @@ export class PceModel {
   }
 }
 
-@alloc(ManualScratch)
 export function pceFitKernel(
   m: PceModel,
   nSamples: i32,
@@ -310,7 +306,6 @@ export function pceSobolKernel(m: PceModel, outFirst: f64*, outTotal: f64*): voi
 // 2. Sobol' Sensitivity Indices (Saltelli/Jansen 1999 Estimator)
 // ============================================================================
 
-@alloc(ManualScratch)
 export function sobolJansenIndices(
   nSamples: i32,
   d: i32,
@@ -484,7 +479,6 @@ export class ParticleFilter {
 }
 
 // Reuses `math/uq-ext::{particleFilterNormalizeWeights, particleFilterEss, particleFilterResampleSystematic}`.
-@alloc(ManualScratch)
 export function pfUpdateKernel(
   pf: ParticleFilter,
   logLik: f64*,
@@ -629,7 +623,6 @@ export function doeGenerateLhs(
 }
 
 // Halton/Van der Corput low-discrepancy quasi-random generator for DoE.
-@alloc(ManualScratch)
 export function doeGenerateQuasiRandom(
   nSamples: i32,
   nInputs: i32,
@@ -727,7 +720,6 @@ export class UkfFilter {
     return ukfGenSigmasKernel(this);
   }
 
-  @alloc(ManualScratch)
   measurementUpdate(xSig: f64*, ySig: f64*, yMeas: f64*): bool {
     let savedPos: usize = scratchMark();
     let ok: bool = false;
@@ -1098,7 +1090,6 @@ export function rulPredictKernel(
 // ============================================================================
 
 // Thin SVD A (m x n, m >= n) -> U (m x n), S (n), V (n x n) via `math/dense::svdDecompose`.
-@alloc(ManualScratch)
 export function svdThinJacobi(
   m: i32,
   n: i32,
@@ -1148,7 +1139,6 @@ function gemmLocalF64(
 }
 
 // Simplified N4SID Subspace ID from Hankel matrix Y_f (rowDim x jCols) -> (A: r x r, C: p x r).
-@alloc(ManualScratch)
 export function identifySubspaceN4sid(
   nOutputs: i32,
   pDim: i32,
@@ -1267,7 +1257,6 @@ export class VectorFitModel {
     }
   }
 
-  @alloc(ManualScratch)
   fit(
     nFreq: i32,
     freqsHz: f64*,
@@ -1427,7 +1416,6 @@ export function vectorFitKernel(
 }
 
 // IRKA (Iterative Rational Krylov Algorithm) for SISO LTI (A, b, c) -> (Ar, Br, Cr).
-@alloc(ManualScratch)
 export function runIrkaMor(
   n: i32,
   targetOrder: i32,
@@ -1571,7 +1559,6 @@ export function runIrkaMor(
 // 9. Pseudo-Arclength Continuation (PALC) Bordered Solver & Tangent
 // ============================================================================
 
-@alloc(ManualScratch)
 export function palcBorderedSolve(
   n: i32,
   jx: f64*,   // n * n
@@ -1608,7 +1595,6 @@ export function palcBorderedSolve(
   return ok;
 }
 
-@alloc(ManualScratch)
 export function palcComputeUnitTangent(
   n: i32,
   jx: f64*,

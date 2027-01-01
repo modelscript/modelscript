@@ -123,7 +123,9 @@ import {
   BUILTIN_I32X4_SPLAT,
   BUILTIN_I32X4_SUB,
   BUILTIN_I32X4_XOR,
+  BUILTIN_INLINE_ASM,
   BUILTIN_IO_BARRIER,
+  BUILTIN_LONGJMP,
   BUILTIN_MIR_SP_RESTORE,
   BUILTIN_MIR_SP_SAVE,
   BUILTIN_POPCNT32,
@@ -132,6 +134,7 @@ import {
   BUILTIN_ROTL64,
   BUILTIN_ROTR32,
   BUILTIN_ROTR64,
+  BUILTIN_SETJMP,
   BUILTIN_SIMD_LOAD128,
   BUILTIN_SIMD_STORE128,
   BUILTIN_STACK_ALLOC,
@@ -163,11 +166,17 @@ import {
   CAST_UITOFP,
   CAST_ZEXT,
   instIsVolatile,
+  instMemOrder,
   instOvfMode,
+  MO_SEQ_CST,
   LINK_EXPORT,
   LINK_EXTERN_C,
   LINK_IMPORT,
   LINK_INTERNAL,
+  LINK_WEAK,
+  FN_FLAG_HIDDEN,
+  FN_FLAG_NAKED,
+  FN_FLAG_NORETURN,
   MIR_CC_EQ,
   MIR_CC_NE,
   MIR_CC_SGT,
@@ -315,6 +324,8 @@ import {
   StackMapBuilder,
   STB_GLOBAL,
   STB_LOCAL,
+  STB_WEAK,
+  STV_HIDDEN,
   STT_FUNC,
   STT_OBJECT,
   STT_SECTION,
@@ -459,6 +470,7 @@ class X64MirEmitter {
   vsOff: i64*;
   vsSize: i64*;
   vsBind: u8*;
+  vsOther: u8*;
   vsType: u8*;
   vsNamePtr: usize*;
   vsNameLen: i32*;
@@ -655,6 +667,7 @@ class X64MirEmitter {
     this.vsOff = alloc((vCap as usize) * 8) as i64*;
     this.vsSize = alloc((vCap as usize) * 8) as i64*;
     this.vsBind = alloc(vCap as usize) as u8*;
+    this.vsOther = alloc(vCap as usize) as u8*;
     this.vsType = alloc(vCap as usize) as u8*;
     this.vsNamePtr = alloc((vCap as usize) * sizeof(usize)) as usize*;
     this.vsNameLen = alloc((vCap as usize) * 4) as i32*;
@@ -823,6 +836,7 @@ class X64MirEmitter {
     this.vsOff[id] = off;
     this.vsSize[id] = sz;
     this.vsBind[id] = bind as u8;
+    this.vsOther[id] = 0u8;
     this.vsType[id] = ty as u8;
     this.vsNamePtr[id] = namePtr;
     this.vsNameLen[id] = nameLen; }
@@ -1166,8 +1180,15 @@ class X64MirEmitter {
         } else {
           unsafe { this.symFunc[i] = this.addVSym(VSYM_UNDEF, 0 as i64, 0 as i64, STB_GLOBAL, STT_FUNC, sPtr, sLen); }
         }
-      } else if (f.linkage == LINK_EXPORT) {
-        unsafe { this.symFunc[i] = this.addVSym(VSYM_TEXT, 0 as i64, 0 as i64, STB_GLOBAL, STT_FUNC, f.namePtr, f.nameLen); }
+      } else if (f.linkage == LINK_EXPORT || f.linkage == LINK_WEAK || f.linkNameLen > 0) {
+        let symBind = STB_WEAK if f.linkage == LINK_WEAK else STB_GLOBAL;
+        let symNamePtr = f.linkNamePtr if f.linkNameLen > 0 else f.namePtr;
+        let symNameLen = f.linkNameLen if f.linkNameLen > 0 else f.nameLen;
+        unsafe {
+          let sid = this.addVSym(VSYM_TEXT, 0 as i64, 0 as i64, symBind, STT_FUNC, symNamePtr, symNameLen);
+          this.symFunc[i] = sid;
+          if ((f.fnFlags & FN_FLAG_HIDDEN) != 0) this.vsOther[sid] = STV_HIDDEN as u8;
+        }
       } else {
         let lName = new ByteBuffer(48);
         lName.writeString("__ms_fn_" as u8*);
@@ -3187,7 +3208,7 @@ class X64MirEmitter {
           this.emitGcInst(ra, fn, ii);
           return;
         case MIR_OP_BUILTIN:
-          this.emitBuiltin(ra, fn, ex, ty, dst, ast, ac, prevSpillVal, prevSpillReg);
+          this.emitBuiltin(ra, fn, ex, ty, dst, ast, ac, prevSpillVal, prevSpillReg, imm);
           return;
         default:
           this.failOp(op);
@@ -5747,7 +5768,8 @@ class X64MirEmitter {
       let is64 = x64IsI64(mod, ty);
       switch (op) {
       case MIR_OP_FENCE: {
-        enc.mfence();
+        let mo = instMemOrder(fn.instFlags[ii] as i32);
+        if (mo == MO_SEQ_CST) enc.mfence();
         return;
       }
       case MIR_OP_ATOMIC_LOAD: {
@@ -5759,11 +5781,12 @@ class X64MirEmitter {
       }
       case MIR_OP_ATOMIC_STORE: {
         let vv = fn.argPool[ast + 1];
+        let mo = instMemOrder(fn.instFlags[ii] as i32);
         this.loadGprVal(ra, fn.argPool[ast], X64_R10);
         this.zextPtrReg(X64_R10);
         this.loadGprVal(ra, vv, X64_R11);
         this.emitTypedMemStore(fn.valTy[vv], X64_R15, X64_R10, X64_R11, X64_XMM14);
-        enc.mfence();
+        if (mo == MO_SEQ_CST) enc.mfence();
         return;
       }
       case MIR_OP_ATOMIC_CAS: {
@@ -6766,7 +6789,7 @@ class X64MirEmitter {
     }
   }
 
-  private emitBuiltin(ra: X64FuncAlloc, fn: MirFunc, id: i32, ty: i32, dst: i32, ast: i32, ac: i32, prevSpillVal: i32, prevSpillReg: i32): void {
+  private emitBuiltin(ra: X64FuncAlloc, fn: MirFunc, id: i32, ty: i32, dst: i32, ast: i32, ac: i32, prevSpillVal: i32, prevSpillReg: i32, imm: i64): void {
     let enc = this.enc;
     let mod = this.mod;
     let hasDst = dst >= 0 && !x64IsVoid(mod, ty);
@@ -7298,6 +7321,196 @@ class X64MirEmitter {
         if (ac < 4) enc.xorRR32(X64_RCX, X64_RCX);
         enc.callLabel(this.callIndRangeLbl);
         if (hasDst) this.storeGprVal(ra, dst, X64_RAX);
+        return;
+      }
+      case BUILTIN_SETJMP: {
+        if (ac < 1) return;
+        unsafe {
+          let bufV = fn.argPool[ast];
+          this.loadGprVal(ra, bufV, X64_R10);
+          enc.movRR32(X64_R10, X64_R10); // zero-extend linear32 offset
+          enc.addRR64(X64_R10, X64_R15);
+          enc.movMR64(X64_R10, 0, X64_RBX);
+          enc.movMR64(X64_R10, 8, X64_RBP);
+          enc.movMR64(X64_R10, 16, X64_R12);
+          enc.movMR64(X64_R10, 24, X64_R13);
+          enc.movMR64(X64_R10, 32, X64_R14);
+          enc.movMR64(X64_R10, 40, X64_R15);
+          enc.movMR64(X64_R10, 48, X64_RSP);
+          let resumeLbl = enc.newLabel();
+          enc.leaRipLbl(X64_R11, resumeLbl, 0);
+          enc.movMR64(X64_R10, 56, X64_R11);
+          if (this.usesThreads) enc.pushR(X64_R10);
+          this.emitLoadSp(X64_R11);
+          if (this.usesThreads) enc.popR(X64_R10);
+          enc.movMR64(X64_R10, 64, X64_R11);
+          enc.xorRR32(X64_RAX, X64_RAX);
+          enc.bindLabel(resumeLbl);
+          if (hasDst) this.storeGprVal(ra, dst, X64_RAX);
+        }
+        return;
+      }
+      case BUILTIN_LONGJMP: {
+        if (ac < 2) return;
+        unsafe {
+          let bufV = fn.argPool[ast];
+          let valV = fn.argPool[ast + 1];
+          this.loadGprVal(ra, bufV, X64_R10);
+          enc.movRR32(X64_R10, X64_R10); // zero-extend linear32 offset
+          enc.addRR64(X64_R10, X64_R15);
+          this.loadGprVal(ra, valV, X64_RAX);
+          enc.testRR32(X64_RAX, X64_RAX);
+          let nonZeroLbl = enc.newLabel();
+          enc.jccLabel(X64_CC_NE, nonZeroLbl);
+          enc.movRI32(X64_RAX, 1);
+          enc.bindLabel(nonZeroLbl);
+          enc.movRM64(X64_R11, X64_R10, 64);
+          if (this.usesThreads) enc.pushR(X64_R10);
+          this.emitStoreSp(X64_R11);
+          if (this.usesThreads) enc.popR(X64_R10);
+          enc.movRM64(X64_R11, X64_R10, 56);
+          enc.movRM64(X64_RBX, X64_R10, 0);
+          enc.movRM64(X64_RBP, X64_R10, 8);
+          enc.movRM64(X64_R12, X64_R10, 16);
+          enc.movRM64(X64_R13, X64_R10, 24);
+          enc.movRM64(X64_R14, X64_R10, 32);
+          enc.movRM64(X64_R15, X64_R10, 40);
+          enc.movRM64(X64_RSP, X64_R10, 48);
+          enc.jmpR64(X64_R11);
+        }
+        return;
+      }
+      case BUILTIN_INLINE_ASM: {
+        let asmId = imm as i32;
+        if (asmId < 0 || asmId >= mod.asmCount) return;
+        unsafe {
+          let tplPtr = mod.asmTplPtr[asmId];
+          let tplLen = mod.asmTplLen[asmId];
+          let opStart = mod.asmOpStart[asmId];
+          let opCount = mod.asmOpCount[asmId];
+          if (tplLen == 3 && bytesSliceEqual(tplPtr, 3, "nop" as usize, 3)) {
+            enc.nop();
+            return;
+          }
+          if (tplLen == 5 && bytesSliceEqual(tplPtr, 5, "pause" as usize, 5)) {
+            enc.pause();
+            return;
+          }
+          if (tplLen == 6 && bytesSliceEqual(tplPtr, 6, "mfence" as usize, 6)) {
+            enc.mfence();
+            return;
+          }
+          if (tplLen == 6 && bytesSliceEqual(tplPtr, 6, "lfence" as usize, 6)) {
+            enc.lfence();
+            return;
+          }
+          if (tplLen == 6 && bytesSliceEqual(tplPtr, 6, "sfence" as usize, 6)) {
+            enc.sfence();
+            return;
+          }
+          if (tplLen == 3 && bytesSliceEqual(tplPtr, 3, "ud2" as usize, 3)) {
+            enc.ud2();
+            return;
+          }
+          if (tplLen == 5 && bytesSliceEqual(tplPtr, 5, "rdtsc" as usize, 5)) {
+            enc.rdtsc();
+            enc.movRR32(X64_RAX, X64_RAX);
+            enc.movRR32(X64_RDX, X64_RDX);
+            for (let k = 0; k < opCount && k < ac; k += 1) {
+              let ok = mod.asmOpKind[opStart + k] as i32;
+              if (ok != 2 && ok != 3) continue;
+              let nPtr = mod.asmOpNamePtr[opStart + k];
+              let nLen = mod.asmOpNameLen[opStart + k];
+              let argVal = fn.argPool[ast + k];
+              if (nLen == 3 && bytesSliceEqual(nPtr, 3, "eax" as usize, 3)) {
+                this.loadGprVal(ra, argVal, X64_R10);
+                enc.movRR32(X64_R10, X64_R10);
+                enc.movMR64SIB(X64_R15, X64_R10, 0, 0, X64_RAX);
+              } else if (nLen == 3 && bytesSliceEqual(nPtr, 3, "edx" as usize, 3)) {
+                this.loadGprVal(ra, argVal, X64_R10);
+                enc.movRR32(X64_R10, X64_R10);
+                enc.movMR64SIB(X64_R15, X64_R10, 0, 0, X64_RDX);
+              }
+            }
+            return;
+          }
+          if (tplLen == 5 && bytesSliceEqual(tplPtr, 5, "cpuid" as usize, 5)) {
+            // Load eax/ecx inputs before pushR(X64_RBX) so useRspFrame offsets stay valid.
+            let eaxInArg = -1;
+            let eaxInKind = 0;
+            let ecxInArg = -1;
+            let ecxInKind = 0;
+            for (let k = 0; k < opCount && k < ac; k += 1) {
+              let ok = mod.asmOpKind[opStart + k] as i32;
+              if (ok != 1 && ok != 3) continue;
+              let nPtr = mod.asmOpNamePtr[opStart + k];
+              let nLen = mod.asmOpNameLen[opStart + k];
+              if (nLen == 3 && bytesSliceEqual(nPtr, 3, "eax" as usize, 3)) {
+                eaxInArg = fn.argPool[ast + k];
+                eaxInKind = ok;
+              } else if (nLen == 3 && bytesSliceEqual(nPtr, 3, "ecx" as usize, 3)) {
+                ecxInArg = fn.argPool[ast + k];
+                ecxInKind = ok;
+              }
+            }
+            if (eaxInArg >= 0) {
+              if (eaxInKind == 3) {
+                this.loadGprVal(ra, eaxInArg, X64_R10);
+                enc.movRR32(X64_R10, X64_R10);
+                enc.movRM64SIB(X64_R11, X64_R15, X64_R10, 0, 0);
+              } else {
+                this.loadGprVal(ra, eaxInArg, X64_R11);
+              }
+            } else {
+              enc.xorRR32(X64_R11, X64_R11);
+            }
+            if (ecxInArg >= 0) {
+              if (ecxInKind == 3) {
+                this.loadGprVal(ra, ecxInArg, X64_R10);
+                enc.movRR32(X64_R10, X64_R10);
+                enc.movRM64SIB(X64_R10, X64_R15, X64_R10, 0, 0);
+              } else {
+                this.loadGprVal(ra, ecxInArg, X64_R10);
+              }
+            } else {
+              enc.xorRR32(X64_R10, X64_R10);
+            }
+            enc.movRR64(X64_RAX, X64_R11);
+            enc.movRR64(X64_RCX, X64_R10);
+            enc.pushR(X64_RBX);
+            enc.cpuid();
+            enc.movRR32(X64_R11, X64_RBX);
+            enc.popR(X64_RBX);
+            enc.movRR32(X64_RAX, X64_RAX);
+            enc.movRR32(X64_RCX, X64_RCX);
+            enc.movRR32(X64_RDX, X64_RDX);
+            for (let k = 0; k < opCount && k < ac; k += 1) {
+              let ok = mod.asmOpKind[opStart + k] as i32;
+              if (ok != 2 && ok != 3) continue;
+              let nPtr = mod.asmOpNamePtr[opStart + k];
+              let nLen = mod.asmOpNameLen[opStart + k];
+              let argVal = fn.argPool[ast + k];
+              if (nLen == 3 && bytesSliceEqual(nPtr, 3, "eax" as usize, 3)) {
+                this.loadGprVal(ra, argVal, X64_R10);
+                enc.movRR32(X64_R10, X64_R10);
+                enc.movMR64SIB(X64_R15, X64_R10, 0, 0, X64_RAX);
+              } else if (nLen == 3 && bytesSliceEqual(nPtr, 3, "ebx" as usize, 3)) {
+                this.loadGprVal(ra, argVal, X64_R10);
+                enc.movRR32(X64_R10, X64_R10);
+                enc.movMR64SIB(X64_R15, X64_R10, 0, 0, X64_R11);
+              } else if (nLen == 3 && bytesSliceEqual(nPtr, 3, "ecx" as usize, 3)) {
+                this.loadGprVal(ra, argVal, X64_R10);
+                enc.movRR32(X64_R10, X64_R10);
+                enc.movMR64SIB(X64_R15, X64_R10, 0, 0, X64_RCX);
+              } else if (nLen == 3 && bytesSliceEqual(nPtr, 3, "edx" as usize, 3)) {
+                this.loadGprVal(ra, argVal, X64_R10);
+                enc.movRR32(X64_R10, X64_R10);
+                enc.movMR64SIB(X64_R15, X64_R10, 0, 0, X64_RDX);
+              }
+            }
+            return;
+          }
+        }
         return;
       }
       case BUILTIN_SYSCALL: {
@@ -7984,12 +8197,19 @@ class X64MirEmitter {
     let useFramePtr = ra.needsFramePtr || usesShadow;
     this.curSavedSpOff = savedSpOff;
 
-    let swActive = this.tryEmitFuncShrinkWrap(ra, fn, usesShadow);
-    this.emitFuncPrologue(ra, fn, usesShadow, useFramePtr);
+    let isNaked = (fn.fnFlags & FN_FLAG_NAKED) != 0;
+    let isNoReturn = (fn.fnFlags & FN_FLAG_NORETURN) != 0;
+    let swActive = false if isNaked else this.tryEmitFuncShrinkWrap(ra, fn, usesShadow);
+    if (!isNaked) this.emitFuncPrologue(ra, fn, usesShadow, useFramePtr);
     let epiLbl = enc.newLabel();
     let emitEpi = this.emitFuncBlocks(ra, fn, usesShadow, useFramePtr, swActive, epiLbl);
     if (this.errorCode != 0) return;
-    this.emitFuncEpilogueAndJumpTables(ra, usesShadow, useFramePtr, savedSpOff, epiLbl, emitEpi);
+    if (isNoReturn) {
+      enc.bindLabel(epiLbl);
+      enc.ud2();
+    } else if (!isNaked) {
+      this.emitFuncEpilogueAndJumpTables(ra, usesShadow, useFramePtr, savedSpOff, epiLbl, emitEpi);
+    }
 
     unsafe { this.fnTextEnd[fnIdx] = enc.pos();
     this.vsSize[this.symFunc[fnIdx]] = (enc.pos() - fnStart) as i64; }
@@ -8072,6 +8292,7 @@ class X64MirEmitter {
           (sLen == 15 && bytesSliceEqual(sPtr, 15, "ms_net_tcp_bind" as usize, 15)) ||
           (sLen == 17 && bytesSliceEqual(sPtr, 17, "ms_net_local_port" as usize, 17)) ||
           (sLen == 15 && bytesSliceEqual(sPtr, 15, "ms_net_udp_bind" as usize, 15)) ||
+          (sLen == 14 && bytesSliceEqual(sPtr, 14, "ms_posix_spawn" as usize, 14)) ||
           (sLen == 17 && bytesSliceEqual(sPtr, 17, "ms_posix_spawn_io" as usize, 17)) ||
           (sLen == 20 && bytesSliceEqual(sPtr, 20, "ms_posix_spawn_piped" as usize, 20)) ||
           (sLen == 13 && bytesSliceEqual(sPtr, 13, "ms_posix_kill" as usize, 13)) ||
@@ -8498,6 +8719,48 @@ class X64MirEmitter {
           enc.movRR32(X64_R8, X64_R8);
           enc.xorRR32(X64_RAX, X64_RAX);
           enc.movMR32SIB(X64_R10, X64_R8, 0, 0, X64_RAX);
+          enc.ret();
+        } else if (sLen == 10 && bytesSliceEqual(sPtr, 10, "random_get" as usize, 10)) {
+          // random_get(edi=bufOff, esi=bufLen) -> 0 or errno
+          // Loop Linux SYS_getrandom (318) until all bufLen bytes are filled (syscall clobbers rcx/r11).
+          enc.testRR32(X64_RSI, X64_RSI);
+          let rgDoneOk = enc.newLabel();
+          enc.jccLabel(X64_CC_LE, rgDoneOk);
+          enc.pushR(X64_RBX);
+          enc.pushR(X64_R12);
+          enc.movLoadRipSym64(X64_R10, this.symMemBase, 0 as i64);
+          enc.movRR32(X64_RDI, X64_RDI);
+          enc.leaRMSIB(X64_RBX, X64_R10, X64_RDI, 0, 0);
+          enc.movRR32(X64_R12, X64_RSI);
+          let rgLoop = enc.newLabel();
+          let rgErr = enc.newLabel();
+          let rgOk = enc.newLabel();
+          let rgRet = enc.newLabel();
+          enc.bindLabel(rgLoop);
+          enc.testRR64(X64_R12, X64_R12);
+          enc.jccLabel(X64_CC_E, rgOk);
+          enc.movRR64(X64_RDI, X64_RBX);
+          enc.movRR64(X64_RSI, X64_R12);
+          enc.xorRR32(X64_RDX, X64_RDX);
+          enc.movRI32(X64_RAX, 318);
+          enc.syscall();
+          enc.testRR64(X64_RAX, X64_RAX);
+          enc.jccLabel(X64_CC_S, rgErr);
+          enc.jccLabel(X64_CC_E, rgOk);
+          enc.addRR64(X64_RBX, X64_RAX);
+          enc.subRR64(X64_R12, X64_RAX);
+          enc.jmpLabel(rgLoop);
+          enc.bindLabel(rgErr);
+          enc.negR32(X64_RAX);
+          enc.jmpLabel(rgRet);
+          enc.bindLabel(rgOk);
+          enc.xorRR32(X64_RAX, X64_RAX);
+          enc.bindLabel(rgRet);
+          enc.popR(X64_R12);
+          enc.popR(X64_RBX);
+          enc.ret();
+          enc.bindLabel(rgDoneOk);
+          enc.xorRR32(X64_RAX, X64_RAX);
           enc.ret();
         } else {
           // Other external imports cannot be resolved in standalone ET_EXEC; trap safely.
@@ -9140,6 +9403,16 @@ class X64MirEmitter {
   private promoteHotStackSlots(ra: X64FuncAlloc, fn: MirFunc, usesShadow: bool): void {
     let mod = this.mod;
     unsafe {
+      // Do not promote stack slots into GPRs inside functions that call setjmp.
+      for (let bi0 = 0; bi0 < fn.blkCount; bi0 += 1) {
+        let ii0 = fn.blkFirstInst[bi0];
+        while (ii0 >= 0) {
+          if ((fn.instOp[ii0] as i32) == MIR_OP_BUILTIN && fn.instExtra[ii0] == BUILTIN_SETJMP) {
+            return;
+          }
+          ii0 = fn.instNext[ii0];
+        }
+      }
       let vc = fn.valCount;
       let useCnt = this.tmpUseCnt;
       let slotOk = this.tmpSlotOk;
@@ -10159,6 +10432,16 @@ class X64MirEmitter {
             iop == MIR_OP_MEM_ZEROIZE || iop == MIR_OP_ATOMIC_CAS || iop == MIR_OP_ATOMIC_RMW) {
           this.bumpAllCallerGprVer();
           this.invalSpillCacheCaller();
+          if (idst >= 0 && idst < ra.valCount) {
+            if (this.curSlotStoreDst[idst] >= 0) {
+              this.bumpGprVer(ra.slotFrameOff[this.curSlotStoreDst[idst]]);
+              this.invalSpillCacheReg(ra.slotFrameOff[this.curSlotStoreDst[idst]]);
+            }
+            if (ra.valLocKind[idst] == LOC_GPR) {
+              this.bumpGprVer(ra.valLocIdx[idst]);
+              this.invalSpillCacheReg(ra.valLocIdx[idst]);
+            }
+          }
         } else if (iop == MIR_OP_STACK_SLOT) {
           if (idst >= 0 && idst < ra.valCount && ra.slotIsReg[idst] != 0u8) {
             this.bumpGprVer(ra.slotFrameOff[idst]);
@@ -10887,6 +11170,7 @@ class X64MirEmitter {
         this.vsOff[i],
         this.vsSize[i]
       );
+      if (this.vsOther[i] != 0u8) obj.setSymOther(objSymId[i], this.vsOther[i] as i32);
     }
 
     // Forward .text relocations

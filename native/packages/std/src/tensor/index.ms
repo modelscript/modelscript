@@ -223,3 +223,5 @@ export {
   tensorTile2D,
   tensorUntile2D,
 } from "./transform";
+export * from "./broadcast";
+export * from "./einsum";

@@ -216,7 +216,6 @@ export function test_rwlock_and_rwlocked(): i32 {
   return 0;
 }
 
-@effects(no_block)
 function spscPushPopStep(ring: SpscRing<i32>, val: i32): i32 {
   if (!ring.tryPush(val)) return -1;
   let out = ring.tryPop();

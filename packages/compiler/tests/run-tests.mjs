@@ -316,6 +316,13 @@ const SUITE_GROUPS = {
     run("node", ["tests/test-gfx.mjs"]);
     run("node", ["tests/test-scicomp-ml-nn.mjs"]);
     run("node", ["tests/test-autodiff-pass.mjs"]);
+    run("node", ["tests/test-ml-phase1.mjs"]);
+    run("node", ["tests/test-ml-phase2.mjs"]);
+    run("node", ["tests/test-ml-phase3.mjs"]);
+    run("node", ["tests/test-ml-phase5.mjs"]);
+    run("node", ["tests/test-ml-phase6.mjs"]);
+    run("node", ["tests/test-ml-phase7.mjs"]);
+    run("node", ["tests/test-ml-phase8.mjs"]);
     run("node", ["tests/test-lsp-projection.mjs"]);
   },
 };
@@ -436,6 +443,13 @@ if (workerGroup) {
   if (!isFiltered || onlyStage === 998) {
     run("node", ["tests/test-scicomp-ml-nn.mjs"]);
     run("node", ["tests/test-autodiff-pass.mjs"]);
+    run("node", ["tests/test-ml-phase1.mjs"]);
+    run("node", ["tests/test-ml-phase2.mjs"]);
+    run("node", ["tests/test-ml-phase3.mjs"]);
+    run("node", ["tests/test-ml-phase5.mjs"]);
+    run("node", ["tests/test-ml-phase6.mjs"]);
+    run("node", ["tests/test-ml-phase7.mjs"]);
+    run("node", ["tests/test-ml-phase8.mjs"]);
   }
   if (!isFiltered || onlyStage === 999) {
     run("node", ["tests/test-lsp-projection.mjs"]);

@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Verifies zero-annotation RAII cleanup for `implements Close` (no `@resource`, `@closes`, or `destructor()`):
+// Verifies zero-annotation RAII cleanup for `implements Closeable` (no `@resource`, `@closes`, or `destructor()`):
 //   1. Automatic scope-exit `close()` in LIFO order.
 //   2. Early explicit `close()` suppresses duplicate scope-exit cleanup.
-
-interface Close {
-  close(): void;
-}
+import { Closeable } from "@modelscript/std/core/closeable";
 
 let gCloseTrace: i32 = 0;
 
-class Handle implements Close {
+class Handle implements Closeable {
   id: i32;
 
   constructor(id: i32) {

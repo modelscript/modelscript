@@ -12,7 +12,9 @@ import {
   ALIAS_MAY,
   ALIAS_MUST,
   ALIAS_NO,
+  ALLOC_GLOBAL,
   ALLOC_HEAP,
+  ALLOC_PARAM,
   ALLOC_STACK,
   aliasNullJoin,
   AliasSolver,
@@ -540,6 +542,10 @@ export class AbstractHeap {
     return this.alias.solve();
   }
 
+  computeIslands(): AliasIslandPartition {
+    return computeAliasIslands(this);
+  }
+
   queryAlias(v1: i32, v2: i32): i32 {
     this.alias.solve();
     return this.alias.queryAlias(v1, v2);
@@ -599,4 +605,266 @@ export class AbstractHeap {
     this.alias.solve();
     return retSite;
   }
+}
+
+// ─── 5. Connected Alias Islands (Union-Find over Sites & Field Edges) ────────
+
+export class AliasIslandPartition {
+  siteCount: i32;
+  islandCount: i32;
+  siteIsland: i32*;
+  islandSize: i32*;
+  islandEscaped: u8*;
+  islandPtrVarCount: i32*;
+
+  constructor(siteCount: i32) {
+    let sc = siteCount if siteCount > 0 else 0;
+    let allocSc = sc if sc > 0 else 1;
+    this.siteCount = sc;
+    this.islandCount = 0;
+    unsafe {
+      this.siteIsland = alloc((allocSc as usize) * 4) as i32*;
+      this.islandSize = alloc((allocSc as usize) * 4) as i32*;
+      this.islandEscaped = alloc(allocSc as usize) as u8*;
+      this.islandPtrVarCount = alloc((allocSc as usize) * 4) as i32*;
+      for (let i = 0; i < allocSc; i += 1) {
+        this.siteIsland[i] = -1;
+        this.islandSize[i] = 0;
+        this.islandEscaped[i] = 0 as u8;
+        this.islandPtrVarCount[i] = 0;
+      }
+    }
+  }
+
+  islandOfSite(siteId: i32): i32 {
+    if (siteId < 0 || siteId >= this.siteCount) return -1;
+    unsafe { return this.siteIsland[siteId]; }
+  }
+
+  islandOfVar(heap: AbstractHeap, varId: i32): i32 {
+    let solver = heap.alias;
+    if (varId < 0 || varId >= solver.varCap || this.siteCount <= 0) return -1;
+    let wc = solver.wordCount;
+    unsafe {
+      let base = varId * wc;
+      for (let w = 0; w < wc; w += 1) {
+        let bits = solver.varPts[base + w];
+        if (bits == (0 as u64)) continue;
+        for (let b = 0; b < 64; b += 1) {
+          if ((bits & ((1 as u64) << (b as u64))) == (0 as u64)) continue;
+          let sid = w * 64 + b;
+          if (sid < this.siteCount) {
+            return this.siteIsland[sid];
+          }
+        }
+      }
+    }
+    return -1;
+  }
+
+  sameIslandSites(s1: i32, s2: i32): bool {
+    let i1 = this.islandOfSite(s1);
+    let i2 = this.islandOfSite(s2);
+    return i1 >= 0 && i1 == i2;
+  }
+
+  isIslandEscaped(islandId: i32): bool {
+    if (islandId < 0 || islandId >= this.islandCount) return true;
+    unsafe { return this.islandEscaped[islandId] != (0 as u8); }
+  }
+
+  isIslandUniqueForVar(heap: AbstractHeap, varId: i32): bool {
+    let solver = heap.alias;
+    if (varId < 0 || varId >= solver.varCap) return false;
+    let isl = this.islandOfVar(heap, varId);
+    if (isl < 0 || isl >= this.islandCount) return false;
+    unsafe {
+      if (this.islandEscaped[isl] != (0 as u8)) return false;
+      if (this.islandPtrVarCount[isl] != 1) return false;
+    }
+    // Verify no site in this island is freed or moved.
+    unsafe {
+      for (let s = 0; s < this.siteCount; s += 1) {
+        if (this.siteIsland[s] == isl) {
+          let st = solver.siteState[s];
+          if (st == SITE_FREED || st == SITE_MOVED) return false;
+        }
+      }
+    }
+    return true;
+  }
+}
+
+function islUfFind(parents: i32*, x: i32): i32 {
+  let cur = x;
+  unsafe {
+    while (parents[cur] != cur) {
+      let p = parents[cur];
+      parents[cur] = parents[p];
+      cur = p;
+    }
+  }
+  return cur;
+}
+
+function islUfUnion(parents: i32*, ranks: i32*, a: i32, b: i32): void {
+  let ra = islUfFind(parents, a);
+  let rb = islUfFind(parents, b);
+  if (ra == rb) return;
+  unsafe {
+    let rka = ranks[ra];
+    let rkb = ranks[rb];
+    if (rka < rkb) {
+      parents[ra] = rb;
+    } else if (rka > rkb) {
+      parents[rb] = ra;
+    } else {
+      parents[rb] = ra;
+      ranks[ra] = rka + 1;
+    }
+  }
+}
+
+// Partitions all abstract allocation sites in `heap` into connected alias islands
+// over: (1) explicit field-reference edges, (2) Andersen site points-to edges,
+// and (3) co-aliasing through any variable pointing to multiple sites.
+export function computeAliasIslands(heap: AbstractHeap): AliasIslandPartition {
+  heap.alias.solve();
+  let solver = heap.alias;
+  let sc = solver.siteCount;
+  let part = new AliasIslandPartition(sc);
+  if (sc <= 0) return part;
+
+  let wc = solver.wordCount;
+  unsafe {
+    let parents = alloc((sc as usize) * 4) as i32*;
+    let ranks = alloc((sc as usize) * 4) as i32*;
+    let rootToIsl = alloc((sc as usize) * 4) as i32*;
+    for (let s = 0; s < sc; s += 1) {
+      parents[s] = s;
+      ranks[s] = 0;
+      rootToIsl[s] = -1;
+    }
+
+    // 1. Field-reference edges: edgeSite[i].field -> target bit in edgeTargetMask[i].
+    for (let i = 0; i < heap.fieldCount; i += 1) {
+      let src = heap.edgeSite[i];
+      if (src < 0 || src >= sc) continue;
+      let tm = heap.edgeTargetMask[i];
+      if (tm == (0 as u64)) continue;
+      for (let b = 0; b < 64 && b < sc; b += 1) {
+        if ((tm & ((1 as u64) << (b as u64))) != (0 as u64)) {
+          islUfUnion(parents, ranks, src, b);
+        }
+      }
+    }
+
+    // 2. Site-to-site Andersen points-to edges.
+    for (let s = 0; s < sc; s += 1) {
+      let base = s * wc;
+      for (let w = 0; w < wc; w += 1) {
+        let bits = solver.sitePts[base + w];
+        if (bits == (0 as u64)) continue;
+        for (let b = 0; b < 64; b += 1) {
+          if ((bits & ((1 as u64) << (b as u64))) == (0 as u64)) continue;
+          let tgt = w * 64 + b;
+          if (tgt < sc) {
+            islUfUnion(parents, ranks, s, tgt);
+          }
+        }
+      }
+    }
+
+    // 3. Variable co-aliasing: all sites in a variable's points-to set share an island.
+    for (let v = 0; v < solver.varCap; v += 1) {
+      let base = v * wc;
+      let firstSite = -1;
+      for (let w = 0; w < wc; w += 1) {
+        let bits = solver.varPts[base + w];
+        if (bits == (0 as u64)) continue;
+        for (let b = 0; b < 64; b += 1) {
+          if ((bits & ((1 as u64) << (b as u64))) == (0 as u64)) continue;
+          let sid = w * 64 + b;
+          if (sid < sc) {
+            if (firstSite < 0) firstSite = sid;
+            else islUfUnion(parents, ranks, firstSite, sid);
+          }
+        }
+      }
+    }
+
+    // 4. Assign dense island IDs and accumulate site counts & escape flags.
+    let nextIsl = 0;
+    for (let s = 0; s < sc; s += 1) {
+      let r = islUfFind(parents, s);
+      let islId = rootToIsl[r];
+      if (islId < 0) {
+        islId = nextIsl;
+        rootToIsl[r] = islId;
+        nextIsl += 1;
+      }
+      part.siteIsland[s] = islId;
+      part.islandSize[islId] = part.islandSize[islId] + 1;
+      let sk = solver.siteKind[s];
+      if (
+        solver.siteEscaped[s] != (0 as u8) ||
+        sk == ALLOC_GLOBAL ||
+        sk == ALLOC_PARAM
+      ) {
+        part.islandEscaped[islId] = 1 as u8;
+      }
+    }
+    part.islandCount = nextIsl;
+
+    // 5. Count distinct variables referencing each island and propagate var escapes.
+    let seenIsl = alloc((nextIsl as usize) * 4) as i32*;
+    for (let i = 0; i < nextIsl; i += 1) seenIsl[i] = -1;
+    for (let v = 0; v < solver.varCap; v += 1) {
+      let base = v * wc;
+      let vEsc = solver.varEscaped[v] != (0 as u8);
+      for (let w = 0; w < wc; w += 1) {
+        let bits = solver.varPts[base + w];
+        if (bits == (0 as u64)) continue;
+        for (let b = 0; b < 64; b += 1) {
+          if ((bits & ((1 as u64) << (b as u64))) == (0 as u64)) continue;
+          let sid = w * 64 + b;
+          if (sid < sc) {
+            let islId = part.siteIsland[sid];
+            if (islId >= 0 && islId < nextIsl) {
+              if (seenIsl[islId] != v) {
+                seenIsl[islId] = v;
+                part.islandPtrVarCount[islId] = part.islandPtrVarCount[islId] + 1;
+              }
+              if (vEsc) {
+                part.islandEscaped[islId] = 1 as u8;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return part;
+}
+
+export function getVarIslandId(heap: AbstractHeap, varId: i32): i32 {
+  let part = computeAliasIslands(heap);
+  return part.islandOfVar(heap, varId);
+}
+
+export function areSitesInSameIsland(heap: AbstractHeap, s1: i32, s2: i32): bool {
+  let part = computeAliasIslands(heap);
+  return part.sameIslandSites(s1, s2);
+}
+
+export function areVarsInSameIsland(heap: AbstractHeap, v1: i32, v2: i32): bool {
+  let part = computeAliasIslands(heap);
+  let i1 = part.islandOfVar(heap, v1);
+  let i2 = part.islandOfVar(heap, v2);
+  return i1 >= 0 && i1 == i2;
+}
+
+export function isIslandClosedAndUnique(heap: AbstractHeap, rootVar: i32): bool {
+  let part = computeAliasIslands(heap);
+  return part.isIslandUniqueForVar(heap, rootVar);
 }

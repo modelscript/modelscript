@@ -10,11 +10,9 @@
 // ---------------------------------------------------------------------------
 
 @external("kernel32", "GetStdHandle")
-@alloc(NoRetain)
 declare function winGetStdHandle(nStdHandle: i32): i64;
 
 @external("kernel32", "ReadFile")
-@alloc(NoRetain)
 declare function winReadFile(
   hFile: i64,
   lpBuffer: usize,
@@ -24,7 +22,6 @@ declare function winReadFile(
 ): i32;
 
 @external("kernel32", "WriteFile")
-@alloc(NoRetain)
 declare function winWriteFile(
   hFile: i64,
   lpBuffer: usize,
@@ -34,11 +31,9 @@ declare function winWriteFile(
 ): i32;
 
 @external("kernel32", "CloseHandle")
-@alloc(NoRetain)
 declare function winCloseHandle(hObject: i64): i32;
 
 @external("kernel32", "CreateFileA")
-@alloc(NoRetain)
 declare function winCreateFileA(
   lpFileName: usize,
   dwDesiredAccess: u32,
@@ -50,7 +45,6 @@ declare function winCreateFileA(
 ): i64;
 
 @external("kernel32", "SetFilePointerEx")
-@alloc(NoRetain)
 declare function winSetFilePointerEx(
   hFile: i64,
   liDistanceToMove: i64,
@@ -59,72 +53,115 @@ declare function winSetFilePointerEx(
 ): i32;
 
 @external("kernel32", "DeleteFileA")
-@alloc(NoRetain)
 declare function winDeleteFileA(lpFileName: usize): i32;
 
 @external("kernel32", "CreateDirectoryA")
-@alloc(NoRetain)
 declare function winCreateDirectoryA(lpPathName: usize, lpSecurityAttributes: usize): i32;
 
 @external("kernel32", "RemoveDirectoryA")
-@alloc(NoRetain)
 declare function winRemoveDirectoryA(lpPathName: usize): i32;
 
 @external("kernel32", "GetFileAttributesA")
-@alloc(NoRetain)
 declare function winGetFileAttributesA(lpFileName: usize): u32;
 
 @external("kernel32", "GetFileSizeEx")
-@alloc(NoRetain)
 declare function winGetFileSizeEx(hFile: i64, lpFileSize: usize): i32;
 
 @external("kernel32", "GetLastError")
-@alloc(NoRetain)
 declare function winGetLastError(): u32;
 
 @external("kernel32", "ExitProcess")
-@alloc(NoRetain)
 declare function winExitProcess(uExitCode: u32): void;
 
 @external("kernel32", "QueryPerformanceCounter")
-@alloc(NoRetain)
 declare function winQueryPerformanceCounter(lpPerformanceCount: usize): i32;
 
 @external("kernel32", "QueryPerformanceFrequency")
-@alloc(NoRetain)
 declare function winQueryPerformanceFrequency(lpFrequency: usize): i32;
 
 @external("kernel32", "GetSystemTimeAsFileTime")
-@alloc(NoRetain)
 declare function winGetSystemTimeAsFileTime(lpSystemTimeAsFileTime: usize): void;
 
 @external("bcrypt", "BCryptGenRandom")
-@alloc(NoRetain)
 declare function winBCryptGenRandom(hAlgorithm: usize, pbBuffer: usize, cbBuffer: u32, dwFlags: u32): i32;
 
 @external("ws2_32", "recv")
-@alloc(NoRetain)
 declare function winRecv(s: i64, buf: usize, len: i32, flags: i32): i32;
 
 @external("ws2_32", "send")
-@alloc(NoRetain)
 declare function winSend(s: i64, buf: usize, len: i32, flags: i32): i32;
 
 @external("ws2_32", "accept")
-@alloc(NoRetain)
 declare function winAccept(s: i64, addr: usize, addrlen: usize): i64;
 
 @external("ws2_32", "shutdown")
-@alloc(NoRetain)
 declare function winShutdown(s: i64, how: i32): i32;
 
 @external("ws2_32", "closesocket")
-@alloc(NoRetain)
 declare function winCloseSocket(s: i64): i32;
 
 @external("ws2_32", "WSAGetLastError")
-@alloc(NoRetain)
 declare function winWSAGetLastError(): i32;
+
+@external("ws2_32", "WSAStartup")
+declare function winWSAStartup(wVersionRequested: u32, lpWSAData: usize): i32;
+
+@external("ws2_32", "socket")
+declare function winSocket(af: i32, sockType: i32, protocol: i32): i64;
+
+@external("ws2_32", "connect")
+declare function winConnect(s: i64, addr: usize, namelen: i32): i32;
+
+@external("ws2_32", "bind")
+declare function winBind(s: i64, addr: usize, namelen: i32): i32;
+
+@external("ws2_32", "listen")
+declare function winListen(s: i64, backlog: i32): i32;
+
+@external("ws2_32", "getsockname")
+declare function winGetsockname(s: i64, addr: usize, namelen: usize): i32;
+
+@external("ws2_32", "sendto")
+declare function winSendto(s: i64, buf: usize, len: i32, flags: i32, to: usize, tolen: i32): i32;
+
+@external("ws2_32", "recvfrom")
+declare function winRecvfrom(s: i64, buf: usize, len: i32, flags: i32, fromAddr: usize, fromlen: usize): i32;
+
+@external("ws2_32", "WSAPoll")
+declare function winWSAPoll(fdArray: usize, fds: u32, timeout: i32): i32;
+
+@external("kernel32", "MoveFileExA")
+declare function winMoveFileExA(lpExistingFileName: usize, lpNewFileName: usize, dwFlags: u32): i32;
+
+@external("kernel32", "SetEndOfFile")
+declare function winSetEndOfFile(hFile: i64): i32;
+
+@external("kernel32", "CreateSymbolicLinkA")
+declare function winCreateSymbolicLinkA(lpSymlinkFileName: usize, lpTargetFileName: usize, dwFlags: u32): u32;
+
+@external("kernel32", "FindFirstFileA")
+declare function winFindFirstFileA(lpFileName: usize, lpFindFileData: usize): i64;
+
+@external("kernel32", "FindNextFileA")
+declare function winFindNextFileA(hFindFile: i64, lpFindFileData: usize): i32;
+
+@external("kernel32", "FindClose")
+declare function winFindClose(hFindFile: i64): i32;
+
+@external("env", "ms_posix_args_count")
+declare function winArgsCount(): i32;
+
+@external("env", "ms_posix_args_get")
+declare function winArgsGet(index: i32, outPtr: usize, maxLen: i32): i32;
+
+@external("env", "ms_posix_environ_count")
+declare function winEnvironCount(): i32;
+
+@external("env", "ms_posix_environ_get")
+declare function winEnvironGet(index: i32, outPtr: usize, maxLen: i32): i32;
+
+@external("env", "ms_net_resolve_ipv4")
+declare function winResolveIpv4Bridge(hostPtr: usize, hostLen: i32): i64;
 
 // ---------------------------------------------------------------------------
 // Core types, descriptors, and flags (matches `wasi.ms` / `posix/index.ms`)
@@ -169,8 +206,12 @@ export const POLL_READ: i32 = 1;
 export const POLL_WRITE: i32 = 2;
 export const POLL_ERROR: i32 = 4;
 
-// Fixed low-memory scratch slots (below data segment at 1024).
+// Fixed low-memory scratch slots (matches `wasi.ms` / `posix/index.ms`; below data segment at 1024).
+export const SCRATCH_IOVEC: usize = 16;
 export const SCRATCH_COUNT: usize = 24;
+export const SCRATCH_DESCRIPTOR: usize = 28;
+export const SCRATCH_SIZES: usize = 32;
+export const SCRATCH_WIDE: usize = 40;
 export const SCRATCH_RECORD: usize = 64;
 const SCRATCH_PATH: usize = 576;
 const SCRATCH_PATH_MAX: usize = 447;
@@ -316,6 +357,18 @@ export function readDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
 }
 
 export function closeDescriptor(descriptor: i32): i32 {
+  if (gWinDirHandles != 0 && descriptor >= WIN32_DIR_BASE_FD && descriptor < WIN32_DIR_BASE_FD + WIN32_MAX_DIR_HANDLES) {
+    let slot = descriptor - WIN32_DIR_BASE_FD;
+    unsafe {
+      let base = getWinDirSlotAddr(slot);
+      let h = (base as i64*)[0];
+      if (h != (0 as i64) && h != (-1 as i64)) {
+        let _ = winFindClose(h);
+      }
+      (base as i64*)[0] = 0 as i64;
+    }
+    return 0;
+  }
   let ok: i32 = 0;
   unsafe {
     ok = winCloseHandle(descriptor as i64);
@@ -531,8 +584,72 @@ export function fillRandomBytes(ptr: usize, len: usize): i32 {
   return 0;
 }
 
-export function pollFdReadiness(_fd: i32, _events: i32, _timeoutNs: u64): i32 {
-  return -ERR_NOSYS;
+let gWinsockStarted: bool = false;
+
+function ensureWinsockInit(): i32 {
+  if (gWinsockStarted) return 0;
+  let rc: i32 = 0;
+  unsafe {
+    let wsaData = __stackAlloc(512);
+    rc = winWSAStartup(0x0202u32, wsaData);
+  }
+  if (rc != 0) return -win32ErrToWasi(rc as u32);
+  gWinsockStarted = true;
+  return 0;
+}
+
+function writeSockaddrIn(addrPtr: usize, ipHostOrder: u32, port: i32): void {
+  unsafe {
+    let b = addrPtr as u8*;
+    for (let i: usize = 0; i < 16; i += 1) b[i] = 0u8;
+    // AF_INET = 2 (little-endian u16)
+    b[0] = 2u8;
+    b[1] = 0u8;
+    // port (network byte order / big-endian u16)
+    b[2] = ((port >> 8) & 0xff) as u8;
+    b[3] = (port & 0xff) as u8;
+    // IPv4 address (network byte order from host-order u32)
+    b[4] = ((ipHostOrder >> 24) & 0xffu32) as u8;
+    b[5] = ((ipHostOrder >> 16) & 0xffu32) as u8;
+    b[6] = ((ipHostOrder >> 8) & 0xffu32) as u8;
+    b[7] = (ipHostOrder & 0xffu32) as u8;
+  }
+}
+
+export function pollFdReadiness(fd: i32, events: i32, timeoutNs: u64): i32 {
+  let initErr = ensureWinsockInit();
+  if (initErr != 0) return initErr;
+  let wsaEvents: i32 = 0;
+  // POLLRDNORM = 0x0100, POLLWRNORM = 0x0010, POLLERR = 0x0001, POLLHUP = 0x0002, POLLNVAL = 0x0004
+  if ((events & POLL_READ) != 0) wsaEvents = wsaEvents | 0x0100;
+  if ((events & POLL_WRITE) != 0) wsaEvents = wsaEvents | 0x0010;
+  let timeoutMs = (timeoutNs / (1000000 as u64)) as i32;
+  let r: i32 = 0;
+  let rev: i32 = 0;
+  unsafe {
+    // WSAPOLLFD on 64-bit Windows: SOCKET fd (8 bytes @0), SHORT events (2 bytes @8), SHORT revents (2 bytes @10)
+    let pfd = __stackAlloc(16);
+    (pfd as i64*)[0] = fd as i64;
+    let pb = pfd as u8*;
+    pb[8] = (wsaEvents & 0xff) as u8;
+    pb[9] = ((wsaEvents >> 8) & 0xff) as u8;
+    pb[10] = 0u8;
+    pb[11] = 0u8;
+    r = winWSAPoll(pfd, 1u32, timeoutMs);
+    if (r > 0) rev = (pb[10] as i32) | ((pb[11] as i32) << 8);
+  }
+  if (r < 0) return -lastWsaErrWasi();
+  if (r == 0) return 0;
+  let out: i32 = 0;
+  if ((rev & 0x0300) != 0) out = out | POLL_READ;
+  if ((rev & 0x0010) != 0) out = out | POLL_WRITE;
+  if ((rev & 0x0007) != 0) out = out | POLL_ERROR;
+  return out;
+}
+
+export function pollDescriptor(fd: i32, events: i32, timeoutMs: i32): i32 {
+  let ns: u64 = (timeoutMs as u64) * (1000000 as u64) if timeoutMs > 0 else (0 as u64);
+  return pollFdReadiness(fd, events, ns);
 }
 
 export function acceptConnection(listener: i32): i32 {
@@ -591,30 +708,307 @@ export function closeSocket(socket: i32): i32 {
   return 0;
 }
 
-export function connectTcp(_ip: u32, _port: i32): i32 {
+export function connectTcp(ip: u32, port: i32): i32 {
+  let initErr = ensureWinsockInit();
+  if (initErr != 0) return initErr;
+  let s: i64 = -1 as i64;
+  let rc: i32 = 0;
+  unsafe {
+    // AF_INET = 2, SOCK_STREAM = 1, IPPROTO_TCP = 6
+    s = winSocket(2, 1, 6);
+    if (s == (-1 as i64)) return -lastWsaErrWasi();
+    let addr = __stackAlloc(16);
+    writeSockaddrIn(addr, ip, port);
+    rc = winConnect(s, addr, 16);
+    if (rc != 0) {
+      let err = lastWsaErrWasi();
+      let _ = winCloseSocket(s);
+      return -err;
+    }
+  }
+  return s as i32;
+}
+
+export function bindTcp(ip: u32, port: i32, backlog: i32): i32 {
+  let initErr = ensureWinsockInit();
+  if (initErr != 0) return initErr;
+  let s: i64 = -1 as i64;
+  unsafe {
+    s = winSocket(2, 1, 6);
+    if (s == (-1 as i64)) return -lastWsaErrWasi();
+    let addr = __stackAlloc(16);
+    writeSockaddrIn(addr, ip, port);
+    if (winBind(s, addr, 16) != 0 || winListen(s, backlog) != 0) {
+      let err = lastWsaErrWasi();
+      let _ = winCloseSocket(s);
+      return -err;
+    }
+  }
+  return s as i32;
+}
+
+export function getSocketLocalPort(fd: i32): i32 {
+  let initErr = ensureWinsockInit();
+  if (initErr != 0) return initErr;
+  unsafe {
+    let addr = __stackAlloc(16);
+    let lenPtr = __stackAlloc(4);
+    (lenPtr as i32*)[0] = 16;
+    if (winGetsockname(fd as i64, addr, lenPtr) != 0) return -lastWsaErrWasi();
+    let b = addr as u8*;
+    return ((b[2] as i32) << 8) | (b[3] as i32);
+  }
+}
+
+export function bindUdp(ip: u32, port: i32): i32 {
+  let initErr = ensureWinsockInit();
+  if (initErr != 0) return initErr;
+  unsafe {
+    // AF_INET = 2, SOCK_DGRAM = 2, IPPROTO_UDP = 17
+    let s = winSocket(2, 2, 17);
+    if (s == (-1 as i64)) return -lastWsaErrWasi();
+    let addr = __stackAlloc(16);
+    writeSockaddrIn(addr, ip, port);
+    if (winBind(s, addr, 16) != 0) {
+      let err = lastWsaErrWasi();
+      let _ = winCloseSocket(s);
+      return -err;
+    }
+    return s as i32;
+  }
+}
+
+export function sendUdpTo(fd: i32, ptr: usize, len: usize, ip: u32, port: i32): i32 {
+  let initErr = ensureWinsockInit();
+  if (initErr != 0) return initErr;
+  unsafe {
+    let addr = __stackAlloc(16);
+    writeSockaddrIn(addr, ip, port);
+    let n = winSendto(fd as i64, ptr, len as i32, 0, addr, 16);
+    if (n < 0) return -lastWsaErrWasi();
+    return n;
+  }
+}
+
+export function receiveUdpFrom(fd: i32, ptr: usize, len: usize, outIpPtr: usize, outPortPtr: usize): i32 {
+  let initErr = ensureWinsockInit();
+  if (initErr != 0) return initErr;
+  unsafe {
+    let addr = __stackAlloc(16);
+    let lenPtr = __stackAlloc(4);
+    (lenPtr as i32*)[0] = 16;
+    let n = winRecvfrom(fd as i64, ptr, len as i32, 0, addr, lenPtr);
+    if (n < 0) return -lastWsaErrWasi();
+    let b = addr as u8*;
+    if (outIpPtr != 0) {
+      let ip: u32 = ((b[4] as u32) << 24) | ((b[5] as u32) << 16) | ((b[6] as u32) << 8) | (b[7] as u32);
+      (outIpPtr as u32*)[0] = ip;
+    }
+    if (outPortPtr != 0) {
+      let port: i32 = ((b[2] as i32) << 8) | (b[3] as i32);
+      (outPortPtr as i32*)[0] = port;
+    }
+    return n;
+  }
+}
+
+export function resolveIpv4(hostPtr: usize, hostLen: usize): i64 {
+  unsafe {
+    return winResolveIpv4Bridge(hostPtr, hostLen as i32);
+  }
+}
+
+export function renamePath(oldPtr: usize, oldLen: usize, newPtr: usize, newLen: usize): i32 {
+  if (oldLen > SCRATCH_PATH_MAX || newLen > SCRATCH_PATH_MAX) return -ERR_NAMETOOLONG;
+  let ok: i32 = 0;
+  unsafe {
+    let oldBuf = __stackAlloc(oldLen + 1);
+    let newBuf = __stackAlloc(newLen + 1);
+    let s1 = oldPtr as u8*;
+    let d1 = oldBuf as u8*;
+    for (let i: usize = 0; i < oldLen; i += 1) d1[i] = s1[i];
+    d1[oldLen] = 0u8;
+    let s2 = newPtr as u8*;
+    let d2 = newBuf as u8*;
+    for (let i: usize = 0; i < newLen; i += 1) d2[i] = s2[i];
+    d2[newLen] = 0u8;
+    // MOVEFILE_REPLACE_EXISTING = 1
+    ok = winMoveFileExA(oldBuf, newBuf, 1u32);
+  }
+  return -lastWin32ErrWasi() if ok == 0 else 0;
+}
+
+export function truncateDescriptor(descriptor: i32, size: i64): i32 {
+  let pos = seekDescriptor(descriptor, size, SeekWhence.Start);
+  if (pos < (0 as i64)) return pos as i32;
+  let ok: i32 = 0;
+  unsafe {
+    ok = winSetEndOfFile(resolveHandle(descriptor));
+  }
+  return -lastWin32ErrWasi() if ok == 0 else 0;
+}
+
+export function symlinkPath(targetPtr: usize, targetLen: usize, linkPtr: usize, linkLen: usize): i32 {
+  if (targetLen > SCRATCH_PATH_MAX || linkLen > SCRATCH_PATH_MAX) return -ERR_NAMETOOLONG;
+  let ok: u32 = 0u32;
+  unsafe {
+    let tBuf = __stackAlloc(targetLen + 1);
+    let lBuf = __stackAlloc(linkLen + 1);
+    let ts = targetPtr as u8*;
+    let td = tBuf as u8*;
+    for (let i: usize = 0; i < targetLen; i += 1) td[i] = ts[i];
+    td[targetLen] = 0u8;
+    let ls = linkPtr as u8*;
+    let ld = lBuf as u8*;
+    for (let i: usize = 0; i < linkLen; i += 1) ld[i] = ls[i];
+    ld[linkLen] = 0u8;
+    ok = winCreateSymbolicLinkA(lBuf, tBuf, 0u32);
+  }
+  return -lastWin32ErrWasi() if ok == 0u32 else 0;
+}
+
+export function readLinkPath(_pathPtr: usize, _pathLen: usize, _outPtr: usize, _maxLen: usize): i32 {
   return -ERR_NOSYS;
 }
 
-export function bindTcp(_ip: u32, _port: i32, _backlog: i32): i32 {
+// Win32 directory iteration table backed by FindFirstFileA / FindNextFileA / FindClose.
+// Each slot stores the search HANDLE (`0` = unused), plus a single-entry pending WIN32_FIND_DATAA flag
+// for the entry returned by FindFirstFileA.
+const WIN32_MAX_DIR_HANDLES: i32 = 16;
+const WIN32_DIR_BASE_FD: i32 = 10000;
+const WIN32_FIND_DATA_SIZE: usize = 320;
+const WIN32_FIND_NAME_OFF: usize = 44;
+const WIN32_DIR_HANDLE_SLOT_SIZE: usize = 8;
+
+let gWinDirHandles: usize = 0;
+
+function getWinDirSlotAddr(slot: i32): usize {
+  return gWinDirHandles + (slot as usize) * (WIN32_DIR_HANDLE_SLOT_SIZE + WIN32_FIND_DATA_SIZE + 8);
+}
+
+export function openDirectory(pathPtr: usize, pathLen: usize): i32 {
+  if (pathLen == 0 || pathLen > SCRATCH_PATH_MAX - 2) return -ERR_INVAL;
+  unsafe {
+    if (gWinDirHandles == 0) {
+      let pages = 1;
+      let prev = memory.grow(pages);
+      if (prev < 0) return -ERR_IO;
+      gWinDirHandles = (prev as usize) << 16;
+      let bytes = (WIN32_MAX_DIR_HANDLES as usize) * (WIN32_DIR_HANDLE_SLOT_SIZE + WIN32_FIND_DATA_SIZE + 8);
+      let z = gWinDirHandles as u8*;
+      for (let i: usize = 0; i < bytes; i += 1) z[i] = 0u8;
+    }
+    let slot = -1;
+    for (let s = 0; s < WIN32_MAX_DIR_HANDLES; s += 1) {
+      if ((getWinDirSlotAddr(s) as i64*)[0] == (0 as i64)) {
+        slot = s;
+        break;
+      }
+    }
+    if (slot < 0) return -ERR_IO;
+    let base = getWinDirSlotAddr(slot);
+    let dataPtr = base + WIN32_DIR_HANDLE_SLOT_SIZE + 8;
+    let patBuf = __stackAlloc(pathLen + 4);
+    let src = pathPtr as u8*;
+    let dst = patBuf as u8*;
+    for (let i: usize = 0; i < pathLen; i += 1) dst[i] = src[i];
+    let pos = pathLen;
+    if (pos > 0 && dst[pos - 1] != ('\\' as u8) && dst[pos - 1] != ('/' as u8)) {
+      dst[pos] = '\\' as u8;
+      pos += 1;
+    }
+    dst[pos] = '*' as u8;
+    dst[pos + 1] = 0u8;
+    let h = winFindFirstFileA(patBuf, dataPtr);
+    if (h == (-1 as i64)) return -lastWin32ErrWasi();
+    (base as i64*)[0] = h;
+    ((base + WIN32_DIR_HANDLE_SLOT_SIZE) as i32*)[0] = 1; // pending FindFirstFileA entry
+    ((base + WIN32_DIR_HANDLE_SLOT_SIZE + 4) as i32*)[0] = 0; // cookie counter
+    return WIN32_DIR_BASE_FD + slot;
+  }
+}
+
+export function readDirectoryRaw(descriptor: i32, bufPtr: usize, bufLen: usize, _cookie: i64): i32 {
+  let slot = descriptor - WIN32_DIR_BASE_FD;
+  if (gWinDirHandles == 0 || slot < 0 || slot >= WIN32_MAX_DIR_HANDLES) return -ERR_BADF;
+  unsafe {
+    let base = getWinDirSlotAddr(slot);
+    let h = (base as i64*)[0];
+    if (h == (0 as i64) || h == (-1 as i64)) return -ERR_BADF;
+    let pendingPtr = (base + WIN32_DIR_HANDLE_SLOT_SIZE) as i32*;
+    let nextCookiePtr = (base + WIN32_DIR_HANDLE_SLOT_SIZE + 4) as i32*;
+    let dataPtr = base + WIN32_DIR_HANDLE_SLOT_SIZE + 8;
+    let outPos: usize = 0;
+    while (true) {
+      let hasEntry = false;
+      if (pendingPtr[0] != 0) {
+        pendingPtr[0] = 0;
+        hasEntry = true;
+      } else {
+        if (winFindNextFileA(h, dataPtr) != 0) {
+          hasEntry = true;
+        }
+      }
+      if (!hasEntry) break;
+      let attrs = (dataPtr as u32*)[0];
+      let namePtr = (dataPtr + WIN32_FIND_NAME_OFF) as u8*;
+      let nameLen: usize = 0;
+      while (nameLen < 260 && namePtr[nameLen] != 0u8) nameLen += 1;
+      let isDot = nameLen == 1 && namePtr[0] == ('.' as u8);
+      let isDotDot = nameLen == 2 && namePtr[0] == ('.' as u8) && namePtr[1] == ('.' as u8);
+      if (isDot || isDotDot) continue;
+      let recSize: usize = (24 as usize) + nameLen;
+      if (outPos + recSize > bufLen) {
+        pendingPtr[0] = 1; // keep entry for next call
+        break;
+      }
+      let nextCookie = nextCookiePtr[0] + 1;
+      nextCookiePtr[0] = nextCookie;
+      let rec = bufPtr + outPos;
+      (rec as i64*)[0] = nextCookie as i64;
+      ((rec + 8) as i64*)[0] = 0 as i64;
+      ((rec + 16) as u32*)[0] = nameLen as u32;
+      let kind: u8 = (FileKind.Directory as u8) if ((attrs & FILE_ATTRIBUTE_DIRECTORY) != 0u32) else (FileKind.Regular as u8);
+      ((rec + 20) as u8*)[0] = kind;
+      ((rec + 21) as u8*)[0] = 0u8;
+      ((rec + 22) as u8*)[0] = 0u8;
+      ((rec + 23) as u8*)[0] = 0u8;
+      let dst = (rec + 24) as u8*;
+      for (let i: usize = 0; i < nameLen; i += 1) dst[i] = namePtr[i];
+      outPos += recSize;
+    }
+    return outPos as i32;
+  }
+}
+
+export function shmAlloc(_size: i32): i32 {
   return -ERR_NOSYS;
 }
 
-export function resolveIpv4(_hostPtr: usize, _hostLen: usize): i64 {
-  return -(ERR_NOSYS as i64);
+export function shmWrite(_id: i32, _off: i32, _srcPtr: usize, _len: i32): i32 {
+  return -ERR_NOSYS;
+}
+
+export function shmRead(_id: i32, _off: i32, _dstPtr: usize, _len: i32): i32 {
+  return -ERR_NOSYS;
+}
+
+export function shmClose(_id: i32): i32 {
+  return -ERR_NOSYS;
 }
 
 export function countArguments(): i32 {
-  return 0;
+  unsafe { return winArgsCount(); }
 }
 
-export function copyArgument(_index: i32, _outPtr: usize, _maxLen: usize): i32 {
-  return 0;
+export function copyArgument(index: i32, outPtr: usize, maxLen: usize): i32 {
+  unsafe { return winArgsGet(index, outPtr, maxLen as i32); }
 }
 
 export function countEnvironmentEntries(): i32 {
-  return 0;
+  unsafe { return winEnvironCount(); }
 }
 
-export function copyEnvironmentEntry(_index: i32, _outPtr: usize, _maxLen: usize): i32 {
-  return -1;
+export function copyEnvironmentEntry(index: i32, outPtr: usize, maxLen: usize): i32 {
+  unsafe { return winEnvironGet(index, outPtr, maxLen as i32); }
 }

@@ -5,6 +5,7 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { Allocator } from "@modelscript/std/mem/allocator";
 import { Heap } from "@modelscript/std/mem/heap";
 import { rcHasDtor, rcRetain, rcRelease, rcStrongCount } from "@modelscript/std/mem/rc";
+import { Closeable } from "@modelscript/std/core/closeable";
 import { hashInteger } from "@modelscript/std/core/hash";
 import { Iterable, Iterator } from "@modelscript/std/core/iter";
 import { fillRandomBytes } from "@modelscript/std/sys/pal/random";
@@ -108,10 +109,12 @@ function initHashMapHeap<K, V>(m: HashMap<K, V>, cap: isize): HashMap<K, V> {
 
 export function newHeapHashMap<K, V>(initCap: isize): HashMap<K, V> {
   let cap = hashTableInitialCap(initCap);
-  return initHashMapHeap<K, V>(new<Heap> HashMap<K, V>(-1), cap);
+  unsafe {
+    return initHashMapHeap<K, V>(Heap.allocate(sizeof(HashMap<K, V>)) as HashMap<K, V>, cap);
+  }
 }
 
-export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K, V>> {
+export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K, V>>, Closeable {
   states: u8*;
   keys: K*;
   values: V*;
@@ -161,7 +164,9 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
   // `destructor()` reclaims all backing arrays and returns them to TLSF free lists.
   static withHeap(initCap: isize): HashMap<K, V> {
     let cap = hashTableInitialCap(initCap);
-    return initHashMapHeap<K, V>(new<Heap> HashMap<K, V>(-1), cap);
+    unsafe {
+      return initHashMapHeap<K, V>(Heap.allocate(sizeof(HashMap<K, V>)) as HashMap<K, V>, cap);
+    }
   }
 
   // Construct a map whose backing arrays are allocated and freed via `allocator`.
@@ -240,7 +245,10 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
     this.releasePtr(this.readSlotPtr(i));
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (comptimeIsRefType<V>()) {
       if (this.valOwner != ElemOwner.None || this.valDtor != null) {

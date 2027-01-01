@@ -80,7 +80,6 @@ export function emtPfAddBranch(
   }
 }
 
-@alloc(ManualScratch)
 export function emtPfSolveAcNr(pf: EmtPowerFlowView, tol: f64, maxIters: i32): EmtPowerFlowResult {
   let n: i32 = pf.nBuses;
   if (n <= 0) {

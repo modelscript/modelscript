@@ -12,6 +12,7 @@ import { String } from "@modelscript/std/text/string";
 import {
   AstNode,
   DECL_FLAG_RC_MANAGED,
+  DECL_FLAG_UNION_OVERLAY,
   NodeKind,
   appendChild,
   makeBool,
@@ -25,7 +26,8 @@ import {
   newNode,
 } from "../ir/ast";
 import { TK_BANG, TK_EQ, TK_EQEQ, TK_LT, TK_NEQ, TK_PLUSEQ } from "../parse/tokens";
-import { findConcreteDecl, inferExprTypeNodeRef } from "./monomorph";
+import { findConcreteDecl, fnScopePrewarm, inferExprTypeNodeRef, monoIdxAdd, monoIdxBuild, monoIdxClear } from "./monomorph";
+import { isMustCloseType } from "./resources";
 
 function hasAnnotation(decl: AstNode, name: String): bool {
   let a = decl.extra;
@@ -40,7 +42,7 @@ function hasAnnotation(decl: AstNode, name: String): bool {
 function isValueDecl(d: AstNode?): bool {
   if (d == null) return false;
   if (d.kind != NodeKind.Struct) return false;
-  if (hasAnnotation(d, String.fromCString("reference" as usize))) return false;
+  if ((d.op & DECL_FLAG_UNION_OVERLAY) != 0) return false;
   return true;
 }
 
@@ -155,6 +157,10 @@ function eqFnName(d: AstNode): String {
   return suffixName(d, String.fromCString("__veq" as usize));
 }
 
+function onCopyFnName(d: AstNode): String {
+  return suffixName(d, String.fromCString("_onCopy" as usize));
+}
+
 function hasNameSuffix(name: String, suffix: String): bool {
   let nlen = name.len as i32;
   let slen = suffix.len as i32;
@@ -210,6 +216,19 @@ class ValueDeclQueueNode {
   next: ValueDeclQueueNode?;
 }
 
+class MoveOnlyCacheNode {
+  decl: AstNode;
+  isMoveOnly: bool;
+  next: MoveOnlyCacheNode?;
+}
+
+class OnCopyCacheNode {
+  decl: AstNode;
+  fnNode: AstNode?;
+  hoisted: bool;
+  next: OnCopyCacheNode?;
+}
+
 class ValueStructPass {
   private prog: AstNode;
   private cloneHead: ValueDeclQueueNode?;
@@ -218,6 +237,10 @@ class ValueStructPass {
   private boxCloneTail: ValueDeclQueueNode?;
   private eqHead: ValueDeclQueueNode?;
   private eqTail: ValueDeclQueueNode?;
+  private implsHead: ValueDeclQueueNode?;
+  private implsTail: ValueDeclQueueNode?;
+  private moveOnlyCache: MoveOnlyCacheNode?;
+  private onCopyCache: OnCopyCacheNode?;
   private eqIdxCounter: i32;
   private hasRcRetain: bool;
 
@@ -229,8 +252,212 @@ class ValueStructPass {
     this.boxCloneTail = null;
     this.eqHead = null;
     this.eqTail = null;
+    this.implsHead = null;
+    this.implsTail = null;
+    this.moveOnlyCache = null;
+    this.onCopyCache = null;
     this.eqIdxCounter = 0;
     this.hasRcRetain = false;
+  }
+
+  private structDirectlyImplementsMustClose(d: AstNode): bool {
+    let mcName = String.fromCString("MustClose" as usize);
+    let t = d.typeNode;
+    while (t != null) {
+      if (t.kind == NodeKind.TypeNamed && t.hasName(mcName)) return true;
+      t = t.next;
+    }
+    let dName = d.nameView();
+    let im = this.implsHead;
+    while (im != null) {
+      let cur = im.decl;
+      if (cur.hasName(mcName)) {
+        let tn = cur.typeNode;
+        if (tn != null && tn.kind == NodeKind.TypeNamed && tn.hasName(dName)) {
+          return true;
+        }
+      }
+      im = im.next;
+    }
+    return false;
+  }
+
+  private fieldTypeIsMoveOnly(ty: AstNode?, depth: i32): bool {
+    if (ty == null || depth >= 16) return false;
+    if (isInlineArrayType(ty)) {
+      return this.fieldTypeIsMoveOnly(ty.firstChild, depth + 1);
+    }
+    if (ty.kind == NodeKind.TypeNamed && ty.hasName(String.fromCString("opt" as usize)) && ty.firstChild != null) {
+      return this.fieldTypeIsMoveOnly(ty.firstChild, depth + 1);
+    }
+    let fd = this.valueDeclOfType(ty);
+    if (fd != null) {
+      return this.isMoveOnlyDeclDepth(fd, depth + 1);
+    }
+    return false;
+  }
+
+  private isMoveOnlyDeclDepth(d: AstNode?, depth: i32): bool {
+    if (d == null || depth >= 16) return false;
+    if (!isValueDecl(d)) return false;
+    let c = this.moveOnlyCache;
+    while (c != null) {
+      if (c.decl == d) return c.isMoveOnly;
+      c = c.next;
+    }
+    let res = false;
+    if (this.structDirectlyImplementsMustClose(d) || isMustCloseType(this.prog, d.nameView())) {
+      res = true;
+    } else {
+      let f = d.firstChild;
+      while (f != null) {
+        if (f.kind == NodeKind.Field && this.fieldTypeIsMoveOnly(f.typeNode, depth + 1)) {
+          res = true;
+          break;
+        }
+        f = f.next;
+      }
+    }
+    this.moveOnlyCache = MoveOnlyCacheNode { decl: d, isMoveOnly: res, next: this.moveOnlyCache };
+    return res;
+  }
+
+  private isMoveOnlyDecl(d: AstNode?): bool {
+    return this.isMoveOnlyDeclDepth(d, 0);
+  }
+
+  private isVoidReturn(fn: AstNode): bool {
+    let rt = fn.extra;
+    if (rt == null) return true;
+    return rt.kind == NodeKind.TypeNamed && rt.hasName(String.fromCString("void" as usize));
+  }
+
+  private findOnCopyEntry(d: AstNode?): OnCopyCacheNode? {
+    if (d == null || !isValueDecl(d)) return null;
+    let c = this.onCopyCache;
+    while (c != null) {
+      if (c.decl == d) return c;
+      c = c.next;
+    }
+    let targetName = onCopyFnName(d);
+    let found: AstNode? = null;
+    let hoisted = false;
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Fn && cur.hasName(targetName)) {
+        let p = cur.firstChild;
+        if (p != null && p.kind == NodeKind.Param && p.next == null && this.isVoidReturn(cur)) {
+          found = cur;
+          hoisted = true;
+          break;
+        }
+      }
+      cur = cur.next;
+    }
+    if (found == null) {
+      let methodName = String.fromCString("onCopy" as usize);
+      let m = d.firstChild;
+      while (m != null) {
+        if (m.kind == NodeKind.Fn && m.hasName(methodName)) {
+          let mp = m.firstChild;
+          if ((mp == null || (mp.kind == NodeKind.Param && mp.next == null)) && this.isVoidReturn(m)) {
+            found = m;
+            hoisted = false;
+            break;
+          }
+        }
+        m = m.next;
+      }
+    }
+    let entry = OnCopyCacheNode { decl: d, fnNode: found, hoisted: hoisted, next: this.onCopyCache };
+    this.onCopyCache = entry;
+    return entry;
+  }
+
+  private hasOnCopy(d: AstNode?): bool {
+    let e = this.findOnCopyEntry(d);
+    return e != null && e.fnNode != null;
+  }
+
+  private makeOnCopyCallStmt(d: AstNode, targetName: String, line: i32, col: i32): AstNode {
+    let entry = this.findOnCopyEntry(d);
+    let call = newNode(NodeKind.Call, line, col);
+    if (entry != null && !entry.hoisted) {
+      let mem = newNode(NodeKind.Member, line, col);
+      mem.left = makeIdentView(targetName, line, col);
+      let mn = String.fromCString("onCopy" as usize);
+      mem.namePtr = mn.data as usize;
+      mem.nameLen = mn.len as i32;
+      call.left = mem;
+    } else {
+      call.left = makeIdentView(onCopyFnName(d), line, col);
+      appendChild(call, makeIdentView(targetName, line, col));
+    }
+    let es = newNode(NodeKind.ExprStmt, line, col);
+    es.left = call;
+    return es;
+  }
+
+  private makeOnCopyWrapExpr(d: AstNode, expr: AstNode, line: i32, col: i32): AstNode {
+    let tmp = this.freshCloneTmpName();
+    let blk = newNode(NodeKind.Block, line, col);
+    expr.next = null;
+    let letNode = makeLetView(tmp, expr, line, col);
+    letNode.typeNode = makeTypeNode(d, line, col);
+    appendChild(blk, letNode);
+    appendChild(blk, this.makeOnCopyCallStmt(d, tmp, line, col));
+    appendChild(blk, makeIdentView(tmp, line, col));
+    return blk;
+  }
+
+  private makeOptOnCopyWrapExpr(d: AstNode, expr: AstNode, line: i32, col: i32): AstNode {
+    let tmp = this.freshCloneTmpName();
+    let blk = newNode(NodeKind.Block, line, col);
+    expr.next = null;
+    let letNode = makeLetView(tmp, expr, line, col);
+    letNode.typeNode = makeOptTypeNode(d, line, col);
+    appendChild(blk, letNode);
+    let cond = newNode(NodeKind.Binary, line, col);
+    cond.op = TK_NEQ;
+    cond.left = makeIdentView(tmp, line, col);
+    cond.right = newNode(NodeKind.Null, line, col);
+    let thenBlk = newNode(NodeKind.Block, line, col);
+    appendChild(thenBlk, this.makeOnCopyCallStmt(d, tmp, line, col));
+    let ifN = newNode(NodeKind.If, line, col);
+    ifN.left = cond;
+    ifN.right = thenBlk;
+    appendChild(blk, ifN);
+    appendChild(blk, makeIdentView(tmp, line, col));
+    return blk;
+  }
+
+  private wrapOnCopyCallIfNeeded(curFn: AstNode?, expr: AstNode?): AstNode? {
+    if (expr == null) return null;
+    let e = expr;
+    if (e.kind != NodeKind.Call) return e;
+    if (isVboxCallExpr(e)) return e;
+    let ty = inferExprTypeNodeRef(this.prog, curFn, e, 0);
+    let d = this.valueDeclOfType(ty);
+    if (d != null && this.hasOnCopy(d)) {
+      let oc = this.findOnCopyEntry(d);
+      if (oc != null && curFn != null && oc.fnNode == curFn) return e;
+      let next = e.next;
+      e.next = null;
+      let wrapped = this.makeOnCopyWrapExpr(d, e, e.line, e.col);
+      wrapped.next = next;
+      return wrapped;
+    }
+    let optD = this.optValueDeclOfType(ty);
+    if (optD != null && this.hasOnCopy(optD)) {
+      let oc = this.findOnCopyEntry(optD);
+      if (oc != null && curFn != null && oc.fnNode == curFn) return e;
+      let next = e.next;
+      e.next = null;
+      let wrapped = this.makeOptOnCopyWrapExpr(optD, e, e.line, e.col);
+      wrapped.next = next;
+      return wrapped;
+    }
+    return e;
   }
 
   private hasFnNamed(name: String): bool {
@@ -350,18 +577,17 @@ class ValueStructPass {
       t = t.next;
     }
     let dName = d.nameView();
-    let cur = this.prog.firstChild;
-    while (cur != null) {
-      if (cur.kind == NodeKind.Impl) {
-        let cv = cur.nameView();
-        if (cv.equals(eqName) || cv.startsWith(eqPrefix)) {
-          let tn = cur.typeNode;
-          if (tn != null && tn.kind == NodeKind.TypeNamed && tn.hasName(dName)) {
-            return true;
-          }
+    let im = this.implsHead;
+    while (im != null) {
+      let cur = im.decl;
+      let cv = cur.nameView();
+      if (cv.equals(eqName) || cv.startsWith(eqPrefix)) {
+        let tn = cur.typeNode;
+        if (tn != null && tn.kind == NodeKind.TypeNamed && tn.hasName(dName)) {
+          return true;
         }
       }
-      cur = cur.next;
+      im = im.next;
     }
     return false;
   }
@@ -404,6 +630,7 @@ class ValueStructPass {
   }
 
   private queueBoxClone(decl: AstNode): void {
+    if (this.isMoveOnlyDecl(decl)) return;
     let q = this.boxCloneHead;
     while (q != null) {
       if (q.decl == decl) return;
@@ -429,6 +656,7 @@ class ValueStructPass {
   }
 
   private queueClone(decl: AstNode): void {
+    if (this.isMoveOnlyDecl(decl)) return;
     let q = this.cloneHead;
     while (q != null) {
       if (q.decl == decl) return;
@@ -492,6 +720,7 @@ class ValueStructPass {
 
   private boxOptReturnIfNeeded(curFn: AstNode?, optRetD: AstNode, expr: AstNode?): AstNode? {
     if (expr == null) return null;
+    if (this.isMoveOnlyDecl(optRetD)) return expr;
     let e = expr;
     if (e.kind == NodeKind.Null) return e;
     // The function epilogue copies non-null opt<ValueStruct> returns directly onto the caller's shadow stack,
@@ -552,28 +781,34 @@ class ValueStructPass {
     if (optD == optRetD && isLvalue(e)) {
       let next = e.next;
       e.next = null;
-      let cloned = this.makeOptCloneExpr(optRetD, e, e.line, e.col, true);
+      let cloned = this.makeOptCloneExpr(optRetD, e, e.line, e.col, false);
       cloned.next = next;
       return cloned;
     }
     return e;
   }
 
-  private copyIfNeeded(curFn: AstNode?, expr: AstNode?): AstNode? {
+  private copyIfNeeded(curFn: AstNode?, expr: AstNode?, wrapOnCopy: bool): AstNode? {
     if (expr == null) return null;
     let e = expr;
     if (!isLvalue(e)) return e;
     let ty = inferExprTypeNodeRef(this.prog, curFn, e, 0);
     let d = this.valueDeclOfType(ty);
     if (d != null) {
+      if (this.isMoveOnlyDecl(d)) return e;
       let next = e.next;
       e.next = null;
       let call = this.makeCloneCall(d, e, e.line, e.col);
-      call.next = next;
-      return call;
+      let res: AstNode = call;
+      if (wrapOnCopy && this.hasOnCopy(d)) {
+        res = this.makeOnCopyWrapExpr(d, call, e.line, e.col);
+      }
+      res.next = next;
+      return res;
     }
     let optD = this.optValueDeclOfType(ty);
     if (optD != null) {
+      if (this.isMoveOnlyDecl(optD)) return e;
       let next = e.next;
       e.next = null;
       let cloned = this.makeOptCloneExpr(optD, e, e.line, e.col, true);
@@ -588,7 +823,7 @@ class ValueStructPass {
     let cur = call.firstChild;
     while (cur != null) {
       let next = cur.next;
-      let repl = this.copyIfNeeded(curFn, cur);
+      let repl = this.wrapOnCopyCallIfNeeded(curFn, this.copyIfNeeded(curFn, cur, true));
       if (repl != cur && repl != null) {
         repl.next = next;
         if (prev == null) call.firstChild = repl;
@@ -621,11 +856,11 @@ class ValueStructPass {
             let origDecl = this.valueDeclOfType(origTy);
             if (origDecl != null) n.typeNode = makeTypeNode(origDecl, n.line, n.col);
           }
-          n.right = this.copyIfNeeded(curFn, nr);
+          n.right = this.wrapOnCopyCallIfNeeded(curFn, this.copyIfNeeded(curFn, nr, true));
         }
       } else if (n.kind == NodeKind.Assign && n.op == TK_EQ) {
         let nr = n.right;
-        if (nr != null) n.right = this.copyIfNeeded(curFn, nr);
+        if (nr != null) n.right = this.wrapOnCopyCallIfNeeded(curFn, this.copyIfNeeded(curFn, nr, true));
       } else if (n.kind == NodeKind.Return) {
         let nl = n.left;
         if (nl != null) {
@@ -633,17 +868,22 @@ class ValueStructPass {
           if (optRetD != null) {
             n.left = this.boxOptReturnIfNeeded(curFn, optRetD, nl);
           } else {
-            n.left = this.copyIfNeeded(curFn, nl);
+            n.left = this.copyIfNeeded(curFn, nl, false);
           }
         }
       } else if (n.kind == NodeKind.Prop) {
         let nr = n.right;
-        if (nr != null) n.right = this.copyIfNeeded(curFn, nr);
+        if (nr != null) n.right = this.copyIfNeeded(curFn, nr, false);
       } else if (n.kind == NodeKind.Ternary) {
         let nr = n.right;
-        if (nr != null) n.right = this.copyIfNeeded(curFn, nr);
+        if (nr != null) n.right = this.wrapOnCopyCallIfNeeded(curFn, this.copyIfNeeded(curFn, nr, true));
         let ex = n.extra;
-        if (ex != null) n.extra = this.copyIfNeeded(curFn, ex);
+        if (ex != null) n.extra = this.wrapOnCopyCallIfNeeded(curFn, this.copyIfNeeded(curFn, ex, true));
+      } else if (n.kind == NodeKind.Member) {
+        let nl = n.left;
+        if (nl != null && nl.kind == NodeKind.Call) {
+          n.left = this.wrapOnCopyCallIfNeeded(curFn, nl);
+        }
       } else if (n.kind == NodeKind.ArrayLit && n.firstChild != null) {
         this.rewriteArgs(curFn, n);
       } else if (n.kind == NodeKind.Call && n.firstChild != null) {
@@ -860,6 +1100,7 @@ class ValueStructPass {
       appendChild(blk, retTrue);
       fn.right = blk;
       appendChild(this.prog, fn);
+      monoIdxAdd(fn);
       return;
     }
 
@@ -940,6 +1181,7 @@ class ValueStructPass {
       appendChild(blk, retTrue);
       fn.right = blk;
       appendChild(this.prog, fn);
+      monoIdxAdd(fn);
       return;
     }
 
@@ -965,6 +1207,7 @@ class ValueStructPass {
     appendChild(blk, retTrue);
     fn.right = blk;
     appendChild(this.prog, fn);
+    monoIdxAdd(fn);
   }
 
   private emitFieldArrayDeepClone(
@@ -1010,7 +1253,7 @@ class ValueStructPass {
     }
 
     let inner = this.valueDeclOfType(ty);
-    if (inner != null) {
+    if (inner != null && !this.isMoveOnlyDecl(inner)) {
       let asg = newNode(NodeKind.Assign, line, col);
       asg.op = TK_EQ;
       asg.left = dstLhs;
@@ -1022,7 +1265,7 @@ class ValueStructPass {
     }
 
     let optInner = this.optValueDeclOfType(ty);
-    if (optInner != null) {
+    if (optInner != null && !this.isMoveOnlyDecl(optInner)) {
       let asg = newNode(NodeKind.Assign, line, col);
       asg.op = TK_EQ;
       asg.left = dstLhs;
@@ -1047,6 +1290,7 @@ class ValueStructPass {
     param.typeNode = makeTypeNode(d, line, col);
     appendChild(fn, param);
     fn.extra = makeOptTypeNode(d, line, col) if boxed else makeTypeNode(d, line, col);
+    let hasOnCopyHook = this.hasOnCopy(d);
 
     if (isCompactTaggedEnumStruct(d)) {
       let blk = newNode(NodeKind.Block, line, col);
@@ -1106,8 +1350,8 @@ class ValueStructPass {
                 let inner = this.valueDeclOfType(g.typeNode);
                 let optInner = this.optValueDeclOfType(g.typeNode);
                 let rhsVal: AstNode = srcMem;
-                if (inner != null) rhsVal = this.makeCloneCall(inner, srcMem, line, col);
-                else if (optInner != null) rhsVal = this.makeOptCloneExpr(optInner, srcMem, line, col, true);
+                if (inner != null && !this.isMoveOnlyDecl(inner)) rhsVal = this.makeCloneCall(inner, srcMem, line, col);
+                else if (optInner != null && !this.isMoveOnlyDecl(optInner)) rhsVal = this.makeOptCloneExpr(optInner, srcMem, line, col, true);
                 let asg = newNode(NodeKind.Assign, line, col);
                 asg.op = TK_EQ;
                 asg.left = dstMem;
@@ -1136,6 +1380,9 @@ class ValueStructPass {
               g = g.next;
             }
 
+            if (hasOnCopyHook) {
+              appendChild(tagBlk, this.makeOnCopyCallStmt(d, crName, line, col));
+            }
             let retCr = newNode(NodeKind.Return, line, col);
             retCr.left = makeIdentView(crName, line, col);
             appendChild(tagBlk, retCr);
@@ -1169,11 +1416,23 @@ class ValueStructPass {
       defSrcTag.nameLen = 3;
       defTag.right = defSrcTag;
       appendChild(defRec, defTag);
-      let retDef = newNode(NodeKind.Return, line, col);
-      retDef.left = defRec;
-      appendChild(blk, retDef);
+      if (hasOnCopyHook) {
+        let dstName = String.fromCString("__dst" as usize);
+        let letDst = makeLetView(dstName, defRec, line, col);
+        letDst.typeNode = makeTypeNode(d, line, col);
+        appendChild(blk, letDst);
+        appendChild(blk, this.makeOnCopyCallStmt(d, dstName, line, col));
+        let retDef = newNode(NodeKind.Return, line, col);
+        retDef.left = makeIdentView(dstName, line, col);
+        appendChild(blk, retDef);
+      } else {
+        let retDef = newNode(NodeKind.Return, line, col);
+        retDef.left = defRec;
+        appendChild(blk, retDef);
+      }
       fn.right = blk;
       appendChild(this.prog, fn);
+      monoIdxAdd(fn);
       return;
     }
 
@@ -1210,7 +1469,7 @@ class ValueStructPass {
                 mem.namePtr = gnode.namePtr;
                 mem.nameLen = gnode.nameLen;
                 let inner = this.valueDeclOfType(gnode.typeNode);
-                if (inner != null) prop.right = this.makeCloneCall(inner, mem, line, col);
+                if (inner != null && !this.isMoveOnlyDecl(inner)) prop.right = this.makeCloneCall(inner, mem, line, col);
                 else prop.right = mem;
                 appendChild(rec, prop);
               }
@@ -1239,7 +1498,18 @@ class ValueStructPass {
               }
               rg = rgnode.next;
             }
-            appendChild(tagBlk, retRec);
+            if (hasOnCopyHook) {
+              let dstName = String.fromCString("__dst" as usize);
+              let letDst = makeLetView(dstName, rec, line, col);
+              letDst.typeNode = makeTypeNode(d, line, col);
+              appendChild(tagBlk, letDst);
+              appendChild(tagBlk, this.makeOnCopyCallStmt(d, dstName, line, col));
+              let retDst = newNode(NodeKind.Return, line, col);
+              retDst.left = makeIdentView(dstName, line, col);
+              appendChild(tagBlk, retDst);
+            } else {
+              appendChild(tagBlk, retRec);
+            }
             let ifTag = newNode(NodeKind.If, line, col);
             ifTag.left = tagEq;
             ifTag.right = tagBlk;
@@ -1261,11 +1531,23 @@ class ValueStructPass {
       defSrcTag.nameLen = 3;
       defTag.right = defSrcTag;
       appendChild(defRec, defTag);
-      let retDef = newNode(NodeKind.Return, line, col);
-      retDef.left = defRec;
-      appendChild(blk, retDef);
+      if (hasOnCopyHook) {
+        let dstName = String.fromCString("__dst" as usize);
+        let letDst = makeLetView(dstName, defRec, line, col);
+        letDst.typeNode = makeTypeNode(d, line, col);
+        appendChild(blk, letDst);
+        appendChild(blk, this.makeOnCopyCallStmt(d, dstName, line, col));
+        let retDef = newNode(NodeKind.Return, line, col);
+        retDef.left = makeIdentView(dstName, line, col);
+        appendChild(blk, retDef);
+      } else {
+        let retDef = newNode(NodeKind.Return, line, col);
+        retDef.left = defRec;
+        appendChild(blk, retDef);
+      }
       fn.right = blk;
       appendChild(this.prog, fn);
+      monoIdxAdd(fn);
       return;
     }
 
@@ -1286,9 +1568,9 @@ class ValueStructPass {
         mem.nameLen = fnode.nameLen;
         let inner = this.valueDeclOfType(fnode.typeNode);
         let optInner = this.optValueDeclOfType(fnode.typeNode);
-        if (inner != null) {
+        if (inner != null && !this.isMoveOnlyDecl(inner)) {
           prop.right = this.makeCloneCall(inner, mem, line, col);
-        } else if (optInner != null) {
+        } else if (optInner != null && !this.isMoveOnlyDecl(optInner)) {
           prop.right = this.makeOptCloneExpr(optInner, mem, line, col, true);
         } else {
           prop.right = mem;
@@ -1301,27 +1583,29 @@ class ValueStructPass {
       f = fnode.next;
     }
     let blk = newNode(NodeKind.Block, line, col);
-    if (hasDeepArrayField) {
+    if (hasDeepArrayField || hasOnCopyHook) {
       let dstName = String.fromCString("__dst" as usize);
-      appendChild(blk, makeLetView(dstName, rec, line, col));
-      let df = d.firstChild;
-      while (df != null) {
-        let dfnode = df;
-        if (dfnode.kind == NodeKind.Field && this.inlineArrayNeedsDeepClone(dfnode.typeNode, 0)) {
-          let dstMem = newNode(NodeKind.Member, line, col);
-          dstMem.left = makeIdentView(dstName, line, col);
-          dstMem.namePtr = dfnode.namePtr;
-          dstMem.nameLen = dfnode.nameLen;
-          let srcMem = newNode(NodeKind.Member, line, col);
-          srcMem.left = makeIdent("src" as usize, 3, line, col);
-          srcMem.namePtr = dfnode.namePtr;
-          srcMem.nameLen = dfnode.nameLen;
-          this.emitFieldArrayDeepClone(dstMem, srcMem, dfnode.typeNode, blk, line, col, 0);
+      let letDst = makeLetView(dstName, rec, line, col);
+      letDst.typeNode = makeTypeNode(d, line, col);
+      appendChild(blk, letDst);
+      if (hasDeepArrayField) {
+        let df = d.firstChild;
+        while (df != null) {
+          let dfnode = df;
+          if (dfnode.kind == NodeKind.Field && this.inlineArrayNeedsDeepClone(dfnode.typeNode, 0)) {
+            let dstMem = newNode(NodeKind.Member, line, col);
+            dstMem.left = makeIdentView(dstName, line, col);
+            dstMem.namePtr = dfnode.namePtr;
+            dstMem.nameLen = dfnode.nameLen;
+            let srcMem = newNode(NodeKind.Member, line, col);
+            srcMem.left = makeIdent("src" as usize, 3, line, col);
+            srcMem.namePtr = dfnode.namePtr;
+            srcMem.nameLen = dfnode.nameLen;
+            this.emitFieldArrayDeepClone(dstMem, srcMem, dfnode.typeNode, blk, line, col, 0);
+          }
+          df = dfnode.next;
         }
-        df = dfnode.next;
       }
-      let retDst = newNode(NodeKind.Return, line, col);
-      retDst.left = makeIdentView(dstName, line, col);
       let rf = d.firstChild;
       while (rf != null) {
         if (rf.kind == NodeKind.Field) {
@@ -1332,6 +1616,11 @@ class ValueStructPass {
         }
         rf = rf.next;
       }
+      if (hasOnCopyHook) {
+        appendChild(blk, this.makeOnCopyCallStmt(d, dstName, line, col));
+      }
+      let retDst = newNode(NodeKind.Return, line, col);
+      retDst.left = makeIdentView(dstName, line, col);
       appendChild(blk, retDst);
     } else {
       let rf = d.firstChild;
@@ -1350,16 +1639,30 @@ class ValueStructPass {
     }
     fn.right = blk;
     appendChild(this.prog, fn);
+    monoIdxAdd(fn);
   }
 
   public run(): void {
     let any = false;
     let cur = this.prog.firstChild;
     while (cur != null) {
-      if (isValueDecl(cur)) any = true;
-      cur = cur.next;
+      let d0 = cur;
+      if (isValueDecl(d0)) any = true;
+      if (d0.kind == NodeKind.Impl) {
+        let imEntry = ValueDeclQueueNode { decl: d0, next: null };
+        let it = this.implsTail;
+        if (it == null) {
+          this.implsHead = imEntry;
+          this.implsTail = imEntry;
+        } else {
+          it.next = imEntry;
+          this.implsTail = imEntry;
+        }
+      }
+      cur = d0.next;
     }
     if (!any) return;
+    monoIdxBuild(this.prog);
     this.hasRcRetain = this.hasFnNamed(String.fromCString("rcRetain" as usize));
     let fnsHead: ValueDeclQueueNode? = null;
     let fnsTail: ValueDeclQueueNode? = null;
@@ -1384,7 +1687,7 @@ class ValueStructPass {
             let origDecl = this.valueDeclOfType(origTy);
             if (origDecl != null) d.typeNode = makeTypeNode(origDecl, d.line, d.col);
           }
-          d.right = this.copyIfNeeded(null, gr);
+          d.right = this.wrapOnCopyCallIfNeeded(null, this.copyIfNeeded(null, gr, true));
         }
       }
       cur = d.next;
@@ -1420,6 +1723,7 @@ class ValueStructPass {
       this.emitEqFn(eq.decl);
       eq = eq.next;
     }
+    monoIdxClear();
   }
 }
 

@@ -978,7 +978,6 @@ export function cleanCacheDir(cacheDir: String): i32 {
   return removeDirRecursive(cacheDir);
 }
 
-@alloc(ManualScratch)
 function readWholeFileBytesOptScratch(path: String, outLen: i32*, useScratch: bool): usize {
   unsafe { outLen[0] = 0; }
   if (!path.isValid() || path.len <= 0) return 0;
@@ -1194,7 +1193,6 @@ export function compilerDbLoadSnapshot(db: CompilerDb, cacheDir: String): bool {
   return compilerDbLoadQdb2(db, ptr, lenBox[0]) == 0; }
 }
 
-@alloc(ManualScratch)
 export function compilerDbSaveSnapshot(db: CompilerDb, cacheDir: String): bool {
   if ((db as usize) == 0 || !cacheDir.isValid() || cacheDir.len <= 0) return false;
   if (!ensureDirRecursive(cacheDir)) return false;
@@ -1242,7 +1240,6 @@ function isValidWbcHeader(ptr: usize, totalLen: i32): bool {
   return hdrFp == getCompilerCacheFingerprint();
 }
 
-@alloc(ManualScratch)
 function tryLoadCachedWasmBodiesOptScratch(
   cacheDir: String,
   keyHex: String,
@@ -1269,7 +1266,6 @@ export function tryLoadCachedWasmBodies(cacheDir: String, keyHex: String, outLen
   return tryLoadCachedWasmBodiesOptScratch(cacheDir, keyHex, outLen, false);
 }
 
-@alloc(ManualScratch)
 export function tryLoadCachedWasmBodiesScratch(cacheDir: String, keyHex: String, outLen: i32*): usize {
   return tryLoadCachedWasmBodiesOptScratch(cacheDir, keyHex, outLen, true);
 }
@@ -1319,7 +1315,6 @@ export function tryLoadCachedMir(cacheDir: String, keyHex: String): MirModule? {
   return decodeMirModule(payloadPtr, payloadLenBox[0], null); }
 }
 
-@alloc(ManualScratch)
 function tryLoadCachedMirIndexOptScratch(
   cacheDir: String,
   keyHex: String,
@@ -1344,7 +1339,6 @@ export function tryLoadCachedMirIndex(cacheDir: String, keyHex: String): MirModu
   return tryLoadCachedMirIndexOptScratch(cacheDir, keyHex, false);
 }
 
-@alloc(ManualScratch)
 export function tryLoadCachedMirIndexScratch(cacheDir: String, keyHex: String): MirModuleIndex? {
   return tryLoadCachedMirIndexOptScratch(cacheDir, keyHex, true);
 }
@@ -1362,7 +1356,6 @@ export function saveCachedMir(cacheDir: String, keyHex: String, mod: MirModule):
   return writeMirCacheFile(mirPath, encoded);
 }
 
-@alloc(ManualScratch)
 function newQdScratchBufPool1(cap: isize): ByteBuffer {
   let b = new ByteBuffer(1);
   b.initWithPool(cap, 2);
@@ -1487,7 +1480,6 @@ function encodeMirTablesToBuf(buf: ByteBuffer, mod: MirModule): void {
 // for all functions marked in `splicedMask`. Allocates the final serialization buffer in
 // scratch memory at the exact byte size (zero ByteBuffer doubling, zero permanent arena growth).
 // Produces output 100% bit-for-bit identical to `writeMirCacheFile(encodeMirModuleWithHashes(...))`.
-@alloc(ManualScratch)
 export function saveCachedMirIncremental(
   cacheDir: String,
   keyHex: String,
@@ -2319,7 +2311,6 @@ function decodeAstStrSlice(
   return true;
 }
 
-@alloc(ManualScratch)
 export function encodeAstModule(
   prog: AstNode,
   srcHash: u64,
@@ -2449,7 +2440,6 @@ export function encodeAstModule(
   return out; }
 }
 
-@alloc(ManualScratch)
 export function decodeAstModule(
   inPtr: usize,
   inLen: i32,
@@ -2700,7 +2690,6 @@ function parseHex16U64(data: u8*, start: i32): u64 {
 // - `status == DEPS_DELTA_ENTRY_CHANGED` when every non-entry file matched and only
 //   `entryPath` changed (requires 3-column manifest format with normalized hashes).
 // - `status == DEPS_DELTA_MISS` otherwise.
-@alloc(ManualScratch)
 export function verifyDepsForEntryDelta(
   cacheDir: String,
   entryKeyHex: String,
@@ -2862,7 +2851,6 @@ export function verifyDepsForEntryDelta(
 // Loads a cached `.astc` file for a previous version of an entry file when the new
 // source buffer is a pure append (`curSrcLen >= prevSrcLen` and bytes `[0..prevSrcLen)`
 // match `prevSrcHash`). Reads the `.astc` buffer into scratch memory.
-@alloc(ManualScratch)
 export function tryLoadCachedAstForAppend(
   cacheDir: String,
   prevSrcHashHex: String,
@@ -3078,7 +3066,6 @@ function deltaCheckExpr(
   return false;
 }
 
-@alloc(ManualScratch)
 function deltaCheckBlock(
   blk: AstNode?,
   retTy: i32,
@@ -3139,7 +3126,6 @@ function deltaCheckBlock(
   return true;
 }
 
-@alloc(ManualScratch)
 function isSafeAppendedPrivatePureFn(fn: AstNode, curProg: AstNode, prevCount: i32, myIdx: i32): bool {
   if (fn.kind != NodeKind.Fn || fn.op != 0) return false;
   if (fn.left != null || fn.throwsType != null || fn.typeNode != null) return false;

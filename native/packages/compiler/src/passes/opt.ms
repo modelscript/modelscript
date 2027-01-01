@@ -190,7 +190,6 @@ class BceBound {
   next: BceBound?;
 }
 
-@alloc(ManualScratch)
 function optNewMutated(ptr: usize, len: i32, next: MutatedIdent?): MutatedIdent {
   unsafe { let n = scratchAlloc(sizeof(MutatedIdent)) as MutatedIdent;
   n.ptr = ptr;
@@ -199,7 +198,6 @@ function optNewMutated(ptr: usize, len: i32, next: MutatedIdent?): MutatedIdent 
   return n; }
 }
 
-@alloc(ManualScratch)
 function optNewRead(ptr: usize, len: i32, next: ReadIdent?): ReadIdent {
   unsafe { let n = scratchAlloc(sizeof(ReadIdent)) as ReadIdent;
   n.ptr = ptr;
@@ -208,7 +206,6 @@ function optNewRead(ptr: usize, len: i32, next: ReadIdent?): ReadIdent {
   return n; }
 }
 
-@alloc(ManualScratch)
 function optNewFnRetHint(ptr: usize, len: i32, hint: i32, next: FnRetHint?): FnRetHint {
   unsafe { let n = scratchAlloc(sizeof(FnRetHint)) as FnRetHint;
   n.ptr = ptr;
@@ -218,7 +215,6 @@ function optNewFnRetHint(ptr: usize, len: i32, hint: i32, next: FnRetHint?): FnR
   return n; }
 }
 
-@alloc(ManualScratch)
 function optNewConstBinding(
   ptr: usize,
   len: i32,
@@ -245,7 +241,6 @@ function optNewConstBinding(
   return n; }
 }
 
-@alloc(ManualScratch)
 function optNewConstArrayBinding(
   ptr: usize,
   len: i32,
@@ -264,7 +259,6 @@ function optNewConstArrayBinding(
   return n; }
 }
 
-@alloc(ManualScratch)
 function optNewLicmEntry(
   basePtr: usize,
   baseLen: i32,
@@ -285,7 +279,6 @@ function optNewLicmEntry(
   return n; }
 }
 
-@alloc(ManualScratch)
 function optNewCseEntry(
   op: i32,
   lKind: i32,
@@ -322,7 +315,6 @@ function optNewCseEntry(
   return n; }
 }
 
-@alloc(ManualScratch)
 function optNewLenAlias(aliasPtr: usize, aliasLen: i32, boundBase: AstNode, next: LenAlias?): LenAlias {
   unsafe { let n = scratchAlloc(sizeof(LenAlias)) as LenAlias;
   n.aliasPtr = aliasPtr;
@@ -332,7 +324,6 @@ function optNewLenAlias(aliasPtr: usize, aliasLen: i32, boundBase: AstNode, next
   return n; }
 }
 
-@alloc(ManualScratch)
 function optNewBceBound(boundBase: AstNode, maxOff: i32, aliasPtr: usize, aliasLen: i32, next: BceBound?): BceBound {
   unsafe { let n = scratchAlloc(sizeof(BceBound)) as BceBound;
   n.boundBase = boundBase;
@@ -406,6 +397,7 @@ function exprHasCallOrAssign(n: AstNode?, depth: i32): bool {
   if (
     k == NodeKind.Call ||
     k == NodeKind.Assign ||
+    k == NodeKind.InlineAsm ||
     k == NodeKind.Member ||
     k == NodeKind.OptMember ||
     k == NodeKind.NewExpr ||
@@ -525,6 +517,12 @@ function isConstI32(n: AstNode?): bool {
   if (n == null) return false;
   if (n.kind != NodeKind.Int) return false;
   return n.intVal64 == (n.intVal as i64);
+}
+
+function isConstI32OrU32(n: AstNode?): bool {
+  if (n == null || n.kind != NodeKind.Int) return false;
+  if (n.intVal64 == (n.intVal as i64)) return true;
+  return n.intVal64 >= (0 as i64) && n.intVal64 <= (4294967295 as i64);
 }
 
 function isPureExpr(n: AstNode?, depth: i32): bool {
@@ -768,49 +766,86 @@ function replaceStmtWithBlockPreserveNext(stmt: AstNode, taken: AstNode?): void 
   }
 }
 
+const OPT_TOP_BUCKETS: i32 = 4096;
+const OPT_TOP_MASK: i32 = 4095;
+const OPT_FN_BUCKETS: i32 = 4096;
+const OPT_FN_MASK: i32 = 4095;
+const OPT_SMALL_BUCKETS: i32 = 1024;
+const OPT_SMALL_MASK: i32 = 1023;
+const OPT_LOCAL_BUCKETS: i32 = 64;
+const OPT_LOCAL_MASK: i32 = 63;
+
+function fnv1aOpt(ptr: usize, len: i32): u32 {
+  unsafe {
+    let b = ptr as u8*;
+    let h: u32 = 2166136261 as u32;
+    let i = 0;
+    while (i < len) {
+      h = (h ^ (b[i] as u32)) * (16777619 as u32);
+      i += 1;
+    }
+    return h;
+  }
+}
+
+function optAllocZeroBuckets(count: i32): usize {
+  let buf = scratchAlloc((count * 8) as usize);
+  unsafe {
+    let bp = buf as usize*;
+    let i = 0;
+    while (i < count) {
+      bp[i] = 0;
+      i += 1;
+    }
+  }
+  return buf;
+}
+
 class OptPass {
   private prog: AstNode;
-  private mutatedHead: MutatedIdent?;
+  private mutatedBuckets: usize;
   private addrTakenHead: ReadIdent?;
   private capturedHead: ReadIdent?;
   private nullableOrPtrHead: ReadIdent?;
   private nonNullBaseHead: ReadIdent?;
-  private readHead: ReadIdent?;
-  private declaredHead: ReadIdent?;
-  private topDeclHead: ReadIdent?;
-  private globalDeclHead: ReadIdent?;
-  private structDeclHead: ReadIdent?;
-  private mutatedGlobalHead: ReadIdent?;
-  private addrTakenGlobalHead: ReadIdent?;
+  private readBuckets: usize;
+  private declaredBuckets: usize;
+  private topDeclBuckets: usize;
+  private globalDeclBuckets: usize;
+  private structDeclBuckets: usize;
+  private mutatedGlobalBuckets: usize;
+  private addrTakenGlobalBuckets: usize;
   private paramHead: ReadIdent?;
   private curFnBody: AstNode?;
   private fnTypeHints: ConstBinding?;
-  private globalTypeBindings: ConstBinding?;
+  private globalBindingBuckets: usize;
+  private globalBindingsReady: bool;
   private constGlobalArrays: ConstArrayBinding?;
-  private fnRetHints: FnRetHint?;
+  private fnRetHintBuckets: usize;
   private tmpBceOff: i32;
   private licmCounter: i32;
 
   constructor(prog: AstNode) {
     this.prog = prog;
-    this.mutatedHead = null;
+    this.mutatedBuckets = 0;
     this.addrTakenHead = null;
     this.capturedHead = null;
     this.nullableOrPtrHead = null;
     this.nonNullBaseHead = null;
-    this.readHead = null;
-    this.declaredHead = null;
-    this.topDeclHead = null;
-    this.globalDeclHead = null;
-    this.structDeclHead = null;
-    this.mutatedGlobalHead = null;
-    this.addrTakenGlobalHead = null;
+    this.readBuckets = 0;
+    this.declaredBuckets = 0;
+    this.topDeclBuckets = 0;
+    this.globalDeclBuckets = 0;
+    this.structDeclBuckets = 0;
+    this.mutatedGlobalBuckets = 0;
+    this.addrTakenGlobalBuckets = 0;
     this.paramHead = null;
     this.curFnBody = null;
     this.fnTypeHints = null;
-    this.globalTypeBindings = null;
+    this.globalBindingBuckets = 0;
+    this.globalBindingsReady = false;
     this.constGlobalArrays = null;
-    this.fnRetHints = null;
+    this.fnRetHintBuckets = 0;
     this.tmpBceOff = 0;
     this.licmCounter = 0;
   }
@@ -826,41 +861,131 @@ class OptPass {
     return false;
   }
 
-  private isMutated(namePtr: usize, nameLen: i32): bool {
-    let cur = this.mutatedHead;
+  private hasInReadBuckets(buckets: usize, mask: i32, namePtr: usize, nameLen: i32): bool {
+    if (buckets == 0 || namePtr == 0 || nameLen <= 0) return false;
+    let slot = (fnv1aOpt(namePtr, nameLen) as i32) & mask;
+    let cur: ReadIdent? = null;
+    unsafe {
+      let p = (buckets as usize*)[slot];
+      if (p != 0) cur = p as ReadIdent;
+    }
     while (cur != null) {
-      if (cur.len == nameLen && bytesSliceEqual(cur.ptr, cur.len, namePtr, nameLen)) {
-        return true;
-      }
+      if (cur.len == nameLen && bytesSliceEqual(cur.ptr, cur.len, namePtr, nameLen)) return true;
       cur = cur.next;
     }
     return false;
   }
 
+  private addToReadBuckets(buckets: usize, mask: i32, namePtr: usize, nameLen: i32): void {
+    if (buckets == 0 || namePtr == 0 || nameLen <= 0) return;
+    let slot = (fnv1aOpt(namePtr, nameLen) as i32) & mask;
+    let prev: ReadIdent? = null;
+    unsafe {
+      let p = (buckets as usize*)[slot];
+      if (p != 0) prev = p as ReadIdent;
+    }
+    let cur = prev;
+    while (cur != null) {
+      if (cur.len == nameLen && bytesSliceEqual(cur.ptr, cur.len, namePtr, nameLen)) return;
+      cur = cur.next;
+    }
+    let node = optNewRead(namePtr, nameLen, prev);
+    unsafe {
+      (buckets as usize*)[slot] = node as usize;
+    }
+  }
+
+  private hasTopDecl(namePtr: usize, nameLen: i32): bool {
+    return this.hasInReadBuckets(this.topDeclBuckets, OPT_TOP_MASK, namePtr, nameLen);
+  }
+
+  private addTopDecl(namePtr: usize, nameLen: i32): void {
+    this.addToReadBuckets(this.topDeclBuckets, OPT_TOP_MASK, namePtr, nameLen);
+  }
+
+  private hasGlobalDecl(namePtr: usize, nameLen: i32): bool {
+    return this.hasInReadBuckets(this.globalDeclBuckets, OPT_SMALL_MASK, namePtr, nameLen);
+  }
+
+  private addGlobalDecl(namePtr: usize, nameLen: i32): void {
+    this.addToReadBuckets(this.globalDeclBuckets, OPT_SMALL_MASK, namePtr, nameLen);
+  }
+
+  private hasStructDecl(namePtr: usize, nameLen: i32): bool {
+    return this.hasInReadBuckets(this.structDeclBuckets, OPT_SMALL_MASK, namePtr, nameLen);
+  }
+
+  private addStructDecl(namePtr: usize, nameLen: i32): void {
+    this.addToReadBuckets(this.structDeclBuckets, OPT_SMALL_MASK, namePtr, nameLen);
+  }
+
+  private addFnRetHint(namePtr: usize, nameLen: i32, hint: i32): void {
+    if (this.fnRetHintBuckets == 0 || namePtr == 0 || nameLen <= 0) return;
+    let slot = (fnv1aOpt(namePtr, nameLen) as i32) & OPT_FN_MASK;
+    let prev: FnRetHint? = null;
+    unsafe {
+      let p = (this.fnRetHintBuckets as usize*)[slot];
+      if (p != 0) prev = p as FnRetHint;
+    }
+    let node = optNewFnRetHint(namePtr, nameLen, hint, prev);
+    unsafe {
+      (this.fnRetHintBuckets as usize*)[slot] = node as usize;
+    }
+  }
+
+  private addGlobalBinding(ptr: usize, len: i32, kind: i32, intVal: i32, floatVal: f64, typeHint: i32): void {
+    if (this.globalBindingBuckets == 0 || ptr == 0 || len <= 0) return;
+    let slot = (fnv1aOpt(ptr, len) as i32) & OPT_SMALL_MASK;
+    let prev: ConstBinding? = null;
+    unsafe {
+      let p = (this.globalBindingBuckets as usize*)[slot];
+      if (p != 0) prev = p as ConstBinding;
+    }
+    let node = optNewConstBinding(ptr, len, kind, intVal, floatVal, 0, 0, 0, typeHint, prev);
+    unsafe {
+      (this.globalBindingBuckets as usize*)[slot] = node as usize;
+    }
+  }
+
+  private findGlobalBinding(namePtr: usize, nameLen: i32): ConstBinding? {
+    if (this.globalBindingBuckets == 0 || namePtr == 0 || nameLen <= 0) return null;
+    let slot = (fnv1aOpt(namePtr, nameLen) as i32) & OPT_SMALL_MASK;
+    let cur: ConstBinding? = null;
+    unsafe {
+      let p = (this.globalBindingBuckets as usize*)[slot];
+      if (p != 0) cur = p as ConstBinding;
+    }
+    while (cur != null) {
+      if (cur.len == nameLen && bytesSliceEqual(cur.ptr, cur.len, namePtr, nameLen)) return cur;
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private isMutated(namePtr: usize, nameLen: i32): bool {
+    return this.hasInReadBuckets(this.mutatedBuckets, OPT_LOCAL_MASK, namePtr, nameLen);
+  }
+
   private addMutated(namePtr: usize, nameLen: i32): void {
-    if (namePtr == 0 || nameLen <= 0) return;
-    if (this.isMutated(namePtr, nameLen)) return;
-    this.mutatedHead = optNewMutated(namePtr, nameLen, this.mutatedHead);
+    this.addToReadBuckets(this.mutatedBuckets, OPT_LOCAL_MASK, namePtr, nameLen);
   }
 
   private isRead(namePtr: usize, nameLen: i32): bool {
-    return this.hasIdentInList(this.readHead, namePtr, nameLen);
+    return this.hasInReadBuckets(this.readBuckets, OPT_LOCAL_MASK, namePtr, nameLen);
   }
 
   private addRead(namePtr: usize, nameLen: i32): void {
-    if (namePtr == 0 || nameLen <= 0) return;
-    if (this.isRead(namePtr, nameLen)) return;
-    this.readHead = optNewRead(namePtr, nameLen, this.readHead);
+    this.addToReadBuckets(this.readBuckets, OPT_LOCAL_MASK, namePtr, nameLen);
   }
 
   private isDeclared(namePtr: usize, nameLen: i32): bool {
-    return this.hasIdentInList(this.declaredHead, namePtr, nameLen);
+    return this.hasInReadBuckets(this.declaredBuckets, OPT_LOCAL_MASK, namePtr, nameLen) || this.hasTopDecl(namePtr, nameLen);
   }
 
   private addDeclared(namePtr: usize, nameLen: i32): void {
     if (namePtr == 0 || nameLen <= 0) return;
-    if (this.isDeclared(namePtr, nameLen)) return;
-    this.declaredHead = optNewRead(namePtr, nameLen, this.declaredHead);
+    if (this.hasTopDecl(namePtr, nameLen)) return;
+    this.addToReadBuckets(this.declaredBuckets, OPT_LOCAL_MASK, namePtr, nameLen);
   }
 
   private addIdentUnique(head: ReadIdent?, namePtr: usize, nameLen: i32): ReadIdent? {
@@ -869,20 +994,18 @@ class OptPass {
     return optNewRead(namePtr, nameLen, head);
   }
 
-  private addTopDecl(namePtr: usize, nameLen: i32): void {
-    this.topDeclHead = this.addIdentUnique(this.topDeclHead, namePtr, nameLen);
-  }
-
-  private addGlobalDecl(namePtr: usize, nameLen: i32): void {
-    this.globalDeclHead = this.addIdentUnique(this.globalDeclHead, namePtr, nameLen);
-  }
-
   private addParam(namePtr: usize, nameLen: i32): void {
     this.paramHead = this.addIdentUnique(this.paramHead, namePtr, nameLen);
   }
 
   private findFnRetHint(namePtr: usize, nameLen: i32): i32 {
-    let cur = this.fnRetHints;
+    if (this.fnRetHintBuckets == 0 || namePtr == 0 || nameLen <= 0) return HINT_UNKNOWN;
+    let slot = (fnv1aOpt(namePtr, nameLen) as i32) & OPT_FN_MASK;
+    let cur: FnRetHint? = null;
+    unsafe {
+      let p = (this.fnRetHintBuckets as usize*)[slot];
+      if (p != 0) cur = p as FnRetHint;
+    }
     while (cur != null) {
       if (cur.len == nameLen && bytesSliceEqual(cur.ptr, cur.len, namePtr, nameLen)) {
         return cur.hint;
@@ -942,6 +1065,14 @@ class OptPass {
     if (k == NodeKind.TypeNamed) return;
     if (k == NodeKind.Assign) {
       this.markTargetMutated(node.left);
+    } else if (k == NodeKind.InlineAsm) {
+      let ao = node.firstChild;
+      while (ao != null) {
+        if (ao.kind == NodeKind.AsmOperand && ao.right != null) {
+          this.markTargetMutated(ao.right);
+        }
+        ao = ao.next;
+      }
     } else if (k == NodeKind.Unary) {
       if (node.op == TK_AMP) {
         this.markTargetMutated(node.left);
@@ -956,7 +1087,7 @@ class OptPass {
           this.nullableOrPtrHead = this.addIdentUnique(this.nullableOrPtrHead, node.namePtr, node.nameLen);
         } else if (
           isTypeNodeSliceOrArray(node.typeNode) ||
-          (node.typeNode != null && node.typeNode.kind == NodeKind.TypeNamed && this.hasIdentInList(this.structDeclHead, node.typeNode.namePtr, node.typeNode.nameLen)) ||
+          (node.typeNode != null && node.typeNode.kind == NodeKind.TypeNamed && this.hasStructDecl(node.typeNode.namePtr, node.typeNode.nameLen)) ||
           (node.right != null && (node.right.kind == NodeKind.RecordLit || node.right.kind == NodeKind.ArrayLit))
         ) {
           this.nonNullBaseHead = this.addIdentUnique(this.nonNullBaseHead, node.namePtr, node.nameLen);
@@ -989,11 +1120,23 @@ class OptPass {
 
   private findBinding(bindings: ConstBinding?, namePtr: usize, nameLen: i32): ConstBinding? {
     let cur = bindings;
-    while (cur != null) {
-      if (cur.len == nameLen && bytesSliceEqual(cur.ptr, cur.len, namePtr, nameLen)) {
-        return cur;
+    if (cur != null) {
+      unsafe {
+        let b0: u8 = (namePtr as u8*)[0] if (nameLen > 0 && namePtr != 0) else 0u8;
+        while (cur != null) {
+          if (
+            cur.len == nameLen &&
+            (nameLen <= 0 || (cur.ptr as u8*)[0] == b0) &&
+            bytesSliceEqual(cur.ptr, nameLen, namePtr, nameLen)
+          ) {
+            return cur;
+          }
+          cur = cur.next;
+        }
       }
-      cur = cur.next;
+    }
+    if (this.globalBindingsReady) {
+      return this.findGlobalBinding(namePtr, nameLen);
     }
     return null;
   }
@@ -2181,6 +2324,17 @@ class OptPass {
       return;
     }
 
+    if (k == NodeKind.InlineAsm) {
+      let ao = n.firstChild;
+      while (ao != null) {
+        if (ao.kind == NodeKind.AsmOperand && ao.left != null) {
+          this.optExpr(ao.left, bindings, depth + 1);
+        }
+        ao = ao.next;
+      }
+      return;
+    }
+
     if (k == NodeKind.If) {
       if (n.left != null) this.optExpr(n.left, bindings, depth + 1);
       let cond = n.left;
@@ -2494,6 +2648,14 @@ class OptPass {
     if (k == NodeKind.TypeNamed) return out;
     if (k == NodeKind.Assign) {
       out = this.collectLoopTargetMutated(node.left, out);
+    } else if (k == NodeKind.InlineAsm) {
+      let ao = node.firstChild;
+      while (ao != null) {
+        if (ao.kind == NodeKind.AsmOperand && ao.right != null) {
+          out = this.collectLoopTargetMutated(ao.right, out);
+        }
+        ao = ao.next;
+      }
     } else if (k == NodeKind.Unary) {
       if (node.op == TK_AMP || node.op == TK_PLUSPLUS || node.op == TK_MINUSMINUS) {
         out = this.collectLoopTargetMutated(node.left, out);
@@ -2592,6 +2754,24 @@ class OptPass {
     return false;
   }
 
+  private exprReadsAnyGlobal(n: AstNode?, depth: i32): bool {
+    if (n == null || depth > MAX_OPT_DEPTH) return true;
+    let k = n.kind;
+    if (k == NodeKind.Ident) {
+      return this.hasGlobalDecl(n.namePtr, n.nameLen);
+    }
+    if (k == NodeKind.Member || k == NodeKind.Unary) {
+      return this.exprReadsAnyGlobal(n.left, depth + 1);
+    }
+    if (k == NodeKind.Binary) {
+      return (
+        this.exprReadsAnyGlobal(n.left, depth + 1) ||
+        this.exprReadsAnyGlobal(n.right, depth + 1)
+      );
+    }
+    return false;
+  }
+
   private bodyTakesAddrOfField(n: AstNode?, fieldPtr: usize, fieldLen: i32, depth: i32): bool {
     if (n == null || depth > MAX_OPT_DEPTH) return true;
     let k = n.kind;
@@ -2648,7 +2828,7 @@ class OptPass {
     let isParam = this.hasIdentInList(this.paramHead, base.namePtr, base.nameLen);
     if (!isParam) {
       if (!this.isDeclared(base.namePtr, base.nameLen)) return false;
-      if (this.hasIdentInList(this.globalDeclHead, base.namePtr, base.nameLen)) return false;
+      if (this.hasGlobalDecl(base.namePtr, base.nameLen)) return false;
       if (this.countNameDeclsInAst(this.curFnBody, base.namePtr, base.nameLen, 0) != 1) return false;
     } else if (this.countNameDeclsInAst(loopNode, base.namePtr, base.nameLen, 0) > 0) {
       return false;
@@ -2769,7 +2949,6 @@ class OptPass {
     return true;
   }
 
-  @alloc(ManualScratch)
   private makeLicmTempName(): String {
     let pView = String.fromCString("__ms_licm_" as usize);
     let pBytes = pView.data as u8*;
@@ -2808,7 +2987,7 @@ class OptPass {
       buf[total] = 0 as u8;
       let namePtr = buf as usize;
       if (
-        !this.hasIdentInList(this.topDeclHead, namePtr, total) &&
+        !this.hasTopDecl(namePtr, total) &&
         !this.hasIdentInList(this.paramHead, namePtr, total) &&
         this.countNameDeclsInAst(this.curFnBody, namePtr, total, 0) == 0
       ) {
@@ -3134,8 +3313,8 @@ class OptPass {
     if (this.exprReadsAnyInList(rhs, loopMutatedHead, hoistedHead, 0)) return false;
     if (this.exprReadsAnyInList(rhs, blockedHead, null, 0)) return false;
     if (this.exprReadsAnyInList(rhs, this.addrTakenHead, null, 0)) return false;
-    if (loopHasCall && this.exprReadsAnyInList(rhs, this.globalDeclHead, null, 0)) return false;
-    if (this.hasIdentInList(this.topDeclHead, lc.namePtr, lc.nameLen)) return false;
+    if (loopHasCall && this.exprReadsAnyGlobal(rhs, 0)) return false;
+    if (this.hasTopDecl(lc.namePtr, lc.nameLen)) return false;
     if (this.hasIdentInList(this.paramHead, lc.namePtr, lc.nameLen)) return false;
     if (this.countNameDeclsInAst(this.curFnBody, lc.namePtr, lc.nameLen, 0) != 1) return false;
     return true;
@@ -3741,7 +3920,6 @@ class OptPass {
     return false;
   }
 
-  @alloc(ManualScratch)
   private elideLoopBoundsChecks(node: AstNode?, lenAliases: LenAlias?, depth: i32): void {
     if (node == null || depth > MAX_OPT_DEPTH) return;
     let k = node.kind;
@@ -4114,10 +4292,10 @@ class OptPass {
       while (cur != null && steps < 64) {
         if (cur.kind == NodeKind.Ident) {
           if (
-            this.hasIdentInList(this.globalDeclHead, cur.namePtr, cur.nameLen) &&
+            this.hasGlobalDecl(cur.namePtr, cur.nameLen) &&
             !this.hasIdentInList(localScope, cur.namePtr, cur.nameLen)
           ) {
-            this.mutatedGlobalHead = this.addIdentUnique(this.mutatedGlobalHead, cur.namePtr, cur.nameLen);
+            this.addToReadBuckets(this.mutatedGlobalBuckets, OPT_SMALL_MASK, cur.namePtr, cur.nameLen);
           }
           break;
         }
@@ -4139,12 +4317,12 @@ class OptPass {
       while (cur != null && steps < 64) {
         if (cur.kind == NodeKind.Ident) {
           if (
-            this.hasIdentInList(this.globalDeclHead, cur.namePtr, cur.nameLen) &&
+            this.hasGlobalDecl(cur.namePtr, cur.nameLen) &&
             !this.hasIdentInList(localScope, cur.namePtr, cur.nameLen)
           ) {
-            this.mutatedGlobalHead = this.addIdentUnique(this.mutatedGlobalHead, cur.namePtr, cur.nameLen);
+            this.addToReadBuckets(this.mutatedGlobalBuckets, OPT_SMALL_MASK, cur.namePtr, cur.nameLen);
             if (node.op == TK_AMP) {
-              this.addrTakenGlobalHead = this.addIdentUnique(this.addrTakenGlobalHead, cur.namePtr, cur.nameLen);
+              this.addToReadBuckets(this.addrTakenGlobalBuckets, OPT_SMALL_MASK, cur.namePtr, cur.nameLen);
             }
           }
           break;
@@ -4187,8 +4365,8 @@ class OptPass {
   }
 
   private scanAllGlobalMutations(): void {
-    this.mutatedGlobalHead = null;
-    this.addrTakenGlobalHead = null;
+    this.mutatedGlobalBuckets = optAllocZeroBuckets(OPT_SMALL_BUCKETS);
+    this.addrTakenGlobalBuckets = optAllocZeroBuckets(OPT_SMALL_BUCKETS);
     let cur = this.prog.firstChild;
     while (cur != null) {
       let d = cur;
@@ -4241,8 +4419,9 @@ class OptPass {
       i += 1;
     }
     if (cur == null) return false;
-    if (isConstI32(cur)) {
+    if (isConstI32OrU32(cur)) {
       setIntInPlace(n, cur.intVal);
+      n.intVal64 = cur.intVal64;
       return true;
     }
     if (cur.kind == NodeKind.Bool) {
@@ -4352,8 +4531,8 @@ class OptPass {
           d.right != null &&
           d.namePtr != 0 &&
           d.nameLen > 0 &&
-          !this.hasIdentInList(this.mutatedGlobalHead, d.namePtr, d.nameLen) &&
-          !this.hasIdentInList(this.addrTakenGlobalHead, d.namePtr, d.nameLen)
+          !this.hasInReadBuckets(this.mutatedGlobalBuckets, OPT_SMALL_MASK, d.namePtr, d.nameLen) &&
+          !this.hasInReadBuckets(this.addrTakenGlobalBuckets, OPT_SMALL_MASK, d.namePtr, d.nameLen)
         ) {
           let rhs = d.right;
           let tyHint = inferTypeHintFromTypeNode(d.typeNode);
@@ -4377,7 +4556,7 @@ class OptPass {
                   changed = true;
                 }
                 let okElem = (
-                  isConstI32(elem) ||
+                  isConstI32OrU32(elem) ||
                   elem.kind == NodeKind.Bool ||
                   (arrAllowFloat && elem.kind == NodeKind.Float && isFiniteF64(elem.getFloatVal()))
                 );
@@ -4436,12 +4615,18 @@ class OptPass {
         cb = cb.next;
         continue;
       }
-      this.globalTypeBindings = optNewConstBinding(cb.ptr, cb.len, cb.kind, cb.intVal, cb.floatVal, 0, 0, 0, cb.typeHint, this.globalTypeBindings);
+      this.addGlobalBinding(cb.ptr, cb.len, cb.kind, cb.intVal, cb.floatVal, cb.typeHint);
       cb = cb.next;
     }
   }
 
   private collectTopLevel(): void {
+    this.topDeclBuckets = optAllocZeroBuckets(OPT_TOP_BUCKETS);
+    this.globalDeclBuckets = optAllocZeroBuckets(OPT_SMALL_BUCKETS);
+    this.structDeclBuckets = optAllocZeroBuckets(OPT_SMALL_BUCKETS);
+    this.fnRetHintBuckets = optAllocZeroBuckets(OPT_FN_BUCKETS);
+    this.globalBindingBuckets = optAllocZeroBuckets(OPT_SMALL_BUCKETS);
+    this.globalBindingsReady = false;
     let cur = this.prog.firstChild;
     while (cur != null) {
       let d = cur;
@@ -4450,7 +4635,7 @@ class OptPass {
         this.addTopDecl(d.namePtr, d.nameLen);
       }
       if (k == NodeKind.Struct && d.namePtr != 0 && d.nameLen > 0) {
-        this.structDeclHead = this.addIdentUnique(this.structDeclHead, d.namePtr, d.nameLen);
+        this.addStructDecl(d.namePtr, d.nameLen);
       }
       if (k == NodeKind.GlobalLet && d.namePtr != 0 && d.nameLen > 0) {
         this.addGlobalDecl(d.namePtr, d.nameLen);
@@ -4458,20 +4643,20 @@ class OptPass {
         if (gHint == HINT_UNKNOWN && d.right != null) {
           gHint = this.inferExprTypeHint(d.right, null, 0);
         }
-        this.globalTypeBindings = optNewConstBinding(d.namePtr, d.nameLen, CONST_NONE, 0, 0.0, 0, 0, 0, gHint, this.globalTypeBindings);
+        this.addGlobalBinding(d.namePtr, d.nameLen, CONST_NONE, 0, 0.0, gHint);
       } else if (k == NodeKind.Fn && d.namePtr != 0 && d.nameLen > 0) {
         let rHint = inferTypeHintFromTypeNode(d.extra);
-        this.fnRetHints = optNewFnRetHint(d.namePtr, d.nameLen, rHint, this.fnRetHints);
+        this.addFnRetHint(d.namePtr, d.nameLen, rHint);
       }
       cur = d.next;
     }
   }
 
-  @alloc(ManualScratch)
   public run(): void {
     let progMark = scratchMark();
     this.collectTopLevel();
     this.evalConstGlobals();
+    this.globalBindingsReady = true;
     let cur = this.prog.firstChild;
     while (cur != null) {
       let d = cur;
@@ -4483,15 +4668,15 @@ class OptPass {
         (d.op & DECL_FLAG_SSA) == 0
       ) {
         let fnScMark = scratchMark();
-        this.mutatedHead = null;
+        this.mutatedBuckets = optAllocZeroBuckets(OPT_LOCAL_BUCKETS);
         this.addrTakenHead = null;
         this.capturedHead = null;
         this.nullableOrPtrHead = null;
         this.nonNullBaseHead = null;
-        this.declaredHead = this.topDeclHead;
+        this.declaredBuckets = optAllocZeroBuckets(OPT_LOCAL_BUCKETS);
         this.paramHead = null;
         this.curFnBody = d.right;
-        let fnBindings = this.globalTypeBindings;
+        let fnBindings: ConstBinding? = null;
         let p = d.firstChild;
         while (p != null) {
           if (p.kind == NodeKind.Param && p.namePtr != 0 && p.nameLen > 0) {
@@ -4502,7 +4687,7 @@ class OptPass {
             } else if (
               (p.nameLen == 4 && bytesSliceEqual(p.namePtr, 4, "this" as usize, 4)) ||
               isTypeNodeSliceOrArray(p.typeNode) ||
-              (p.typeNode != null && p.typeNode.kind == NodeKind.TypeNamed && this.hasIdentInList(this.structDeclHead, p.typeNode.namePtr, p.typeNode.nameLen))
+              (p.typeNode != null && p.typeNode.kind == NodeKind.TypeNamed && this.hasStructDecl(p.typeNode.namePtr, p.typeNode.nameLen))
             ) {
               this.nonNullBaseHead = this.addIdentUnique(this.nonNullBaseHead, p.namePtr, p.nameLen);
             }
@@ -4518,9 +4703,13 @@ class OptPass {
         this.elideLoopBoundsChecks(d.right, null, 0);
         let pass = 0;
         while (pass < 32) {
-          this.readHead = null;
+          let readScMark = scratchMark();
+          this.readBuckets = optAllocZeroBuckets(OPT_LOCAL_BUCKETS);
           this.scanReadsNode(d.right, 0);
-          if (!this.eliminateDeadLets(d.right, this.fnTypeHints, 0)) break;
+          let didElim = this.eliminateDeadLets(d.right, this.fnTypeHints, 0);
+          scratchReset(readScMark);
+          this.readBuckets = 0;
+          if (!didElim) break;
           pass += 1;
         }
         scratchReset(fnScMark);

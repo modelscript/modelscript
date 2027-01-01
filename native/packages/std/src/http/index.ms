@@ -16,20 +16,36 @@ export {
   httpsPost,
 } from "./client";
 export { HttpServer } from "./server";
-export { HttpRouter, RouteContext } from "./router";
+export { HttpRouter, RouteContext, WsConnection, buildWsUpgradeResponse, problemDetailsResponse } from "./router";
 export {
   CookieOptions,
   CorsConfig,
   RateLimiter,
+  buildStaticResponse,
+  compressionMiddleware,
+  computeETag,
   corsMiddleware,
+  detectMimeType,
   extractBearerToken,
   formatSetCookie,
+  isSafeStaticSubpath,
   jwtHs256Middleware,
   parseCookies,
   rateLimitMiddleware,
   securityHeadersMiddleware,
   withResponseHeader,
 } from "./middleware";
+export {
+  RpcEncoding,
+  RpcRequest,
+  RpcResponse,
+  RpcRouter,
+  buildRpcHttpResponse,
+  decodeRpcEnvelopeCbor,
+  encodeRpcEnvelopeCbor,
+  encodeRpcEnvelopeJson,
+  negotiateRpcEncoding,
+} from "./rpc";
 export { SseEvent, SseStreamBuilder, formatSseComment, formatSseEvent } from "./sse";
 export { MultipartPart, extractMultipartBoundary, parseMultipartFormData } from "./multipart";
 export { WsFrame, WsOpcode, wsAcceptKey, wsDecodeFrame, wsEncodeFrame, wsEncodeFrameEx } from "./ws";

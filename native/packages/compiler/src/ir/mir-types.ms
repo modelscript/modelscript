@@ -70,12 +70,23 @@ export const CC_C: i32 = 1;
 export const CC_WASM: i32 = 2;
 export const CC_KERNEL: i32 = 3;
 export const CC_INTERRUPT: i32 = 4;
+export const CC_SYSV: i32 = 5;
+export const CC_WIN64: i32 = 6;
+export const CC_STDCALL: i32 = 7;
 
 // ─── Linkage ─────────────────────────────────────────────────────────────────
 export const LINK_INTERNAL: i32 = 0;
 export const LINK_EXPORT: i32 = 1;
 export const LINK_IMPORT: i32 = 2;
 export const LINK_EXTERN_C: i32 = 3;
+export const LINK_WEAK: i32 = 4;
+
+// ─── Function / Global ABI Attribute Flags ───────────────────────────────────
+export const FN_FLAG_NAKED: i32 = 1;
+export const FN_FLAG_NORETURN: i32 = 2;
+export const FN_FLAG_USED: i32 = 4;
+export const FN_FLAG_HIDDEN: i32 = 8;
+export const FN_FLAG_VARIADIC: i32 = 16;
 
 // ─── Layout Repr ─────────────────────────────────────────────────────────────
 export const REPR_DEFAULT: i32 = 0;
@@ -147,17 +158,22 @@ export const FPR_RTZ: i32 = 3;
 export const IF_CONST_TIME: i32 = 64;
 // [7]     Volatile / MMIO
 export const IF_VOLATILE: i32 = 128;
-// [8..9]  MemOrder
+// [8..9]  MemOrder (+ bit 13 for AcqRel)
 export const MO_RELAXED: i32 = 0;
 export const MO_ACQ: i32 = 1;
 export const MO_REL: i32 = 2;
 export const MO_SEQ_CST: i32 = 3;
+export const MO_ACQ_REL: i32 = 4;
 // [10..12] MemScope
 export const MS_THREAD: i32 = 0;
 export const MS_SUBGROUP: i32 = 1;
 export const MS_WORKGROUP: i32 = 2;
 export const MS_DEVICE: i32 = 3;
 export const MS_SYSTEM: i32 = 4;
+// [13]    AcqRel extension bit for MemOrder
+export const IF_MO_ACQ_REL: i32 = 8192;
+// [14]    Weak CAS flag
+export const IF_ATOMIC_WEAK: i32 = 16384;
 
 export function packInstFlags(
   ovf: i32,
@@ -173,7 +189,8 @@ export function packInstFlags(
   f = f | ((fpRound & 3) << 4);
   if (constTime != 0) f = f | IF_CONST_TIME;
   if (isVolatile != 0) f = f | IF_VOLATILE;
-  f = f | ((memOrder & 3) << 8);
+  if (memOrder == MO_ACQ_REL) f = f | IF_MO_ACQ_REL;
+  else f = f | ((memOrder & 3) << 8);
   f = f | ((memScope & 7) << 10);
   return f;
 }
@@ -183,8 +200,12 @@ export function instFpMode(flags: i32): i32 { return (flags >> 2) & 3; }
 export function instFpRound(flags: i32): i32 { return (flags >> 4) & 3; }
 export function instIsConstTime(flags: i32): bool { return (flags & IF_CONST_TIME) != 0; }
 export function instIsVolatile(flags: i32): bool { return (flags & IF_VOLATILE) != 0; }
-export function instMemOrder(flags: i32): i32 { return (flags >> 8) & 3; }
+export function instMemOrder(flags: i32): i32 {
+  if ((flags & IF_MO_ACQ_REL) != 0) return MO_ACQ_REL;
+  return (flags >> 8) & 3;
+}
 export function instMemScope(flags: i32): i32 { return (flags >> 10) & 7; }
+export function instIsAtomicWeak(flags: i32): bool { return (flags & IF_ATOMIC_WEAK) != 0; }
 
 // ─── Proof Certificate Kinds ─────────────────────────────────────────────────
 export const CERT_NONE: i32 = 0;
@@ -493,6 +514,7 @@ export function mirLinkageName(l: i32): u8* {
     case LINK_EXPORT: return "export" as u8*;
     case LINK_IMPORT: return "import" as u8*;
     case LINK_EXTERN_C: return "extern_c" as u8*;
+    case LINK_WEAK: return "weak" as u8*;
     default: return "internal" as u8*;
   }
 }
@@ -503,6 +525,9 @@ export function mirCcName(cc: i32): u8* {
     case CC_WASM: return "wasm" as u8*;
     case CC_KERNEL: return "kernel" as u8*;
     case CC_INTERRUPT: return "interrupt" as u8*;
+    case CC_SYSV: return "sysv" as u8*;
+    case CC_WIN64: return "win64" as u8*;
+    case CC_STDCALL: return "stdcall" as u8*;
     default: return "default" as u8*;
   }
 }

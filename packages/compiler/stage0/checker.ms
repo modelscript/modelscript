@@ -36,6 +36,7 @@ import {
   NK_PROP,
   NK_RECORD_LIT,
   NK_RETURN,
+  NK_SLICE,
   NK_SPREAD,
   NK_STR,
   NK_STRUCT,
@@ -52,6 +53,7 @@ import { deepMergeProps } from "./elaborate";
 import {
   TK_AMP,
   TK_ANDAND,
+  TK_AT,
   TK_BANG,
   TK_CARET,
   TK_EQEQ,
@@ -92,7 +94,29 @@ export const TY_I16: i32 = 15;
 export const TY_U16: i32 = 16;
 export const TY_U64: i32 = 17;
 export const TY_STR: i32 = 18;
+export const TY_F16: i32 = 19;
+export const TY_BF16: i32 = 20;
+export const TY_F8E4M3: i32 = 21;
+export const TY_F8E5M2: i32 = 22;
 export const TY_STRUCT_BASE: i32 = 100;
+
+export function isLowpFloat(ty: i32): bool {
+  return ty >= TY_F16 && ty <= TY_F8E5M2;
+}
+
+export function isFloatType(ty: i32): bool {
+  return ty == TY_F32 || ty == TY_F64 || isLowpFloat(ty);
+}
+
+function wrapCastNode(exprPtr: usize, srcTy: i32, dstTy: i32): usize {
+  let e = changetype<AstNode>(exprPtr);
+  let cPtr = newNode(NK_CAST, e.line, e.col);
+  let c = changetype<AstNode>(cPtr);
+  c.left = exprPtr;
+  c.intVal = srcTy;
+  c.resolvedType = dstTy;
+  return cPtr;
+}
 export const TY_PTR_TAG: i32 = 10000;
 export const TY_NEWTYPE_BASE: i32 = 50000;
 export const TY_NEWTYPE_LIMIT: i32 = 60000;
@@ -385,6 +409,10 @@ function eprintTypeName(ty: i32): void {
   if (ty == TY_I64) { eprintC(105, 54, 52, 0, 0, 0, 0, 0); return; } // i64
   if (ty == TY_F32) { eprintC(102, 51, 50, 0, 0, 0, 0, 0); return; } // f32
   if (ty == TY_F64) { eprintC(102, 54, 52, 0, 0, 0, 0, 0); return; } // f64
+  if (ty == TY_F16) { eprintC(102, 49, 54, 0, 0, 0, 0, 0); return; } // f16
+  if (ty == TY_BF16) { eprintC(98, 102, 49, 54, 0, 0, 0, 0); return; } // bf16
+  if (ty == TY_F8E4M3) { eprintC(102, 56, 101, 52, 109, 51, 0, 0); return; } // f8e4m3
+  if (ty == TY_F8E5M2) { eprintC(102, 56, 101, 53, 109, 50, 0, 0); return; } // f8e5m2
   if (ty == TY_U8) { eprintC(117, 56, 0, 0, 0, 0, 0, 0); return; } // u8
   if (ty == TY_U32) { eprintC(117, 51, 50, 0, 0, 0, 0, 0); return; } // u32
   if (ty == TY_BOOL) { eprintC(98, 111, 111, 108, 0, 0, 0, 0); return; } // bool
@@ -682,6 +710,7 @@ function isCompatibleType(ctx: CheckContext, expected: i32, actual: i32): bool {
   if ((expected == TY_I64 || expected == TY_U64) && (actual == TY_I32 || actual == TY_U32 || actual == TY_I64 || actual == TY_U64)) return true;
   if (expected == TY_F32 && (actual == TY_F64 || actual == TY_F32)) return true;
   if (expected == TY_F64 && actual == TY_F32) return true;
+  if (isFloatType(expected) && isFloatType(actual)) return true;
   // Allow usize / null (i32) <-> struct/class pointer in low-level & managed code
   if (expected == TY_USIZE && isStructId(actual)) return true;
   if (isStructId(expected) && (actual == TY_USIZE || actual == TY_I32)) return true;
@@ -829,6 +858,14 @@ function resolveTypeNode(ctx: CheckContext, typeNodePtr: usize): i32 {
   if (chkMatchLit(p, l, 102, 51, 50, 0, 0, 0, 0, 0, 0, 0, 3)) return TY_F32;
   // f64
   if (chkMatchLit(p, l, 102, 54, 52, 0, 0, 0, 0, 0, 0, 0, 3)) return TY_F64;
+  // f16
+  if (chkMatchLit(p, l, 102, 49, 54, 0, 0, 0, 0, 0, 0, 0, 3)) return TY_F16;
+  // bf16
+  if (chkMatchLit(p, l, 98, 102, 49, 54, 0, 0, 0, 0, 0, 0, 4)) return TY_BF16;
+  // f8e4m3
+  if (chkMatchLit(p, l, 102, 56, 101, 52, 109, 51, 0, 0, 0, 0, 6)) return TY_F8E4M3;
+  // f8e5m2
+  if (chkMatchLit(p, l, 102, 56, 101, 53, 109, 50, 0, 0, 0, 0, 6)) return TY_F8E5M2;
   // ptr<T> -> struct ptr or TY_PTR_* / TY_PTR_TAG
   if (chkMatchLit(p, l, 112, 116, 114, 0, 0, 0, 0, 0, 0, 0, 3)) {
     if (node.firstChild != 0) {
@@ -866,8 +903,8 @@ function resolveTypeNode(ctx: CheckContext, typeNodePtr: usize): i32 {
 }
 
 export function typeByteSize(ty: i32): i32 {
-  if (ty == TY_U8 || ty == TY_I8) return 1;
-  if (ty == TY_U16 || ty == TY_I16) return 2;
+  if (ty == TY_U8 || ty == TY_I8 || ty == TY_F8E4M3 || ty == TY_F8E5M2) return 1;
+  if (ty == TY_U16 || ty == TY_I16 || ty == TY_F16 || ty == TY_BF16) return 2;
   if (ty == TY_F64 || ty == TY_I64 || ty == TY_U64) return 8;
   if (ty == TY_VOID) return 0;
   return 4;
@@ -1117,15 +1154,23 @@ function checkBuiltinCall(ctx: CheckContext, node: AstNode, cp: usize, cl: i32):
     if (axis == 121) { node.resolvedIdx = -31; node.resolvedType = TY_I32; return TY_I32; }
     if (axis == 122) { node.resolvedIdx = -32; node.resolvedType = TY_I32; return TY_I32; }
   }
-  // workgroup_id_x -> -33
-  if (cl == 14 && chkMatchLit(cp, 10, 119, 111, 114, 107, 103, 114, 111, 117, 112, 95, 10) && chkMatchLit(cp + 10, 4, 105, 100, 95, 120, 0, 0, 0, 0, 0, 0, 4)) {
-    node.resolvedIdx = -33;
-    node.resolvedType = TY_I32;
-    return TY_I32;
+  // workgroup_id_x / y / z -> -33, -90, -91
+  if (cl == 14 && chkMatchLit(cp, 10, 119, 111, 114, 107, 103, 114, 111, 117, 112, 95, 10) && chkMatchLit(cp + 10, 3, 105, 100, 95, 0, 0, 0, 0, 0, 0, 0, 3)) {
+    let axisW = load<u8>(cp + 13);
+    if (axisW == 120) { node.resolvedIdx = -33; node.resolvedType = TY_I32; return TY_I32; }
+    if (axisW == 121) { node.resolvedIdx = -90; node.resolvedType = TY_I32; return TY_I32; }
+    if (axisW == 122) { node.resolvedIdx = -91; node.resolvedType = TY_I32; return TY_I32; }
   }
-  // local_id_x -> -34
-  if (chkMatchLit(cp, cl, 108, 111, 99, 97, 108, 95, 105, 100, 95, 120, 10)) {
-    node.resolvedIdx = -34;
+  // local_id_x / y / z -> -34, -92, -93
+  if (cl == 10 && chkMatchLit(cp, 9, 108, 111, 99, 97, 108, 95, 105, 100, 95, 0, 9)) {
+    let axisL = load<u8>(cp + 9);
+    if (axisL == 120) { node.resolvedIdx = -34; node.resolvedType = TY_I32; return TY_I32; }
+    if (axisL == 121) { node.resolvedIdx = -92; node.resolvedType = TY_I32; return TY_I32; }
+    if (axisL == 122) { node.resolvedIdx = -93; node.resolvedType = TY_I32; return TY_I32; }
+  }
+  // subgroup_size -> -94
+  if (cl == 13 && chkMatchLit(cp, 9, 115, 117, 98, 103, 114, 111, 117, 112, 95, 0, 9) && chkMatchLit(cp + 9, 4, 115, 105, 122, 101, 0, 0, 0, 0, 0, 0, 4)) {
+    node.resolvedIdx = -94;
     node.resolvedType = TY_I32;
     return TY_I32;
   }
@@ -1150,6 +1195,17 @@ function checkBuiltinCall(ctx: CheckContext, node: AstNode, cp: usize, cl: i32):
   // subgroup_shuffle_f32 -> -38
   if (cl == 20 && chkMatchLit(cp, 9, 115, 117, 98, 103, 114, 111, 117, 112, 95, 0, 9) && chkMatchLit(cp + 9, 8, 115, 104, 117, 102, 102, 108, 101, 95, 0, 0, 8) && chkMatchLit(cp + 17, 3, 102, 51, 50, 0, 0, 0, 0, 0, 0, 0, 3)) {
     node.resolvedIdx = -38;
+    node.resolvedType = TY_F32;
+    return TY_F32;
+  }
+  // mma_f32(a, b, acc) -> -95
+  if (cl == 7 && chkMatchLit(cp, 7, 109, 109, 97, 95, 102, 51, 50, 0, 0, 0, 7)) {
+    let ac = node.firstChild;
+    while (ac != 0) {
+      checkExpr(ctx, ac);
+      ac = changetype<AstNode>(ac).next;
+    }
+    node.resolvedIdx = -95;
     node.resolvedType = TY_F32;
     return TY_F32;
   }
@@ -1591,12 +1647,48 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
       return TY_USIZE;
     }
     if (node.op == TK_TILDE) {
-      if (ut == TY_F64 || ut == TY_F32 || ut == TY_VOID || ut == TY_STR || isStructId(ut) || isTypedPtr(ut)) {
+      if (isFloatType(ut) || ut == TY_VOID || ut == TY_STR || isStructId(ut) || isTypedPtr(ut)) {
         checkErrorCode(node, CERR_INVALID_OP, 0, t);
       }
     } else if (node.op == TK_MINUS) {
-      if (ut == TY_VOID || ut == TY_BOOL || ut == TY_STR || isStructId(ut) || isPtrType(ut)) {
+      if (isStructId(ut)) {
+        let stPtr = findStructById(ctx, ut - TY_STRUCT_BASE);
+        if (stPtr != 0) {
+          let stInfo = changetype<StructInfo>(stPtr);
+          let opNameLen = stInfo.nameLen + 7;
+          let opBuf = alloc(opNameLen + 1);
+          for (let i = 0; i < stInfo.nameLen; i++) {
+            store<u8>(opBuf + (i as usize), load<u8>(stInfo.namePtr + (i as usize)));
+          }
+          let sfx = opBuf + (stInfo.nameLen as usize);
+          store<u8>(sfx + 0, 95); store<u8>(sfx + 1, 95); // "__"
+          store<u8>(sfx + 2, 111); store<u8>(sfx + 3, 112); // "op"
+          store<u8>(sfx + 4, 78); store<u8>(sfx + 5, 101); store<u8>(sfx + 6, 103); // "Neg"
+          let fnPtr = findFn(ctx, opBuf, opNameLen);
+          if (fnPtr != 0) {
+            let fnInfo = changetype<FnInfo>(fnPtr);
+            let idPtr = newNode(NK_IDENT, node.line, node.col);
+            let idNode = changetype<AstNode>(idPtr);
+            idNode.namePtr = fnInfo.namePtr;
+            idNode.nameLen = fnInfo.nameLen;
+            let argPtr = node.left;
+            changetype<AstNode>(argPtr).next = 0;
+            node.kind = NK_CALL;
+            node.left = idPtr;
+            node.right = 0;
+            node.firstChild = argPtr;
+            node.resolvedIdx = fnInfo.wasmIdx;
+            node.resolvedType = unwrapPhysicalType(ctx, fnInfo.retType);
+            return fnInfo.retType;
+          }
+        }
         checkErrorCode(node, CERR_INVALID_OP, 0, t);
+      } else if (ut == TY_VOID || ut == TY_BOOL || ut == TY_STR || isPtrType(ut)) {
+        checkErrorCode(node, CERR_INVALID_OP, 0, t);
+      } else if (isLowpFloat(ut)) {
+        node.left = wrapCastNode(node.left, ut, TY_F32);
+        node.resolvedType = TY_F32;
+        return TY_F32;
       } else if (!isNewtypeId(t) && node.left != 0 && changetype<AstNode>(node.left).kind == NK_INT) {
         let inner = changetype<AstNode>(node.left);
         let iv64: i64 = inner.intVal64 if (inner.intVal64 as i32) == inner.intVal else (inner.intVal as i64);
@@ -1628,12 +1720,13 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
     let ult = unwrapNewtype(ctx, lt);
     let urt = unwrapNewtype(ctx, rt);
     let op = node.op;
-    // C++ / MATLAB struct operator overloading: `StructName__opAdd/Sub/Mul/Div(lhs, rhs)`
-    if (isStructId(ult) && (op == TK_PLUS || op == TK_MINUS || op == TK_STAR || op == TK_SLASH)) {
+    // C++ / MATLAB struct operator overloading: `StructName__opAdd/Sub/Mul/Div/MatMul(lhs, rhs)`
+    if (isStructId(ult) && (op == TK_PLUS || op == TK_MINUS || op == TK_STAR || op == TK_SLASH || op == TK_AT)) {
       let stPtr = findStructById(ctx, ult - TY_STRUCT_BASE);
       if (stPtr != 0) {
         let stInfo = changetype<StructInfo>(stPtr);
-        let opNameLen = stInfo.nameLen + 7;
+        let sfxLen: i32 = 10 if op == TK_AT else 7;
+        let opNameLen = stInfo.nameLen + sfxLen;
         let opBuf = alloc(opNameLen + 1);
         for (let i = 0; i < stInfo.nameLen; i++) {
           store<u8>(opBuf + (i as usize), load<u8>(stInfo.namePtr + (i as usize)));
@@ -1647,6 +1740,9 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
           store<u8>(sfx + 4, 83); store<u8>(sfx + 5, 117); store<u8>(sfx + 6, 98); // "Sub"
         } else if (op == TK_STAR) {
           store<u8>(sfx + 4, 77); store<u8>(sfx + 5, 117); store<u8>(sfx + 6, 108); // "Mul"
+        } else if (op == TK_AT) {
+          store<u8>(sfx + 4, 77); store<u8>(sfx + 5, 97); store<u8>(sfx + 6, 116); // "Mat"
+          store<u8>(sfx + 7, 77); store<u8>(sfx + 8, 117); store<u8>(sfx + 9, 108); // "Mul"
         } else {
           store<u8>(sfx + 4, 68); store<u8>(sfx + 5, 105); store<u8>(sfx + 6, 118); // "Div"
         }
@@ -1745,7 +1841,18 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
       }
     }
     let opTy = unwrapPhysicalType(ctx, ult);
-    if (ult == TY_F64 || urt == TY_F64) opTy = TY_F64;
+    if (isLowpFloat(ult) || isLowpFloat(urt)) {
+      let targetF: i32 = TY_F64 if (ult == TY_F64 || urt == TY_F64) else TY_F32;
+      if (isLowpFloat(ult)) {
+        node.left = wrapCastNode(node.left, ult, targetF);
+        ult = targetF;
+      }
+      if (isLowpFloat(urt)) {
+        node.right = wrapCastNode(node.right, urt, targetF);
+        urt = targetF;
+      }
+      opTy = targetF;
+    } else if (ult == TY_F64 || urt == TY_F64) opTy = TY_F64;
     else if (ult == TY_F32 || urt == TY_F32) opTy = TY_F32;
     else if (ult == TY_U64 || urt == TY_U64) opTy = TY_U64;
     else if (ult == TY_I64 || urt == TY_I64) opTy = TY_I64;
@@ -1760,7 +1867,7 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
       }
     }
     if (
-      (opTy == TY_F64 || opTy == TY_F32) &&
+      isFloatType(opTy) &&
       (op == TK_AMP || op == TK_PIPE || op == TK_CARET || op == TK_SHL || op == TK_SHR || op == TK_PERCENT)
     ) {
       checkErrorCode(node, CERR_INVALID_OP, 0, opTy);
@@ -1853,6 +1960,10 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
       let rNode = changetype<AstNode>(node.right);
       if ((uLt == TY_I64 || uLt == TY_U64) && rNode.kind == NK_INT) {
         rNode.resolvedType = unwrapPhysicalType(ctx, uLt);
+      } else if (isLowpFloat(uLt) && rt != uLt && isFloatType(rt)) {
+        node.right = wrapCastNode(node.right, unwrapPhysicalType(ctx, rt), uLt);
+      } else if ((uLt == TY_F32 || uLt == TY_F64) && isLowpFloat(rt)) {
+        node.right = wrapCastNode(node.right, unwrapPhysicalType(ctx, rt), uLt);
       }
     }
     node.resolvedType = unwrapPhysicalType(ctx, lt);
@@ -1948,6 +2059,49 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
   if (k == NK_INDEX) {
     let arrTy = unwrapNewtype(ctx, checkExpr(ctx, node.left));
     let idxTy = unwrapNewtype(ctx, checkExpr(ctx, node.right));
+    if (isStructId(arrTy)) {
+      let arrStPtr = findStructById(ctx, arrTy - TY_STRUCT_BASE);
+      if (arrStPtr != 0) {
+        let stInfo = changetype<StructInfo>(arrStPtr);
+        let opNameLen = stInfo.nameLen + 9;
+        let opBuf = alloc(opNameLen + 1);
+        for (let oi = 0; oi < stInfo.nameLen; oi++) {
+          store<u8>(opBuf + (oi as usize), load<u8>(stInfo.namePtr + (oi as usize)));
+        }
+        let sfx = opBuf + (stInfo.nameLen as usize);
+        store<u8>(sfx + 0, 95); store<u8>(sfx + 1, 95); // "__"
+        store<u8>(sfx + 2, 111); store<u8>(sfx + 3, 112); // "op"
+        store<u8>(sfx + 4, 73); store<u8>(sfx + 5, 110); store<u8>(sfx + 6, 100); store<u8>(sfx + 7, 101); store<u8>(sfx + 8, 120); // "Index"
+        let fnPtr = findFn(ctx, opBuf, opNameLen);
+        if (fnPtr != 0) {
+          let fnInfo = changetype<FnInfo>(fnPtr);
+          let extraHead = node.firstChild;
+          let ex = extraHead;
+          while (ex != 0) {
+            checkExpr(ctx, ex);
+            ex = changetype<AstNode>(ex).next;
+          }
+          let idPtr = newNode(NK_IDENT, node.line, node.col);
+          let idNode = changetype<AstNode>(idPtr);
+          idNode.namePtr = fnInfo.namePtr;
+          idNode.nameLen = fnInfo.nameLen;
+          let basePtr = node.left;
+          let idx0Ptr = node.right;
+          changetype<AstNode>(basePtr).next = idx0Ptr;
+          changetype<AstNode>(idx0Ptr).next = extraHead;
+          node.kind = NK_CALL;
+          node.left = idPtr;
+          node.right = 0;
+          node.firstChild = basePtr;
+          node.resolvedIdx = fnInfo.wasmIdx;
+          node.resolvedType = unwrapPhysicalType(ctx, fnInfo.retType);
+          return fnInfo.retType;
+        }
+      }
+      node.resolvedIdx = changetype<StructInfo>(arrStPtr).size if arrStPtr != 0 else 4;
+      node.resolvedType = arrTy;
+      return arrTy;
+    }
     if (arrTy == TY_VOID || arrTy == TY_BOOL) {
       checkErrorCode(changetype<AstNode>(node.left), CERR_TYPE_MISMATCH, TY_USIZE, arrTy);
     }
@@ -1986,6 +2140,83 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
     node.resolvedIdx = typeByteSize(unwrapNewtype(ctx, elemTy));
     node.resolvedType = unwrapPhysicalType(ctx, elemTy);
     return elemTy;
+  }
+  if (k == NK_SLICE) {
+    let arrTy = unwrapNewtype(ctx, checkExpr(ctx, node.left));
+    let loPtr = node.right;
+    let hiPtr = node.extra;
+    if (loPtr != 0) {
+      checkExpr(ctx, loPtr);
+    } else {
+      loPtr = newNode(NK_INT, node.line, node.col);
+      changetype<AstNode>(loPtr).intVal = 0;
+      changetype<AstNode>(loPtr).resolvedType = TY_I32;
+    }
+    if (hiPtr != 0) {
+      checkExpr(ctx, hiPtr);
+    } else {
+      hiPtr = newNode(NK_INT, node.line, node.col);
+      changetype<AstNode>(hiPtr).intVal = -1;
+      changetype<AstNode>(hiPtr).resolvedType = TY_I32;
+    }
+    if (isStructId(arrTy)) {
+      let arrStPtr = findStructById(ctx, arrTy - TY_STRUCT_BASE);
+      if (arrStPtr != 0) {
+        let stInfo = changetype<StructInfo>(arrStPtr);
+        let opNameLen = stInfo.nameLen + 9;
+        let opBuf = alloc(opNameLen + 1);
+        for (let oi = 0; oi < stInfo.nameLen; oi++) {
+          store<u8>(opBuf + (oi as usize), load<u8>(stInfo.namePtr + (oi as usize)));
+        }
+        let sfx = opBuf + (stInfo.nameLen as usize);
+        store<u8>(sfx + 0, 95); store<u8>(sfx + 1, 95); // "__"
+        store<u8>(sfx + 2, 111); store<u8>(sfx + 3, 112); // "op"
+        store<u8>(sfx + 4, 83); store<u8>(sfx + 5, 108); store<u8>(sfx + 6, 105); store<u8>(sfx + 7, 99); store<u8>(sfx + 8, 101); // "Slice"
+        let fnPtr = findFn(ctx, opBuf, opNameLen);
+        if (fnPtr != 0) {
+          let fnInfo = changetype<FnInfo>(fnPtr);
+          let idPtr = newNode(NK_IDENT, node.line, node.col);
+          let idNode = changetype<AstNode>(idPtr);
+          idNode.namePtr = fnInfo.namePtr;
+          idNode.nameLen = fnInfo.nameLen;
+          let basePtr = node.left;
+          changetype<AstNode>(basePtr).next = loPtr;
+          changetype<AstNode>(loPtr).next = hiPtr;
+          changetype<AstNode>(hiPtr).next = 0;
+          node.kind = NK_CALL;
+          node.left = idPtr;
+          node.right = 0;
+          node.extra = 0;
+          node.firstChild = basePtr;
+          node.resolvedIdx = fnInfo.wasmIdx;
+          node.resolvedType = unwrapPhysicalType(ctx, fnInfo.retType);
+          return fnInfo.retType;
+        }
+      }
+    }
+    if (isPtrType(arrTy) || arrTy == TY_STR) {
+      let elemTy = ptrElemType(arrTy) if isPtrType(arrTy) else TY_U8;
+      let elemSz = typeByteSize(unwrapNewtype(ctx, elemTy));
+      let mulPtr = newNode(NK_BINARY, node.line, node.col);
+      let mul = changetype<AstNode>(mulPtr);
+      mul.op = TK_STAR;
+      mul.left = loPtr;
+      let szNode = newNode(NK_INT, node.line, node.col);
+      changetype<AstNode>(szNode).intVal = elemSz;
+      changetype<AstNode>(szNode).resolvedType = TY_I32;
+      mul.right = szNode;
+      mul.intVal = TY_I32;
+      mul.resolvedType = TY_I32;
+      node.kind = NK_BINARY;
+      node.op = TK_PLUS;
+      node.right = mulPtr;
+      node.extra = 0;
+      node.intVal = TY_USIZE;
+      node.resolvedType = arrTy;
+      return arrTy;
+    }
+    node.resolvedType = arrTy;
+    return arrTy;
   }
   if (k == NK_ARRAY_LIT) {
     let cur = node.firstChild;
@@ -2617,10 +2848,15 @@ function checkStmt(ctx: CheckContext, stmtPtr: usize): void {
         let uTy = unwrapNewtype(ctx, ty);
         if ((uTy == TY_I64 || uTy == TY_U64) && initNode.kind == NK_INT) initNode.resolvedType = unwrapPhysicalType(ctx, uTy);
         else if (uTy == TY_F32 && initNode.kind == NK_FLOAT) initNode.resolvedType = TY_F32;
+        else if (isLowpFloat(uTy) && initTy != uTy && isFloatType(initTy)) {
+          node.right = wrapCastNode(node.right, unwrapPhysicalType(ctx, initTy), uTy);
+        } else if ((uTy == TY_F32 || uTy == TY_F64) && isLowpFloat(initTy)) {
+          node.right = wrapCastNode(node.right, unwrapPhysicalType(ctx, initTy), uTy);
+        }
       }
     }
     let idx = addLocal(ctx, node.namePtr, node.nameLen, ty, ctx.curBlock);
-    if (!hasInit) {
+    if (!hasInit && node.op != 64) {
       let lp = findLocal(ctx, node.namePtr, node.nameLen);
       if (lp != 0) changetype<LocalInfo>(lp).initialized = 0;
     }
@@ -2646,6 +2882,10 @@ function checkStmt(ctx: CheckContext, stmtPtr: usize): void {
         let lNode = changetype<AstNode>(node.left);
         if ((uRet == TY_I64 || uRet == TY_U64) && lNode.kind == NK_INT) {
           lNode.resolvedType = unwrapPhysicalType(ctx, uRet);
+        } else if (isLowpFloat(uRet) && rt != uRet && isFloatType(rt)) {
+          node.left = wrapCastNode(node.left, unwrapPhysicalType(ctx, rt), uRet);
+        } else if ((uRet == TY_F32 || uRet == TY_F64) && isLowpFloat(rt)) {
+          node.left = wrapCastNode(node.left, unwrapPhysicalType(ctx, rt), uRet);
         }
       }
     } else if (ctx.inferRet == 0 && ctx.curRetType != TY_VOID) {

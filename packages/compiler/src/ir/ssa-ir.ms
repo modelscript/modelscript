@@ -62,6 +62,11 @@ export const OP_VEC_MUL: i32 = 54;
 export const OP_VEC_FMA: i32 = 55;
 export const OP_VEC_SPLAT: i32 = 56;
 export const OP_VEC_HADD: i32 = 57;
+export const OP_VEC_MIN: i32 = 58;
+export const OP_VEC_MAX: i32 = 59;
+export const OP_VEC_SHUFFLE: i32 = 60;
+export const OP_VEC_MASKED_LOAD: i32 = 61;
+export const OP_VEC_MASKED_STORE: i32 = 62;
 
 // Comparison condition codes (aux on OP_CMP / OP_FCMP)
 export const CC_EQ: i32 = 0;
@@ -85,6 +90,7 @@ export const VF_NONZERO: i32 = 4;
 export const VF_CONST: i32 = 8;
 export const VF_VEC2: i32 = 16;
 export const VF_VEC4: i32 = 32;
+export const VF_VEC8: i32 = 64;
 
 export const IF_NOALIAS: i32 = 1;
 export const IF_NOTRAP: i32 = 2;

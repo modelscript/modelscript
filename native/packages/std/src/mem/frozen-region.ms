@@ -2,6 +2,7 @@
 // Sealed, zero-copy relocatable region handle (`FrozenRegion<T>`).
 // Can be moved/shared across threads, OS shared-memory mappings, Web Worker Transferables,
 // and baremetal AMP shared-SRAM mailboxes with O(1) transfer cost.
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Send, Sync } from "@modelscript/std/core/ops";
 import { Atomic } from "@modelscript/std/sync/atomic";
 import { Heap } from "./heap";
@@ -12,8 +13,7 @@ function comptimeIsRefType<T>(): bool {
   return false;
 }
 
-@resource
-export class FrozenRegion<T> implements Send, Sync {
+export class FrozenRegion<T> implements Closeable, Send, Sync {
   private basePtr: usize;
   private lenBytes: usize;
   private refCount: Atomic<i32>;
@@ -69,7 +69,6 @@ export class FrozenRegion<T> implements Send, Sync {
     return new FrozenRegion<T>(this.basePtr, this.lenBytes, this.refCount, this.ownsBuffer);
   }
 
-  @closes
   close(): void {
     if (!this.active) return;
     this.active = false;

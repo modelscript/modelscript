@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Structure-of-Arrays (SoA) columnar containers (`Column<T>`, `SoA2`, `SoA3`, `SoA4`).
 // Stores each field in its own contiguous typed buffer for cache-friendly iteration and SIMD.
+import { Closeable } from "@modelscript/std/core/closeable";
 import { alloc } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
 import { copyBytes } from "@modelscript/std/mem/bytes";
@@ -13,7 +14,7 @@ function comptimeIsRefType<T>(): bool {
   return false;
 }
 
-export class Column<T> {
+export class Column<T> implements Closeable {
   data: T*;
   len: isize;
   cap: isize;
@@ -45,7 +46,10 @@ export class Column<T> {
     }
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (this.backingHeap && (this.data as usize) != 0) {
       Heap.deallocate(this.data as usize);
@@ -108,7 +112,7 @@ export class Column<T> {
   }
 }
 
-export class SoA2<A, B> {
+export class SoA2<A, B> implements Closeable {
   col0: A*;
   col1: B*;
   len: isize;
@@ -145,7 +149,10 @@ export class SoA2<A, B> {
     }
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (this.backingHeap) {
       if ((this.col0 as usize) != 0) {
@@ -212,7 +219,7 @@ export class SoA2<A, B> {
   }
 }
 
-export class SoA3<A, B, C> {
+export class SoA3<A, B, C> implements Closeable {
   col0: A*;
   col1: B*;
   col2: C*;
@@ -254,7 +261,10 @@ export class SoA3<A, B, C> {
     }
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (this.backingHeap) {
       if ((this.col0 as usize) != 0) {
@@ -336,7 +346,7 @@ export class SoA3<A, B, C> {
   }
 }
 
-export class SoA4<A, B, C, D> {
+export class SoA4<A, B, C, D> implements Closeable {
   col0: A*;
   col1: B*;
   col2: C*;
@@ -383,7 +393,10 @@ export class SoA4<A, B, C, D> {
     }
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (this.backingHeap) {
       if ((this.col0 as usize) != 0) {

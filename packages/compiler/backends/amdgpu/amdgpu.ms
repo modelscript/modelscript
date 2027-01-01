@@ -47,7 +47,14 @@ import { loadEntryProgramGlr } from "../../src/loader";
 import { constFoldProgram } from "../../src/passes/const-fold";
 import { dceProgram } from "../../src/passes/dce";
 import { egraphOptProgram } from "../../src/passes/egraph-opt";
-import { findKernelFn, getKernelWorkgroupSize, isKernelFn } from "../../src/passes/gpu-lower";
+import {
+  findKernelFn,
+  getKernelSharedFloats,
+  getKernelWorkgroupSize,
+  getKernelWorkgroupSizeY,
+  getKernelWorkgroupSizeZ,
+  isKernelFn,
+} from "../../src/passes/gpu-lower";
 import { gvnProgram } from "../../src/passes/gvn";
 import { inlineProgram } from "../../src/passes/inline";
 import { lowerProgramToIr } from "../../src/passes/lower-to-ir";
@@ -226,12 +233,40 @@ function emitAmdExpr(st: AmdState, exprPtr: usize, dstReg: i32): void {
       amdVMovReg(b, dstReg, 0); // v0: workitem_id_x
       return;
     }
-    if (ri == -31) {
+    if (ri == -31 || ri == -92) {
       amdVMovReg(b, dstReg, 1); // v1: workitem_id_y
       return;
     }
-    if (ri == -32) {
+    if (ri == -32 || ri == -93) {
       amdVMovReg(b, dstReg, 2); // v2: workitem_id_z
+      return;
+    }
+    if (ri == -33) {
+      amdVMovReg(b, dstReg, 3); // workgroup_id_x
+      return;
+    }
+    if (ri == -90) {
+      amdVMovReg(b, dstReg, 4); // workgroup_id_y
+      return;
+    }
+    if (ri == -91) {
+      amdVMovReg(b, dstReg, 5); // workgroup_id_z
+      return;
+    }
+    if (ri == -94) {
+      amdVMovImm(b, dstReg, 32); // RDNA2 wave32
+      return;
+    }
+    if (ri == -95) {
+      // mma_f32(a, b, acc) -> RDNA2 VOP3 v_fma_f32 (0xD513xxxx)
+      let a0: usize = node.firstChild;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
+      let a2: usize = (a1 as AstNode).next if a1 != 0 else 0;
+      if (a0 != 0) emitAmdExpr(st, a0, dstReg);
+      if (a1 != 0) emitAmdExpr(st, a1, dstReg + 1);
+      if (a2 != 0) emitAmdExpr(st, a2, dstReg + 2);
+      bufU32(b, 0xD5130000 | (dstReg & 0xFF));
+      bufU32(b, ((dstReg & 0xFF) + 256) | ((((dstReg + 1) & 0xFF) + 256) << 9) | ((((dstReg + 2) & 0xFF) + 256) << 18));
       return;
     }
     if (ri == -36) {
@@ -397,6 +432,9 @@ export function main(): i32 {
   let kernelFn: usize = findKernelFn(progPtr);
   let hasKernelAnnot: bool = kernelFn != 0 && isKernelFn(kernelFn);
   let _wgSize: i32 = getKernelWorkgroupSize(kernelFn) if kernelFn != 0 else 64;
+  let _wgSizeY: i32 = getKernelWorkgroupSizeY(kernelFn) if kernelFn != 0 else 1;
+  let _wgSizeZ: i32 = getKernelWorkgroupSizeZ(kernelFn) if kernelFn != 0 else 1;
+  let _sharedFloats: i32 = getKernelSharedFloats(kernelFn) if kernelFn != 0 else 256;
   macroExpandProgram(progPtr);
   inlineProgram(progPtr);
   checkProgram(progPtr);

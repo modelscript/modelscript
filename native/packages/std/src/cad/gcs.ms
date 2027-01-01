@@ -505,7 +505,6 @@ function gcsSolveDenseLinear(n: i32, a: f64*, b: f64*, x: f64*): bool {
   return true;
 }
 
-@alloc(ManualScratch)
 export function gcsSolve(g: GcsSystem, maxItersIn: i32, tolIn: f64, outResidual: f64*): i32 {
   if ((g as usize) == 0) return 0;
   let tol: f64 = tolIn if tolIn > 0.0 else 1.0e-9;

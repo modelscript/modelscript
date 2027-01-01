@@ -8,6 +8,7 @@ import { argumentCount, getArgument } from "./bootstrap/sys";
 
 export { AmpMailbox } from "./amp";
 export { argumentCount, getArgument, exit } from "./bootstrap/sys";
+export { DynamicLib, RTLD_GLOBAL, RTLD_LAZY, RTLD_LOCAL, RTLD_NOW } from "./dynlib";
 export { environmentCount, getEnvironment, envVars, setEnv, unsetEnv } from "./env";
 export { OsInfo, cwd, homeDir, osInfo, tempDir } from "./os";
 export {
@@ -25,7 +26,6 @@ export { Instant, monotonicNowNs, monotonicNowMs, unixTimeNanoseconds, unixTimeS
 const ARG_CAPACITY: usize = 32768;
 
 // Returns all process command-line arguments (excluding argv[0]) copied into the arena.
-@alloc(ManualScratch)
 export function args(): Vector<String> {
   let count = argumentCount();
   let result = new Vector<String>(count if count > 4 else 4);

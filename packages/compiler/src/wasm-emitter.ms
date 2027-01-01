@@ -53,6 +53,7 @@ import {
   emitU32,
   newBuf,
   nodeInt64Val,
+  reserveSharedLocalBuffers,
   scanWasmConcFlags,
   wasmValType,
 } from "../stage0/wasm-emitter";
@@ -432,6 +433,7 @@ function emitWasmTier1Impl(
     annPtrAddr = load<i32>(outAddrs + 12);
     annCount = load<i32>(outAddrs + 16);
   }
+  reserveSharedLocalBuffers(progPtr, dataBuf);
   let totalDataLen = (dataBuf as ByteBuf).len;
   let bumpStart = (1024 + totalDataLen + 7) & ~7;
   if (bumpStart < 65536) bumpStart = 65536;
@@ -682,6 +684,10 @@ function emitWasmTier1Impl(
         st.scratchLocal = d.intVal;
         st.bumpGlobalIdx = globalCount;
         st.pcLocal = d.intVal + 1;
+        st.rmwPtrLocal = d.intVal + 2;
+        st.rmw32BaseLocal = d.intVal + 3;
+        st.rmw64BaseLocal = d.intVal + 6;
+        st.hasExplicitRmwLocals = 1;
         st.symPtrAddr = symPtrAddr;
         st.symCount = symCount;
         st.propPtrAddr = propPtrAddr;

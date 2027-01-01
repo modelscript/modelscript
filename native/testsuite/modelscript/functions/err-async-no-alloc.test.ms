@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// expect-error: violates '@effects(no_alloc)' (allocates)
+// msc-flags: --target=kernel
+// expect-error: violates 'target 'kernel'' (allocates)
 import { alloc } from "@modelscript/std/mem/arena";
 
 struct SimpleFuture {
@@ -20,7 +21,6 @@ async function step1(x: i32): i32 {
   return v;
 }
 
-@effects(no_alloc)
 async function bad(x: i32): i32 {
   let p = alloc(64);
   let v = await step1(x);

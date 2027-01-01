@@ -21,12 +21,14 @@ import {
   CAST_UITOFP,
   CAST_ZEXT,
   instOvfMode,
+  LINK_EXPORT,
   LINK_IMPORT,
   LINK_INTERNAL,
   MIR_OP_ADD,
   MIR_OP_AND,
   MIR_OP_ASHR,
   MIR_OP_BITNOT,
+  MIR_OP_BUILTIN,
   MIR_OP_CALL,
   MIR_OP_CAST,
   MIR_OP_CONST_BOOL,
@@ -117,7 +119,6 @@ import {
   rpZext,
 } from "../../verify/ai-domains";
 
-@alloc(ManualScratch)
 function bitsToF64(bits: i64): f64 {
   let m = scratchMark();
   let out = 0.0;
@@ -276,7 +277,6 @@ function normalizeConstForIntType(raw: i64, width: i32, isSigned: bool): i64 {
   return ((masked as i64) << (sh as i64)) >> (sh as i64);
 }
 
-@alloc(ManualScratch)
 export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags: bool): MirAiResult {
   let vc = fn.valCount;
   let nb = fn.blkCount;
@@ -596,6 +596,22 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
             } else {
               rpStore(curRp, dst, rpTop(intTypeWidth(mod, ty), intTypeSigned(mod, ty)));
             }
+          } else if (op == MIR_OP_BUILTIN) {
+            // Builtins (e.g. inline asm, atomics) may mutate any pointer/slot passed as an argument.
+            for (let ai = 0; ai < ac; ai += 1) {
+              let av = fn.argPool[as0 + ai];
+              if (av >= 0 && av < vc) {
+                rpStore(curRp, av, rpTop(64, true));
+                if (hasFloat) feStore(curFe, av, feTop(false));
+              }
+            }
+            if (dst >= 0 && dst < vc) {
+              if (isIntOrBoolTy(mod, ty)) {
+                rpStore(curRp, dst, rpTop(intTypeWidth(mod, ty), intTypeSigned(mod, ty)));
+              } else if (isFloatTy(mod, ty)) {
+                feStore(curFe, dst, feTop(mod.tyKind[ty] == MIR_TY_F32));
+              }
+            }
           } else if (dst >= 0 && dst < vc) {
             // Conservative fallback for loads, calls, atomics, etc.
             if (isIntOrBoolTy(mod, ty)) {
@@ -796,7 +812,6 @@ export function mirApplyReducedProductTightening(r: ReducedProduct): ReducedProd
 // intersects callsite argument flags for every `LINK_INTERNAL`, non-address-taken
 // function with >= 1 direct `MIR_OP_CALL` callsite, and ORs surviving flags onto
 // the callee's entry parameter values. Returns the count of newly annotated params.
-@alloc(ManualScratch)
 export function mirRunInterprocAttrProp(mod: MirModule, skipMask: u8*, skipCount: i32): i32 {
   mirClearInterprocIntervals();
   let fnCount = mod.fnCount;
@@ -1286,7 +1301,6 @@ function matchesTraitVtab(candPtr: usize, candLen: i32, traitPtr: usize, traitLe
 //   - Requires NO `MIR_OP_FN_ADDR` referencing any other `T__vfn_*_<m>` function
 //   - Requires exact signature match (`vfn.paramCount == disp.paramCount - 1`, matching retTy and param types)
 // Rewrites direct `call T__vdisp_<m>(slot, self, args...)` -> `call T__vfn_<Impl>_<m>(self, args...)`.
-@alloc(ManualScratch)
 export function mirRunDevirt(mod: MirModule): i32 {
   let fnCount = mod.fnCount;
   if (fnCount <= 0) return 0;
@@ -1351,6 +1365,7 @@ export function mirRunDevirt(mod: MirModule): i32 {
     for (let di = 0; di < fnCount; di += 1) {
       let disp = mod.getFunc(di);
       if (disp.id < 0 || disp.id > maxFnId) continue;
+      if (disp.linkage == LINK_EXPORT) continue;
       let pos = findBytesSubstr(disp.namePtr, disp.nameLen, vdispTag, 8);
       if (pos <= 0) continue;
       let traitPtr = disp.namePtr;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --check-threads --shared-memory
-// Phase 5 tests: `for await` sugar, `pollWithContext(cx)`, and `@worker` annotation checking.
+// msc-flags: --shared-memory
+// Phase 5 tests: `for await` sugar and `pollWithContext(cx)`.
 import { arenaInit } from "@modelscript/std/mem/arena";
 
 async function doubleAsync(x: i32): i32 {
@@ -24,7 +24,6 @@ async function sumForAwait(n: i32): i32 {
   return total;
 }
 
-@worker
 export function computeWorker(x: i32): i32 {
   return x * 3 + 5;
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --check-threads --shared-memory
+// msc-flags: --shared-memory
 // Phase 3 tests: relocatable FrozenRegion<T> and share-nothing WorkerPool<Req, Resp>.
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { FrozenRegion } from "@modelscript/std/mem/frozen-region";

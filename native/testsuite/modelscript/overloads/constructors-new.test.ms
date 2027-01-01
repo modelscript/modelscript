@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Overloaded constructors with `new` and `new<Arena>`.
+// Overloaded constructors with `new`.
 import { alloc } from "@modelscript/std/mem/arena";
 
 class Counter {

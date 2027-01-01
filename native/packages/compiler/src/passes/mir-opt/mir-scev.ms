@@ -324,7 +324,6 @@ const ACC_KIND_DEG1: i32 = 4;
 // Represent a term `aVal * iv + bVal` as (aVal, aNeg, bVal, bNeg) where
 // aVal == -1 means a == 0, aVal == -2 means a == 1 (so aNeg=1 means -1).
 // bVal == -1 means b == 0.
-@alloc(ManualScratch)
 function matchAffineTerm(
   fn: MirFunc,
   inLoop: u8*,
@@ -410,7 +409,6 @@ function matchAffineTerm(
 
 // Decompose `exprVal` into `acc + delta` (with coeff +1 on `acc`) where `delta`
 // is an affine term in `iv` (`a*iv + b`), supporting nested chains like `(acc + b) + a*iv`.
-@alloc(ManualScratch)
 function decomposeAccDelta(
   fn: MirFunc,
   inLoop: u8*,
@@ -512,7 +510,6 @@ function matchIvStep(fn: MirFunc, ivNext: i32, iv: i32, bits: i32): i64 {
   }
 }
 
-@alloc(ManualScratch)
 function tryScevLoop(mod: MirModule, fn: MirFunc, hdr: i32, inLoop: u8*): bool {
   let nb = fn.blkCount;
   unsafe {
@@ -870,7 +867,6 @@ function tryScevLoop(mod: MirModule, fn: MirFunc, hdr: i32, inLoop: u8*): bool {
   }
 }
 
-@alloc(ManualScratch)
 export function mirRunScev(mod: MirModule, fn: MirFunc): i32 {
   if (fn.instCount > 4096 || fn.blkCount <= 0) return 0;
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);

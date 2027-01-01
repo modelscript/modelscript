@@ -3,6 +3,7 @@
 // Each worker thread owns an isolated detached `Region` pool swapped in around request execution.
 // Automatically falls back to `Isolation.Local` when threading is unavailable (WASI / single-core MCU).
 import { Vector } from "@modelscript/std/coll/vector";
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Send, Sync } from "@modelscript/std/core/ops";
 import { regionCreateDetached, regionDestroyDetached, regionSwapCurrent } from "@modelscript/std/mem/region";
 import { ChildProcess, Command } from "@modelscript/std/sys/process";
@@ -67,8 +68,7 @@ class WorkerLoop<Req, Resp> extends TaskRunner implements Send {
   }
 }
 
-@resource
-export class WorkerPool<Req, Resp> implements Send, Sync {
+export class WorkerPool<Req, Resp> implements Closeable, Send, Sync {
   private handler: (Req) => Resp;
   private queue: Channel<WorkerRequest<Req, Resp>>;
   private tids: Vector<i32>;
@@ -143,7 +143,6 @@ export class WorkerPool<Req, Resp> implements Send, Sync {
     return this.mode;
   }
 
-  @closes
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -161,8 +160,7 @@ export class WorkerPool<Req, Resp> implements Send, Sync {
 }
 
 // OS process-isolated worker pool with automatic crash supervision and respawn.
-@resource
-export class ProcessWorkerPool {
+export class ProcessWorkerPool implements Closeable {
   private program: String;
   private workers: Vector<ChildProcess>;
   private roundRobin: i32;
@@ -261,7 +259,6 @@ export class ProcessWorkerPool {
     return Isolation.Process;
   }
 
-  @closes
   close(): void {
     if (this.closed) return;
     this.closed = true;

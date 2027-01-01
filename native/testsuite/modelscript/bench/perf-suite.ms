@@ -208,13 +208,11 @@ class RegionWork {
   }
 }
 
-@region
 function regionInner(x: i32): i32 {
   let w = new RegionWork(x, 3);
   return w.a + w.b + w.c + w.d;
 }
 
-@region
 function regionOuter(x: i32): i32 {
   let outer = new RegionWork(x, 2);
   let inner = regionInner(x + 1);
@@ -416,9 +414,8 @@ function benchTableGroupby(): u64 {
   return checksum;
 }
 
-// ---------- 10. sparse_cg: 50x50 Poisson CooBuilder -> CsrMatrix + @effects(no_alloc) solveCg x 100 iters ----------
+// ---------- 10. sparse_cg: 50x50 Poisson CooBuilder -> CsrMatrix + inferred no_alloc solveCg x 100 iters ----------
 
-@effects(no_alloc)
 function runBenchCg(
   a: CsrMatrix,
   b: f64*,

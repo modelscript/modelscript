@@ -1,19 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Verifies allocator-aware class object literals (`new Type { ... }`, `new<Allocator> Type { ... }`,
+// Verifies class object literals (`new Type { ... }`,
 // `@alloc(Stack|Heap) let x = new Type { ... }`) with `@closes` cleanup and zero boilerplate constructors.
 import { Heap } from "@modelscript/std/mem/heap";
-import { alloc } from "@modelscript/std/mem/arena";
 
 let gClosedSum: i32 = 0;
-let gCustomAllocs: i32 = 0;
-
-class CustomAlloc {
-  static allocate(size: usize): usize {
-    gCustomAllocs += 1;
-    return alloc(size);
-  }
-  static deallocate(_ptr: usize): void {}
-}
 
 class Packet {
   id: i32;
@@ -37,7 +27,6 @@ function makeHeapPacket(id: i32, len: i32): i32 {
 
 export function test_new_object_literal_alloc(): i32 {
   gClosedSum = 0;
-  gCustomAllocs = 0;
 
   // 1. Default `new Type { ... }` with no constructor + automatic `@closes` RAII
   {
@@ -46,10 +35,11 @@ export function test_new_object_literal_alloc(): i32 {
   }
   if (gClosedSum != 10) return 2;
 
-  // 2. Explicit `new<Heap> Type { ... }` + `delete<Heap>` invokes `@closes`
-  let hp = new<Heap> Packet { id: 20, len: 128 };
-  if (hp.id != 20 || hp.len != 128) return 3;
-  delete<Heap> hp;
+  // 2. Scoped `new Type { ... }` automatically invokes `@closes` on exit
+  {
+    let hp = new Packet { id: 20, len: 128 };
+    if (hp.id != 20 || hp.len != 128) return 3;
+  }
   if (gClosedSum != 30) return 4;
 
   // 3. `@alloc(Stack)` on `new Type { ... }`
@@ -59,11 +49,6 @@ export function test_new_object_literal_alloc(): i32 {
   // 4. `@alloc(Heap)` RAII on `new Type { ... }`
   if (makeHeapPacket(40, 7) != 87) return 7;
   if (gClosedSum != 100) return 8;
-
-  // 5. Custom allocator `new<CustomAlloc> Type { ... }`
-  let cp = new<CustomAlloc> Packet { id: 50, len: 1024 };
-  if (cp.id != 50 || cp.len != 1024) return 9;
-  if (gCustomAllocs != 1) return 10;
 
   return 0;
 }

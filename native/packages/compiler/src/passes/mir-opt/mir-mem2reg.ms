@@ -10,8 +10,10 @@ import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/ar
 import { MirFunc, MirModule } from "../../ir/mir";
 import { MirBuilder } from "../../ir/mir-builder";
 import { mirAnalyzeFunc, mirDominates } from "../../ir/mir-cfg";
+import { BUILTIN_SETJMP } from "../../ir/types";
 import {
   instIsVolatile,
+  MIR_OP_BUILTIN,
   MIR_OP_CONST_BOOL,
   MIR_OP_CONST_FLOAT,
   MIR_OP_CONST_INT,
@@ -100,7 +102,6 @@ function emitZeroInEntry(mod: MirModule, bld: MirBuilder, ty: i32): i32 {
 }
 
 // Phase 3: Full multi-store Cytron-Ferrante SSA promotion via Dominance Frontiers + block params.
-@alloc(ManualScratch)
 function promoteMultiStoreSlots(
   mod: MirModule,
   fn: MirFunc,
@@ -597,7 +598,6 @@ function promoteMultiStoreSlots(
 }
 
 // Phase 4: Forward trivial empty jump blocks and merge single-pred linear chains.
-@alloc(ManualScratch)
 export function mirSimplifyTrivialJumps(fn: MirFunc): i32 {
   let nb = fn.blkCount;
   if (nb <= 1) return 0;
@@ -609,10 +609,20 @@ export function mirSimplifyTrivialJumps(fn: MirFunc): i32 {
     // where `mid` has no instructions, no params, no outgoing args, same region, and no switch preds.
     if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
     let hasSwitchPred = scratchAlloc(nb as usize) as u8*;
-    for (let b = 0; b < nb; b += 1) hasSwitchPred[b] = 0u8;
+    let predHead = scratchAlloc((nb as usize) * 4) as i32*;
     for (let b = 0; b < nb; b += 1) {
+      hasSwitchPred[b] = 0u8;
+      predHead[b] = -1;
+    }
+    // Upper bound on JMP/BR predecessor edges (initial <= 2*nb, plus <= 2*nb redirected edges).
+    let edgeCap = nb * 4 + 8;
+    let edgeBlk = scratchAlloc((edgeCap as usize) * 4) as i32*;
+    let edgeNext = scratchAlloc((edgeCap as usize) * 4) as i32*;
+    let edgeCnt = 0;
+    for (let b = nb - 1; b >= 0; b -= 1) {
       if (fn.rpoPos[b] < 0) continue;
-      if (fn.blkTermOp[b] == TERM_SWITCH) {
+      let bTop = fn.blkTermOp[b];
+      if (bTop == TERM_SWITCH) {
         let defB = fn.blkSucc0[b];
         if (defB >= 0 && defB < nb) hasSwitchPred[defB] = 1u8;
         let swS = fn.blkSwitchStart[b];
@@ -620,6 +630,29 @@ export function mirSimplifyTrivialJumps(fn: MirFunc): i32 {
         for (let k = 0; k < swC; k += 1) {
           let tb = fn.switchTargets[swS + k];
           if (tb >= 0 && tb < nb) hasSwitchPred[tb] = 1u8;
+        }
+      } else if (bTop == TERM_JMP) {
+        let s0 = fn.blkSucc0[b];
+        if (s0 >= 0 && s0 < nb && edgeCnt < edgeCap) {
+          edgeBlk[edgeCnt] = b;
+          edgeNext[edgeCnt] = predHead[s0];
+          predHead[s0] = edgeCnt;
+          edgeCnt += 1;
+        }
+      } else if (bTop == TERM_BR) {
+        let s0 = fn.blkSucc0[b];
+        let s1 = fn.blkSucc1[b];
+        if (s0 >= 0 && s0 < nb && edgeCnt < edgeCap) {
+          edgeBlk[edgeCnt] = b;
+          edgeNext[edgeCnt] = predHead[s0];
+          predHead[s0] = edgeCnt;
+          edgeCnt += 1;
+        }
+        if (s1 >= 0 && s1 < nb && s1 != s0 && edgeCnt < edgeCap) {
+          edgeBlk[edgeCnt] = b;
+          edgeNext[edgeCnt] = predHead[s1];
+          predHead[s1] = edgeCnt;
+          edgeCnt += 1;
         }
       }
     }
@@ -637,21 +670,14 @@ export function mirSimplifyTrivialJumps(fn: MirFunc): i32 {
       let midArgS = fn.blkArg0Start[mid];
 
       // Redirect preds whose edge to `mid` has 0 args.
-      for (let p = 0; p < nb; p += 1) {
-        if (p == mid || fn.rpoPos[p] < 0) continue;
-        let top = fn.blkTermOp[p];
-        if (top == TERM_JMP && fn.blkSucc0[p] == mid && fn.blkArg0Count[p] == 0) {
-          fn.blkSucc0[p] = succ;
-          if (midArgC > 0) {
-            let newS = fn.argCount;
-            for (let k = 0; k < midArgC; k += 1) fn.pushArg(fn.argPool[midArgS + k]);
-            fn.blkArg0Start[p] = newS;
-            fn.blkArg0Count[p] = midArgC;
-          }
-          changed += 1;
-          fn.cfgDirty = 1;
-        } else if (top == TERM_BR) {
-          if (fn.blkSucc0[p] == mid && fn.blkArg0Count[p] == 0 && fn.blkSucc1[p] != succ) {
+      let ei = predHead[mid];
+      while (ei >= 0) {
+        let p = edgeBlk[ei];
+        let nextEi = edgeNext[ei];
+        if (p != mid && fn.rpoPos[p] >= 0) {
+          let top = fn.blkTermOp[p];
+          let redirected = false;
+          if (top == TERM_JMP && fn.blkSucc0[p] == mid && fn.blkArg0Count[p] == 0) {
             fn.blkSucc0[p] = succ;
             if (midArgC > 0) {
               let newS = fn.argCount;
@@ -661,19 +687,53 @@ export function mirSimplifyTrivialJumps(fn: MirFunc): i32 {
             }
             changed += 1;
             fn.cfgDirty = 1;
-          }
-          if (fn.blkSucc1[p] == mid && fn.blkArg1Count[p] == 0 && fn.blkSucc0[p] != succ) {
-            fn.blkSucc1[p] = succ;
-            if (midArgC > 0) {
-              let newS = fn.argCount;
-              for (let k = 0; k < midArgC; k += 1) fn.pushArg(fn.argPool[midArgS + k]);
-              fn.blkArg1Start[p] = newS;
-              fn.blkArg1Count[p] = midArgC;
+            redirected = true;
+          } else if (top == TERM_BR) {
+            if (fn.blkSucc0[p] == mid && fn.blkArg0Count[p] == 0 && fn.blkSucc1[p] != succ) {
+              fn.blkSucc0[p] = succ;
+              if (midArgC > 0) {
+                let newS = fn.argCount;
+                for (let k = 0; k < midArgC; k += 1) fn.pushArg(fn.argPool[midArgS + k]);
+                fn.blkArg0Start[p] = newS;
+                fn.blkArg0Count[p] = midArgC;
+              }
+              changed += 1;
+              fn.cfgDirty = 1;
+              redirected = true;
             }
-            changed += 1;
-            fn.cfgDirty = 1;
+            if (fn.blkSucc1[p] == mid && fn.blkArg1Count[p] == 0 && fn.blkSucc0[p] != succ) {
+              fn.blkSucc1[p] = succ;
+              if (midArgC > 0) {
+                let newS = fn.argCount;
+                for (let k = 0; k < midArgC; k += 1) fn.pushArg(fn.argPool[midArgS + k]);
+                fn.blkArg1Start[p] = newS;
+                fn.blkArg1Count[p] = midArgC;
+              }
+              changed += 1;
+              fn.cfgDirty = 1;
+              redirected = true;
+            }
+          }
+          if (redirected && succ > mid) {
+            if (edgeCnt >= edgeCap) {
+              let newCap = edgeCap * 2;
+              let nb1 = scratchAlloc((newCap as usize) * 4) as i32*;
+              let nn1 = scratchAlloc((newCap as usize) * 4) as i32*;
+              for (let c = 0; c < edgeCnt; c += 1) {
+                nb1[c] = edgeBlk[c];
+                nn1[c] = edgeNext[c];
+              }
+              edgeBlk = nb1;
+              edgeNext = nn1;
+              edgeCap = newCap;
+            }
+            edgeBlk[edgeCnt] = p;
+            edgeNext[edgeCnt] = predHead[succ];
+            predHead[succ] = edgeCnt;
+            edgeCnt += 1;
           }
         }
+        ei = nextEi;
       }
     }
 
@@ -733,6 +793,10 @@ export function mirSimplifyTrivialJumps(fn: MirFunc): i32 {
         fn.blkArg1Count[a] = fn.blkArg1Count[b];
         fn.blkSwitchStart[a] = fn.blkSwitchStart[b];
         fn.blkSwitchCount[a] = fn.blkSwitchCount[b];
+        if (fn.blkIsThreaded(b)) fn.setBlkThreaded(a);
+        if (fn.blkFlags != (0 as u8*) && b < fn.blkFlagsCap) {
+          unsafe { fn.blkFlags[b] = 0u8; }
+        }
 
         // Clear b to unreachable.
         fn.blkTermOp[b] = TERM_UNREACHABLE;
@@ -757,9 +821,20 @@ export function mirSimplifyTrivialJumps(fn: MirFunc): i32 {
   return changed;
 }
 
-@alloc(ManualScratch)
 export function mirRunMem2Reg(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0 || fn.valCount <= 0) return 0;
+  // Do not promote stack slots to SSA registers in functions that call setjmp.
+  for (let bi0 = 0; bi0 < fn.blkCount; bi0 += 1) {
+    unsafe {
+      let ii0 = fn.blkFirstInst[bi0];
+      while (ii0 >= 0) {
+        if ((fn.instOp[ii0] as i32) == MIR_OP_BUILTIN && fn.instExtra[ii0] == BUILTIN_SETJMP) {
+          return 0;
+        }
+        ii0 = fn.instNext[ii0];
+      }
+    }
+  }
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
   let scMark = scratchMark();
   let vc = fn.valCount;
@@ -903,17 +978,34 @@ export function mirRunMem2Reg(mod: MirModule, fn: MirFunc): i32 {
     }
   }
 
-  // Re-count surviving stores per slot before single-store global promotion.
+  // Re-count surviving stores & index loads per slot before single-store global promotion.
+  let slotFirstLoad = scratchAlloc((vc as usize) * 4) as i32*;
+  let slotLastLoad = scratchAlloc((vc as usize) * 4) as i32*;
+  let ic = fn.instCount;
+  let loadNext = scratchAlloc(((ic + 1) as usize) * 4) as i32*;
+  let instPos = scratchAlloc(((ic + 1) as usize) * 4) as i32*;
+  let instBlk = scratchAlloc(((ic + 1) as usize) * 4) as i32*;
   for (let v = 0; v < vc; v += 1) {
     storeCount[v] = 0;
     onlyStoreBlk[v] = -1;
     onlyStoreVal[v] = -1;
     onlyStoreInst[v] = -1;
+    slotFirstLoad[v] = -1;
+    slotLastLoad[v] = -1;
+  }
+  for (let i = 0; i <= ic; i += 1) {
+    loadNext[i] = -1;
+    instBlk[i] = -1;
   }
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
+    let pos = 0;
     let ii = fn.blkFirstInst[bi];
     while (ii >= 0) {
-      if ((fn.instOp[ii] as i32) == MIR_OP_STACK_STORE) {
+      instPos[ii] = pos;
+      instBlk[ii] = bi;
+      pos += 1;
+      let op = fn.instOp[ii] as i32;
+      if (op == MIR_OP_STACK_STORE) {
         let s = fn.argPool[fn.instArgStart[ii]];
         if (s >= 0 && s < vc && isSlot[s] != 0u8 && slotBad[s] == 0u8) {
           storeCount[s] += 1;
@@ -921,19 +1013,15 @@ export function mirRunMem2Reg(mod: MirModule, fn: MirFunc): i32 {
           onlyStoreVal[s] = fn.argPool[fn.instArgStart[ii] + 1];
           onlyStoreInst[s] = ii;
         }
+      } else if (op == MIR_OP_STACK_LOAD) {
+        let s = fn.argPool[fn.instArgStart[ii]];
+        if (s >= 0 && s < vc && isSlot[s] != 0u8 && slotBad[s] == 0u8) {
+          let pl = slotLastLoad[s];
+          if (pl < 0) slotFirstLoad[s] = ii;
+          else loadNext[pl] = ii;
+          slotLastLoad[s] = ii;
+        }
       }
-      ii = fn.instNext[ii];
-    }
-  }
-
-  // Build instruction positions for same-block dominance checks.
-  let instPos = scratchAlloc(((fn.instCount + 1) as usize) * 4) as i32*;
-  for (let bi = 0; bi < fn.blkCount; bi += 1) {
-    let pos = 0;
-    let ii = fn.blkFirstInst[bi];
-    while (ii >= 0) {
-      instPos[ii] = pos;
-      pos += 1;
       ii = fn.instNext[ii];
     }
   }
@@ -950,57 +1038,43 @@ export function mirRunMem2Reg(mod: MirModule, fn: MirFunc): i32 {
 
     // Verify every reachable load of s is strictly dominated by stInst (and stVal).
     let allDom = true;
-    for (let ri = 0; ri < fn.rpoCount && allDom; ri += 1) {
-      let bi = fn.rpo[ri];
-      let ii = fn.blkFirstInst[bi];
-      while (ii >= 0) {
-        if ((fn.instOp[ii] as i32) == MIR_OP_STACK_LOAD && fn.argPool[fn.instArgStart[ii]] == s) {
-          let dst = fn.instDstVal[ii];
-          if (dst < 0 || !mod.typeEquals(fn.valTy[stVal], fn.valTy[dst])) {
-            allDom = false;
-            break;
-          }
-          if (bi == stBlk) {
-            if (instPos[stInst] >= instPos[ii]) {
-              allDom = false;
-              break;
-            }
-          } else if (!mirDominates(fn, stBlk, bi)) {
-            allDom = false;
-            break;
-          }
+    let stillUsed = false;
+    let lii = slotFirstLoad[s];
+    while (lii >= 0) {
+      let bi = instBlk[lii];
+      if (bi >= 0 && fn.rpoPos[bi] >= 0) {
+        let dst = fn.instDstVal[lii];
+        if (dst < 0 || !mod.typeEquals(fn.valTy[stVal], fn.valTy[dst])) {
+          allDom = false;
+          break;
         }
-        ii = fn.instNext[ii];
+        if (bi == stBlk) {
+          if (instPos[stInst] >= instPos[lii]) {
+            allDom = false;
+            break;
+          }
+        } else if (!mirDominates(fn, stBlk, bi)) {
+          allDom = false;
+          break;
+        }
+      } else {
+        stillUsed = true;
       }
+      lii = loadNext[lii];
     }
     if (!allDom) continue;
 
     // Promote every reachable load of s to stVal.
-    for (let ri = 0; ri < fn.rpoCount; ri += 1) {
-      let bi = fn.rpo[ri];
-      let ii = fn.blkFirstInst[bi];
-      while (ii >= 0) {
-        let nxt = fn.instNext[ii];
-        if ((fn.instOp[ii] as i32) == MIR_OP_STACK_LOAD && fn.argPool[fn.instArgStart[ii]] == s) {
-          let dst = fn.instDstVal[ii];
-          valMap[dst] = stVal;
-          mirUnlinkInst(fn, ii);
-          promoted += 1;
-        }
-        ii = nxt;
+    let pii = slotFirstLoad[s];
+    while (pii >= 0) {
+      let bi = instBlk[pii];
+      if (bi >= 0 && fn.rpoPos[bi] >= 0) {
+        let dst = fn.instDstVal[pii];
+        valMap[dst] = stVal;
+        mirUnlinkInst(fn, pii);
+        promoted += 1;
       }
-    }
-    // Check if any unreachable block still loads s before removing store & slot.
-    let stillUsed = false;
-    for (let bi = 0; bi < fn.blkCount && !stillUsed; bi += 1) {
-      let ii = fn.blkFirstInst[bi];
-      while (ii >= 0) {
-        if ((fn.instOp[ii] as i32) == MIR_OP_STACK_LOAD && fn.argPool[fn.instArgStart[ii]] == s) {
-          stillUsed = true;
-          break;
-        }
-        ii = fn.instNext[ii];
-      }
+      pii = loadNext[pii];
     }
     if (!stillUsed) {
       mirUnlinkInst(fn, stInst);

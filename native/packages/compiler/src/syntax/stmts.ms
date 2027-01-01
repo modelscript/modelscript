@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
-import { copyBytes } from "@modelscript/std/mem/bytes";
+import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import {
   AstNode,
+  BLOCK_FLAG_THREADED,
   BLOCK_FLAG_UNSAFE,
   CONTRACT_DECREASES,
   CONTRACT_ENSURE,
   CONTRACT_INVARIANT,
   CONTRACT_REQUIRE,
   FOR_FLAG_AWAIT,
-  LET_FLAG_USING,
   NodeKind,
   appendChild,
-  makeCall,
   makeIdent,
-  makeInt,
   newNode,
 } from "../ir/ast";
 import { TK_ANDAND, TK_EQ, TK_EQEQ, TK_OROR } from "../parse/tokens";
@@ -23,15 +21,17 @@ import { LEX_IDENT, LEX_INT } from "../parse/lexer";
 import { CST_ERROR } from "../parse/cst";
 import {
   cstIsNamedRule,
+  CST_R_ANNOTATED_SWITCH_STMT,
   CST_R_ANNOTATION,
   CST_R_ARG_LIST,
+  CST_R_ASM_OPERAND,
+  CST_R_ASM_STMT,
   CST_R_BLOCK,
   CST_R_BREAK_STMT,
   CST_R_CASE_ARM,
   CST_R_COMPTIME_IF_STMT,
   CST_R_CONTINUE_STMT,
   CST_R_CONTRACT_BLOCK,
-  CST_R_CRITICAL_STMT,
   CST_R_DECREASES_STMT,
   CST_R_DEFAULT_ARM,
   CST_R_DERIVED_STMT,
@@ -50,6 +50,7 @@ import {
   CST_R_PATTERN,
   CST_R_PATTERN_ATOM,
   CST_R_PREFIX_DECL,
+  CST_R_QUOTE_SPLICE_STMT,
   CST_R_REQUIRE_STMT,
   CST_R_RETURN_STMT,
   CST_R_YIELD_STMT,
@@ -57,17 +58,14 @@ import {
   CST_R_THROW_STMT,
   CST_R_TRY_BLOCK_STMT,
   CST_R_UNSAFE_STMT,
-  CST_R_DELETE_STMT,
   CST_R_SIGNAL_STMT,
   CST_R_STMT,
   CST_R_STMT_EXPR,
   CST_R_SWITCH_STMT,
+  CST_R_SYNC_STMT,
   CST_R_TYPE_REF,
-  CST_R_USING_STMT,
   CST_R_WHEN_STMT,
   CST_R_WHILE_STMT,
-  CST_R_WITH_STMT,
-  CST_F_ALLOCATOR,
   CST_F_ARGS,
   CST_F_BODY,
   CST_F_CATCH_BODY,
@@ -78,16 +76,20 @@ import {
   CST_F_EXPR,
   CST_F_FINALLY_BODY,
   CST_F_GUARD,
+  CST_F_IN_EXPR,
   CST_F_INIT,
   CST_F_ITER,
   CST_F_LABEL,
   CST_F_NAME,
+  CST_F_OUT_VAR,
   CST_F_PARAMS,
   CST_F_PATTERN,
-  CST_F_RESOURCE,
+  CST_F_REG,
   CST_F_SCRUTINEE,
   CST_F_STEP,
   CST_F_TARGET,
+  CST_F_TARGETS,
+  CST_F_TEMPLATE,
   CST_F_TRY_BODY,
   CST_F_TYPE,
   CST_F_VALUE,
@@ -246,7 +248,6 @@ export extend CstLoweringContext {
     swLoop.right = swLoopBody;
     return swLoop;
   }
-  @alloc(ManualScratch)
   lowerStmtCst(id: i32): AstNode? {
     if (id < 0) return null;
     let k = this.node(id).kind;
@@ -277,35 +278,22 @@ export extend CstLoweringContext {
         return this.lowerContractStmtCst(id, CONTRACT_INVARIANT);
       case CST_R_DECREASES_STMT:
         return this.lowerContractStmtCst(id, CONTRACT_DECREASES);
-      case CST_R_USING_STMT:
-        return this.lowerUsingStmtCst(id);
-      case CST_R_CRITICAL_STMT: {
-        let cv = this.children(id);
-        let blk = newNode(NodeKind.Block, 1, 1);
-        this.setNodeSpan(blk, id);
-        let ln = blk.line;
-        let cl = blk.col;
-        // Entry memory-ordering barrier: fence(0);
-        let enterCall = makeCall(makeIdent("fence" as usize, 5, ln, cl), ln, cl);
-        appendChild(enterCall, makeInt(0, ln, cl));
-        let enterStmt = newNode(NodeKind.ExprStmt, ln, cl);
-        enterStmt.left = enterCall;
-        appendChild(blk, enterStmt);
-        // Exit memory-ordering barrier on all exits (normal, return, break, continue): defer fence(0);
-        let exitCall = makeCall(makeIdent("fence" as usize, 5, ln, cl), ln, cl);
-        appendChild(exitCall, makeInt(0, ln, cl));
-        let exitStmt = newNode(NodeKind.ExprStmt, ln, cl);
-        exitStmt.left = exitCall;
-        let defNode = newNode(NodeKind.Defer, ln, cl);
-        defNode.left = exitStmt;
-        appendChild(blk, defNode);
-        // Lower critical block body preserving exact block scope
+      case CST_R_SYNC_STMT: {
+        let sn = newNode(NodeKind.SyncStmt, 1, 1);
+        this.setNodeSpan(sn, id);
+        let targetsId = this.childByField(id, CST_F_TARGETS);
+        if (targetsId >= 0) this.lowerArgListInto(targetsId, sn);
         let bodyId = this.childByField(id, CST_F_BODY);
-        if (bodyId >= 0) {
-          let bodyBlk = this.lowerBlockCst(bodyId);
-          if (bodyBlk != null) appendChild(blk, bodyBlk);
-        }
-        return blk;
+        if (bodyId >= 0) sn.right = this.lowerBlockCst(bodyId);
+        return sn;
+      }
+      case CST_R_QUOTE_SPLICE_STMT: {
+        let sp = newNode(NodeKind.QuoteSplice, 1, 1);
+        this.setNodeSpan(sp, id);
+        sp.op = 2; // statement list splice `$...expr;`
+        let exprId = this.childByField(id, CST_F_EXPR);
+        if (exprId >= 0) sp.left = this.lowerExprCst(exprId);
+        return sp;
       }
       case CST_R_UNSAFE_STMT: {
         let bodyId = this.childByField(id, CST_F_BODY);
@@ -318,6 +306,72 @@ export extend CstLoweringContext {
         this.setNodeSpan(emptyBlk, id);
         emptyBlk.op = BLOCK_FLAG_UNSAFE;
         return emptyBlk;
+      }
+      case CST_R_ASM_STMT: {
+        let n = newNode(NodeKind.InlineAsm, 1, 1);
+        this.setNodeSpan(n, id);
+        let tplId = this.childByField(id, CST_F_TEMPLATE);
+        if (tplId >= 0) {
+          unsafe {
+            let lenOut = (this.lcBuf + 20) as i32*;
+            n.extPtr = this.unquote(tplId, lenOut);
+            n.extLen = lenOut[0];
+          }
+        }
+        let cv = this.children(id);
+        for (let oi = 0; oi < cv.count; oi += 1) {
+          unsafe {
+            let oid = cv.items[oi];
+            if (this.node(oid).kind != CST_R_ASM_OPERAND) continue;
+            let op = newNode(NodeKind.AsmOperand, 1, 1);
+            this.setNodeSpan(op, oid);
+            let regId = this.childByField(oid, CST_F_REG);
+            if (regId >= 0) {
+              op.namePtr = this.textPtr(regId);
+              op.nameLen = this.textLen(regId);
+            }
+            let inId = this.childByField(oid, CST_F_IN_EXPR);
+            if (inId >= 0) op.left = this.lowerExprCst(inId);
+            let outId = this.childByField(oid, CST_F_OUT_VAR);
+            if (outId >= 0) {
+              let outN = makeIdent(this.textPtr(outId), this.textLen(outId), 1, 1);
+              this.setNodeSpan(outN, outId);
+              op.right = outN;
+            }
+            if (op.left != null && op.right != null) op.op = 3;
+            else if (op.left != null) op.op = 1;
+            else if (op.right != null) op.op = 2;
+            appendChild(n, op);
+          }
+        }
+        return n;
+      }
+      case CST_R_ANNOTATED_SWITCH_STMT: {
+        let cv = this.children(id);
+        let isThreaded = false;
+        let swId = -1;
+        for (let ai = 0; ai < cv.count; ai += 1) {
+          unsafe {
+            let cid = cv.items[ai];
+            let ck = this.node(cid).kind;
+            if (ck == CST_R_ANNOTATION) {
+              let an = this.lowerAnnotationCst(cid);
+              if (an != null && an.nameLen == 8 && bytesSliceEqual(an.namePtr, 8, "threaded" as usize, 8)) {
+                isThreaded = true;
+              }
+            } else if (ck == CST_R_SWITCH_STMT) {
+              swId = cid;
+            }
+          }
+        }
+        if (swId >= 0) {
+          let sw = this.lowerStmtCst(swId);
+          if (isThreaded && sw != null && sw.kind == NodeKind.Block) {
+            sw.op = sw.op | BLOCK_FLAG_THREADED;
+          }
+          return sw;
+        }
+        return newNode(NodeKind.Block, 1, 1);
       }
       case CST_R_SIGNAL_STMT:
       case CST_R_DERIVED_STMT: {
@@ -428,15 +482,6 @@ export extend CstLoweringContext {
         }
         if (inner != null) return inner;
         return newNode(NodeKind.Block, 1, 1);
-      }
-      case CST_R_DELETE_STMT: {
-        let dn = newNode(NodeKind.DeleteStmt, 1, 1);
-        this.setNodeSpan(dn, id);
-        let allocId = this.childByField(id, CST_F_ALLOCATOR);
-        if (allocId >= 0) dn.extra = this.lowerTypeRefCst(allocId);
-        let valId = this.childByField(id, CST_F_VALUE);
-        if (valId >= 0) dn.left = this.lowerExprCst(valId);
-        return dn;
       }
       case CST_R_RETURN_STMT: {
         let p = newNode(NodeKind.Return, 1, 1);
@@ -748,15 +793,6 @@ export extend CstLoweringContext {
         if (bodyId >= 0) n.right = this.lowerBlockCst(bodyId);
         return n;
       }
-      case CST_R_WITH_STMT: {
-        let wNode = newNode(NodeKind.With, 1, 1);
-        this.setNodeSpan(wNode, id);
-        let resId = this.childByField(id, CST_F_RESOURCE);
-        if (resId >= 0) wNode.left = this.lowerExprCst(resId);
-        let bodyId = this.childByField(id, CST_F_BODY);
-        if (bodyId >= 0) wNode.right = this.lowerBlockCst(bodyId);
-        return wNode;
-      }
       case CST_R_BREAK_STMT: {
         let p = newNode(NodeKind.Break, 1, 1);
         this.setNodeSpan(p, id);
@@ -931,21 +967,5 @@ export extend CstLoweringContext {
     cn.intVal = 1;
     cn.left = payload;
     return cn;
-  }
-
-  lowerUsingStmtCst(id: i32): AstNode {
-    let ln = newNode(NodeKind.Let, 1, 1);
-    this.setNodeSpan(ln, id);
-    ln.op = LET_FLAG_USING;
-    let nameId = this.childByField(id, CST_F_NAME);
-    if (nameId >= 0) {
-      ln.namePtr = this.textPtr(nameId);
-      ln.nameLen = this.textLen(nameId);
-    }
-    let tyId = this.childByField(id, CST_F_TYPE);
-    if (tyId >= 0) ln.typeNode = this.lowerTypeRefCst(tyId);
-    let valId = this.childByField(id, CST_F_VALUE);
-    if (valId >= 0) ln.right = this.lowerExprCst(valId);
-    return ln;
   }
 }

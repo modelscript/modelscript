@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Bayt al-Mal shared domain & verified ledger proof package manifest.
+{
+  name: "@baytalmal/domain",
+  version: "0.1.0",
+  private: true,
+  description: "Shared Bayt al-Mal domain models, exact Money/FX helpers, and Lean-verifiable double-entry ledger invariants.",
+  license: "AGPL-3.0-or-later",
+  main: "./models.ms",
+  exports: {
+    ".": "./models.ms",
+    "./models": "./models.ms",
+    "./ledger-proof": "./ledger-proof.ms",
+  },
+  dependencies: {
+    "@modelscript/std": "workspace:*",
+  },
+  modelscript: {
+    verify: "runtime",
+  },
+}

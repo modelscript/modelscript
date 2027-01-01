@@ -54,7 +54,6 @@ import {
   TERM_YIELD,
 } from "../../ir/mir-types";
 
-@alloc(ManualScratch)
 export function mirInitValMap(valCount: i32): i32* {
   unsafe { let m = scratchAlloc(((valCount + 1) as usize) * 4) as i32*;
   for (let i = 0; i <= valCount; i += 1) m[i] = i;
@@ -76,6 +75,20 @@ export function mirResolveVal(valMap: i32*, v: i32, limit: i32): i32 {
 
 export function mirReplaceAllUses(fn: MirFunc, valMap: i32*): i32 {
   let lim = fn.valCount;
+  if (lim <= 0) return 0;
+  let anyChanged = false;
+  unsafe {
+    for (let v = 0; v < lim; v += 1) {
+      let mv = valMap[v];
+      if (mv != v) {
+        anyChanged = true;
+        if (mv >= 0 && mv < lim && valMap[mv] != mv) {
+          valMap[v] = mirResolveVal(valMap, mv, lim);
+        }
+      }
+    }
+  }
+  if (!anyChanged) return 0;
   let replaced = 0;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
     unsafe { let ii = fn.blkFirstInst[bi];
@@ -84,10 +97,12 @@ export function mirReplaceAllUses(fn: MirFunc, valMap: i32*): i32 {
       let as0 = fn.instArgStart[ii];
       for (let ai = 0; ai < ac; ai += 1) {
         let oldV = fn.argPool[as0 + ai];
-        let newV = mirResolveVal(valMap, oldV, lim);
-        if (newV != oldV) {
-          fn.argPool[as0 + ai] = newV;
-          replaced += 1;
+        if (oldV >= 0 && oldV < lim) {
+          let newV = valMap[oldV];
+          if (newV != oldV) {
+            fn.argPool[as0 + ai] = newV;
+            replaced += 1;
+          }
         }
       }
       ii = fn.instNext[ii];
@@ -95,16 +110,18 @@ export function mirReplaceAllUses(fn: MirFunc, valMap: i32*): i32 {
     let term = fn.blkTermOp[bi];
     if (term == TERM_BR || term == TERM_SWITCH) {
       let cv = fn.blkCondVal[bi];
-      let ncv = mirResolveVal(valMap, cv, lim);
-      if (ncv != cv) {
-        fn.blkCondVal[bi] = ncv;
-        replaced += 1;
+      if (cv >= 0 && cv < lim) {
+        let ncv = valMap[cv];
+        if (ncv != cv) {
+          fn.blkCondVal[bi] = ncv;
+          replaced += 1;
+        }
       }
     }
     if (term == TERM_RET || term == TERM_YIELD) {
       let rv = fn.blkRetVal[bi];
-      if (rv >= 0) {
-        let nrv = mirResolveVal(valMap, rv, lim);
+      if (rv >= 0 && rv < lim) {
+        let nrv = valMap[rv];
         if (nrv != rv) {
           fn.blkRetVal[bi] = nrv;
           replaced += 1;
@@ -116,10 +133,12 @@ export function mirReplaceAllUses(fn: MirFunc, valMap: i32*): i32 {
       let a0s = fn.blkArg0Start[bi];
       for (let i = 0; i < a0c; i += 1) {
         let ov = fn.argPool[a0s + i];
-        let nv = mirResolveVal(valMap, ov, lim);
-        if (nv != ov) {
-          fn.argPool[a0s + i] = nv;
-          replaced += 1;
+        if (ov >= 0 && ov < lim) {
+          let nv = valMap[ov];
+          if (nv != ov) {
+            fn.argPool[a0s + i] = nv;
+            replaced += 1;
+          }
         }
       }
     }
@@ -128,10 +147,12 @@ export function mirReplaceAllUses(fn: MirFunc, valMap: i32*): i32 {
       let a1s = fn.blkArg1Start[bi];
       for (let i = 0; i < a1c; i += 1) {
         let ov = fn.argPool[a1s + i];
-        let nv = mirResolveVal(valMap, ov, lim);
-        if (nv != ov) {
-          fn.argPool[a1s + i] = nv;
-          replaced += 1;
+        if (ov >= 0 && ov < lim) {
+          let nv = valMap[ov];
+          if (nv != ov) {
+            fn.argPool[a1s + i] = nv;
+            replaced += 1;
+          }
         }
       }
     } }
@@ -139,7 +160,6 @@ export function mirReplaceAllUses(fn: MirFunc, valMap: i32*): i32 {
   return replaced;
 }
 
-@alloc(ManualScratch)
 export function mirComputeUseCounts(fn: MirFunc): i32* {
   let vc = fn.valCount;
   unsafe { let uses = scratchAlloc(((vc + 1) as usize) * 4) as i32*;
@@ -186,7 +206,6 @@ export function mirComputeUseCounts(fn: MirFunc): i32* {
 }
 
 // Compute use counts across ALL blocks (safe even when checking pointer escape).
-@alloc(ManualScratch)
 export function mirComputeAllBlockUseCounts(fn: MirFunc): i32* {
   let vc = fn.valCount;
   unsafe { let uses = scratchAlloc(((vc + 1) as usize) * 4) as i32*;
@@ -334,7 +353,6 @@ export function mirIsSecretVal(fn: MirFunc, v: i32): bool {
   return v >= 0 && v < fn.valCount && ((fn.getValSecLabel(v) as i32) & SEC_SECRET) != 0;
 }
 
-@alloc(ManualScratch)
 export function mirComputeSecretTaint(fn: MirFunc): u8* {
   let vc = fn.valCount;
   unsafe { let sec = scratchAlloc((vc + 1) as usize) as u8*;

@@ -3,7 +3,6 @@
 import { SCRATCH_WIDE } from "@modelscript/std/sys/pal";
 
 @external("wasi_snapshot_preview1", "clock_time_get")
-@alloc(NoRetain)
 declare function wasiClockTimeGet(clockId: i32, precision: i64, outPtr: usize): i32;
 
 // Nanoseconds from an arbitrary fixed origin; never goes backwards. Returns `-errno` on failure.

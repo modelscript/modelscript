@@ -842,7 +842,6 @@ function tryPopcntLoop(mod: MirModule, fn: MirFunc, hdr: i32, inLoop: u8*, info:
 }
 
 // ─── 3. Count-Trailing-Zeros (ctz) Loop Recognition ─────────────────────────
-@alloc(ManualScratch)
 function tryCtzLoop(mod: MirModule, fn: MirFunc, hdr: i32, inLoop: u8*): bool {
   let nb = fn.blkCount;
   unsafe {
@@ -1391,7 +1390,6 @@ function tryMemCopyLoop(mod: MirModule, fn: MirFunc, hdr: i32, inLoop: u8*, info
   }
 }
 
-@alloc(ManualScratch)
 export function mirRunIdiom(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0) return 0;
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);

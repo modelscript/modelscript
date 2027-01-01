@@ -7,7 +7,6 @@ import { scratchAlloc, scratchMark, scratchReset } from "../../mem/arena";
 
 // Computes joint accelerations ddq[0..n-1] in O(N) for a planar n-link serial chain
 // with link lengths L[i], masses m[i], inertias Ic[i], joint angles q[i], velocities dq[i], torques tau[i].
-@alloc(ManualScratch)
 export function featherstonePlanarAba(
   n: i32,
   lengths: f64*,

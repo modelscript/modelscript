@@ -16,9 +16,13 @@ import { runLspServer } from "./lsp/server";
 import { runNativeTests } from "./test-runner";
 import { emitLean, getCapturedLeanOutput, setEmitLeanMode, setLeanAllowSorry, setLeanEntryPath, setLeanIntBitVec, setLeanUnprovedOnly } from "./emit/lean";
 import {
+  ADDR_MODEL_FLAT64,
+  ADDR_MODEL_LINEAR32,
   getEmitSharedMemory,
   getEmitWasmNames,
+  isFlat64,
   isX64CpuExplicit,
+  setAddrModel,
   setEmitBoundsCheck,
   setEmitSharedMemory,
   setEmitWasmNames,
@@ -92,8 +96,12 @@ import { elaborateProgram } from "./elaborate/index";
 import { astPoolInit, astPoolReset } from "./ir/ast";
 import { canonicalizeUnionTypesInProgram } from "./ir/visit";
 import { expandMacros } from "./passes/macros";
+import { inferOmittedParams } from "./passes/infer-params";
+import { lowerBroadcastAndMatrix } from "./passes/broadcast-lower";
+import { lowerAdIntrinsics, rewriteAdPrimesAst } from "./passes/ad-intrinsics";
 import { deferLowerProgram } from "./passes/defer";
 import { monomorphProgram } from "./passes/monomorph";
+import { comptimeEvalProgram } from "./passes/comptime-eval";
 import { resolveOverloadsPhase2 } from "./passes/overloads";
 import { lowerScalarOptionals } from "./passes/scalar-opt";
 import { checkEffects } from "./passes/effects";
@@ -110,8 +118,8 @@ import {
   setAllocFallback,
   setAllocStats,
   setAutoPlacementEnabled,
-  setCheckThreads,
   setExplainAlloc,
+  setForceRung6Test,
   setMemoryMode,
   setNativeGcTarget,
   setRcCycleCollect,
@@ -126,7 +134,9 @@ import {
 } from "./passes/alloc-config";
 import { analyzeAndLowerAllocations } from "./passes/alloc-analysis";
 import { verifyAllocPlacement } from "./passes/verify-alloc";
-import { checkParForBeforeLowering, checkThreadSafety } from "./passes/thread-safety";
+import { analyzeConcurrencyTopology, checkParForBeforeLowering, checkThreadSafety } from "./passes/thread-safety";
+import { checkPoolProvenance } from "./passes/pool-provenance";
+import { lowerSynchronized } from "./passes/synchronized";
 import { lowerNewExprs } from "./passes/new-expr";
 import { lowerVirtualDispatch } from "./passes/virtual-dispatch";
 import { pruneUnusedExterns } from "./passes/dce";
@@ -147,17 +157,20 @@ import { runCliFmt } from "./cli/fmt";
 import { runCliInit } from "./cli/init";
 import { runCliDoc } from "./cli/doc";
 import { runCliRepl } from "./cli/repl";
+import { runCliInspect } from "./cli/inspect";
 import { runCliOutline } from "./cli/outline";
 import { runCliApi } from "./cli/api";
 import { runCliGuide } from "./cli/guide";
 import {
   computeCompileFlagHash,
+  isSharedEmitModeName,
   parsePositiveI32,
   printAllocStatsSummary,
   readArgStr,
   recordAllocPhase,
   resetAllocPhaseBaseline,
   setAllocPhasesEnabled,
+  setEmitSharedMode,
   writeMirBackendOutput,
 } from "./cli/compile-options";
 import { runMcpServer } from "./mcp/server";
@@ -198,7 +211,6 @@ import { isNativeGcMode } from "./passes/mir-opt/gc-lower";
 import { setSimdWidth } from "./passes/mir-opt/mir-vectorize";
 import { MirOptSnapshot, setVerifyOptCert, snapshotMirBeforeOpt, verifyMirAfterOpt } from "./passes/mir-opt/mir-verify-opt";
 
-@alloc(ManualScratch)
 function verifyMirSkippingSpliced(
   mirMod: MirModule,
   errBuf: ByteBuffer,
@@ -232,7 +244,6 @@ function verifyMirSkippingSpliced(
   return errs; }
 }
 
-@alloc(ManualScratch)
 function tryEntryDeltaFastPath(
   cacheDir: String,
   entryKeyHex: String,
@@ -301,7 +312,6 @@ function tryEntryDeltaFastPath(
   return result;
 }
 
-@alloc(ManualScratch)
 export function main(): i32 {
   arenaInit(32);
   diagReset();
@@ -431,6 +441,36 @@ export function main(): i32 {
   if (firstArg.equals("repl")) {
     return runCliRepl();
   }
+  if (firstArg.equals("inspect")) {
+    let insPath: String = "";
+    let insFn: String = "";
+    let insJson = false;
+    let insMir = false;
+    let insX64 = false;
+    let insWgsl = false;
+    let insLean = false;
+    let fnPrefix: String = "--fn=";
+    let dashP: String = "-";
+    for (let ii = 1; ii < argc; ii += 1) {
+      let iarg = readArgStr(ii, 512);
+      if (iarg.startsWith(fnPrefix)) {
+        insFn = iarg.slice(fnPrefix.len, iarg.len);
+      } else if (iarg.equals("--json")) {
+        insJson = true;
+      } else if (iarg.equals("--mir")) {
+        insMir = true;
+      } else if (iarg.equals("--x64")) {
+        insX64 = true;
+      } else if (iarg.equals("--wgsl")) {
+        insWgsl = true;
+      } else if (iarg.equals("--lean")) {
+        insLean = true;
+      } else if (!iarg.startsWith(dashP) && insPath.len == 0) {
+        insPath = iarg;
+      }
+    }
+    return runCliInspect(insPath, insFn, insJson, insMir, insX64, insWgsl, insLean);
+  }
   if (firstArg.equals("mcp")) {
     return runMcpServer();
   }
@@ -468,7 +508,6 @@ export function main(): i32 {
   let targetPrefix: String = "--target=";
   let stackLimitPrefix: String = "--stack-alloc-limit=";
   let fallbackPrefix: String = "--alloc-fallback=";
-  let memoryPrefix: String = "--memory=";
   let profilePrefix: String = "--profile=";
   let emitPrefix: String = "--emit=";
   let verifyPrefix: String = "--verify=";
@@ -483,6 +522,7 @@ export function main(): i32 {
   let tablesPrefix: String = "--tables=";
   let simdWidthPrefix: String = "--simd-width=";
   let cpuPrefix: String = "--cpu=";
+  let addrModelPrefix: String = "--addr-model=";
   let ruleFilterPrefix: String = "--rule=";
   let disableRulePrefix: String = "--disable-rule=";
   let lintRuleFilter: String = "";
@@ -595,6 +635,13 @@ export function main(): i32 {
         memoryModeExplicit = true;
         break;
       }
+      case "--test-force-rung6": {
+        // Hidden test-only flag for `make test-gc` (replaces removed `--memory=gc`).
+        setForceRung6Test(true);
+        applyMemoryModePreset(MEMORY_MODE_GC);
+        memoryModeExplicit = true;
+        break;
+      }
       case "--warn": {
         warnEnabled = true;
         break;
@@ -638,7 +685,7 @@ export function main(): i32 {
         break;
       }
       case "--check-threads": {
-        setCheckThreads(true);
+        // Deprecated no-op: thread-safety analysis is now always-on.
         break;
       }
       case "--region-infer": {
@@ -790,18 +837,6 @@ export function main(): i32 {
             setAllocFallback(ALLOC_FALLBACK_RC);
             setRcCycleCollect(true);
           } else setAllocFallback(ALLOC_FALLBACK_ARENA);
-        } else if (arg.startsWith(memoryPrefix)) {
-          let mm = arg.slice(memoryPrefix.len, arg.len);
-          memoryModeExplicit = true;
-          if (mm == "gc") {
-            applyMemoryModePreset(MEMORY_MODE_GC);
-          } else if (mm == "rc") {
-            applyMemoryModePreset(MEMORY_MODE_RC);
-          } else if (mm == "static") {
-            applyMemoryModePreset(MEMORY_MODE_STATIC);
-          } else {
-            applyMemoryModePreset(MEMORY_MODE_AUTO);
-          }
         } else if (arg.startsWith(profilePrefix)) {
           let prof = arg.slice(profilePrefix.len, arg.len);
           if (prof == "server") {
@@ -812,23 +847,27 @@ export function main(): i32 {
           if (em == "c23" || em == "c") {
             emitC23Mode = true;
             emitC23SplitMode = false;
+            setEmitSharedMode(false);
             emitLeanMode = false;
             emitMirMode = false;
           } else if (em == "lean") {
             emitLeanMode = true;
             emitC23Mode = false;
             emitC23SplitMode = false;
+            setEmitSharedMode(false);
             emitMirMode = false;
             setEmitLeanMode(true);
           } else if (em == "mir") {
             emitMirMode = true;
             emitC23Mode = false;
             emitC23SplitMode = false;
+            setEmitSharedMode(false);
             emitLeanMode = false;
           } else if (em == "wasm-mir") {
             useMirBackend = true;
             emitC23Mode = false;
             emitC23SplitMode = false;
+            setEmitSharedMode(false);
             emitLeanMode = false;
             emitMirMode = false;
             if (!optMirExplicit) optMirLevel = 2;
@@ -836,6 +875,7 @@ export function main(): i32 {
             useMirBackend = true;
             emitC23Mode = true;
             emitC23SplitMode = false;
+            setEmitSharedMode(false);
             emitLeanMode = false;
             emitMirMode = false;
             emitWgslMode = false;
@@ -845,6 +885,17 @@ export function main(): i32 {
             useMirBackend = true;
             emitC23Mode = true;
             emitC23SplitMode = true;
+            setEmitSharedMode(false);
+            emitLeanMode = false;
+            emitMirMode = false;
+            emitWgslMode = false;
+            emitSpirvMode = false;
+            if (!optMirExplicit) optMirLevel = 2;
+          } else if (isSharedEmitModeName(em)) {
+            useMirBackend = true;
+            emitC23Mode = true;
+            emitC23SplitMode = false;
+            setEmitSharedMode(true);
             emitLeanMode = false;
             emitMirMode = false;
             emitWgslMode = false;
@@ -856,6 +907,7 @@ export function main(): i32 {
             emitSpirvMode = false;
             emitC23Mode = false;
             emitC23SplitMode = false;
+            setEmitSharedMode(false);
             emitLeanMode = false;
             emitMirMode = false;
             if (!optMirExplicit) optMirLevel = 2;
@@ -865,6 +917,7 @@ export function main(): i32 {
             emitWgslMode = false;
             emitC23Mode = false;
             emitC23SplitMode = false;
+            setEmitSharedMode(false);
             emitElfX64Mode = false;
             emitObjX64Mode = false;
             emitLeanMode = false;
@@ -876,6 +929,7 @@ export function main(): i32 {
             emitObjX64Mode = false;
             emitC23Mode = false;
             emitC23SplitMode = false;
+            setEmitSharedMode(false);
             emitWgslMode = false;
             emitSpirvMode = false;
             emitLeanMode = false;
@@ -888,6 +942,7 @@ export function main(): i32 {
             emitExtraTarget = 0;
             emitC23Mode = false;
             emitC23SplitMode = false;
+            setEmitSharedMode(false);
             emitWgslMode = false;
             emitSpirvMode = false;
             emitLeanMode = false;
@@ -906,6 +961,7 @@ export function main(): i32 {
             emitElfX64Mode = false;
             emitC23Mode = false;
             emitC23SplitMode = false;
+            setEmitSharedMode(false);
             emitWgslMode = false;
             emitSpirvMode = false;
             emitLeanMode = false;
@@ -914,6 +970,18 @@ export function main(): i32 {
           } else if (em == "wasm") {
             emitC23Mode = false;
             emitC23SplitMode = false;
+            setEmitSharedMode(false);
+            emitElfX64Mode = false;
+            emitObjX64Mode = false;
+            emitLeanMode = false;
+            emitMirMode = false;
+            emitWgslMode = false;
+            emitSpirvMode = false;
+          } else if (em == "wasm64") {
+            setAddrModel(ADDR_MODEL_FLAT64);
+            emitC23Mode = false;
+            emitC23SplitMode = false;
+            setEmitSharedMode(false);
             emitElfX64Mode = false;
             emitObjX64Mode = false;
             emitLeanMode = false;
@@ -1000,6 +1068,16 @@ export function main(): i32 {
             setSimdWidth(256);
           } else {
             diagError("unknown --cpu value (expected baseline, v1, v2, v3, or native)");
+            return 1;
+          }
+        } else if (arg.startsWith(addrModelPrefix)) {
+          let am = arg.slice(addrModelPrefix.len, arg.len);
+          if (am == "linear32") {
+            setAddrModel(ADDR_MODEL_LINEAR32);
+          } else if (am == "flat64") {
+            setAddrModel(ADDR_MODEL_FLAT64);
+          } else {
+            diagError("unknown --addr-model value (expected linear32 or flat64)");
             return 1;
           }
         } else if (arg.startsWith(dashPrefix)) {
@@ -1211,6 +1289,10 @@ export function main(): i32 {
   recordAllocPhase("expandMacros" as u8*);
   checkParForBeforeLowering(prog);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
+  comptimeEvalProgram(prog);
+  recordAllocPhase("comptimeEvalPre" as u8*);
+  lowerBroadcastAndMatrix(prog);
+  rewriteAdPrimesAst(prog);
   elaborateProgram(prog);
   recordAllocPhase("elaborateProgram" as u8*);
   // Pre-monomorph union canonicalization: flatten nested `__union`, sort members
@@ -1219,6 +1301,7 @@ export function main(): i32 {
   // union types unify into a single canonical specialization while `lowerThrows`
   // can still inspect union error types in `throws A | B` clauses.
   canonicalizeUnionTypesInProgram(prog);
+  inferOmittedParams(prog);
   monomorphProgram(prog);
   recordAllocPhase("monomorphProgram" as u8*);
   // Re-canonicalize any union types produced by monomorph substitution (e.g. `T | i32` -> `u32 | i32`).
@@ -1227,9 +1310,14 @@ export function main(): i32 {
   // and validate newly-hoisted methods on monomorphized generic structs/classes.
   resolveOverloadsPhase2(prog);
   recordAllocPhase("resolveOverloads2" as u8*);
+  comptimeEvalProgram(prog);
+  recordAllocPhase("comptimeEval" as u8*);
   lowerScalarOptionals(prog);
   checkEffects(prog);
   recordAllocPhase("effects" as u8*);
+  if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
+  analyzeConcurrencyTopology(prog);
+  recordAllocPhase("concurrencyTopology" as u8*);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   if (cacheEnabled) {
     tryLoadCachedEscapeSummaries(cacheDir, entryKeyHex);
@@ -1243,6 +1331,12 @@ export function main(): i32 {
   verifyAllocPlacement(prog);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   checkThreadSafety(prog);
+  if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
+  checkPoolProvenance(prog);
+  if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
+  // Lower `synchronized (targets...) { body }` AFTER `checkThreadSafety` so Dominator
+  // Lockset tracking and `LockOrderGraph` inspect `NodeKind.SyncStmt` directly before lowering.
+  lowerSynchronized(prog);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   lowerNewExprs(prog);
   recordAllocPhase("lowerNewExprs" as u8*);
@@ -1356,6 +1450,8 @@ export function main(): i32 {
     }
     let mirMod = lowerHirToMir(prog, checkCtx);
     recordAllocPhase("lowerHirToMir" as u8*);
+    lowerAdIntrinsics(prog, mirMod);
+    if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
     let precomputedSigHash: u64 = 0 as u64;
     if (useMirBackend && cacheEnabled) {
       precomputedSigHash = computeExportedSignatureHash(prog);

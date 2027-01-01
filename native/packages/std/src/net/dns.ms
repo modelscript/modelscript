@@ -5,12 +5,34 @@
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { resolveIpv4 } from "@modelscript/std/sys/pal/net";
 import { String } from "@modelscript/std/text/string";
-import { SocketAddress } from "./address";
+import { Ipv6Address, SocketAddress } from "./address";
 
 function strByteAt(s: String, idx: isize): u8 {
   unsafe {
     return s.data[idx];
   }
+}
+
+function toLowerAsciiByte(b: u8): u8 {
+  if (b >= 65u8 && b <= 90u8) return (b as i32 + 32) as u8;
+  return b;
+}
+
+function eqAsciiIgnoreCase(a: String, b: String): bool {
+  if (a.len != b.len) return false;
+  for (let i: isize = 0; i < a.len; i += 1) {
+    if (toLowerAsciiByte(strByteAt(a, i)) != toLowerAsciiByte(strByteAt(b, i))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function stripIpv6Brackets(host: String): String {
+  if (host.len >= 2 && strByteAt(host, 0) == 91u8 && strByteAt(host, host.len - 1) == 93u8) {
+    return host.slice(1, host.len - 1);
+  }
+  return host;
 }
 
 function isAsciiDigit(b: u8): bool {
@@ -82,5 +104,54 @@ export class Dns {
       throw Error.fromNegativeErrno(resolved as i32);
     }
     return SocketAddress.new(resolved as u32, 0);
+  }
+
+  // Returns true if `host` is a valid dotted-quad IPv4 literal.
+  static isIpv4Literal(host: String): bool {
+    if (host.isEmpty() || !isOnlyDigitsAndDots(host)) return false;
+    let _parsed = parseDottedQuadIpv4(host) catch (_e) {
+      return false;
+    };
+    return true;
+  }
+
+  // Returns true if `host` (with optional `[...]` brackets) is a valid IPv6 literal.
+  static isIpv6Literal(host: String): bool {
+    let stripped = stripIpv6Brackets(host);
+    if (stripped.isEmpty() || stripped.indexOf(58u8) < 0) return false;
+    let _parsed = Ipv6Address.parse(stripped) catch (_e) {
+      return false;
+    };
+    return true;
+  }
+
+  // Resolves an IPv6 literal (with optional `[...]` brackets) or `localhost` to an `Ipv6Address`.
+  // Rejects empty/malformed inputs with `ErrorKind.InvalidInput`, and returns `ErrorKind.Unsupported`
+  // for non-localhost hostname AAAA resolution when the PAL lacks IPv6 lookup support.
+  static resolveIpv6(host: String): Ipv6Address throws Error {
+    if (host.isEmpty()) {
+      throw Error.withMessage(ErrorKind.InvalidInput, 0, String.fromCString("dns: empty host" as usize));
+    }
+    for (let i: isize = 0; i < host.len; i += 1) {
+      let c = strByteAt(host, i) as i32;
+      if (c <= 32 || c >= 127) {
+        throw Error.withMessage(ErrorKind.InvalidInput, 0, String.fromCString("dns: invalid host character" as usize));
+      }
+    }
+    let stripped = stripIpv6Brackets(host);
+    if (stripped.isEmpty()) {
+      throw Error.withMessage(ErrorKind.InvalidInput, 0, String.fromCString("dns: invalid IPv6 literal" as usize));
+    }
+    if (stripped.indexOf(58u8) >= 0) {
+      return Ipv6Address.parse(stripped);
+    }
+    if (eqAsciiIgnoreCase(stripped, String.fromCString("localhost" as usize))) {
+      return Ipv6Address.loopback();
+    }
+    throw Error.withMessage(
+      ErrorKind.Unsupported,
+      0,
+      String.fromCString("dns: IPv6 hostname lookup unsupported on this target" as usize)
+    );
   }
 }

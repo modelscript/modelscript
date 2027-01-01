@@ -617,7 +617,6 @@ export function reliabilityEvaluateKernelImpl(
   }
 }
 
-@alloc(ManualScratch)
 export function reliabilityEvaluateKernel(r: ReliabilityAnalyzer): ReliabilityIndices {
   let nb: i32 = r.nBuses if r.nBuses > 0 else 1;
   let savedPos: usize = scratchMark();

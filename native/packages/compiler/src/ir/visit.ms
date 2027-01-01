@@ -564,24 +564,76 @@ export function canonicalizeUnionTypeInPlace(ty: AstNode?, depth: i32): void {
 function canonicalizeUnionsInSubtree(node: AstNode?, depth: i32): void {
   if (node == null || depth > MAX_AST_VISIT_DEPTH) return;
   let n = node;
-  if (n.kind == NodeKind.TypeNamed) {
+  let k = n.kind;
+  if (
+    k == NodeKind.Int ||
+    k == NodeKind.Float ||
+    k == NodeKind.Bool ||
+    k == NodeKind.Str ||
+    k == NodeKind.Ident ||
+    k == NodeKind.Null ||
+    k == NodeKind.Break ||
+    k == NodeKind.Continue
+  ) {
+    return;
+  }
+  if (k == NodeKind.TypeNamed) {
     canonicalizeUnionTypeInPlace(n, depth);
     return;
   }
-  let slot = 0;
-  while (slot < AST_SLOT_COUNT) {
-    if (nodeVisitsSlot(n, slot)) {
-      let ch = getAstSlot(n, slot);
-      if (astSlotIsChain(n, slot)) {
-        while (ch != null) {
-          canonicalizeUnionsInSubtree(ch, depth + 1);
-          ch = ch.next;
-        }
-      } else if (ch != null) {
-        canonicalizeUnionsInSubtree(ch, depth + 1);
+  let lch = n.left;
+  if (lch != null && nodeHasLeftChild(k)) {
+    if (k == NodeKind.Fn || k == NodeKind.Struct || k == NodeKind.Class || k == NodeKind.Trait || k == NodeKind.Enum) {
+      while (lch != null) {
+        canonicalizeUnionsInSubtree(lch, depth + 1);
+        lch = lch.next;
       }
+    } else {
+      canonicalizeUnionsInSubtree(lch, depth + 1);
     }
-    slot += 1;
+  }
+  let tch = n.typeNode;
+  if (tch != null && nodeHasTypeNode(k)) {
+    if (k == NodeKind.Fn || k == NodeKind.Struct || k == NodeKind.Class || k == NodeKind.Trait) {
+      while (tch != null) {
+        canonicalizeUnionsInSubtree(tch, depth + 1);
+        tch = tch.next;
+      }
+    } else {
+      canonicalizeUnionsInSubtree(tch, depth + 1);
+    }
+  }
+  let rch = n.right;
+  if (rch != null && nodeHasRightChild(k)) {
+    canonicalizeUnionsInSubtree(rch, depth + 1);
+  }
+  let ech = n.extra;
+  if (ech != null && nodeHasExtraChild(k)) {
+    if (
+      k == NodeKind.Call ||
+      k == NodeKind.GlobalLet ||
+      k == NodeKind.Struct ||
+      k == NodeKind.Class ||
+      k == NodeKind.Trait ||
+      k == NodeKind.Enum
+    ) {
+      while (ech != null) {
+        canonicalizeUnionsInSubtree(ech, depth + 1);
+        ech = ech.next;
+      }
+    } else {
+      canonicalizeUnionsInSubtree(ech, depth + 1);
+    }
+  }
+  if ((k == NodeKind.Fn || k == NodeKind.Lambda) && n.throwsType != null) {
+    canonicalizeUnionsInSubtree(n.throwsType, depth + 1);
+  }
+  let fch = n.firstChild;
+  if (fch != null && nodeHasFirstChildList(k)) {
+    while (fch != null) {
+      canonicalizeUnionsInSubtree(fch, depth + 1);
+      fch = fch.next;
+    }
   }
 }
 

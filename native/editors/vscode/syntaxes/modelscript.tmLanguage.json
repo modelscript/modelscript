@@ -58,7 +58,12 @@
       ]
     },
     "strings": {
-      "patterns": [{ "include": "#string-template" }, { "include": "#string-double" }, { "include": "#string-single" }]
+      "patterns": [
+        { "include": "#string-template" },
+        { "include": "#string-double" },
+        { "include": "#prime-operator" },
+        { "include": "#char-literal" }
+      ]
     },
     "string-double": {
       "name": "string.quoted.double.modelscript",
@@ -68,13 +73,10 @@
       "endCaptures": { "0": { "name": "punctuation.definition.string.end.modelscript" } },
       "patterns": [{ "include": "#string-escape" }]
     },
-    "string-single": {
-      "name": "string.quoted.single.modelscript",
-      "begin": "'",
-      "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.modelscript" } },
-      "end": "'",
-      "endCaptures": { "0": { "name": "punctuation.definition.string.end.modelscript" } },
-      "patterns": [{ "include": "#string-escape" }]
+    "prime-operator": { "name": "keyword.operator.transpose.modelscript", "match": "(?<=[\\w\\)\\]\\}\\'])'+" },
+    "char-literal": {
+      "name": "constant.character.modelscript",
+      "match": "(?<![\\w\\)\\]\\}\\'])'(?:\\\\(?:[nrtbf0\\\\'\"`]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]+\\}|u[0-9A-Fa-f]{4})|[^'\\\\\\n])'"
     },
     "string-template": {
       "name": "string.template.modelscript",
@@ -125,9 +127,9 @@
       "patterns": [
         {
           "name": "keyword.control.modelscript",
-          "match": "\\b(?:throws|rethrows|join|jump|when|elsewhen|else|throw|try|catch|finally|if|comptime|with|critical|return|do|while|for|await|in|switch|case|default|break|continue)\\b"
+          "match": "\\b(?:throws|rethrows|join|jump|when|elsewhen|else|throw|try|catch|finally|if|comptime|return|do|while|for|await|in|switch|case|default|break|continue)\\b"
         },
-        { "name": "keyword.operator.word.modelscript", "match": "\\b(?:as|unsafe|new|delete|is|sizeof)\\b" },
+        { "name": "keyword.operator.word.modelscript", "match": "\\b(?:as|unsafe|new|is|sizeof)\\b" },
         { "name": "keyword.other.import.modelscript", "match": "\\b(?:export|from|import)\\b" },
         {
           "name": "storage.modifier.modelscript",
@@ -139,7 +141,7 @@
         },
         {
           "name": "keyword.other.modelscript",
-          "match": "\\b(?:require|ensure|invariant|decreases|using|process|test|equation|rule|rules|signal|derived|effect|yield|quote)\\b"
+          "match": "\\b(?:union|require|ensure|invariant|decreases|process|test|equation|rule|rules|synchronized|signal|derived|effect|yield|asm|quote)\\b"
         }
       ]
     },
@@ -154,7 +156,7 @@
       "patterns": [
         {
           "name": "support.type.primitive.modelscript",
-          "match": "\\b(?:i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|void|never|usize|isize|str|v128|f32x4|f64x2|i32x4)\\b"
+          "match": "\\b(?:i8|i16|i32|i64|u8|u16|u32|u64|i128|u128|f16|bf16|f32|f64|bool|void|never|usize|isize|str|v128|f32x4|f64x2|i32x4)\\b"
         },
         { "name": "support.type.builtin.modelscript", "match": "\\b(?:String|Vector|HashMap|Error|Display)\\b" }
       ]
@@ -186,7 +188,7 @@
       "patterns": [
         {
           "name": "keyword.operator.modelscript",
-          "match": "\\.\\.\\.|\\.\\.=|<<=|&&=|\\|\\|=|\\?\\?=|\\.\\*\\*|</>|::|=>|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|>=|\\.\\.|<<|\\.\\+|\\.-|\\.\\*|\\./|\\|>|\\?\\?|\\|\\||&&|==|!=|<=|\\*\\*|\\.\\(|\\?\\.|\\+\\+|--|/>|</|<>|\\+|<|-|!|~|%|\\^|>|/|\\*|=|\\||&|\\?"
+          "match": "\\.\\.\\.|\\.\\.=|<<=|&&=|\\|\\|=|\\?\\?=|\\.\\+=|\\.-=|\\.\\*=|\\./=|\\.\\*\\*|</>|->|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|>=|\\.=|\\.\\.|\\*\\*|::|<<|\\.\\+|\\.-|\\.\\*|\\./|\\|>|\\?\\?|\\|\\||&&|==|!=|<=|=>|\\.\\(|\\?\\.|\\+\\+|--|/>|</|<>|/|>|\\*|!|~|%|=|\\||\\+|\\^|\\?|<|&|-"
         }
       ]
     },

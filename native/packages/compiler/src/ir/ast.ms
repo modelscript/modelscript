@@ -5,6 +5,70 @@ import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
 
 let gAstPoolEnabled: bool = false;
+let gAstBindingGen: i32 = 0;
+let gAstBindLog: usize = 0;
+let gAstBindLogCount: i32 = 0;
+let gAstBindLogCap: i32 = 0;
+let gAstBindEpoch: i32 = 0;
+let gProgAppendParent: AstNode? = null;
+let gProgAppendTail: AstNode? = null;
+
+export function getAstBindingGen(): i32 {
+  return gAstBindingGen;
+}
+
+export function getAstBindLog(): usize {
+  return gAstBindLog;
+}
+
+export function getAstBindLogCount(): i32 {
+  return gAstBindLogCount;
+}
+
+export function getAstBindEpoch(): i32 {
+  return gAstBindEpoch;
+}
+
+export function invalidateAppendChildCache(): void {
+  gProgAppendParent = null;
+  gProgAppendTail = null;
+}
+
+function astLogBinding(nodePtr: usize): void {
+  if (nodePtr == 0) return;
+  if (gAstBindLogCount > 0 && gAstBindLog != 0) {
+    unsafe {
+      if ((gAstBindLog as usize*)[gAstBindLogCount - 1] == nodePtr) return;
+    }
+  }
+  if (gAstBindLogCount >= gAstBindLogCap) {
+    let newCap = (gAstBindLogCap * 2) if gAstBindLogCap > 0 else 1024;
+    let newBuf = alloc((newCap as usize) * (sizeof(usize) as usize));
+    if (gAstBindLogCount > 0 && gAstBindLog != 0) {
+      unsafe {
+        let src = gAstBindLog as usize*;
+        let dst = newBuf as usize*;
+        let i = 0;
+        while (i < gAstBindLogCount) {
+          dst[i] = src[i];
+          i += 1;
+        }
+      }
+    }
+    gAstBindLog = newBuf;
+    gAstBindLogCap = newCap;
+  }
+  unsafe {
+    (gAstBindLog as usize*)[gAstBindLogCount] = nodePtr;
+  }
+  gAstBindLogCount += 1;
+}
+
+export function bumpAstBindingGen(): void {
+  gAstBindingGen += 1;
+  gAstBindEpoch += 1;
+  gAstBindLogCount = 0;
+}
 
 export function astPoolInit(): void {
   pool2Init(32);
@@ -12,6 +76,11 @@ export function astPoolInit(): void {
 }
 
 export function astPoolReset(): void {
+  gAstBindingGen += 1;
+  gAstBindEpoch += 1;
+  gAstBindLogCount = 0;
+  gProgAppendParent = null;
+  gProgAppendTail = null;
   if (gAstPoolEnabled) {
     pool2Reset();
   }
@@ -59,12 +128,22 @@ export const DECL_FLAG_OVERLOAD: i32 = 131072;
 export const DECL_FLAG_MDISPATCH: i32 = 262144;
 export const DECL_FLAG_UNSAFE: i32 = 524288;
 export const DECL_FLAG_GENERATOR: i32 = 1048576;
+export const DECL_FLAG_UNION_OVERLAY: i32 = 2097152;
+export const DECL_FLAG_UNTAGGED_UNION: i32 = 4194304;
+export const DECL_FLAG_VARIADIC: i32 = 8388608;
+export const DECL_FLAG_INFERRED_PARAMS: i32 = 16777216;
+export const PARAM_FLAG_NOALIAS: i32 = 1;
+export const PARAM_FLAG_PACK: i32 = 2;
+export const TYPE_PARAM_FLAG_CONST: i32 = 1;
+export const TYPE_PARAM_FLAG_PACK: i32 = 2;
+export const TYPE_ARG_FLAG_PACK: i32 = 4;
 
 // `NodeKind.ForIn.op` bit flag (avoid colliding with legacy destructuring values 1/2).
 export const FOR_FLAG_AWAIT: i32 = 4;
 
 // `NodeKind.Block.op` bit flags (avoid colliding with legacy exact values 1/2/3).
 export const BLOCK_FLAG_UNSAFE: i32 = 8;
+export const BLOCK_FLAG_THREADED: i32 = 16;
 
 // `NodeKind.Cast.op` bit flags.
 export const CAST_FLAG_SAFE: i32 = 1;
@@ -169,6 +248,12 @@ export enum NodeKind {
   Await = 82,
   Template = 83,
   Yield = 84,
+  SyncStmt = 85,
+  InlineAsm = 86,
+  AsmOperand = 87,
+  MatrixLit = 88,
+  QuoteSplice = 89,
+  Prime = 90,
 }
 
 export class AstNode {
@@ -246,14 +331,21 @@ export class AstNode {
 }
 
 export function newNode(kind: i32, line: i32, col: i32): AstNode {
+  let isBind = kind == NodeKind.Let || kind == NodeKind.Param || kind == NodeKind.Try;
+  if (isBind) {
+    gAstBindingGen += 1;
+  }
   if (gAstPoolEnabled) {
     unsafe { let n = pool2Alloc(sizeof(AstNode) as usize) as AstNode;
     n.kind = kind;
     n.line = line;
     n.col = col;
+    if (isBind) astLogBinding(n as usize);
     return n; }
   }
-  return AstNode { kind: kind, line: line, col: col };
+  let n2 = AstNode { kind: kind, line: line, col: col };
+  if (isBind) astLogBinding(n2 as usize);
+  return n2;
 }
 
 export function nodeNameView(node: AstNode): String {
@@ -351,10 +443,47 @@ export function makeBlock(line: i32, col: i32): AstNode {
 
 export function appendChild(parentNode: AstNode?, childNode: AstNode?): void {
   if (parentNode == null || childNode == null) return;
+  let ck = childNode.kind;
+  if (ck == NodeKind.Let || ck == NodeKind.Param || ck == NodeKind.Try) {
+    gAstBindingGen += 1;
+    astLogBinding(childNode as usize);
+  }
   let parent = parentNode;
   let fc = parent.firstChild;
   if (fc == null) {
     parent.firstChild = childNode;
+    if (parent.kind == NodeKind.Program) {
+      let tail: AstNode = childNode;
+      while (true) {
+        let nxt = tail.next;
+        if (nxt == null) break;
+        tail = nxt;
+      }
+      gProgAppendParent = parent;
+      gProgAppendTail = tail;
+    }
+    return;
+  }
+  if (parent.kind == NodeKind.Program) {
+    let cur: AstNode = fc;
+    let cachedTail = gProgAppendTail;
+    if (gProgAppendParent == parent && cachedTail != null) {
+      cur = cachedTail;
+    }
+    while (true) {
+      let nxt = cur.next;
+      if (nxt == null) break;
+      cur = nxt;
+    }
+    cur.next = childNode;
+    let endTail: AstNode = childNode;
+    while (true) {
+      let nxt2 = endTail.next;
+      if (nxt2 == null) break;
+      endTail = nxt2;
+    }
+    gProgAppendParent = parent;
+    gProgAppendTail = endTail;
     return;
   }
   let cur: AstNode = fc;

@@ -43,5 +43,6 @@ export { ReadGuard, RwLock, RwLocked, RwReadGuard, RwWriteGuard, WriteGuard } fr
 export { JoinPair, Scope, ScopedJoinHandle, syncJoin, syncScope, syncWhen2 } from "./scope";
 export { Semaphore } from "./semaphore";
 export { SpscRing } from "./spsc";
+export { ThreadLocal } from "./thread-local";
 export { Isolation, ProcessWorkerPool, WorkerPool } from "./worker";
 export { WorkStealingDeque, WorkStealingPool } from "./work-stealing";

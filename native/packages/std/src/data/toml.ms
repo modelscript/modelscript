@@ -113,14 +113,14 @@ class TomlTable {
 
   constructor(name: String) {
     this.name = name;
-    this.keyIndex = new<Arena> HashMap<String, isize>(8);
-    this.keys = new<Arena> Vector<String>(8);
-    this.kinds = new<Arena> Vector<i32>(8);
-    this.strs = new<Arena> Vector<String>(8);
-    this.ints = new<Arena> Vector<i64>(8);
-    this.floats = new<Arena> Vector<f64>(8);
-    this.bools = new<Arena> Vector<u8>(8);
-    this.arrs = new<Arena> Vector<usize>(8);
+    this.keyIndex = new HashMap<String, isize>(8);
+    this.keys = new Vector<String>(8);
+    this.kinds = new Vector<i32>(8);
+    this.strs = new Vector<String>(8);
+    this.ints = new Vector<i64>(8);
+    this.floats = new Vector<f64>(8);
+    this.bools = new Vector<u8>(8);
+    this.arrs = new Vector<usize>(8);
   }
 
   // All fields are arena-backed; explicit no-op prevents auto-synthesized destructor
@@ -134,9 +134,9 @@ export class TomlDocument {
   private arrayTableCounts: HashMap<String, i32>;
 
   constructor() {
-    this.tableIndex = new<Arena> HashMap<String, isize>(8);
-    this.tableList = new<Arena> Vector<usize>(8);
-    this.arrayTableCounts = new<Arena> HashMap<String, i32>(4);
+    this.tableIndex = new HashMap<String, isize>(8);
+    this.tableList = new Vector<usize>(8);
+    this.arrayTableCounts = new HashMap<String, i32>(4);
   }
 
   // Returns the number of `[[name]]` array-of-tables entries parsed.
@@ -182,7 +182,7 @@ export class TomlDocument {
     if (idx >= 0) {
       return this.tableAt(idx);
     }
-    let tbl = new<Arena> TomlTable(table);
+    let tbl = new TomlTable(table);
     let newIdx = this.tableList.len;
     this.tableList.push(tbl as usize);
     this.tableIndex.put(table, newIdx);
@@ -360,10 +360,10 @@ export class TomlDocument {
 
   tableKeys(table: String): Vector<String> {
     let idx = this.tableIndex.getOr(table, -1);
-    if (idx < 0) return new<Arena> Vector<String>(0);
+    if (idx < 0) return new Vector<String>(0);
     let tbl = this.tableAt(idx);
     let src = tbl.keys;
-    let out = new<Arena> Vector<String>(src.len);
+    let out = new Vector<String>(src.len);
     for (let i: isize = 0; i < src.len; i += 1) {
       out.push(src.get(i));
     }
@@ -371,7 +371,7 @@ export class TomlDocument {
   }
 
   tables(): Vector<String> {
-    let out = new<Arena> Vector<String>(this.tableList.len);
+    let out = new Vector<String>(this.tableList.len);
     for (let i: isize = 0; i < this.tableList.len; i += 1) {
       let tbl = this.tableAt(i);
       out.push(tbl.name);
@@ -384,6 +384,18 @@ const MAX_TOML_DEPTH: i32 = 64;
 
 function tomlErr(line: i32, msg: u8*): Error {
   return Error.withMessage(ErrorKind.InvalidInput, line, String.fromCString(msg as usize));
+}
+
+function newTomlArrayVec(cap: isize): Vector<TomlValue> {
+  let c: isize = cap if cap >= 8 else 8;
+  unsafe {
+    let v = Arena.allocate(sizeof(Vector<TomlValue>)) as Vector<TomlValue>;
+    v.data = Arena.allocate((c as usize) * (sizeof(TomlValue) as usize)) as TomlValue*;
+    v.len = 0;
+    v.cap = c;
+    v.backingHeap = false;
+    return v;
+  }
 }
 
 function isBareKeyChar(c: u8): bool {
@@ -416,7 +428,7 @@ class TomlParser {
     this.pos = 0;
     this.line = 1;
     this.depth = 0;
-    this.doc = new<Arena> TomlDocument();
+    this.doc = new TomlDocument();
   }
 
   private peek(): i32 {
@@ -841,7 +853,7 @@ class TomlParser {
       throw tomlErr(this.line, "toml: array nesting depth exceeded" as u8*);
     }
     this.pos += 1; // '['
-    let items = new<Arena> Vector<TomlValue>(4);
+    let items = newTomlArrayVec(4);
     this.skipWsAndComments();
     if (this.peek() == 93) {
       this.pos += 1;

@@ -28,6 +28,7 @@ export {
 } from "./utf8";
 export { joinViews, replace, split, splitByte, toLowerAscii, toUpperAscii } from "./ops";
 export {
+  combiningClass,
   composeCanonical,
   decodeUtf8WithNext,
   decomposeCanonical,

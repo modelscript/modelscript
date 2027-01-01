@@ -789,16 +789,16 @@ export function emitLanguageCstKindsMs(
       out.writeString(";\n" as u8*);
     }
   }
-  out.writeString("\nexport function cstIsNamedRule(kind: i32): bool {\n" as u8*);
+  out.writeString("\nexport function cstIsNamedRule(kind: i32): bool {\n  switch (kind) {\n" as u8*);
   for (let i: i32 = 0; i < gc.symCount; i++) {
     let s: GrammarSymbol = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
     if (s.isTerm == 0 && s.nameLen > 0 && ((s.namePtr as u8*)[0] as i32) != '_' && ((s.namePtr as u8*)[0] as i32) != '$') {
-      out.writeString("  if (kind == CST_R_" as u8*);
+      out.writeString("    case CST_R_" as u8*);
       bufUpperIdent(out, s.namePtr, s.nameLen);
-      out.writeString(") return true;\n" as u8*);
+      out.writeString(":\n" as u8*);
     }
   }
-  out.writeString("  return false;\n}\n" as u8*);
+  out.writeString("      return true;\n    default:\n      return false;\n  }\n}\n" as u8*);
 
   let totalLen: i32 = out.len;
   if (totalLen > outCap) return -totalLen;

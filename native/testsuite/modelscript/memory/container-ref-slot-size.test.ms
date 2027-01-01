@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Track 7A: Exact container element slot sizing via `comptimeIsRefType<T>()`.
-// Reference types (`class` / `@reference struct`) occupy 4-byte (`sizeof(usize)`) slots
+// Reference types (`class`) occupy 4-byte (`sizeof(usize)`) slots
 // in backing arrays, while value types occupy `sizeof(T)` inline bytes.
 import { arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
 import { Vector } from "@modelscript/std/coll/vector";

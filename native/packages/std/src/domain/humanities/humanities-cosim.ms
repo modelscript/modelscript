@@ -743,7 +743,6 @@ export class QuantitativeTextModel {
   // Integrates the explicit ODE system stored in `this.model` using `math/ode::rk4Step`
   // and `dae::dae-model::daeEvalEqRhs`. Writes trajectory rows `outStates[s * stateCnt + i]`.
   // Returns `stateCnt` on success, `-1` on invalid arguments.
-  @alloc(ManualScratch)
   simulate(tEnd: f64, steps: i32, outStates: f64*): i32 {
     if (steps <= 0 || tEnd <= 0.0 || (outStates as usize) == 0) return -1;
     let m: DaeModel = this.model;
@@ -1415,7 +1414,6 @@ function cosimPropagateKernel(m: WasmCosimMaster): f64 {
   return maxDelta;
 }
 
-@alloc(ManualScratch)
 function cosimStepKernel(m: WasmCosimMaster, stepSize: f64): i32 {
   let nVars: i32 = m.totalVars;
   let savedPos: usize = scratchMark();

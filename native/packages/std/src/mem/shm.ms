@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Cross-process anonymous mmap shared-memory IPC region (`SharedMemRegion`).
 // Backed by POSIX `mmap(MAP_SHARED | MAP_ANONYMOUS)` on native targets.
-import { shmAlloc, shmClose, shmRead, shmWrite } from "@modelscript/std/sys/pal/posix/index";
+import { Closeable } from "@modelscript/std/core/closeable";
+import { shmAlloc, shmClose, shmRead, shmWrite } from "@modelscript/std/sys/pal/shm";
 
-@resource
-export class SharedMemRegion {
+export class SharedMemRegion implements Closeable {
   private handle: i32;
   private lenBytes: i32;
   private active: bool;
@@ -39,7 +39,6 @@ export class SharedMemRegion {
     return shmRead(this.handle, offset, dstPtr, len);
   }
 
-  @closes
   close(): void {
     if (!this.active) return;
     this.active = false;

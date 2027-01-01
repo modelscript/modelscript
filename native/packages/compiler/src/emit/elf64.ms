@@ -53,6 +53,10 @@ export const STACKMAP_ENTRY_SIZE: i32 = 24;
 
 export const STB_LOCAL: i32 = 0;
 export const STB_GLOBAL: i32 = 1;
+export const STB_WEAK: i32 = 2;
+
+export const STV_DEFAULT: i32 = 0;
+export const STV_HIDDEN: i32 = 2;
 
 export const STT_NOTYPE: i32 = 0;
 export const STT_OBJECT: i32 = 1;
@@ -437,11 +441,22 @@ export class Elf64ObjBuilder {
   symName: i32*;
   symBind: u8*;
   symType: u8*;
+  symOther: u8*;
   symShndx: i32*;
   symValue: i64*;
   symSize: i64*;
   symCount: i32;
   symCap: i32;
+
+  // Custom sections (appended after standard sections)
+  csecNamePtr: usize*;
+  csecNameLen: i32*;
+  csecFlags: i64*;
+  csecAlign: i64*;
+  csecDataPtr: usize*;
+  csecDataLen: i32*;
+  csecCount: i32;
+  csecCap: i32;
 
   // .rela.text
   rtOff: i64*;
@@ -468,9 +483,19 @@ export class Elf64ObjBuilder {
     unsafe { this.symName = alloc(64 * 4) as i32*;
     this.symBind = alloc(64) as u8*;
     this.symType = alloc(64) as u8*;
+    this.symOther = alloc(64) as u8*;
     this.symShndx = alloc(64 * 4) as i32*;
     this.symValue = alloc(64 * 8) as i64*;
     this.symSize = alloc(64 * 8) as i64*; }
+
+    this.csecCap = 8;
+    this.csecCount = 0;
+    unsafe { this.csecNamePtr = alloc(8 * sizeof(usize)) as usize*;
+    this.csecNameLen = alloc(8 * 4) as i32*;
+    this.csecFlags = alloc(8 * 8) as i64*;
+    this.csecAlign = alloc(8 * 8) as i64*;
+    this.csecDataPtr = alloc(8 * sizeof(usize)) as usize*;
+    this.csecDataLen = alloc(8 * 4) as i32*; }
 
     this.rtCap = 64;
     this.rtCount = 0;
@@ -510,6 +535,7 @@ export class Elf64ObjBuilder {
       this.symName = growI32E(this.symName, this.symCount, nc);
       this.symBind = growU8E(this.symBind, this.symCount, nc);
       this.symType = growU8E(this.symType, this.symCount, nc);
+      this.symOther = growU8E(this.symOther, this.symCount, nc);
       this.symShndx = growI32E(this.symShndx, this.symCount, nc);
       this.symValue = growI64E(this.symValue, this.symCount, nc);
       this.symSize = growI64E(this.symSize, this.symCount, nc);
@@ -518,11 +544,58 @@ export class Elf64ObjBuilder {
     unsafe { this.symName[id] = nameOff;
     this.symBind[id] = bind as u8;
     this.symType[id] = ty as u8;
+    this.symOther[id] = 0u8;
     this.symShndx[id] = shndx;
     this.symValue[id] = value;
     this.symSize[id] = size; }
     this.symCount = id + 1;
     return id;
+  }
+
+  setSymOther(id: i32, other: i32): void {
+    if (id < 0 || id >= this.symCount) return;
+    unsafe { this.symOther[id] = other as u8; }
+  }
+
+  addCustomSection(namePtr: usize, nameLen: i32, flags: i64, align: i64, dataPtr: usize, dataLen: i32, hasStackMap: bool): i32 {
+    let id = this.csecCount;
+    if (id + 1 > this.csecCap) {
+      let nc = this.csecCap * 2;
+      unsafe {
+      let np = alloc((nc as usize) * sizeof(usize)) as usize*;
+      let nl = alloc((nc as usize) * 4) as i32*;
+      let fl = alloc((nc as usize) * 8) as i64*;
+      let al = alloc((nc as usize) * 8) as i64*;
+      let dp = alloc((nc as usize) * sizeof(usize)) as usize*;
+      let dl = alloc((nc as usize) * 4) as i32*;
+        if (this.csecCount > 0) {
+          copyBytes(np as usize, this.csecNamePtr as usize, (this.csecCount as usize) * sizeof(usize));
+          copyBytes(nl as usize, this.csecNameLen as usize, (this.csecCount as usize) * 4);
+          copyBytes(fl as usize, this.csecFlags as usize, (this.csecCount as usize) * 8);
+          copyBytes(al as usize, this.csecAlign as usize, (this.csecCount as usize) * 8);
+          copyBytes(dp as usize, this.csecDataPtr as usize, (this.csecCount as usize) * sizeof(usize));
+          copyBytes(dl as usize, this.csecDataLen as usize, (this.csecCount as usize) * 4);
+        }
+      this.csecNamePtr = np;
+      this.csecNameLen = nl;
+      this.csecFlags = fl;
+      this.csecAlign = al;
+      this.csecDataPtr = dp;
+      this.csecDataLen = dl;
+      }
+      this.csecCap = nc;
+    }
+    unsafe {
+      this.csecNamePtr[id] = namePtr;
+      this.csecNameLen[id] = nameLen;
+      this.csecFlags[id] = flags;
+      this.csecAlign[id] = align if align > 0 as i64 else 1 as i64;
+      this.csecDataPtr[id] = dataPtr;
+      this.csecDataLen[id] = dataLen;
+    }
+    this.csecCount = id + 1;
+    let baseSec = (ELF_SEC_COUNT + 1) if hasStackMap else ELF_SEC_COUNT;
+    return baseSec + id;
   }
 
   setSymDef(symId: i32, shndx: i32, value: i64, size: i64): void {
@@ -617,9 +690,15 @@ export class Elf64ObjBuilder {
     if (hasStackMap) {
       shNameStackmap = shstr.len as i32; shstr.writeString(".ms_stackmap" as u8*); shstr.writeByte(0);
     }
+    unsafe { let csecNameOffs = alloc(((this.csecCount + 1) as usize) * 4) as i32*;
+    for (let ci = 0; ci < this.csecCount; ci += 1) {
+        csecNameOffs[ci] = shstr.len as i32;
+        shstr.writeBytes(this.csecNamePtr[ci] as u8*, this.csecNameLen[ci] as isize);
+        shstr.writeByte(0);
+    }
 
     // 2. Build sorted .symtab (STN_UNDEF, locals, globals) and remap table
-    unsafe { let remap = alloc(((this.symCount + 1) as usize) * 4) as i32*;
+    let remap = alloc(((this.symCount + 1) as usize) * 4) as i32*;
     for (let i = 0; i <= this.symCount; i += 1) remap[i] = 0;
 
     let symtabBuf = new ByteBuffer(((this.symCount + 1) * 24) as isize);
@@ -633,7 +712,7 @@ export class Elf64ObjBuilder {
           this.symName[i],
           STB_LOCAL,
           this.symType[i] as i32,
-          0,
+          this.symOther[i] as i32,
           this.symShndx[i],
           this.symValue[i],
           this.symSize[i]
@@ -650,7 +729,7 @@ export class Elf64ObjBuilder {
           this.symName[i],
           this.symBind[i] as i32,
           this.symType[i] as i32,
-          0,
+          this.symOther[i] as i32,
           this.symShndx[i],
           this.symValue[i],
           this.symSize[i]
@@ -727,6 +806,18 @@ export class Elf64ObjBuilder {
       out.writeBytes(smData, smLen as isize);
     }
 
+    // Custom sections
+    let csecOffs = alloc(((this.csecCount + 1) as usize) * 8) as i64*;
+    for (let ci = 0; ci < this.csecCount; ci += 1) {
+      let al = this.csecAlign[ci] as i32;
+      if (al > 1) padTo(out, al);
+      csecOffs[ci] = out.len as i64;
+      let dl = this.csecDataLen[ci];
+      if (dl > 0 && this.csecDataPtr[ci] != 0) {
+        out.writeBytes(this.csecDataPtr[ci] as u8*, dl as isize);
+      }
+    }
+
     // Section headers (align 8)
     padTo(out, 8);
     let shoff = out.len as i64;
@@ -757,9 +848,12 @@ export class Elf64ObjBuilder {
       // [11] .ms_stackmap
       writeShdr(out, shNameStackmap, SHT_PROGBITS, SHF_ALLOC, 0 as i64, stackmapOff, smLen as i64, 0, 0, 8 as i64, STACKMAP_ENTRY_SIZE as i64);
     }
+    for (let ci = 0; ci < this.csecCount; ci += 1) {
+      writeShdr(out, csecNameOffs[ci], SHT_PROGBITS, this.csecFlags[ci], 0 as i64, csecOffs[ci], this.csecDataLen[ci] as i64, 0, 0, this.csecAlign[ci], 0 as i64);
+    }
 
     // 5. Patch ELF64 header at offset 0
-    let secCount = (ELF_SEC_COUNT + 1) if hasStackMap else ELF_SEC_COUNT;
+    let secCount = ((ELF_SEC_COUNT + 1) if hasStackMap else ELF_SEC_COUNT) + this.csecCount;
     let hdr = new ByteBuffer(64);
     writeElfIdent(hdr);
     writeU16(hdr, ET_REL);

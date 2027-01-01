@@ -16,6 +16,7 @@
 //     so `defer` runs on exit and thrown errors jump cleanly to `handler`.
 //
 // Runs after monomorphization / virtual-dispatch and before interface-values / value-structs / defer / checker.
+import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
@@ -49,7 +50,7 @@ import {
   makeTypeView,
   newNode,
 } from "../ir/ast";
-import { findConcreteDecl, findConcreteMethodDecl, inferExprTypeNodeRef } from "./monomorph";
+import { findConcreteDecl, findConcreteMethodDecl, fnScopePrewarm, inferExprTypeNodeRef, monoIdxAdd, monoIdxBuild, monoIdxClear } from "./monomorph";
 import { canonicalUnionStructName, isErrorTypeCompatible, isUnionTypeNode, mangleTypeKey } from "./unions";
 
 const ERR_TRACE_CAP: i32 = 16;
@@ -143,6 +144,7 @@ class ThrowingFunctionInfo {
   errType: AstNode?;
   isVoid: i32;
   next: ThrowingFunctionInfo?;
+  hashNext: ThrowingFunctionInfo?;
 }
 
 class ThrowingTraitMethodInfo {
@@ -169,6 +171,12 @@ class TempTypeEntry {
   valType: AstNode?;
   isErrRet: i32; // 1 = `__tryN` (type of `name.value`), 0 = `__try_valN` (type of `name`)
   next: TempTypeEntry?;
+}
+
+class ThrowingCfrEntry {
+  name: String;
+  errType: AstNode;
+  next: ThrowingCfrEntry?;
 }
 
 class HoistList {
@@ -380,10 +388,53 @@ function extractVoidCallIndirectCfr(stmt: AstNode): AstNode? {
   return null;
 }
 
+function extractThrowingCallIndirectInfo(stmt: AstNode): AstNode? {
+  let call = stmt.left;
+  if (call == null || call.kind != NodeKind.Call) return null;
+  let callee = call.left;
+  if (callee == null || callee.kind != NodeKind.Ident || !callee.hasName(String.fromCString("callIndirect1" as usize))) {
+    return null;
+  }
+  let fnTy = call.typeNode;
+  if (fnTy == null || fnTy.kind != NodeKind.TypeNamed || !fnTy.hasName(String.fromCString("Fn" as usize))) {
+    return null;
+  }
+  if (fnTy.throwsType == null) return null;
+  return fnTy;
+}
+
+function extractCallIndirectCfrNode(stmt: AstNode): AstNode? {
+  let call = stmt.left;
+  if (call == null || call.kind != NodeKind.Call) return null;
+  let arg0 = call.firstChild;
+  let arg1 = arg0.next if arg0 != null else null;
+  if (arg1 == null) return null;
+  let cfrNode: AstNode? = arg1;
+  if (arg1.kind == NodeKind.Cast) cfrNode = arg1.left;
+  if (cfrNode != null && cfrNode.kind == NodeKind.Ident && cfrNode.nameView().startsWith(String.fromCString("_cfr_" as usize))) {
+    return cfrNode;
+  }
+  return null;
+}
+
+function fnv1aMixThrows(h0: u32, ptr: usize, len: i32): u32 {
+  let h = h0;
+  unsafe {
+    let b = ptr as u8*;
+    let i = 0;
+    while (i < len) {
+      h = (h ^ (b[i] as u32)) * (16777619 as u32);
+      i += 1;
+    }
+  }
+  return h;
+}
+
 class ThrowsPass {
   private prog: AstNode;
   private errSpecs: ErrorReturnSpec?;
   private throwFns: ThrowingFunctionInfo?;
+  private throwFnBuckets: usize;
   private throwTraits: ThrowingTraitMethodInfo?;
   private tryCounter: i32;
   private curFn: AstNode?;
@@ -392,12 +443,14 @@ class ThrowsPass {
   private inRethrowsThrowingFn: bool;
   private loopDepth: i32;
   private tempTypes: TempTypeEntry?;
+  private throwingCfrs: ThrowingCfrEntry?;
   private usedErrTrace: bool;
 
   constructor(prog: AstNode) {
     this.prog = prog;
     this.errSpecs = null;
     this.throwFns = null;
+    this.throwFnBuckets = alloc((1024 * 8) as usize);
     this.throwTraits = null;
     this.tryCounter = 0;
     this.curFn = null;
@@ -406,7 +459,25 @@ class ThrowsPass {
     this.inRethrowsThrowingFn = false;
     this.loopDepth = 0;
     this.tempTypes = null;
+    this.throwingCfrs = null;
     this.usedErrTrace = false;
+  }
+
+  private recordThrowingCfr(name: String, errType: AstNode): void {
+    this.throwingCfrs = ThrowingCfrEntry {
+      name: name,
+      errType: errType,
+      next: this.throwingCfrs,
+    };
+  }
+
+  private findThrowingCfrErrType(name: String): AstNode? {
+    let cur = this.throwingCfrs;
+    while (cur != null) {
+      if (cur.name.equals(name)) return cur.errType;
+      cur = cur.next;
+    }
+    return null;
   }
 
   private curFnTraceName(): String {
@@ -431,10 +502,16 @@ class ThrowsPass {
     let line = 1;
     let col = 1;
     let countName = String.fromCString("__ms_err_trace_count" as usize);
-    appendChild(this.prog, makeTraceGlobal(countName, "i32" as u8*, 3, line, col));
+    let gCnt = makeTraceGlobal(countName, "i32" as u8*, 3, line, col);
+    appendChild(this.prog, gCnt);
+    monoIdxAdd(gCnt);
     for (let i = 0; i < ERR_TRACE_CAP; i += 1) {
-      appendChild(this.prog, makeTraceGlobal(makeTraceGlobalName("__ms_err_trace_ptrs_" as u8*, i), "usize" as u8*, 5, line, col));
-      appendChild(this.prog, makeTraceGlobal(makeTraceGlobalName("__ms_err_trace_lens_" as u8*, i), "i32" as u8*, 3, line, col));
+      let gPtr = makeTraceGlobal(makeTraceGlobalName("__ms_err_trace_ptrs_" as u8*, i), "usize" as u8*, 5, line, col);
+      appendChild(this.prog, gPtr);
+      monoIdxAdd(gPtr);
+      let gLen = makeTraceGlobal(makeTraceGlobalName("__ms_err_trace_lens_" as u8*, i), "i32" as u8*, 3, line, col);
+      appendChild(this.prog, gLen);
+      monoIdxAdd(gLen);
     }
 
     // function __ms_err_trace_push(ptr: usize, len: i32): void
@@ -487,6 +564,7 @@ class ThrowsPass {
     appendChild(pushBody, ifBounds);
     pushFn.right = pushBody;
     appendChild(this.prog, pushFn);
+    monoIdxAdd(pushFn);
 
     // function __ms_err_trace_begin(ptr: usize, len: i32): void
     let beginFn = newNode(NodeKind.Fn, line, col);
@@ -505,6 +583,7 @@ class ThrowsPass {
     appendChild(beginBody, callEs);
     beginFn.right = beginBody;
     appendChild(this.prog, beginFn);
+    monoIdxAdd(beginFn);
 
     // export function msErrorTraceCount(): i32
     let cntFn = newNode(NodeKind.Fn, line, col);
@@ -517,6 +596,7 @@ class ThrowsPass {
     appendChild(cntBody, retCnt);
     cntFn.right = cntBody;
     appendChild(this.prog, cntFn);
+    monoIdxAdd(cntFn);
 
     // export function msErrorTraceFramePtr(idx: i32): usize
     let ptrFn = newNode(NodeKind.Fn, line, col);
@@ -544,6 +624,7 @@ class ThrowsPass {
     appendChild(ptrBody, retZeroPtr);
     ptrFn.right = ptrBody;
     appendChild(this.prog, ptrFn);
+    monoIdxAdd(ptrFn);
 
     // export function msErrorTraceFrameLen(idx: i32): i32
     let lenFn = newNode(NodeKind.Fn, line, col);
@@ -571,6 +652,7 @@ class ThrowsPass {
     appendChild(lenBody, retZeroLen);
     lenFn.right = lenBody;
     appendChild(this.prog, lenFn);
+    monoIdxAdd(lenFn);
   }
 
   private freshName(prefix: String): String {
@@ -609,20 +691,31 @@ class ThrowsPass {
       appendChild(cls, makeField("value" as usize, 5, valTy, line, col));
       appendChild(cls, makeField("error" as usize, 5, cloneTypeNode(errTy), line, col));
       appendChild(this.prog, cls);
+      monoIdxAdd(cls);
     }
     return name;
   }
 
   private recordThrowFn(fn: AstNode, retStruct: String, origRetType: AstNode?, errType: AstNode?, isVoid: i32): void {
-    this.throwFns = ThrowingFunctionInfo {
+    let nm = fn.nameView();
+    let slot = (fnv1aMixThrows(2166136261 as u32, nm.data as usize, nm.len as i32) as i32) & 1023;
+    let prevH: ThrowingFunctionInfo? = null;
+    unsafe {
+      let p = (this.throwFnBuckets as usize*)[slot];
+      if (p != 0) prevH = p as ThrowingFunctionInfo;
+    }
+    let info = ThrowingFunctionInfo {
       fn: fn,
-      name: fn.nameView(),
+      name: nm,
       retStruct: retStruct,
       origRetType: origRetType,
       errType: errType,
       isVoid: isVoid,
       next: this.throwFns,
+      hashNext: prevH,
     };
+    this.throwFns = info;
+    unsafe { (this.throwFnBuckets as usize*)[slot] = info as usize; }
   }
 
   private recordThrowTraitMethod(traitName: String, methodName: String, origRetType: AstNode?, errType: AstNode?): void {
@@ -664,30 +757,47 @@ class ThrowsPass {
   }
 
   private findThrowFnByName(name: String): ThrowingFunctionInfo? {
-    let cur = this.throwFns;
+    let nPtr = name.data as usize;
+    let nLen = name.len as i32;
+    let slot = (fnv1aMixThrows(2166136261 as u32, nPtr, nLen) as i32) & 1023;
+    let cur: ThrowingFunctionInfo? = null;
+    unsafe {
+      let p = (this.throwFnBuckets as usize*)[slot];
+      if (p != 0) cur = p as ThrowingFunctionInfo;
+    }
     while (cur != null) {
-      if (cur.name.equals(name)) return cur;
-      cur = cur.next;
+      if ((cur.name.len as i32) == nLen && (nLen == 0 || bytesSliceEqual(cur.name.data as usize, nLen, nPtr, nLen))) {
+        return cur;
+      }
+      cur = cur.hashNext;
     }
     return null;
   }
 
   private findThrowFnByTypeMethod(typeName: String, methodName: String): ThrowingFunctionInfo? {
-    let tLen = typeName.len;
-    let mLen = methodName.len;
+    let tLen = typeName.len as i32;
+    let mLen = methodName.len as i32;
     let wantLen = tLen + 1 + mLen;
-    let cur = this.throwFns;
+    let h = fnv1aMixThrows(2166136261 as u32, typeName.data as usize, tLen);
+    h = (h ^ ('_' as u32)) * (16777619 as u32);
+    h = fnv1aMixThrows(h, methodName.data as usize, mLen);
+    let slot = (h as i32) & 1023;
+    let cur: ThrowingFunctionInfo? = null;
+    unsafe {
+      let p = (this.throwFnBuckets as usize*)[slot];
+      if (p != 0) cur = p as ThrowingFunctionInfo;
+    }
     while (cur != null) {
       let cn = cur.name;
       unsafe { if (
-        cn.len == wantLen &&
+        (cn.len as i32) == wantLen &&
         cn.data[tLen] == ('_' as u8) &&
-        cn.startsWith(typeName) &&
-        bytesSliceEqual((cn.data as usize) + ((tLen + 1) as usize), mLen as i32, methodName.data as usize, mLen as i32)
+        bytesSliceEqual(cn.data as usize, tLen, typeName.data as usize, tLen) &&
+        bytesSliceEqual((cn.data as usize) + ((tLen + 1) as usize), mLen, methodName.data as usize, mLen)
       ) {
         return cur;
       } }
-      cur = cur.next;
+      cur = cur.hashNext;
     }
     return null;
   }
@@ -800,15 +910,10 @@ class ThrowsPass {
       if (tmpTy != null) return tmpTy;
       let inferred = inferExprTypeNodeRef(this.prog, this.curFn, e, 0);
       if (inferred != null) return this.unwrapErrRetType(inferred);
-      let eName = e.nameView();
-      let gc = this.prog.firstChild;
-      while (gc != null) {
-        let gd = gc;
-        if (gd.kind == NodeKind.GlobalLet && gd.hasName(eName)) {
-          if (gd.typeNode != null) return gd.typeNode;
-          if (gd.right != null) return this.resolveExprValueType(gd.right, depth + 1);
-        }
-        gc = gd.next;
+      let gd = findConcreteDecl(this.prog, NodeKind.GlobalLet, NodeKind.GlobalLet, e.namePtr, e.nameLen);
+      if (gd != null) {
+        if (gd.typeNode != null) return gd.typeNode;
+        if (gd.right != null) return this.resolveExprValueType(gd.right, depth + 1);
       }
       return null;
     }
@@ -1175,17 +1280,18 @@ class ThrowsPass {
       return makeIdentView(valName, line, col);
     }
 
-    // Inside a throwing `rethrows` specialization, closure return reads (`(_cfr_N[0] as U)`,
-    // `((_cfr_N as usize) as f64*)[0]`, and `(((_cfr_N as usize) as f64*)[0] as f32)`) actually
-    // receive an `__ErrRet__U__E` pointer packed as `i64` in `_cfr_N[0]` from the throwing
-    // callback's box trampoline.
-    if (this.inRethrowsThrowingFn) {
+    // Inside a throwing `rethrows` specialization or after calling a throwing `(A) => B throws E`
+    // callback, closure return reads (`(_cfr_N[0] as U)`, `((_cfr_N as usize) as f64*)[0]`, and
+    // `(((_cfr_N as usize) as f64*)[0] as f32)`) receive an `__ErrRet__U__E` pointer packed as `i64`
+    // in `_cfr_N[0]` from the throwing callback's box trampoline.
+    if (this.inRethrowsThrowingFn || this.throwingCfrs != null) {
       let info = this.curThrowFn;
-      if (info != null && k == NodeKind.Cast) {
+      if (k == NodeKind.Cast) {
         let nl = n.left;
         let nt = n.typeNode;
         if (nl != null && nt != null && !isVoidTypeNode(nt)) {
           let cfrSlot: AstNode? = null;
+          let cfrNameNode: AstNode? = null;
           if (nl.kind == NodeKind.Index) {
             let arr = nl.left;
             let idx = nl.right;
@@ -1198,6 +1304,7 @@ class ThrowsPass {
               idx.intVal == 0
             ) {
               cfrSlot = nl;
+              cfrNameNode = arr;
             } else {
               let f64Cfr = extractCfrF64Slot0(nl);
               if (f64Cfr != null) {
@@ -1205,37 +1312,52 @@ class ThrowsPass {
                 rawIdx.left = makeIdentView(f64Cfr.nameView(), n.line, n.col);
                 rawIdx.right = makeInt(0, n.line, n.col);
                 cfrSlot = rawIdx;
+                cfrNameNode = f64Cfr;
               }
             }
           }
-          if (cfrSlot != null) {
-            let errStruct = this.ensureErrRetStruct(nt, info.errType, n.line, n.col);
+          if (cfrSlot != null && cfrNameNode != null) {
+            let cfrErrTy = this.findThrowingCfrErrType(cfrNameNode.nameView());
+            let effErrTy: AstNode? = cfrErrTy;
+            if (effErrTy == null && this.inRethrowsThrowingFn && info != null) {
+              effErrTy = info.errType;
+            }
+            if (effErrTy != null) {
+              let errStruct = this.ensureErrRetStruct(nt, effErrTy, n.line, n.col);
+              let toUsize = newNode(NodeKind.Cast, n.line, n.col);
+              toUsize.left = cfrSlot;
+              toUsize.typeNode = makeType("usize" as usize, 5, n.line, n.col);
+              let toErrRet = newNode(NodeKind.Cast, n.line, n.col);
+              toErrRet.left = toUsize;
+              toErrRet.typeNode = makeTypeView(errStruct, n.line, n.col);
+              if (suppressTopAutoTry) return toErrRet;
+              return this.lowerPropagateExprWithType(toErrRet, hoist, nt, n.line, n.col);
+            }
+          }
+        }
+      } else if (k == NodeKind.Index) {
+        let f64Cfr = extractCfrF64Slot0(n);
+        if (f64Cfr != null) {
+          let cfrErrTy = this.findThrowingCfrErrType(f64Cfr.nameView());
+          let effErrTy: AstNode? = cfrErrTy;
+          if (effErrTy == null && this.inRethrowsThrowingFn && info != null) {
+            effErrTy = info.errType;
+          }
+          if (effErrTy != null) {
+            let f64Ty = makeType("f64" as usize, 3, n.line, n.col);
+            let errStruct = this.ensureErrRetStruct(f64Ty, effErrTy, n.line, n.col);
+            let rawIdx = newNode(NodeKind.Index, n.line, n.col);
+            rawIdx.left = makeIdentView(f64Cfr.nameView(), n.line, n.col);
+            rawIdx.right = makeInt(0, n.line, n.col);
             let toUsize = newNode(NodeKind.Cast, n.line, n.col);
-            toUsize.left = cfrSlot;
+            toUsize.left = rawIdx;
             toUsize.typeNode = makeType("usize" as usize, 5, n.line, n.col);
             let toErrRet = newNode(NodeKind.Cast, n.line, n.col);
             toErrRet.left = toUsize;
             toErrRet.typeNode = makeTypeView(errStruct, n.line, n.col);
             if (suppressTopAutoTry) return toErrRet;
-            return this.lowerPropagateExprWithType(toErrRet, hoist, nt, n.line, n.col);
+            return this.lowerPropagateExprWithType(toErrRet, hoist, f64Ty, n.line, n.col);
           }
-        }
-      } else if (info != null && k == NodeKind.Index) {
-        let f64Cfr = extractCfrF64Slot0(n);
-        if (f64Cfr != null) {
-          let f64Ty = makeType("f64" as usize, 3, n.line, n.col);
-          let errStruct = this.ensureErrRetStruct(f64Ty, info.errType, n.line, n.col);
-          let rawIdx = newNode(NodeKind.Index, n.line, n.col);
-          rawIdx.left = makeIdentView(f64Cfr.nameView(), n.line, n.col);
-          rawIdx.right = makeInt(0, n.line, n.col);
-          let toUsize = newNode(NodeKind.Cast, n.line, n.col);
-          toUsize.left = rawIdx;
-          toUsize.typeNode = makeType("usize" as usize, 5, n.line, n.col);
-          let toErrRet = newNode(NodeKind.Cast, n.line, n.col);
-          toErrRet.left = toUsize;
-          toErrRet.typeNode = makeTypeView(errStruct, n.line, n.col);
-          if (suppressTopAutoTry) return toErrRet;
-          return this.lowerPropagateExprWithType(toErrRet, hoist, f64Ty, n.line, n.col);
         }
       }
     }
@@ -1548,14 +1670,29 @@ class ThrowsPass {
 
     if (k == NodeKind.ExprStmt) {
       let voidCfr: AstNode? = null;
-      if (this.inRethrowsThrowingFn && this.curThrowFn != null) {
+      let throwingFnTy = extractThrowingCallIndirectInfo(n);
+      let throwingFnErrTy: AstNode? = throwingFnTy.throwsType if throwingFnTy != null else null;
+      if (throwingFnTy != null && throwingFnErrTy != null) {
+        let cfrAny = extractCallIndirectCfrNode(n);
+        if (cfrAny != null) {
+          if (isVoidTypeNode(throwingFnTy.right)) {
+            voidCfr = cfrAny;
+          } else {
+            this.recordThrowingCfr(cfrAny.nameView(), throwingFnErrTy);
+          }
+        }
+      }
+      if (voidCfr == null && this.inRethrowsThrowingFn && this.curThrowFn != null) {
         voidCfr = extractVoidCallIndirectCfr(n);
       }
       let nl = n.left;
       if (nl != null) n.left = this.lowerExpr(nl, hoist, false);
-      if (voidCfr != null && this.curThrowFn != null) {
-        let info = this.curThrowFn;
-        let errStruct = this.ensureErrRetStruct(null, info.errType, n.line, n.col);
+      let effErrTy: AstNode? = throwingFnErrTy;
+      if (effErrTy == null && this.curThrowFn != null) {
+        effErrTy = this.curThrowFn.errType;
+      }
+      if (voidCfr != null && effErrTy != null && (this.curTryBlk != null || this.curThrowFn != null)) {
+        let errStruct = this.ensureErrRetStruct(null, effErrTy, n.line, n.col);
         let rawIdx = newNode(NodeKind.Index, n.line, n.col);
         rawIdx.left = makeIdentView(voidCfr.nameView(), n.line, n.col);
         rawIdx.right = makeInt(0, n.line, n.col);
@@ -1780,10 +1917,12 @@ class ThrowsPass {
       if (d.kind == NodeKind.Fn && body != null) {
         this.curFn = d;
         this.tempTypes = null;
+        this.throwingCfrs = null;
         this.loopDepth = 0;
         if (isBoxTrampolineName(d.nameView()) && this.lowerBoxTrampoline(d)) {
           this.curFn = null;
           this.tempTypes = null;
+          this.throwingCfrs = null;
           cur = d.next;
           continue;
         }
@@ -1791,6 +1930,7 @@ class ThrowsPass {
         this.curThrowFn = info;
         this.curTryBlk = null;
         this.inRethrowsThrowingFn = info != null && (d.op & DECL_FLAG_RETHROWS) != 0;
+        fnScopePrewarm(d);
         let newBody = this.lowerStmt(body);
         d.right = newBody;
         if (info != null && info.isVoid != 0) {
@@ -1805,6 +1945,7 @@ class ThrowsPass {
         this.inRethrowsThrowingFn = false;
         this.loopDepth = 0;
         this.tempTypes = null;
+        this.throwingCfrs = null;
       } else if (d.kind == NodeKind.GlobalLet && body != null) {
         this.curFn = null;
         this.curThrowFn = null;
@@ -1825,6 +1966,8 @@ class ThrowsPass {
 }
 
 export function lowerThrows(prog: AstNode): void {
+  monoIdxBuild(prog);
   let pass = new ThrowsPass(prog);
   pass.run();
+  monoIdxClear();
 }

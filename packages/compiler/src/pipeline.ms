@@ -18,6 +18,7 @@ import { arcProgram } from "./passes/arc";
 import { autodiffProgram } from "./passes/autodiff";
 import { constFoldProgram } from "./passes/const-fold";
 import { dceProgram } from "./passes/dce";
+import { deviceOutlineProgram } from "./passes/device-outline";
 import { egraphOptProgram } from "./passes/egraph-opt";
 import { gvnProgram } from "./passes/gvn";
 import { inlineProgram } from "./passes/inline";
@@ -29,6 +30,7 @@ import { asyncLowerProgram } from "./passes/async-lower";
 import { parallelLowerProgram } from "./passes/parallel-lower";
 import { regallocProgram } from "./passes/regalloc";
 import { sroaProgram } from "./passes/sroa";
+import { tensorFuseProgram } from "./passes/tensor-fuse";
 import { verifyDiProgram } from "./passes/verify-di";
 import { genBitcodecProgram, verifyHdlProgram } from "./passes/verify-hdl";
 import { verifyOntologyProgram } from "./passes/verify-ontology";
@@ -40,6 +42,7 @@ export function runFrontendAndOptPasses(progPtr: usize, strictMem: bool, safeMem
   if (verifyDiProgram(progPtr) > 0) return 1;
   monomorphProgram(progPtr);
   macroExpandProgram(progPtr);
+  deviceOutlineProgram(progPtr);
   genBitcodecProgram(progPtr);
   autodiffProgram(progPtr);
   inlineProgram(progPtr);
@@ -59,6 +62,7 @@ export function runFrontendAndOptPasses(progPtr: usize, strictMem: bool, safeMem
     insertSafeBoundsChecksProgram(progPtr);
   }
   constFoldProgram(progPtr);
+  tensorFuseProgram(progPtr);
   egraphOptProgram(progPtr);
   gvnProgram(progPtr);
   sroaProgram(progPtr);

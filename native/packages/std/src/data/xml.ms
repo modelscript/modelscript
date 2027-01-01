@@ -64,33 +64,33 @@ export class XmlNode {
     this.kind = kind;
     this.tag = String.new(0, 0);
     this.text = String.new(0, 0);
-    this.attrs = new<Arena> Vector<XmlAttr>(0);
-    this.children = new<Arena> Vector<XmlNode>(0);
+    this.attrs = new Vector<XmlAttr>(0);
+    this.children = new Vector<XmlNode>(0);
   }
 
   // All vectors are arena-backed; explicit no-op prevents Heap.deallocate on arena pointers.
   destructor(): void {}
 
   static element(tag: String): XmlNode {
-    let n = new<Arena> XmlNode(XmlNodeKind.Element);
+    let n = new XmlNode(XmlNodeKind.Element);
     n.tag = tag;
     return n;
   }
 
   static textNode(text: String): XmlNode {
-    let n = new<Arena> XmlNode(XmlNodeKind.Text);
+    let n = new XmlNode(XmlNodeKind.Text);
     n.text = text;
     return n;
   }
 
   static comment(text: String): XmlNode {
-    let n = new<Arena> XmlNode(XmlNodeKind.Comment);
+    let n = new XmlNode(XmlNodeKind.Comment);
     n.text = text;
     return n;
   }
 
   static cdata(text: String): XmlNode {
-    let n = new<Arena> XmlNode(XmlNodeKind.CData);
+    let n = new XmlNode(XmlNodeKind.CData);
     n.text = text;
     return n;
   }
@@ -124,7 +124,7 @@ export class XmlNode {
   }
 
   childElements(name: String): Vector<XmlNode> {
-    let out = new<Arena> Vector<XmlNode>(4);
+    let out = new Vector<XmlNode>(4);
     for (let i: isize = 0; i < this.children.len; i += 1) {
       let c = this.children.get(i);
       if (c.kind == XmlNodeKind.Element && c.tag.equals(name)) out.push(c);
@@ -145,7 +145,7 @@ export class XmlNode {
   }
 
   textContent(): String {
-    let buf = new<Arena> ByteBuffer(32);
+    let buf = new ByteBuffer(32);
     this.collectText(buf);
     return buf.toView();
   }
@@ -178,7 +178,7 @@ function decodeXmlEntity(ent: String, pos: isize, out: ByteBuffer): void throws 
       if (cp > 0x10FFFF) throw xmlErr(pos, "xml: numeric character reference out of range" as u8*);
       i += 1;
     }
-    let tmp = new<Arena> ByteBuffer(4);
+    let tmp = new ByteBuffer(4);
     let written = encodeUtf8Into(cp, tmp.data);
     if (written <= 0) throw xmlErr(pos, "xml: invalid unicode scalar in character reference" as u8*);
     out.writeBytes(tmp.data, written as isize);
@@ -275,7 +275,7 @@ class XmlParser {
       throw xmlErr(this.pos, "xml: attribute value must be quoted" as u8*);
     }
     this.pos += 1;
-    let buf = new<Arena> ByteBuffer(16);
+    let buf = new ByteBuffer(16);
     while (this.pos < this.len) {
       let c = byteAt(this.data, this.pos);
       if (c == q) {
@@ -302,7 +302,7 @@ class XmlParser {
 
   private parseText(): XmlNode throws Error {
     let start = this.pos;
-    let buf = new<Arena> ByteBuffer(16);
+    let buf = new ByteBuffer(16);
     let sawEntity = false;
     while (this.pos < this.len && byteAt(this.data, this.pos) != 60u8) {
       let c = byteAt(this.data, this.pos);
@@ -426,7 +426,7 @@ class XmlParser {
 }
 
 export function parseXml(text: String): XmlNode throws Error {
-  let parser = new<Arena> XmlParser(text);
+  let parser = new XmlParser(text);
   return parser.parseRoot();
 }
 
@@ -483,7 +483,7 @@ function writeXmlNode(buf: ByteBuffer, node: XmlNode): void {
 }
 
 export function stringifyXml(node: XmlNode): String {
-  let buf = new<Arena> ByteBuffer(64);
+  let buf = new ByteBuffer(64);
   writeXmlNode(buf, node);
   return buf.toView();
 }

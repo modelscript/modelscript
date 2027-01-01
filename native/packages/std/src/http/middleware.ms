@@ -2,7 +2,9 @@
 // HTTP middleware suite: cookies, CORS, Bearer/JWT HS256 auth, security headers, and rate limiting (`@modelscript/std/http/middleware`).
 import { HashMap } from "@modelscript/std/coll/hash-map";
 import { Vector } from "@modelscript/std/coll/vector";
+import { gzipCompress, zstdCompress } from "@modelscript/std/compress";
 import { jwtCheckExpiry, jwtVerifyHs256 } from "@modelscript/std/crypto/jwt";
+import { sha256Hex } from "@modelscript/std/crypto/sha256";
 import { rcRetain } from "@modelscript/std/mem/rc";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
@@ -361,5 +363,194 @@ export function rateLimitMiddleware(
       return makeSimpleResponse(429, "text/plain; charset=utf-8" as u8*, "Too Many Requests" as u8*);
     }
     return next(ctx);
+  };
+}
+
+class CompressionMiddlewareState {
+  minBytes: isize;
+
+  constructor(minBytes: isize) {
+    this.minBytes = minBytes if minBytes > 0 else 0;
+  }
+}
+
+function replaceBodyWithEncoding(res: HttpResponse, body: String, encoding: String): HttpResponse {
+  let ceName = cstr("Content-Encoding" as u8*);
+  let clName = cstr("Content-Length" as u8*);
+  let varyName = cstr("Vary" as u8*);
+  let headers = new Vector<HttpHeader>(res.headers.len + 2);
+  let hasVary = false;
+  for (let i: isize = 0; i < res.headers.len; i += 1) {
+    let h = res.headers.get(i);
+    if (asciiEqualIgnoreCase(h.name, clName)) continue;
+    if (asciiEqualIgnoreCase(h.name, ceName)) continue;
+    if (asciiEqualIgnoreCase(h.name, varyName)) hasVary = true;
+    headers.push(h);
+  }
+  headers.push(HttpHeader { name: ceName, value: encoding });
+  if (!hasVary) {
+    headers.push(HttpHeader { name: varyName, value: cstr("Accept-Encoding" as u8*) });
+  }
+  let ptr: usize = 0;
+  unsafe { ptr = headers as usize; }
+  rcRetain(ptr);
+  return HttpResponse {
+    statusCode: res.statusCode,
+    reason: res.reason,
+    version: res.version,
+    headers: headers,
+    body: body,
+  };
+}
+
+// Middleware negotiating `zstd` or `gzip` response compression via `Accept-Encoding`.
+export function compressionMiddleware(
+  minBytes: isize
+): (RouteContext, (RouteContext) => HttpResponse) => HttpResponse {
+  let state = new CompressionMiddlewareState(minBytes);
+  return (ctx: RouteContext, next: (RouteContext) => HttpResponse): HttpResponse => {
+    let res = next(ctx);
+    if (res.body.len <= 0 || res.body.len < state.minBytes) {
+      return res;
+    }
+    if (res.getHeader(cstr("Content-Encoding" as u8*)) != null) {
+      return res;
+    }
+    let ae = ctx.req.getHeader(cstr("Accept-Encoding" as u8*));
+    if (ae == null) return res;
+    let aeLower = ae.toLowerCase();
+    if (aeLower.contains(cstr("zstd" as u8*))) {
+      let compressed = zstdCompress(res.body.data, res.body.len);
+      return replaceBodyWithEncoding(res, compressed.toView(), cstr("zstd" as u8*));
+    }
+    if (aeLower.contains(cstr("gzip" as u8*))) {
+      let compressed = gzipCompress(res.body.data, res.body.len);
+      return replaceBodyWithEncoding(res, compressed.toView(), cstr("gzip" as u8*));
+    }
+    return res;
+  };
+}
+
+// Detects common web MIME types from file extension (case-insensitive).
+export function detectMimeType(path: String): String {
+  let lower = path.toLowerCase();
+  if (lower.endsWith(cstr(".html" as u8*)) || lower.endsWith(cstr(".htm" as u8*))) {
+    return cstr("text/html; charset=utf-8" as u8*);
+  }
+  if (lower.endsWith(cstr(".js" as u8*)) || lower.endsWith(cstr(".mjs" as u8*))) {
+    return cstr("application/javascript; charset=utf-8" as u8*);
+  }
+  if (lower.endsWith(cstr(".css" as u8*))) {
+    return cstr("text/css; charset=utf-8" as u8*);
+  }
+  if (lower.endsWith(cstr(".wasm" as u8*))) {
+    return cstr("application/wasm" as u8*);
+  }
+  if (lower.endsWith(cstr(".json" as u8*))) {
+    return cstr("application/json" as u8*);
+  }
+  if (lower.endsWith(cstr(".svg" as u8*))) {
+    return cstr("image/svg+xml" as u8*);
+  }
+  if (lower.endsWith(cstr(".png" as u8*))) {
+    return cstr("image/png" as u8*);
+  }
+  if (lower.endsWith(cstr(".jpg" as u8*)) || lower.endsWith(cstr(".jpeg" as u8*))) {
+    return cstr("image/jpeg" as u8*);
+  }
+  if (lower.endsWith(cstr(".txt" as u8*))) {
+    return cstr("text/plain; charset=utf-8" as u8*);
+  }
+  if (lower.endsWith(cstr(".xml" as u8*))) {
+    return cstr("application/xml" as u8*);
+  }
+  if (lower.endsWith(cstr(".pdf" as u8*))) {
+    return cstr("application/pdf" as u8*);
+  }
+  return cstr("application/octet-stream" as u8*);
+}
+
+// Validates that `relPath` is a safe relative subpath without traversal (`..`), NUL, backslashes, or leading `/`.
+export function isSafeStaticSubpath(relPath: String): bool {
+  if (relPath.isEmpty()) return false;
+  let first = strByteAt(relPath, 0);
+  if (first == 47u8 || first == 92u8) return false; // '/' or '\'
+
+  let segStart: isize = 0;
+  for (let i: isize = 0; i < relPath.len; i += 1) {
+    let b = strByteAt(relPath, i);
+    if (b == 0u8 || b == 92u8) return false; // NUL or '\'
+    if (b == 47u8) { // '/'
+      let segLen = i - segStart;
+      if (segLen == 2 && strByteAt(relPath, segStart) == 46u8 && strByteAt(relPath, segStart + 1) == 46u8) {
+        return false;
+      }
+      segStart = i + 1;
+    }
+  }
+  let tailLen = relPath.len - segStart;
+  if (tailLen == 2 && strByteAt(relPath, segStart) == 46u8 && strByteAt(relPath, segStart + 1) == 46u8) {
+    return false;
+  }
+  return true;
+}
+
+// Computes a strong quoted HTTP ETag from the first 16 hex characters of SHA-256(body).
+export function computeETag(body: String): String {
+  let fullHex = sha256Hex(body);
+  let prefix = fullHex.slice(0, 16);
+  let buf = new ByteBuffer(20);
+  buf.writeByte(34); // '"'
+  buf.writeView(prefix);
+  buf.writeByte(34); // '"'
+  return buf.toView();
+}
+
+// Builds a static asset response with traversal protection (`403`), conditional `304 Not Modified`,
+// MIME detection, `ETag`, and `Cache-Control`.
+export function buildStaticResponse(
+  req: HttpRequest,
+  relPath: String,
+  content: String,
+  cacheControl: String
+): HttpResponse {
+  if (!isSafeStaticSubpath(relPath)) {
+    return makeSimpleResponse(403, "text/plain; charset=utf-8" as u8*, "Forbidden" as u8*);
+  }
+  let etag = computeETag(content);
+  let inm = req.getHeader(cstr("If-None-Match" as u8*));
+  if (inm != null && inm.trim().equals(etag)) {
+    let headers304 = new Vector<HttpHeader>(2);
+    headers304.push(HttpHeader { name: cstr("ETag" as u8*), value: etag });
+    if (!cacheControl.isEmpty() && !containsCrLf(cacheControl)) {
+      headers304.push(HttpHeader { name: cstr("Cache-Control" as u8*), value: cacheControl });
+    }
+    let ptr304: usize = 0;
+    unsafe { ptr304 = headers304 as usize; }
+    rcRetain(ptr304);
+    return HttpResponse {
+      statusCode: 304,
+      reason: statusReason(304),
+      version: cstr("HTTP/1.1" as u8*),
+      headers: headers304,
+      body: String.new(0, 0),
+    };
+  }
+
+  let headers = new Vector<HttpHeader>(4);
+  headers.push(HttpHeader { name: cstr("Content-Type" as u8*), value: detectMimeType(relPath) });
+  headers.push(HttpHeader { name: cstr("ETag" as u8*), value: etag });
+  if (!cacheControl.isEmpty() && !containsCrLf(cacheControl)) {
+    headers.push(HttpHeader { name: cstr("Cache-Control" as u8*), value: cacheControl });
+  }
+  let ptr: usize = 0;
+  unsafe { ptr = headers as usize; }
+  rcRetain(ptr);
+  return HttpResponse {
+    statusCode: 200,
+    reason: statusReason(200),
+    version: cstr("HTTP/1.1" as u8*),
+    headers: headers,
+    body: content,
   };
 }

@@ -7,7 +7,7 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
-import { AstNode, NodeKind } from "../ir/ast";
+import { AstNode, NodeKind, invalidateAppendChildCache } from "../ir/ast";
 import {
   TK_EQEQ,
   TK_GT,
@@ -28,6 +28,11 @@ function isRootFn(d: AstNode): bool {
   if (d.isExport() && d.fileId <= 1) return true; // exported from entry or single-file AST
   if (d.hasName(String.fromCString("main" as usize))) return true;
   if (d.hasName(String.fromCString("_start" as usize))) return true;
+  let an = d.typeNode;
+  while (an != null) {
+    if (an.kind == NodeKind.Annotation && an.hasName(String.fromCString("used" as usize))) return true;
+    an = an.next;
+  }
   return false;
 }
 
@@ -930,6 +935,7 @@ class DcePass {
         fnCursor = fnCursor.next;
       }
       if (drop) {
+        d.next = null;
         if (prev == null) prog.firstChild = nextNode;
         else prev.next = nextNode;
       } else {
@@ -937,6 +943,7 @@ class DcePass {
       }
       cur = nextNode;
     }
+    invalidateAppendChildCache();
   }
 }
 

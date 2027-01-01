@@ -9,6 +9,8 @@
 //     and method `m` overridden in at least one proper descendant of `B`.
 //   * Rewrites virtual method calls `recv.m(args...)` (and `Owner_m(recv, args...)`) outside
 //     `*__vdispatch_*` functions to `B__vdispatch_m(recv, args...)` based on `recv`'s static type.
+import { alloc } from "@modelscript/std/mem/arena";
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { diagErrorAtFileId } from "../diag";
@@ -61,6 +63,23 @@ class ClassInfo {
   isPoly: i32;
   methods: MethodEntry?;
   next: ClassInfo?;
+  hashNext: ClassInfo?;
+}
+
+const VD_CLASS_BUCKETS: i32 = 512;
+const VD_CLASS_MASK: i32 = 511;
+
+function fnv1aVd(ptr: usize, len: i32): i32 {
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  unsafe {
+    let b = ptr as u8*;
+    while (i < len) {
+      h = (h ^ (b[i] as u32)) * (16777619 as u32);
+      i += 1;
+    }
+  }
+  return (h as i32) & VD_CLASS_MASK;
 }
 
 class DispatchEntry {
@@ -189,6 +208,7 @@ class VirtualDispatchPass {
   private hasSuperCalls: i32;
   private hasSafeCasts: i32;
   private devirtCount: i32;
+  private classBuckets: usize;
 
   constructor(prog: AstNode) {
     this.prog = prog;
@@ -206,6 +226,7 @@ class VirtualDispatchPass {
     this.hasSuperCalls = 0;
     this.hasSafeCasts = 0;
     this.devirtCount = 0;
+    this.classBuckets = 0;
   }
 
   private freshPrefixedName(prefix: u8*, idx: i32): String {
@@ -246,13 +267,33 @@ class VirtualDispatchPass {
     return false;
   }
 
-  private findClass(name: String): ClassInfo? {
+  private findClassPtr(ptr: usize, len: i32): ClassInfo? {
+    if (len <= 0 || ptr == 0) return null;
+    if (this.classBuckets != 0) {
+      let slot = fnv1aVd(ptr, len);
+      let cur: ClassInfo? = null;
+      unsafe {
+        let p = (this.classBuckets as usize*)[slot];
+        if (p != 0) cur = p as ClassInfo;
+      }
+      while (cur != null) {
+        let cn = cur.decl;
+        if (cn.nameLen == len && bytesSliceEqual(cn.namePtr, len, ptr, len)) return cur;
+        cur = cur.hashNext;
+      }
+      return null;
+    }
     let cur = this.classes;
     while (cur != null) {
-      if (cur.name.equals(name)) return cur;
+      let cn = cur.decl;
+      if (cn.nameLen == len && bytesSliceEqual(cn.namePtr, len, ptr, len)) return cur;
       cur = cur.next;
     }
     return null;
+  }
+
+  private findClass(name: String): ClassInfo? {
+    return this.findClassPtr(name.data as usize, name.len as i32);
   }
 
   private isSubclassOf(sub: ClassInfo, anc: ClassInfo): bool {
@@ -319,11 +360,23 @@ class VirtualDispatchPass {
   }
 
   private collectClasses(): i32 {
+    let buckets = alloc((VD_CLASS_BUCKETS as usize) * (sizeof(usize) as usize));
+    unsafe {
+      let arr = buckets as usize*;
+      for (let i = 0; i < VD_CLASS_BUCKETS; i += 1) arr[i] = 0;
+    }
+    this.classBuckets = buckets;
     let count = 0;
     let cur = this.prog.firstChild;
     while (cur != null) {
       let d = cur;
       if (d.kind == NodeKind.Class && d.left == null && d.nameLen > 0) {
+        let slot = fnv1aVd(d.namePtr, d.nameLen);
+        let prevH: ClassInfo? = null;
+        unsafe {
+          let p = (buckets as usize*)[slot];
+          if (p != 0) prevH = p as ClassInfo;
+        }
         let info = ClassInfo {
           decl: d,
           name: d.nameView(),
@@ -333,7 +386,11 @@ class VirtualDispatchPass {
           isPoly: 0,
           methods: null,
           next: this.classes,
+          hashNext: prevH,
         };
+        unsafe {
+          (buckets as usize*)[slot] = info as usize;
+        }
         this.classes = info;
         count += 1;
       }
@@ -345,7 +402,7 @@ class VirtualDispatchPass {
     while (c != null) {
       let baseTy = c.decl.right;
       if (baseTy != null && baseTy.kind == NodeKind.TypeNamed && baseTy.nameLen > 0) {
-        let p = this.findClass(baseTy.nameView());
+        let p = this.findClassPtr(baseTy.namePtr, baseTy.nameLen);
         if (p != null && p != c) {
           c.parent = p;
         }
@@ -378,26 +435,62 @@ class VirtualDispatchPass {
   }
 
   private matchMethodOwner(fn: AstNode): ClassInfo? {
-    let fnName = fn.nameView();
-    if (fn.extLen > 0) {
-      let extName = fn.extView();
-      let exact = this.findClass(extName);
+    let fnPtr = fn.namePtr;
+    let fnLen = fn.nameLen;
+    if (fnLen <= 2 || fnPtr == 0) return null;
+    let extPtr = fn.extPtr;
+    let extLen = fn.extLen;
+    if (extLen > 0 && extPtr != 0) {
+      let exact = this.findClassPtr(extPtr, extLen);
       if (exact != null) {
-        if (this.startsWithNameAndChar(fnName, exact.name, '_' as u8)) return exact;
+        let eLen = exact.decl.nameLen;
+        let ePtr = exact.decl.namePtr;
+        unsafe {
+          if (fnLen > eLen + 1 && (fnPtr as u8*)[eLen] == 95u8 && bytesSliceEqual(fnPtr, eLen, ePtr, eLen)) {
+            return exact;
+          }
+        }
         return null;
       }
     }
+    let hasUnderscore = false;
+    unsafe {
+      let b = fnPtr as u8*;
+      let ui = 1;
+      while (ui + 1 < fnLen) {
+        if (b[ui] == 95u8) {
+          hasUnderscore = true;
+          break;
+        }
+        ui += 1;
+      }
+    }
+    if (!hasUnderscore) return null;
     let best: ClassInfo? = null;
     let bestLen = -1;
     let c = this.classes;
     while (c != null) {
-      let prefixLen = (c.name.len as i32) + 1;
-      if ((fnName.len as i32) > prefixLen && prefixLen > bestLen) {
-        if (this.startsWithNameAndChar(fnName, c.name, '_' as u8)) {
+      let cLen = c.decl.nameLen;
+      let prefixLen = cLen + 1;
+      if (fnLen > prefixLen && prefixLen > bestLen) {
+        let cPtr = c.decl.namePtr;
+        let matched = false;
+        unsafe {
+          if ((fnPtr as u8*)[cLen] == 95u8 && bytesSliceEqual(fnPtr, cLen, cPtr, cLen)) {
+            matched = true;
+          }
+        }
+        if (matched) {
           let extOk = true;
-          if (fn.extLen > 0) {
-            let ev = fn.extView();
-            if (!c.name.equals(ev) && !this.startsWithNameAndSep2(c.name, ev, '_' as u8, '_' as u8)) {
+          if (extLen > 0 && extPtr != 0) {
+            if (cLen == extLen) {
+              extOk = bytesSliceEqual(cPtr, cLen, extPtr, extLen);
+            } else if (cLen >= extLen + 2) {
+              unsafe {
+                let cb = cPtr as u8*;
+                extOk = cb[extLen] == 95u8 && cb[extLen + 1] == 95u8 && bytesSliceEqual(cPtr, extLen, extPtr, extLen);
+              }
+            } else {
               extOk = false;
             }
           }

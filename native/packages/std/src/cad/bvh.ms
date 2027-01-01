@@ -461,7 +461,6 @@ function bvhBuildRange(b: BvhTree, sw: BvhSahWork, start: i32, end: i32): i32 {
   return node;
 }
 
-@alloc(ManualScratch)
 export function bvhBuild(b: BvhTree): i32 {
   if ((b as usize) == 0) return -1;
   if (b.primCount <= 0) {
@@ -504,7 +503,6 @@ export function bvhBuild(b: BvhTree): i32 {
   return root;
 }
 
-@alloc(ManualScratch)
 export function bvhQueryAabb(
   b: BvhTree,
   qMinX: f64,
@@ -567,7 +565,6 @@ export function bvhQueryAabb(
   return hits;
 }
 
-@alloc(ManualScratch)
 export function bvhRayHit(
   b: BvhTree,
   ox: f64,
@@ -667,7 +664,6 @@ export function bvhRayHit(
   return bestId;
 }
 
-@alloc(ManualScratch)
 export function bvhMinClearance(
   b: BvhTree,
   outPairA: i32*,

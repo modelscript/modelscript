@@ -122,3 +122,17 @@ export {
   openSslX509ReqSign,
 } from "./openssl-ffi";
 export { Uuid } from "./uuid";
+export {
+  TotpAlgorithm,
+  TotpConfig,
+  buildOtpAuthUri,
+  generateHotp,
+  generateTotp,
+  verifyTotp,
+} from "./totp";
+export {
+  WebAuthnAuthData,
+  extractCoseP256PublicKey,
+  parseAuthenticatorData,
+  verifyWebAuthnP256Assertion,
+} from "./webauthn";

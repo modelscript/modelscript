@@ -9,7 +9,8 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { print } from "@modelscript/std/sys/bootstrap/io";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { diagErrorAtFileId, diagFilePathForId } from "../diag";
+import { diagErrorAtFileId, diagErrorCount, diagFilePathForId } from "../diag";
+import { getPkgTarget } from "../module/package";
 import { cloneAstTree } from "../ir/clone";
 import {
   AstNode,
@@ -49,7 +50,7 @@ import {
   TK_SLASH,
   TK_STAR,
 } from "../parse/tokens";
-import { findFnByName, findTypeDeclByName, joinMethodName } from "../elaborate/decls";
+import { findDeclByKindAndNamePtr, findFnByName, findTypeDeclByName, joinMethodName } from "../elaborate/decls";
 import { cloneAstSubstIdent } from "../elaborate/util";
 import { getOverloadRegistry } from "./overloads";
 import { MAX_OCT_VARS, OCT_INF, Octagon } from "../verify/octagon";
@@ -112,12 +113,20 @@ import {
   HornCertData,
   LraCertData,
   ProofCert,
+  getEmitCertsJson,
   recordProofCert,
   resetProofCerts,
   verifyEufCert,
   verifyHornFarkasCert,
   verifyIntervalCmpCert,
 } from "../verify/cert";
+import { getEmitProofLock } from "../verify/proof-lock";
+import {
+  CACHE_DISPROVED,
+  CACHE_PROVED,
+  proofCacheLookupFn,
+  proofCacheStoreFn,
+} from "../verify/proof-cache";
 import {
   EUF_PROOF_CONG,
   EUF_PROOF_HYP,
@@ -480,14 +489,19 @@ function hasAnnotationNamed(fn: AstNode, target: String): bool {
 }
 
 function hasProfileRealtime(fn: AstNode): bool {
+  if (getPkgTarget().equals(String.fromCString("realtime" as usize))) return true;
   let cur = fn.typeNode;
+  let intName = String.fromCString("interrupt" as usize);
   let profName = String.fromCString("profile" as usize);
   let rtName = String.fromCString("realtime" as usize);
   while (cur != null) {
-    if (cur.kind == NodeKind.Annotation && cur.hasName(profName)) {
-      let arg = cur.firstChild;
-      if (arg != null && arg.kind == NodeKind.Ident && arg.hasName(rtName)) return true;
-      if (cur.extLen > 0 && cur.extView().equals(rtName)) return true;
+    if (cur.kind == NodeKind.Annotation) {
+      if (cur.hasName(intName)) return true;
+      if (cur.hasName(profName)) {
+        let arg = cur.firstChild;
+        if (arg != null && arg.kind == NodeKind.Ident && arg.hasName(rtName)) return true;
+        if (cur.extLen > 0 && cur.extView().equals(rtName)) return true;
+      }
     }
     cur = cur.next;
   }
@@ -2180,13 +2194,8 @@ function isParamOfFn(fn: AstNode, name: String): AstNode? {
   return null;
 }
 
-function isGlobalVarName(prog: AstNode, name: String): bool {
-  let cur = prog.firstChild;
-  while (cur != null) {
-    if (cur.kind == NodeKind.GlobalLet && cur.hasName(name)) return true;
-    cur = cur.next;
-  }
-  return false;
+function isGlobalVarName(prog: AstNode, namePtr: usize, nameLen: i32): bool {
+  return findDeclByKindAndNamePtr(prog, NodeKind.GlobalLet, namePtr, nameLen) != null;
 }
 
 function isNullableParamNode(p: AstNode): bool {
@@ -2286,7 +2295,7 @@ function inferFromExpr(
           lBase.hasName(String.fromCString("this" as usize))) {
         summary.modifies.addUnique(exprToStringView(lhs));
         summary.pureFrame = false;
-      } else if (lhs.kind == NodeKind.Ident && isGlobalVarName(prog, lhs.nameView())) {
+      } else if (lhs.kind == NodeKind.Ident && isGlobalVarName(prog, lhs.namePtr, lhs.nameLen)) {
         summary.modifies.addUnique(lhs.nameView());
         summary.pureFrame = false;
       }
@@ -2299,7 +2308,7 @@ function inferFromExpr(
           lBase.hasName(String.fromCString("this" as usize))) {
         summary.modifies.addUnique(exprToStringView(lhs));
         summary.pureFrame = false;
-      } else if (lhs.kind == NodeKind.Ident && isGlobalVarName(prog, lhs.nameView())) {
+      } else if (lhs.kind == NodeKind.Ident && isGlobalVarName(prog, lhs.namePtr, lhs.nameLen)) {
         summary.modifies.addUnique(lhs.nameView());
         summary.pureFrame = false;
       }
@@ -4849,6 +4858,62 @@ function checkMultiMethodLiskov(): void {
   }
 }
 
+function mixFnVerifyHash(h: u64, v: u64): u64 {
+  return (h ^ v) * (1099511628211 as u64);
+}
+
+function hashAstForVerify(node: AstNode?, h: u64, depth: i32): u64 {
+  if (node == null || depth > 48) return h;
+  let r = mixFnVerifyHash(h, node.kind as u64);
+  r = mixFnVerifyHash(r, node.op as u64);
+  r = mixFnVerifyHash(r, node.intVal as u64);
+  if (node.nameLen > 0) {
+    let i = 0;
+    while (i < node.nameLen && i < 64) {
+      unsafe { r = mixFnVerifyHash(r, (node.namePtr as u8*)[i] as u64); }
+      i += 1;
+    }
+  }
+  r = hashAstForVerify(node.typeNode, r, depth + 1);
+  r = hashAstForVerify(node.left, r, depth + 1);
+  r = hashAstForVerify(node.right, r, depth + 1);
+  r = hashAstForVerify(node.extra, r, depth + 1);
+  let ch = node.firstChild;
+  while (ch != null) {
+    r = hashAstForVerify(ch, r, depth + 1);
+    ch = ch.next;
+  }
+  return r;
+}
+
+function hashSummariesContext(): u64 {
+  let h: u64 = 14695981039346656037 as u64;
+  h = mixFnVerifyHash(h, gVerifyMode as u64);
+  let s = gSummariesHead;
+  while (s != null) {
+    let req = s.requires.head;
+    while (req != null) {
+      let i: isize = 0;
+      while (i < req.text.len) {
+        unsafe { h = mixFnVerifyHash(h, req.text.data[i] as u64); }
+        i += 1;
+      }
+      req = req.next;
+    }
+    let ens = s.ensures.head;
+    while (ens != null) {
+      let i: isize = 0;
+      while (i < ens.text.len) {
+        unsafe { h = mixFnVerifyHash(h, ens.text.data[i] as u64); }
+        i += 1;
+      }
+      ens = ens.next;
+    }
+    s = s.next;
+  }
+  return h;
+}
+
 export function validateAndInheritContracts(prog: AstNode): void {
   gSummariesHead = null;
   gSummariesTail = null;
@@ -4905,7 +4970,7 @@ export function validateAndInheritContracts(prog: AstNode): void {
       }
       let finalInv = invList;
       if (finalInv != null) attachInvariantsToTypeMethods(prog, d, finalInv);
-    } else if (d.kind == NodeKind.Impl && d.nameLen > 0) {
+    } else if (d.kind == NodeKind.Impl && d.nameLen > 0 && d.left == null && (d.typeNode == null || d.typeNode.firstChild == null)) {
       let tyNode = d.typeNode;
       if (tyNode != null && tyNode.kind == NodeKind.TypeNamed) {
         let tr = findTraitByName(prog, d.nameView());
@@ -5065,6 +5130,8 @@ export function validateAndInheritContracts(prog: AstNode): void {
       }
     }
     if (runStep4) {
+      let emitCertsOrLock = getEmitCertsJson() || getEmitProofLock();
+      let ctxHash = hashSummariesContext();
       cur = prog.firstChild;
       while (cur != null) {
         if (cur.kind == NodeKind.Fn && cur.right != null && (cur.op & DECL_FLAG_DECLARE) == 0) {
@@ -5077,6 +5144,16 @@ export function validateAndInheritContracts(prog: AstNode): void {
             continue;
           }
           let curFnName = cur.nameView();
+          let bodyHash1 = hashAstForVerify(cur, 14695981039346656037 as u64, 0);
+          let bodyHash2 = hashAstForVerify(cur, ctxHash ^ (0x9e3779b97f4a7c15 as u64), 0);
+          if (!emitCertsOrLock && proofCacheLookupFn(curFnName, bodyHash1, bodyHash2) == CACHE_PROVED) {
+            if (hasProfileRealtime(cur)) {
+              checkRealtimeLoopsRec(cur.right, 0);
+            }
+            cur = cur.next;
+            continue;
+          }
+          let errsBefore = diagErrorCount();
           gCurrentCheckFnNamePtr = curFnName.data as usize;
           gCurrentCheckFnNameLen = curFnName.len;
           gCurrentCheckSummary = findSummaryByName(curFnName);
@@ -5149,8 +5226,10 @@ export function validateAndInheritContracts(prog: AstNode): void {
           }
           releaseCheckEnv(env);
           gCurrentCheckSummary = null;
+          let stCache = CACHE_PROVED if diagErrorCount() == errsBefore else CACHE_DISPROVED;
+          proofCacheStoreFn(curFnName, bodyHash1, bodyHash2, stCache);
 
-          if (hasProfileRealtime(cur) && (gVerifyMode == VERIFY_MODE_STRICT || isVerifiedFn(cur))) {
+          if (hasProfileRealtime(cur)) {
             checkRealtimeLoopsRec(cur.right, 0);
           }
         }

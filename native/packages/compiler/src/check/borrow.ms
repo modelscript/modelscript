@@ -7,8 +7,19 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "../ir/ast";
 import { CheckContext } from "../ir/symbols";
-import { isStructId, StructInfo, TY_STRUCT_BASE } from "../ir/types";
-import { TK_AMP } from "../parse/tokens";
+import {
+  arrayElemType,
+  FieldInfo,
+  FunctionInfo,
+  isArrayType,
+  isNullableType,
+  isPtrType,
+  isStructId,
+  StructInfo,
+  TY_STRUCT_BASE,
+  TY_USIZE,
+} from "../ir/types";
+import { TK_AMP, TK_EQ } from "../parse/tokens";
 import { diagErrorAtFileId } from "../diag";
 
 const MAX_PATH_SEGS: i32 = 8;
@@ -249,7 +260,6 @@ function pathsOverlap(
 
 // Rejects calls with overlapping mutable `&path` borrows (or `obj.method(&obj...)`).
 // Must be invoked BEFORE `checkExpr` mutates `&x.f` / `&a[i]` nodes into pointer arithmetic.
-@alloc(ManualScratch)
 export function checkCallBorrowAliasing(callNode: AstNode, callee: AstNode?): void {
   let maxSlots = 16;
   let scratchState = scratchMark();
@@ -346,4 +356,698 @@ export function checkCallBorrowAliasing(callNode: AstNode, callee: AstNode?): vo
   } }
 
   scratchReset(scratchState);
+}
+
+// --- Phase 1: Move-only MustClose structs & auto-pinning (`&this` / `this` address escape) ---
+
+const MAX_BORROW_STRUCT_CACHE: i32 = 4096;
+const BORROW_STATE_UNKNOWN: i32 = 0;
+const BORROW_STATE_VISITING: i32 = 1;
+const BORROW_STATE_NO: i32 = 2;
+const BORROW_STATE_YES: i32 = 3;
+
+let gMcCtxPtr: usize = 0;
+let gMcStatePtr: usize = 0;
+let gMcStateCap: i32 = 0;
+let gPinCtxPtr: usize = 0;
+let gPinStatePtr: usize = 0;
+let gPinStateCap: i32 = 0;
+
+function ensureMcTable(ctx: CheckContext, structCount: i32): void {
+  let ctxAddr = ctx as usize;
+  let needCap = structCount + 1;
+  if (needCap < 64) needCap = 64;
+  if (needCap > MAX_BORROW_STRUCT_CACHE) needCap = MAX_BORROW_STRUCT_CACHE;
+  if (gMcStatePtr == 0 || needCap > gMcStateCap) {
+    gMcStatePtr = alloc((needCap * 4) as usize);
+    gMcStateCap = needCap;
+    gMcCtxPtr = 0;
+  }
+  if (gMcCtxPtr != ctxAddr) {
+    unsafe { let arr = gMcStatePtr as i32*;
+    let i = 0;
+    while (i < gMcStateCap) {
+      arr[i] = BORROW_STATE_UNKNOWN;
+      i += 1;
+    } }
+    gMcCtxPtr = ctxAddr;
+  }
+}
+
+function ensurePinTable(ctx: CheckContext, structCount: i32): void {
+  let ctxAddr = ctx as usize;
+  let needCap = structCount + 1;
+  if (needCap < 64) needCap = 64;
+  if (needCap > MAX_BORROW_STRUCT_CACHE) needCap = MAX_BORROW_STRUCT_CACHE;
+  if (gPinStatePtr == 0 || needCap > gPinStateCap) {
+    gPinStatePtr = alloc((needCap * 4) as usize);
+    gPinStateCap = needCap;
+    gPinCtxPtr = 0;
+  }
+  if (gPinCtxPtr != ctxAddr) {
+    unsafe { let arr = gPinStatePtr as i32*;
+    let i = 0;
+    while (i < gPinStateCap) {
+      arr[i] = BORROW_STATE_UNKNOWN;
+      i += 1;
+    } }
+    gPinCtxPtr = ctxAddr;
+  }
+}
+
+function declImplementsMustClose(decl: AstNode): bool {
+  let tn = decl.typeNode;
+  while (tn != null) {
+    if (tn.kind == NodeKind.TypeNamed && tn.nameLen == 9 && bytesSliceEqual(tn.namePtr, 9, "MustClose" as usize, 9)) {
+      return true;
+    }
+    tn = tn.next;
+  }
+  return false;
+}
+
+function isMustCloseFieldType(ctx: CheckContext, fTy: i32, fNominal: i32, depth: i32): bool {
+  if (depth >= 16) return false;
+  if (isNullableType(fNominal) || isNullableType(fTy)) return false;
+  let u = ctx.unwrapNewtype(fTy);
+  if (isArrayType(u)) {
+    let elemTy = arrayElemType(u);
+    return isMustCloseFieldType(ctx, elemTy, elemTy, depth + 1);
+  }
+  if (isStructId(u)) {
+    return isMustCloseStructById(ctx, u - TY_STRUCT_BASE, depth + 1);
+  }
+  return false;
+}
+
+function isMustCloseStructById(ctx: CheckContext, structId: i32, depth: i32): bool {
+  if (structId < 0 || depth >= 16) return false;
+  let stPtr = ctx.findStructById(structId);
+  if (stPtr == 0) return false;
+  unsafe { let st = stPtr as StructInfo;
+  if (st.isValue == 0) return false;
+  ensureMcTable(ctx, ctx.structCount);
+  if (structId < gMcStateCap) {
+    let cached = (gMcStatePtr as i32*)[structId];
+    if (cached == BORROW_STATE_YES) return true;
+    if (cached == BORROW_STATE_NO || cached == BORROW_STATE_VISITING) return false;
+    (gMcStatePtr as i32*)[structId] = BORROW_STATE_VISITING;
+  }
+  let res = false;
+  let decl = st.nodePtr;
+  if (decl != null && decl.kind == NodeKind.Struct && declImplementsMustClose(decl)) {
+    res = true;
+  } else {
+    let fPtr = st.firstField;
+    while (fPtr != 0) {
+      let f = fPtr as FieldInfo;
+      if (isMustCloseFieldType(ctx, f.typeId, f.nominalTypeId, depth + 1)) {
+        res = true;
+        break;
+      }
+      fPtr = f.next;
+    }
+  }
+  if (structId < gMcStateCap) {
+    (gMcStatePtr as i32*)[structId] = BORROW_STATE_YES if res else BORROW_STATE_NO;
+  }
+  return res; }
+}
+
+export function borrowIsMustCloseStructType(ctx: CheckContext, ty: i32): bool {
+  let u = ctx.unwrapNewtype(ty);
+  if (isNullableType(u)) return false;
+  if (!isStructId(u)) return false;
+  return isMustCloseStructById(ctx, u - TY_STRUCT_BASE, 0);
+}
+
+function isThisIdentNode(n: AstNode?): bool {
+  if (n == null || n.kind != NodeKind.Ident) return false;
+  if (n.nameLen == 4 && bytesSliceEqual(n.namePtr, 4, "this" as usize, 4)) return true;
+  if (n.nameLen == 4 && bytesSliceEqual(n.namePtr, 4, "self" as usize, 4)) return true;
+  return false;
+}
+
+function isThisOrThisField(n: AstNode?): bool {
+  if (n == null) return false;
+  if (isThisIdentNode(n)) return true;
+  if (n.kind == NodeKind.Member && isThisOrThisField(n.left)) return true;
+  return false;
+}
+
+function isOwnerMethodCallee(cal: AstNode?, ownerNamePtr: usize, ownerNameLen: i32): bool {
+  if (cal == null || ownerNameLen <= 0) return false;
+  if (cal.kind == NodeKind.Member && isThisIdentNode(cal.left)) return true;
+  if (cal.kind == NodeKind.Ident && cal.nameLen > ownerNameLen + 1) {
+    unsafe {
+      if (
+        (cal.namePtr as u8*)[ownerNameLen] == ('_' as u8) &&
+        bytesSliceEqual(cal.namePtr, ownerNameLen, ownerNamePtr, ownerNameLen)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isPointerOrUsizeTypeNode(ty: AstNode?): bool {
+  if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
+  if (ty.nameLen == 3 && bytesSliceEqual(ty.namePtr, 3, "ptr" as usize, 3)) return true;
+  if (ty.nameLen == 6 && bytesSliceEqual(ty.namePtr, 6, "ro_ptr" as usize, 6)) return true;
+  if (ty.nameLen == 5 && bytesSliceEqual(ty.namePtr, 5, "usize" as usize, 5)) return true;
+  if (ty.nameLen == 5 && bytesSliceEqual(ty.namePtr, 5, "isize" as usize, 5)) return true;
+  return false;
+}
+
+function exprEscapesThisAddr(expr: AstNode?, ownerNamePtr: usize, ownerNameLen: i32, depth: i32): bool {
+  if (expr == null || depth > 64) return false;
+  let k = expr.kind;
+  // `&this` or `&this.field`
+  if (k == NodeKind.Unary && expr.op == TK_AMP && isThisOrThisField(expr.left)) {
+    return true;
+  }
+  // `this as usize` / `this as T*` / `&this.f as usize`
+  if (k == NodeKind.Cast && expr.left != null) {
+    let inner = expr.left;
+    let isAddrCast = isPointerOrUsizeTypeNode(expr.typeNode) || isPtrType(expr.resolvedType) || expr.resolvedType == TY_USIZE;
+    if (isAddrCast && (isThisIdentNode(inner) || (inner.kind == NodeKind.Unary && inner.op == TK_AMP && isThisOrThisField(inner.left)))) {
+      return true;
+    }
+    return exprEscapesThisAddr(inner, ownerNamePtr, ownerNameLen, depth + 1);
+  }
+  // `x = this` / `this.selfPtr = this` / `this.selfPtr = &this`
+  if (k == NodeKind.Assign) {
+    let rhs = expr.right;
+    if (rhs != null) {
+      if (isThisIdentNode(rhs)) return true;
+      if (exprEscapesThisAddr(rhs, ownerNamePtr, ownerNameLen, depth + 1)) return true;
+    }
+    return exprEscapesThisAddr(expr.left, ownerNamePtr, ownerNameLen, depth + 1);
+  }
+  // Passing `this` (or `&this`) to a non-owner function escapes its address.
+  if (k == NodeKind.Call) {
+    let isOwnerCall = isOwnerMethodCallee(expr.left, ownerNamePtr, ownerNameLen);
+    let arg = expr.firstChild;
+    let argIdx = 0;
+    while (arg != null) {
+      if (isThisIdentNode(arg) && !(isOwnerCall && argIdx == 0)) {
+        return true;
+      }
+      if (exprEscapesThisAddr(arg, ownerNamePtr, ownerNameLen, depth + 1)) {
+        return true;
+      }
+      argIdx += 1;
+      arg = arg.next;
+    }
+    return exprEscapesThisAddr(expr.left, ownerNamePtr, ownerNameLen, depth + 1);
+  }
+  if (k == NodeKind.RecordLit) {
+    let p = expr.firstChild;
+    while (p != null) {
+      if (p.kind == NodeKind.Prop && p.right != null) {
+        if (isThisIdentNode(p.right) || exprEscapesThisAddr(p.right, ownerNamePtr, ownerNameLen, depth + 1)) {
+          return true;
+        }
+      }
+      p = p.next;
+    }
+    return false;
+  }
+  if (exprEscapesThisAddr(expr.left, ownerNamePtr, ownerNameLen, depth + 1)) return true;
+  if (exprEscapesThisAddr(expr.right, ownerNamePtr, ownerNameLen, depth + 1)) return true;
+  if (exprEscapesThisAddr(expr.extra, ownerNamePtr, ownerNameLen, depth + 1)) return true;
+  let ch = expr.firstChild;
+  while (ch != null) {
+    if (exprEscapesThisAddr(ch, ownerNamePtr, ownerNameLen, depth + 1)) return true;
+    ch = ch.next;
+  }
+  return false;
+}
+
+function stmtEscapesThisAddr(stmt: AstNode?, ownerNamePtr: usize, ownerNameLen: i32, depth: i32): bool {
+  if (stmt == null || depth > 64) return false;
+  let k = stmt.kind;
+  if (k == NodeKind.Block) {
+    let c = stmt.firstChild;
+    while (c != null) {
+      if (stmtEscapesThisAddr(c, ownerNamePtr, ownerNameLen, depth + 1)) return true;
+      c = c.next;
+    }
+    return false;
+  }
+  if (k == NodeKind.Let) {
+    let rhs = stmt.right;
+    if (rhs != null) {
+      if (isThisIdentNode(rhs)) {
+        // Ignore compiler-generated RAII temp aliases (`let __raiiN = this;`).
+        if (!(stmt.nameLen >= 2 && bytesSliceEqual(stmt.namePtr, 2, "__" as usize, 2))) {
+          return true;
+        }
+      }
+      if (exprEscapesThisAddr(rhs, ownerNamePtr, ownerNameLen, depth + 1)) return true;
+    }
+    return false;
+  }
+  if (k == NodeKind.ExprStmt || k == NodeKind.Defer || k == NodeKind.Throw) {
+    return exprEscapesThisAddr(stmt.left, ownerNamePtr, ownerNameLen, depth + 1);
+  }
+  if (k == NodeKind.Return) {
+    if (stmt.left != null) {
+      if (isThisIdentNode(stmt.left)) return true;
+      if (exprEscapesThisAddr(stmt.left, ownerNamePtr, ownerNameLen, depth + 1)) return true;
+    }
+    return false;
+  }
+  if (k == NodeKind.If) {
+    return exprEscapesThisAddr(stmt.left, ownerNamePtr, ownerNameLen, depth + 1) ||
+      stmtEscapesThisAddr(stmt.right, ownerNamePtr, ownerNameLen, depth + 1) ||
+      stmtEscapesThisAddr(stmt.extra, ownerNamePtr, ownerNameLen, depth + 1);
+  }
+  if (k == NodeKind.While || k == NodeKind.ForIn) {
+    return exprEscapesThisAddr(stmt.left, ownerNamePtr, ownerNameLen, depth + 1) ||
+      stmtEscapesThisAddr(stmt.right, ownerNamePtr, ownerNameLen, depth + 1);
+  }
+  if (k == NodeKind.For) {
+    return stmtEscapesThisAddr(stmt.extra, ownerNamePtr, ownerNameLen, depth + 1) ||
+      exprEscapesThisAddr(stmt.left, ownerNamePtr, ownerNameLen, depth + 1) ||
+      exprEscapesThisAddr(stmt.right, ownerNamePtr, ownerNameLen, depth + 1) ||
+      stmtEscapesThisAddr(stmt.firstChild, ownerNamePtr, ownerNameLen, depth + 1);
+  }
+  if (k == NodeKind.Try) {
+    return stmtEscapesThisAddr(stmt.left, ownerNamePtr, ownerNameLen, depth + 1) ||
+      stmtEscapesThisAddr(stmt.right, ownerNamePtr, ownerNameLen, depth + 1) ||
+      stmtEscapesThisAddr(stmt.extra, ownerNamePtr, ownerNameLen, depth + 1);
+  }
+  return exprEscapesThisAddr(stmt, ownerNamePtr, ownerNameLen, depth + 1);
+}
+
+function isPinnedFieldType(ctx: CheckContext, fTy: i32, fNominal: i32, depth: i32): bool {
+  if (depth >= 16) return false;
+  if (isNullableType(fNominal) || isNullableType(fTy)) return false;
+  let u = ctx.unwrapNewtype(fTy);
+  if (isArrayType(u)) {
+    let elemTy = arrayElemType(u);
+    return isPinnedFieldType(ctx, elemTy, elemTy, depth + 1);
+  }
+  if (isStructId(u)) {
+    return isPinnedStructById(ctx, u - TY_STRUCT_BASE, depth + 1);
+  }
+  return false;
+}
+
+function isPinnedStructById(ctx: CheckContext, structId: i32, depth: i32): bool {
+  if (structId < 0 || depth >= 16) return false;
+  let stPtr = ctx.findStructById(structId);
+  if (stPtr == 0) return false;
+  unsafe { let st = stPtr as StructInfo;
+  if (st.isValue == 0) return false;
+  ensurePinTable(ctx, ctx.structCount);
+  if (structId < gPinStateCap) {
+    let cached = (gPinStatePtr as i32*)[structId];
+    if (cached == BORROW_STATE_YES) return true;
+    if (cached == BORROW_STATE_NO || cached == BORROW_STATE_VISITING) return false;
+    (gPinStatePtr as i32*)[structId] = BORROW_STATE_VISITING;
+  }
+  let res = false;
+  if (isMustCloseStructById(ctx, structId, 0)) {
+    // 1. Scan hoisted constructors/methods registered in `ctx.firstFn`.
+    let fnPtr = ctx.firstFn;
+    while (fnPtr != 0) {
+      let fi = fnPtr as FunctionInfo;
+      if (fi.ownerStructId == structId && fi.nodePtr != null && fi.nodePtr.right != null) {
+        if (stmtEscapesThisAddr(fi.nodePtr.right, st.namePtr, st.nameLen, 0)) {
+          res = true;
+          break;
+        }
+      }
+      fnPtr = fi.next;
+    }
+    // 2. Scan any unhoisted constructors/methods under `st.nodePtr.firstChild`.
+    if (!res && st.nodePtr != null) {
+      let ch = st.nodePtr.firstChild;
+      while (ch != null) {
+        if (ch.kind == NodeKind.Fn && ch.right != null) {
+          if (stmtEscapesThisAddr(ch.right, st.namePtr, st.nameLen, 0)) {
+            res = true;
+            break;
+          }
+        }
+        ch = ch.next;
+      }
+    }
+  }
+  // 3. Transitive pinning: a struct containing a pinned field is itself pinned.
+  if (!res) {
+    let fPtr = st.firstField;
+    while (fPtr != 0) {
+      let f = fPtr as FieldInfo;
+      if (isPinnedFieldType(ctx, f.typeId, f.nominalTypeId, depth + 1)) {
+        res = true;
+        break;
+      }
+      fPtr = f.next;
+    }
+  }
+  if (structId < gPinStateCap) {
+    (gPinStatePtr as i32*)[structId] = BORROW_STATE_YES if res else BORROW_STATE_NO;
+  }
+  return res; }
+}
+
+export function borrowIsPinnedType(ctx: CheckContext, ty: i32): bool {
+  let u = ctx.unwrapNewtype(ty);
+  if (isNullableType(u)) return false;
+  if (!isStructId(u)) return false;
+  return isPinnedStructById(ctx, u - TY_STRUCT_BASE, 0);
+}
+
+export function borrowCheckPinnedMove(ctx: CheckContext, node: AstNode, ty: i32): bool {
+  if (!borrowIsPinnedType(ctx, ty)) return false;
+  let u = ctx.unwrapNewtype(ty);
+  let stPtr = ctx.findStructById(u - TY_STRUCT_BASE);
+  let msg = new ByteBuffer(160);
+  msg.writeString("cannot move or copy pinned MustClose struct '" as u8*);
+  if (stPtr != 0) {
+    unsafe { let st = stPtr as StructInfo;
+    if (st.namePtr != 0 && st.nameLen > 0) {
+      msg.writeBytes(st.namePtr as u8*, st.nameLen as isize);
+    } }
+  }
+  msg.writeString("': address of 'this' escapes in constructor or method" as u8*);
+  diagErrorAtFileId(node.fileId, node.line, node.col, msg.toView());
+  return true;
+}
+
+export function borrowCheckPinnedReturn(ctx: CheckContext, node: AstNode, ty: i32): bool {
+  if (!borrowIsPinnedType(ctx, ty)) return false;
+  let u = ctx.unwrapNewtype(ty);
+  let stPtr = ctx.findStructById(u - TY_STRUCT_BASE);
+  let msg = new ByteBuffer(160);
+  msg.writeString("cannot return pinned MustClose struct '" as u8*);
+  if (stPtr != 0) {
+    unsafe { let st = stPtr as StructInfo;
+    if (st.namePtr != 0 && st.nameLen > 0) {
+      msg.writeBytes(st.namePtr as u8*, st.nameLen as isize);
+    } }
+  }
+  msg.writeString("' by value: address of 'this' escapes in constructor or method" as u8*);
+  diagErrorAtFileId(node.fileId, node.line, node.col, msg.toView());
+  return true;
+}
+
+class McLocalState {
+  namePtr: usize;
+  nameLen: i32;
+  structId: i32;
+  isPinned: bool;
+  moved: bool;
+  next: McLocalState?;
+}
+
+class McLocalSnap {
+  entry: McLocalState;
+  moved: bool;
+  next: McLocalSnap?;
+}
+
+function findMcLocal(head: McLocalState?, namePtr: usize, nameLen: i32): McLocalState? {
+  let cur = head;
+  while (cur != null) {
+    if (cur.nameLen == nameLen && bytesSliceEqual(cur.namePtr, nameLen, namePtr, nameLen)) {
+      return cur;
+    }
+    cur = cur.next;
+  }
+  return null;
+}
+
+function saveMcSnap(head: McLocalState?): McLocalSnap? {
+  let snap: McLocalSnap? = null;
+  let cur = head;
+  while (cur != null) {
+    snap = McLocalSnap { entry: cur, moved: cur.moved, next: snap };
+    cur = cur.next;
+  }
+  return snap;
+}
+
+function restoreMcSnap(snap: McLocalSnap?): void {
+  let s = snap;
+  while (s != null) {
+    s.entry.moved = s.moved;
+    s = s.next;
+  }
+}
+
+function mergeMcSnap(snap: McLocalSnap?): void {
+  // Conservative join: a local is moved after a branch if moved on EITHER branch.
+  let s = snap;
+  while (s != null) {
+    if (s.moved) s.entry.moved = true;
+    s = s.next;
+  }
+}
+
+function isCompilerTempName(namePtr: usize, nameLen: i32): bool {
+  if (namePtr == 0 || nameLen < 2) return false;
+  unsafe { return (namePtr as u8*)[0] == ('_' as u8) && (namePtr as u8*)[1] == ('_' as u8); }
+}
+
+function reportMcUseAfterMove(node: AstNode): void {
+  let msg = new ByteBuffer(128);
+  msg.writeString("cannot use moved MustClose value '" as u8*);
+  if (node.namePtr != 0 && node.nameLen > 0) {
+    unsafe { msg.writeBytes(node.namePtr as u8*, node.nameLen as isize); }
+  }
+  msg.writeString("'" as u8*);
+  diagErrorAtFileId(node.fileId, node.line, node.col, msg.toView());
+}
+
+function isStructMethodCall(ctx: CheckContext, structId: i32, cal: AstNode?): bool {
+  if (cal == null) return false;
+  let stPtr = ctx.findStructById(structId);
+  if (stPtr == 0) return false;
+  unsafe { let st = stPtr as StructInfo;
+  if (cal.kind == NodeKind.Member) {
+    return true;
+  }
+  if (cal.kind == NodeKind.Ident && cal.nameLen > st.nameLen + 1) {
+    if (
+      (cal.namePtr as u8*)[st.nameLen] == ('_' as u8) &&
+      bytesSliceEqual(cal.namePtr, st.nameLen, st.namePtr, st.nameLen)
+    ) {
+      return true;
+    }
+  } }
+  return false;
+}
+
+class McCheckState {
+  locals: McLocalState?;
+  ctx: CheckContext;
+
+  constructor(ctx: CheckContext) {
+    this.locals = null;
+    this.ctx = ctx;
+  }
+}
+
+function checkMcExpr(expr: AstNode?, st: McCheckState, isMovePos: bool, depth: i32): void {
+  if (expr == null || depth > 64) return;
+  let k = expr.kind;
+  if (k == NodeKind.Lambda) return;
+  if (k == NodeKind.Ident) {
+    let lc = findMcLocal(st.locals, expr.namePtr, expr.nameLen);
+    if (lc != null) {
+      if (lc.moved) {
+        reportMcUseAfterMove(expr);
+      } else if (isMovePos) {
+        if (lc.isPinned) {
+          borrowCheckPinnedMove(st.ctx, expr, TY_STRUCT_BASE + lc.structId);
+        }
+        lc.moved = true;
+      }
+    }
+    return;
+  }
+  if (k == NodeKind.Member) {
+    // Field read/method receiver borrows the struct (errors if already moved, does NOT move).
+    checkMcExpr(expr.left, st, false, depth + 1);
+    return;
+  }
+  if (k == NodeKind.Unary && expr.op == TK_AMP) {
+    // Taking address `&x` borrows `x` in-place (allowed for pinned structs; error if moved).
+    checkMcExpr(expr.left, st, false, depth + 1);
+    return;
+  }
+  if (k == NodeKind.Assign && expr.op == TK_EQ) {
+    let lhs = expr.left;
+    let rhs = expr.right;
+    checkMcExpr(rhs, st, true, depth + 1);
+    if (lhs != null && lhs.kind == NodeKind.Ident) {
+      let lhsLc = findMcLocal(st.locals, lhs.namePtr, lhs.nameLen);
+      if (lhsLc != null) {
+        lhsLc.moved = false;
+        return;
+      }
+    }
+    checkMcExpr(lhs, st, false, depth + 1);
+    return;
+  }
+  if (k == NodeKind.Call) {
+    let cal = expr.left;
+    if (cal != null && cal.kind == NodeKind.Member) {
+      checkMcExpr(cal.left, st, false, depth + 1);
+    }
+    let arg = expr.firstChild;
+    let argIdx = 0;
+    while (arg != null) {
+      let argVal = arg.right if (arg.kind == NodeKind.Prop && arg.right != null) else arg;
+      let moveArg = true;
+      if (argVal.kind == NodeKind.Ident) {
+        let lc = findMcLocal(st.locals, argVal.namePtr, argVal.nameLen);
+        if (lc != null && argIdx == 0 && isStructMethodCall(st.ctx, lc.structId, cal)) {
+          moveArg = false;
+        }
+      }
+      checkMcExpr(argVal, st, moveArg, depth + 1);
+      argIdx += 1;
+      arg = arg.next;
+    }
+    return;
+  }
+  if (k == NodeKind.RecordLit) {
+    let p = expr.firstChild;
+    while (p != null) {
+      if (p.kind == NodeKind.Prop && p.right != null) {
+        checkMcExpr(p.right, st, true, depth + 1);
+      }
+      p = p.next;
+    }
+    return;
+  }
+  checkMcExpr(expr.left, st, false, depth + 1);
+  checkMcExpr(expr.right, st, false, depth + 1);
+  checkMcExpr(expr.extra, st, false, depth + 1);
+  let ch = expr.firstChild;
+  while (ch != null) {
+    checkMcExpr(ch, st, false, depth + 1);
+    ch = ch.next;
+  }
+}
+
+function checkMcStmt(stmt: AstNode?, st: McCheckState, depth: i32): void {
+  if (stmt == null || depth > 64) return;
+  let k = stmt.kind;
+  if (k == NodeKind.Lambda || k == NodeKind.Defer) return;
+  if (k == NodeKind.Block) {
+    let saved = st.locals;
+    let c = stmt.firstChild;
+    while (c != null) {
+      checkMcStmt(c, st, depth + 1);
+      c = c.next;
+    }
+    st.locals = saved;
+    return;
+  }
+  if (k == NodeKind.Let) {
+    if (isCompilerTempName(stmt.namePtr, stmt.nameLen)) return;
+    let rhs = stmt.right;
+    if (rhs != null) {
+      checkMcExpr(rhs, st, true, depth + 1);
+    }
+    let ty = stmt.resolvedType;
+    if (isStructId(ty) && borrowIsMustCloseStructType(st.ctx, ty)) {
+      let sid = ty - TY_STRUCT_BASE;
+      let isPin = isPinnedStructById(st.ctx, sid, 0);
+      st.locals = McLocalState {
+        namePtr: stmt.namePtr,
+        nameLen: stmt.nameLen,
+        structId: sid,
+        isPinned: isPin,
+        moved: false,
+        next: st.locals,
+      };
+    }
+    return;
+  }
+  if (k == NodeKind.ExprStmt) {
+    checkMcExpr(stmt.left, st, false, depth + 1);
+    return;
+  }
+  if (k == NodeKind.Return) {
+    let rv = stmt.left;
+    if (rv != null) {
+      let rTy = rv.resolvedType;
+      if (isStructId(rTy) && borrowIsPinnedType(st.ctx, rTy)) {
+        borrowCheckPinnedReturn(st.ctx, rv, rTy);
+      } else {
+        checkMcExpr(rv, st, true, depth + 1);
+      }
+    }
+    return;
+  }
+  if (k == NodeKind.Throw) {
+    checkMcExpr(stmt.left, st, false, depth + 1);
+    return;
+  }
+  if (k == NodeKind.If) {
+    checkMcExpr(stmt.left, st, false, depth + 1);
+    let before = saveMcSnap(st.locals);
+    checkMcStmt(stmt.right, st, depth + 1);
+    let afterThen = saveMcSnap(st.locals);
+    restoreMcSnap(before);
+    if (stmt.extra != null) {
+      checkMcStmt(stmt.extra, st, depth + 1);
+    }
+    mergeMcSnap(afterThen);
+    return;
+  }
+  if (k == NodeKind.While || k == NodeKind.ForIn) {
+    checkMcExpr(stmt.left, st, false, depth + 1);
+    let before = saveMcSnap(st.locals);
+    checkMcStmt(stmt.right, st, depth + 1);
+    mergeMcSnap(before);
+    return;
+  }
+  if (k == NodeKind.For) {
+    checkMcStmt(stmt.extra, st, depth + 1);
+    checkMcExpr(stmt.left, st, false, depth + 1);
+    let before = saveMcSnap(st.locals);
+    checkMcStmt(stmt.firstChild, st, depth + 1);
+    checkMcExpr(stmt.right, st, false, depth + 1);
+    mergeMcSnap(before);
+    return;
+  }
+  if (k == NodeKind.Try) {
+    checkMcStmt(stmt.left, st, depth + 1);
+    checkMcStmt(stmt.right, st, depth + 1);
+    checkMcStmt(stmt.extra, st, depth + 1);
+    return;
+  }
+}
+
+export function borrowCheckFnMustCloseAndPin(ctx: CheckContext, decl: AstNode): void {
+  if (decl.kind != NodeKind.Fn || decl.right == null) return;
+  let st = new McCheckState(ctx);
+  let p = decl.firstChild;
+  while (p != null) {
+    if (p.kind == NodeKind.Param && !isCompilerTempName(p.namePtr, p.nameLen)) {
+      let pTy = p.resolvedType;
+      if (isStructId(pTy) && borrowIsMustCloseStructType(ctx, pTy)) {
+        let sid = pTy - TY_STRUCT_BASE;
+        st.locals = McLocalState {
+          namePtr: p.namePtr,
+          nameLen: p.nameLen,
+          structId: sid,
+          isPinned: isPinnedStructById(ctx, sid, 0),
+          moved: false,
+          next: st.locals,
+        };
+      }
+    }
+    p = p.next;
+  }
+  checkMcStmt(decl.right, st, 0);
 }

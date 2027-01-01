@@ -1636,8 +1636,63 @@ export function verifyRequiresProgram(progPtr: usize): void {
       }
     } else if (d.kind == NK_FN && (d.op & 2) == 0) {
       verifyAndStripFnRequires(cur, okPtr, taxPtr, taxNames, taxLens, taxCnt);
+      verifyFnShapeAnnotations(cur, okPtr);
     }
     cur = d.next;
+  }
+}
+
+@unsafe
+function verifyFnShapeAnnotations(fnPtr: usize, okPtr: usize): void {
+  let d: AstNode = fnPtr as AstNode;
+  let annPtr: usize = d.typeNode;
+  let symNames: ptr<usize> = 0 as ptr<usize>;
+  let symLens: ptr<i32> = 0 as ptr<i32>;
+  let symVals: ptr<i32> = 0 as ptr<i32>;
+  let symCount: i32 = 0;
+  while (annPtr != 0) {
+    let ann: AstNode = annPtr as AstNode;
+    if (ann.kind == NK_ANNOTATION && sliceEq(ann.namePtr, ann.nameLen, "shape" as usize, 5)) {
+      let arg: usize = ann.firstChild;
+      if (arg == 0 && ann.left != 0) arg = ann.left;
+      while (arg != 0) {
+        let an: AstNode = arg as AstNode;
+        if (an.kind == NK_BINARY || an.kind == NK_TERNARY) {
+          store<i32>(okPtr, 1);
+          let res: f64 = evalConstF64(fnPtr, arg, okPtr);
+          if (load<i32>(okPtr) != 0 && res == 0.0) {
+            checkError(an);
+          }
+        } else if (an.kind == NK_PROP && an.right != 0 && (an.right as AstNode).kind == NK_ARRAY_LIT) {
+          if (symCount == 0 && (symNames as usize) == 0) {
+            symNames = alloc(32 * 8) as ptr<usize>;
+            symLens = alloc(32 * 4) as ptr<i32>;
+            symVals = alloc(32 * 4) as ptr<i32>;
+          }
+          let dim: usize = (an.right as AstNode).firstChild;
+          while (dim != 0) {
+            let dn: AstNode = dim as AstNode;
+            if (dn.kind == NK_INT && dn.intVal < 0) {
+              checkError(dn);
+            } else if (dn.kind == NK_IDENT && symCount < 32) {
+              let found: i32 = -1;
+              for (let si: i32 = 0; si < symCount; si++) {
+                if (sliceEq(symNames[si], symLens[si], dn.namePtr, dn.nameLen)) { found = si; break; }
+              }
+              if (found < 0) {
+                symNames[symCount] = dn.namePtr;
+                symLens[symCount] = dn.nameLen;
+                symVals[symCount] = -1;
+                symCount += 1;
+              }
+            }
+            dim = dn.next;
+          }
+        }
+        arg = an.next;
+      }
+    }
+    annPtr = ann.next;
   }
 }
 

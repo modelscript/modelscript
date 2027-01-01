@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Files and directories with RAII `destructor()` and `throws Error` semantics (`@modelscript/std/fs/file`).
+import { ThrowingCloseable } from "@modelscript/std/core/throwing-closeable";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import {
   Descriptor,
@@ -83,15 +84,13 @@ export struct FileMetadata {
   createdNs: i64;
 }
 
-@resource
-export class File implements InputStream, OutputStream, Seek {
+export class File implements InputStream, OutputStream, Seek, ThrowingCloseable {
   private descriptor: Descriptor;
 
   constructor(descriptor: Descriptor) {
     this.descriptor = descriptor;
   }
 
-  @closes("default")
   dispose(): void {
     if ((this.descriptor as i32) >= 0) {
       closeDescriptor(this.descriptor as i32);
@@ -166,7 +165,6 @@ export class File implements InputStream, OutputStream, Seek {
     if (n < 0) throw Error.fromNegativeErrno(n);
   }
 
-  @alloc(ManualScratch)
   private static statWithFollow(path: String, followSymlinks: bool): FileMetadata throws Error {
     let mark = scratchMark();
     let buf = scratchAlloc(40);
@@ -198,12 +196,10 @@ export class File implements InputStream, OutputStream, Seek {
     };
   }
 
-  @alloc(ManualScratch)
   static stat(path: String): FileMetadata throws Error {
     return File.statWithFollow(path, true);
   }
 
-  @alloc(ManualScratch)
   static lstat(path: String): FileMetadata throws Error {
     return File.statWithFollow(path, false);
   }
@@ -218,7 +214,6 @@ export class File implements InputStream, OutputStream, Seek {
     if (n < 0) throw Error.fromNegativeErrno(n);
   }
 
-  @alloc(ManualScratch)
   static readLink(path: String): String throws Error {
     let cap: usize = 4096;
     while (true) {
@@ -333,7 +328,6 @@ export class File implements InputStream, OutputStream, Seek {
     return this.seek(0 as i64, SeekWhence.Start);
   }
 
-  @closes
   close(): void throws Error {
     if ((this.descriptor as i32) < 0) return;
     let fd = this.descriptor as i32;

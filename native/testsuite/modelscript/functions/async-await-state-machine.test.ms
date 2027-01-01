@@ -67,7 +67,6 @@ async function sumWithLoop(n: i32): i32 {
   return acc;
 }
 
-@effects(no_alloc)
 function runComputeNoAlloc(x: i32): i32 {
   return compute(x).blockOn();
 }

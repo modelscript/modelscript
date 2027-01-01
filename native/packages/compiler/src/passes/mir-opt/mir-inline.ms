@@ -64,7 +64,6 @@ import {
 import { mirComputeAllBlockUseCounts, mirInitValMap, mirReplaceAllUses, mirUnlinkInst } from "./mir-opt-util";
 import { mirVerifyUniformityPostInline } from "./mir-uniformity";
 
-@alloc(ManualScratch)
 export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
   unsafe { if (fn.blkCount <= 0 || fn.regCount != 1 || fn.blkParamCount[0] != 0) return 0; }
   // Bail if any block already has a linear value (loop edge would need linear balancing).
@@ -262,7 +261,6 @@ function isPureForSelfBinaryRec(op: i32, flags: i32): bool {
 // Clones a sequence of pure instruction IDs into the current block of `bld`,
 // mapping operands through `vMap` (and recording new destinations into `vMap`).
 // Safe against `argPool` reallocation (copies args to scratch before appending).
-@alloc(ManualScratch)
 function clonePureInstList(
   bld: MirBuilder,
   fn: MirFunc,
@@ -309,7 +307,6 @@ function clonePureInstList(
 //   if (base(callArgs)) accNext = accVal + baseVal(callArgs);
 //   else                accNext = accVal + call fn(callArgs);
 // Returns the new accumulator value and leaves `bld` positioned at the join block.
-@alloc(ManualScratch)
 function emitGuardedSelfCall(
   bld: MirBuilder,
   fn: MirFunc,
@@ -381,7 +378,6 @@ function emitGuardedSelfCall(
 // performs a 1-step base-case-guarded self-inline of the kept recursive call:
 //   acc = 0; loop: if (base) return baseVal + acc; acc += f(args1...); args = args2...; goto loop;
 // Cuts more than half of all recursive calls cleanly while keeping the ABI unchanged.
-@alloc(ManualScratch)
 function mirRunAdditiveBinaryRecToLoop(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount < 2 || fn.paramCount <= 0) return 0;
   if (fn.retTy < 0 || fn.retTy >= mod.tyCount) return 0;
@@ -1135,7 +1131,6 @@ function canInlineMultiBlockCallee(caller: MirFunc, callee: MirFunc, mod: MirMod
   return totalInsts;
 }
 
-@alloc(ManualScratch)
 function tryInlineMultiBlockCall(mod: MirModule, fn: MirFunc, callBlk: i32, callInst: i32, callee: MirFunc): i32 {
   let sc = scratchMark();
   unsafe {
@@ -1420,7 +1415,6 @@ function tryAllocFreeArgSpan(
   return -1;
 }
 
-@alloc(ManualScratch)
 export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0) return 0;
 

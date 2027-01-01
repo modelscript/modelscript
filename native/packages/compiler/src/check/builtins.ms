@@ -34,6 +34,7 @@ import {
   fnTypeParamCount,
   FunctionInfo,
   GlobalInfo,
+  internArrayType,
   isArrayType,
   isFnType,
   isNewtypeId,
@@ -48,13 +49,16 @@ import {
   ptrElemType,
   StringLiteralEntry,
   StructInfo,
+  TY_BF16,
   TY_BOOL,
   TY_ERROR,
+  TY_F16,
   TY_F32,
   TY_F64,
   TY_I16,
   TY_I32,
   TY_I64,
+  TY_I128,
   TY_I8,
   TY_NEVER,
   TY_NULL,
@@ -63,6 +67,7 @@ import {
   TY_U16,
   TY_U32,
   TY_U64,
+  TY_U128,
   TY_U8,
   TY_USIZE,
   TY_V128,
@@ -142,6 +147,7 @@ import {
   BUILTIN_ATOMIC_ADD,
   BUILTIN_ATOMIC_AND,
   BUILTIN_ATOMIC_CAS,
+  BUILTIN_ATOMIC_CAS_WEAK,
   BUILTIN_ATOMIC_LOAD,
   BUILTIN_ATOMIC_MAX,
   BUILTIN_ATOMIC_MIN,
@@ -189,6 +195,10 @@ import {
   BUILTIN_READ_CR2,
   BUILTIN_READ_CR3,
   BUILTIN_SET_BASEPRI,
+  BUILTIN_SETJMP,
+  BUILTIN_LONGJMP,
+  BUILTIN_VA_START,
+  BUILTIN_VA_END,
   BUILTIN_STACK_ALLOC,
   BUILTIN_STI,
   BUILTIN_STORE,
@@ -361,6 +371,10 @@ function writeSendTypeName(b: ByteBuffer, ctx: CheckContext, ty: i32): void {
     case TY_U32: { b.writeString("u32" as u8*); return; }
     case TY_I64: { b.writeString("i64" as u8*); return; }
     case TY_U64: { b.writeString("u64" as u8*); return; }
+    case TY_I128: { b.writeString("i128" as u8*); return; }
+    case TY_U128: { b.writeString("u128" as u8*); return; }
+    case TY_F16: { b.writeString("f16" as u8*); return; }
+    case TY_BF16: { b.writeString("bf16" as u8*); return; }
     case TY_F32: { b.writeString("f32" as u8*); return; }
     case TY_F64: { b.writeString("f64" as u8*); return; }
     case TY_BOOL: { b.writeString("bool" as u8*); return; }
@@ -384,6 +398,10 @@ function isSendScalarType(ty: i32): bool {
     case TY_U32: { return true; }
     case TY_I64: { return true; }
     case TY_U64: { return true; }
+    case TY_I128: { return true; }
+    case TY_U128: { return true; }
+    case TY_F16: { return true; }
+    case TY_BF16: { return true; }
     case TY_F32: { return true; }
     case TY_F64: { return true; }
     case TY_BOOL: { return true; }
@@ -536,14 +554,22 @@ export extend CheckContext {
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // atomicCas<T> / atomicCAS<T>(ptr, expected, desired, order) -> -22
-    if (bytesSliceEqual(cp, cl, "atomicCas" as usize, 9) || bytesSliceEqual(cp, cl, "atomicCAS" as usize, 9)) {
+    // atomicCas<T> / atomicCAS<T>(ptr, expected, desired, succOrder?, failOrder?) -> -22
+    // atomicCasWeak<T> / atomicCASWeak<T>(ptr, expected, desired, succOrder?, failOrder?) -> -94
+    if (
+      bytesSliceEqual(cp, cl, "atomicCas" as usize, 9) ||
+      bytesSliceEqual(cp, cl, "atomicCAS" as usize, 9) ||
+      bytesSliceEqual(cp, cl, "atomicCasWeak" as usize, 13) ||
+      bytesSliceEqual(cp, cl, "atomicCASWeak" as usize, 13)
+    ) {
+      let isWeak = cl == 13;
+      let casIdx = BUILTIN_ATOMIC_CAS_WEAK if isWeak else BUILTIN_ATOMIC_CAS;
       let ex = node.extra;
       let fc = node.firstChild;
       let nArgs = countBuiltinArgs(fc);
-      if (nArgs < 3 || nArgs > 4) {
+      if (nArgs < 3 || nArgs > 5) {
         checkErrorCode(node, CheckError.ArityMismatch, 0, 0);
-        node.resolvedIdx = BUILTIN_ATOMIC_CAS;
+        node.resolvedIdx = casIdx;
         node.resolvedType = TY_ERROR;
         return TY_ERROR;
       }
@@ -554,12 +580,12 @@ export extend CheckContext {
       }
       let physTy = this.checkAtomicTypes(node, ty, fc, 2);
       if (physTy == TY_ERROR) {
-        node.resolvedIdx = BUILTIN_ATOMIC_CAS;
+        node.resolvedIdx = casIdx;
         node.resolvedType = TY_ERROR;
         return TY_ERROR;
       }
       if (ex != null) ex.resolvedType = physTy;
-      node.resolvedIdx = BUILTIN_ATOMIC_CAS;
+      node.resolvedIdx = casIdx;
       node.resolvedType = physTy;
       return ty;
     }
@@ -1095,6 +1121,93 @@ export extend CheckContext {
       node.resolvedType = TY_NEVER;
       return TY_NEVER;
     }
+    // vaStart() -> BUILTIN_VA_START
+    if (bytesSliceEqual(cp, cl, "vaStart" as usize, 7)) {
+      let nArgs = countBuiltinArgs(node.firstChild);
+      if (nArgs != 0) {
+        checkErrorCode(node, CheckError.ArityMismatch, 0, nArgs);
+      }
+      node.resolvedIdx = BUILTIN_VA_START;
+      node.resolvedType = TY_PTR_U8;
+      return TY_PTR_U8;
+    }
+    // vaEnd(ap) -> BUILTIN_VA_END
+    if (bytesSliceEqual(cp, cl, "vaEnd" as usize, 5)) {
+      let nArgs = countBuiltinArgs(node.firstChild);
+      if (nArgs != 1) {
+        checkErrorCode(node, CheckError.ArityMismatch, 1, nArgs);
+      }
+      if (node.firstChild != null) {
+        this.checkExpr(node.firstChild);
+      }
+      node.resolvedIdx = BUILTIN_VA_END;
+      node.resolvedType = TY_VOID;
+      return TY_VOID;
+    }
+    // setjmp(buf) -> BUILTIN_SETJMP
+    if (bytesSliceEqual(cp, cl, "setjmp" as usize, 6)) {
+      let nArgs = countBuiltinArgs(node.firstChild);
+      if (nArgs != 1) {
+        checkErrorCode(node, CheckError.ArityMismatch, 1, nArgs);
+      }
+      if (node.firstChild != null) {
+        this.checkExpr(node.firstChild);
+      }
+      node.resolvedIdx = BUILTIN_SETJMP;
+      node.resolvedType = TY_I32;
+      return TY_I32;
+    }
+    // longjmp(buf, val) -> BUILTIN_LONGJMP
+    if (bytesSliceEqual(cp, cl, "longjmp" as usize, 7)) {
+      let nArgs = countBuiltinArgs(node.firstChild);
+      if (nArgs != 2) {
+        checkErrorCode(node, CheckError.ArityMismatch, 2, nArgs);
+      }
+      let ljArg0 = node.firstChild;
+      if (ljArg0 != null) {
+        this.checkExpr(ljArg0);
+        let ljArg1 = ljArg0.next;
+        if (ljArg1 != null) {
+          this.checkExpr(ljArg1);
+        }
+      }
+      node.resolvedIdx = BUILTIN_LONGJMP;
+      node.resolvedType = TY_NEVER;
+      return TY_NEVER;
+    }
+    // fieldsOf<T>() -> compile-time sequence of MetaField (reserved -196 in ir/types.ms)
+    if (bytesSliceEqual(cp, cl, "fieldsOf" as usize, 8)) {
+      let nArgs = countBuiltinArgs(node.firstChild);
+      if (nArgs != 0) {
+        checkErrorCode(node, CheckError.ArityMismatch, 0, nArgs);
+        node.resolvedIdx = -196;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
+      let elemTy = TY_USIZE;
+      let mfPtr = this.findStruct("MetaField" as usize, 9);
+      if (mfPtr != 0) {
+        unsafe { elemTy = TY_STRUCT_BASE + (mfPtr as StructInfo).id; }
+      }
+      let fieldCount = 0;
+      let ex = node.extra;
+      if (ex != null && ex.kind == NodeKind.TypeNamed && ex.nameLen > 0) {
+        let tgtPtr = this.findStruct(ex.namePtr, ex.nameLen);
+        if (tgtPtr != 0) {
+          unsafe {
+            let fPtr = (tgtPtr as StructInfo).firstField;
+            while (fPtr != 0) {
+              fieldCount += 1;
+              fPtr = (fPtr as FieldInfo).next;
+            }
+          }
+        }
+      }
+      let seqTy = internArrayType(elemTy, fieldCount);
+      node.resolvedIdx = -196;
+      node.resolvedType = this.unwrapPhysicalType(seqTy);
+      return seqTy;
+    }
     return this.checkSimdBuiltinCall(node, cp, cl);
   }
 
@@ -1567,7 +1680,6 @@ export extend CheckContext {
     return false;
   }
 
-  @alloc(ManualScratch)
   isTypeSend(prog: AstNode, ty: i32): bool {
     let mark = scratchMark();
     unsafe { let visited = scratchAlloc(32 * 4) as i32*;
@@ -1624,7 +1736,6 @@ export extend CheckContext {
     return false;
   }
 
-  @alloc(ManualScratch)
   isTypeSync(prog: AstNode, ty: i32): bool {
     let mark = scratchMark();
     unsafe { let visited = scratchAlloc(32 * 4) as i32*;

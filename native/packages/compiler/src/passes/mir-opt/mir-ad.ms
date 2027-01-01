@@ -16,6 +16,8 @@ import {
   AS_STACK,
   EFF_ALL,
   LINK_EXPORT,
+  LINK_EXTERN_C,
+  LINK_IMPORT,
   MIR_CC_SGE,
   MIR_CC_SLE,
   MIR_OP_BUILTIN,
@@ -321,7 +323,7 @@ function buildJvpInternal(
         let pSlot = adGetOrCopyPrimal(primalMap, vc, oldSlot);
         let pVal = adGetOrCopyPrimal(primalMap, vc, oldVal);
         bld.appendInst2(MIR_OP_STACK_STORE, TY_MIR_VOID, 0, 0, 0 as i64, 0, pSlot, pVal);
-        if (oldSlot >= 0 && oldSlot < vc && tanMap[oldSlot] >= 0 && primalFn.valTy[oldVal] == TY_MIR_F64) {
+        if (oldSlot >= 0 && oldSlot < vc && tanMap[oldSlot] >= 0 && oldVal >= 0 && oldVal < vc && primalFn.valTy[oldVal] == TY_MIR_F64) {
           let dVal = adGetOrZeroTan(bld, tanMap, vc, oldVal);
           adStoreSlot(bld, tanMap[oldSlot], dVal);
         }
@@ -492,7 +494,7 @@ function buildJvpInternal(
         let av = primalFn.argPool[as0 + k];
         jvpFn.pushArg(adGetOrCopyPrimal(primalMap, vc, av));
         ec += 1;
-        if (primalFn.valTy[av] == TY_MIR_F64) {
+        if (av >= 0 && av < vc && primalFn.valTy[av] == TY_MIR_F64) {
           jvpFn.pushArg(adGetOrZeroTan(bld, tanMap, vc, av));
           ec += 1;
         }
@@ -510,7 +512,7 @@ function buildJvpInternal(
         let av = primalFn.argPool[as0 + k];
         jvpFn.pushArg(adGetOrCopyPrimal(primalMap, vc, av));
         ec0 += 1;
-        if (primalFn.valTy[av] == TY_MIR_F64) {
+        if (av >= 0 && av < vc && primalFn.valTy[av] == TY_MIR_F64) {
           jvpFn.pushArg(adGetOrZeroTan(bld, tanMap, vc, av));
           ec0 += 1;
         }
@@ -523,7 +525,7 @@ function buildJvpInternal(
         let av = primalFn.argPool[as1 + k];
         jvpFn.pushArg(adGetOrCopyPrimal(primalMap, vc, av));
         ec1 += 1;
-        if (primalFn.valTy[av] == TY_MIR_F64) {
+        if (av >= 0 && av < vc && primalFn.valTy[av] == TY_MIR_F64) {
           jvpFn.pushArg(adGetOrZeroTan(bld, tanMap, vc, av));
           ec1 += 1;
         }
@@ -1336,4 +1338,79 @@ export function mirAdSupportedOp(op: i32): bool {
     op == MIR_OP_FDIV || op == MIR_OP_FMA || op == MIR_OP_FNEG ||
     op == MIR_OP_COPY || op == MIR_OP_SELECT || op == MIR_OP_CONST_FLOAT ||
     op == MIR_OP_BUILTIN || (op == MIR_OP_CALL && false);
+}
+
+// Returns true if `fn` is a single-block scalar f64 function safe for HVP lowering.
+export function mirFuncIsSafeForHvp(fn: MirFunc): bool {
+  return fn.blkCount == 1 && fn.retTy == TY_MIR_F64 && adCountF64Params(fn) >= 1;
+}
+
+// Scans `fn` for any `MIR_OP_CALL` targeting a `LINK_IMPORT` or `LINK_EXTERN_C`
+// function. Returns the offending callee `MirFunc.id`, or `-1` if none found.
+export function mirFuncHasOpaqueExternCall(mod: MirModule, fn: MirFunc): i32 {
+  if (fn.linkage == LINK_IMPORT || fn.linkage == LINK_EXTERN_C) {
+    return fn.id;
+  }
+  if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
+  for (let bi = 0; bi < fn.blkCount; bi += 1) {
+    unsafe {
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        if ((fn.instOp[ii] as i32) == MIR_OP_CALL) {
+          let calleeId = fn.instExtra[ii];
+          if (calleeId >= 0 && calleeId < mod.fnCount) {
+            let callee = mod.getFunc(calleeId);
+            if (callee.linkage == LINK_IMPORT || callee.linkage == LINK_EXTERN_C) {
+              return calleeId;
+            }
+          }
+        }
+        ii = fn.instNext[ii];
+      }
+    }
+  }
+  return -1;
+}
+
+// Emits a direct unary gradient wrapper `(x_0..x_{P-1}) -> f64` over `mirBuildJvpFunc`
+// by seeding the first f64 tangent parameter with `1.0` and remaining tangents with `0.0`.
+export function mirBuildUnaryGradFunc(
+  mod: MirModule,
+  primalFn: MirFunc,
+  outNamePtr: usize,
+  outNameLen: i32
+): MirFunc {
+  let jvpFn = mirBuildJvpFunc(mod, primalFn, outNamePtr, outNameLen);
+  jvpFn.linkage = 0; // internal helper
+  let pCount = primalFn.paramCount;
+  let fCount = adCountF64Params(primalFn);
+  let paramTys = adIntArrayInit(pCount, TY_MIR_F64);
+  for (let i = 0; i < pCount; i += 1) {
+    unsafe { paramTys[i] = primalFn.valTy[primalFn.paramValStart + i]; }
+  }
+  let sigTy = adMakeFnSig(mod, paramTys, pCount, TY_MIR_F64, primalFn.cc, EFF_ALL);
+  let gradFn = new MirFunc(-1, outNamePtr, outNameLen, sigTy, TY_MIR_F64, LINK_EXPORT, primalFn.cc, EFF_ALL);
+  let bld = new MirBuilder(mod, gradFn);
+  let rootReg = bld.addRegion(REG_SEQ, -1, EFF_ALL, UNIF_WORKGROUP, 0);
+  let entryBlk = bld.addBlock(rootReg);
+
+  let callArgs = adIntArrayInit(pCount + fCount, 0);
+  for (let i = 0; i < pCount; i += 1) {
+    unsafe {
+      let pt = primalFn.valTy[primalFn.paramValStart + i];
+      callArgs[i] = bld.addFuncParam(pt);
+    }
+  }
+  let one = adOneF64(bld);
+  let zero = adZeroF64(bld);
+  for (let k = 0; k < fCount; k += 1) {
+    unsafe { callArgs[pCount + k] = one if k == 0 else zero; }
+  }
+  let res = bld.appendInstN(MIR_OP_CALL, TY_MIR_F64, 0, jvpFn.id, 0 as i64, 0, callArgs, pCount + fCount);
+  bld.setTermRet(entryBlk, res);
+
+  mirAnalyzeFunc(gradFn);
+  computeFuncCanonicalHash(mod, gradFn);
+  mod.addFunc(gradFn);
+  return gradFn;
 }

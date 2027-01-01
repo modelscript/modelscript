@@ -37,13 +37,11 @@ function joinPaths(dir: String, rel: String): String {
 }
 
 // Borrowed slice: return aliases parameter `src` (no allocation).
-@alloc(NoRetain)
 function sliceTail(src: String, start: isize): String {
   return String.new((src.data as usize) + (start as usize), src.len - start);
 }
 
 // Non-retaining consumer of a path view.
-@alloc(NoRetain)
 function hashPath(p: String): i32 {
   let acc: i32 = 0;
   let i: isize = 0;
@@ -65,7 +63,7 @@ export function test_stack_local_and_guard(): i32 {
   let before = arenaAllocatedBytes();
   let sum = 0;
   for (let i = 0; i < 1000; i += 1) {
-    @alloc(Stack) let p = new Pair(i, i + 1);
+    let p = new Pair(i, i + 1);
     unsafe {
       let tmp = alloc(64) as i32*;
       tmp[0] = p.a;

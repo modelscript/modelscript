@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Phase 8: Stdlib `@resource`/`@closes` (`Box<T>`) and `require`/`ensure` contracts (`Deque`, `stats`).
+// Phase 8: Stdlib `Closeable` (`Box<T>`) and `require`/`ensure` contracts (`Deque`, `stats`).
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";
 import { HeapAllocator } from "@modelscript/std/mem/heap";
 import { Box } from "@modelscript/std/mem/box";
@@ -20,12 +20,12 @@ function checkedStats(data: f64*, n: isize): f64 {
 }
 
 function readBoxAutoDrop(heap: HeapAllocator, val: i32): i32 {
-  using b = new Box<i32>(heap, val);
+  let b = new Box<i32>(heap, val);
   return b.get();
 }
 
 function readBoxExplicitDrop(heap: HeapAllocator, val: i32): i32 {
-  using b = new Box<i32>(heap, val);
+  let b = new Box<i32>(heap, val);
   let v = b.get();
   b.drop();
   return v;

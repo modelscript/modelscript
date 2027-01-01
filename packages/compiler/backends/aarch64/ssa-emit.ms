@@ -66,8 +66,19 @@ import {
   OP_STORE_GLOBAL,
   OP_STR_ADDR,
   OP_SUB,
+  OP_VEC_ADD,
+  OP_VEC_FMA,
   OP_VEC_HADD,
   OP_VEC_LOAD,
+  OP_VEC_MASKED_LOAD,
+  OP_VEC_MASKED_STORE,
+  OP_VEC_MAX,
+  OP_VEC_MIN,
+  OP_VEC_MUL,
+  OP_VEC_SHUFFLE,
+  OP_VEC_SPLAT,
+  OP_VEC_STORE,
+  OP_VEC_SUB,
   OP_XOR,
   SsaBlock,
   SsaFunc,
@@ -171,7 +182,7 @@ function isSsaFnEligibleAArch64(f: SsaFunc): bool {
       let nextIid: i32 = inst.nextInst;
       if ((inst.flags & IF_DEAD) == 0 && inst.op != OP_NOP) {
         let op: i32 = inst.op;
-        if (op >= OP_VEC_LOAD && op <= OP_VEC_HADD) return false;
+        if (op >= OP_VEC_MASKED_LOAD && op <= OP_VEC_MASKED_STORE) return false;
         if (op == OP_CALL) {
           let fnIdx: i32 = inst.aux;
           if (
@@ -192,7 +203,8 @@ function isSsaFnEligibleAArch64(f: SsaFunc): bool {
           op != OP_COPY &&
           (op < OP_ADD || op > OP_LNOT) &&
           (op < OP_FADD || op > OP_SEXT) &&
-          (op < OP_LOAD || op > OP_STORE_GLOBAL)
+          (op < OP_LOAD || op > OP_STORE_GLOBAL) &&
+          (op < OP_VEC_LOAD || op > OP_VEC_SHUFFLE)
         ) {
           return false;
         }
@@ -485,6 +497,7 @@ function allocAArch64Regs(fnPtr: usize): usize {
       ty == TY_F32 ||
       op == OP_CONST_F64 ||
       (op >= OP_FADD && op <= OP_FNEG) ||
+      (op >= OP_VEC_LOAD && op <= OP_VEC_SHUFFLE && op != OP_VEC_STORE) ||
       op == OP_ITOF
     ) {
       isFp = 1;
@@ -1949,6 +1962,95 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst): void {
     let dn: i32 = ensureValInFp(ctx, inst.arg0, FP_D16);
     let dd: i32 = (dstLoc - LOC_FP_BASE) if isFpLoc(dstLoc) else FP_D17;
     aU32(b, 0x1E614000 | (dn << 5) | dd); // fneg dd, dn
+    if (!isFpLoc(dstLoc)) emitLocMove(ctx, dstLoc, LOC_FP_BASE + FP_D17);
+    return;
+  }
+
+  // AArch64 NEON 128-bit SIMD vector operations (.4s for f32x4, .2d for f64x2)
+  if (op == OP_VEC_LOAD) {
+    let dstLoc: i32 = valLoc(ctx, inst.dstVal);
+    if (dstLoc < 0) return;
+    let rn: i32 = ensureValInGpr(ctx, inst.arg0, GPR_X16);
+    let vd: i32 = (dstLoc - LOC_FP_BASE) if isFpLoc(dstLoc) else FP_D17;
+    aU32(b, 0x3DC00000 | (rn << 5) | vd); // ldr qd, [xn]
+    if (!isFpLoc(dstLoc)) emitLocMove(ctx, dstLoc, LOC_FP_BASE + FP_D17);
+    return;
+  }
+  if (op == OP_VEC_STORE) {
+    let rn: i32 = ensureValInGpr(ctx, inst.arg0, GPR_X16);
+    let vs: i32 = ensureValInFp(ctx, inst.arg1, FP_D17);
+    aU32(b, 0x3D800000 | (rn << 5) | vs); // str qs, [xn]
+    return;
+  }
+  if (op == OP_VEC_ADD || op == OP_VEC_SUB || op == OP_VEC_MUL || op == OP_VEC_MIN || op == OP_VEC_MAX) {
+    let dstLoc: i32 = valLoc(ctx, inst.dstVal);
+    if (dstLoc < 0) return;
+    let isF32: bool = inst.ty == TY_F32;
+    let vn: i32 = ensureValInFp(ctx, inst.arg0, FP_D16);
+    let vm: i32 = ensureValInFp(ctx, inst.arg1, FP_D17);
+    let vd: i32 = (dstLoc - LOC_FP_BASE) if isFpLoc(dstLoc) else FP_D17;
+    let enc: i32 = 0x4E20D400 if isF32 else 0x4E60D400; // fadd
+    if (op == OP_VEC_SUB) enc = 0x4EA0D400 if isF32 else 0x4EE0D400;
+    else if (op == OP_VEC_MUL) enc = 0x6E20DC00 if isF32 else 0x6E60DC00;
+    else if (op == OP_VEC_MIN) enc = 0x4EA0F400 if isF32 else 0x4EE0F400;
+    else if (op == OP_VEC_MAX) enc = 0x4E20F400 if isF32 else 0x4E60F400;
+    aU32(b, enc | (vm << 16) | (vn << 5) | vd);
+    if (!isFpLoc(dstLoc)) emitLocMove(ctx, dstLoc, LOC_FP_BASE + FP_D17);
+    return;
+  }
+  if (op == OP_VEC_FMA) {
+    let dstLoc: i32 = valLoc(ctx, inst.dstVal);
+    if (dstLoc < 0) return;
+    let isF32: bool = inst.ty == TY_F32;
+    let l2: i32 = valLoc(ctx, inst.arg2);
+    let vd: i32 = (dstLoc - LOC_FP_BASE) if isFpLoc(dstLoc) else FP_D17;
+    if (isFpLoc(l2)) {
+      let va: i32 = l2 - LOC_FP_BASE;
+      if (va != vd) aU32(b, 0x4EA01C00 | (va << 16) | (va << 5) | vd); // mov vd.16b, va.16b
+    } else {
+      emitLocMove(ctx, LOC_FP_BASE + vd, l2);
+    }
+    let vn: i32 = ensureValInFp(ctx, inst.arg0, FP_D16);
+    let vm: i32 = ensureValInFp(ctx, inst.arg1, FP_D17);
+    let fmlaOp: i32 = 0x4E20CC00 if isF32 else 0x4E60CC00; // fmla.4s / fmla.2d
+    aU32(b, fmlaOp | (vm << 16) | (vn << 5) | vd);
+    if (!isFpLoc(dstLoc)) emitLocMove(ctx, dstLoc, LOC_FP_BASE + FP_D17);
+    return;
+  }
+  if (op == OP_VEC_SPLAT) {
+    let dstLoc: i32 = valLoc(ctx, inst.dstVal);
+    if (dstLoc < 0) return;
+    let isF32: bool = inst.ty == TY_F32;
+    let vn: i32 = ensureValInFp(ctx, inst.arg0, FP_D16);
+    let vd: i32 = (dstLoc - LOC_FP_BASE) if isFpLoc(dstLoc) else FP_D17;
+    let dupOp: i32 = 0x4E040400 if isF32 else 0x4E080400; // dup.4s / dup.2d
+    aU32(b, dupOp | (vn << 5) | vd);
+    if (!isFpLoc(dstLoc)) emitLocMove(ctx, dstLoc, LOC_FP_BASE + FP_D17);
+    return;
+  }
+  if (op == OP_VEC_HADD) {
+    let dstLoc: i32 = valLoc(ctx, inst.dstVal);
+    if (dstLoc < 0) return;
+    let isF32: bool = inst.ty == TY_F32;
+    let vn: i32 = ensureValInFp(ctx, inst.arg0, FP_D16);
+    let vd: i32 = (dstLoc - LOC_FP_BASE) if isFpLoc(dstLoc) else FP_D17;
+    if (isF32) {
+      aU32(b, 0x6E20D400 | (vn << 16) | (vn << 5) | vd); // faddp vd.4s, vn.4s, vn.4s
+      aU32(b, 0x6E20D400 | (vd << 16) | (vd << 5) | vd); // faddp vd.4s, vd.4s, vd.4s
+    } else {
+      aU32(b, 0x7E70D800 | (vn << 5) | vd); // faddp dd, vn.2d
+    }
+    if (!isFpLoc(dstLoc)) emitLocMove(ctx, dstLoc, LOC_FP_BASE + FP_D17);
+    return;
+  }
+  if (op == OP_VEC_SHUFFLE) {
+    let dstLoc: i32 = valLoc(ctx, inst.dstVal);
+    if (dstLoc < 0) return;
+    let vn: i32 = ensureValInFp(ctx, inst.arg0, FP_D16);
+    let vm: i32 = ensureValInFp(ctx, inst.arg1, FP_D17);
+    let vd: i32 = (dstLoc - LOC_FP_BASE) if isFpLoc(dstLoc) else FP_D17;
+    let imm4: i32 = inst.aux & 15;
+    aU32(b, 0x6E000000 | (vm << 16) | (imm4 << 11) | (vn << 5) | vd); // ext vd.16b, vn.16b, vm.16b, #imm4
     if (!isFpLoc(dstLoc)) emitLocMove(ctx, dstLoc, LOC_FP_BASE + FP_D17);
     return;
   }

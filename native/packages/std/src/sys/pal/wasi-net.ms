@@ -4,47 +4,36 @@
 import { SCRATCH_COUNT, SCRATCH_DESCRIPTOR, SCRATCH_IOVEC } from "@modelscript/std/sys/pal";
 
 @external("wasi_snapshot_preview1", "sock_accept")
-@alloc(NoRetain)
 declare function wasiSockAccept(fd: i32, flags: i32, outFd: usize): i32;
 
 @external("wasi_snapshot_preview1", "sock_recv")
-@alloc(NoRetain)
 declare function wasiSockRecv(fd: i32, iovs: usize, iovsLen: i32, riFlags: i32, nread: usize, roFlags: usize): i32;
 
 @external("wasi_snapshot_preview1", "sock_send")
-@alloc(NoRetain)
 declare function wasiSockSend(fd: i32, iovs: usize, iovsLen: i32, siFlags: i32, nwritten: usize): i32;
 
 @external("wasi_snapshot_preview1", "sock_shutdown")
-@alloc(NoRetain)
 declare function wasiSockShutdown(fd: i32, how: i32): i32;
 
 @external("env", "ms_net_tcp_connect")
-@alloc(NoRetain)
 declare function hostNetTcpConnect(ip: u32, port: i32): i32;
 
 @external("env", "ms_net_tcp_bind")
-@alloc(NoRetain)
 declare function hostNetTcpBind(ip: u32, port: i32, backlog: i32): i32;
 
 @external("env", "ms_net_local_port")
-@alloc(NoRetain)
 declare function hostNetLocalPort(fd: i32): i32;
 
 @external("env", "ms_net_udp_bind")
-@alloc(NoRetain)
 declare function hostNetUdpBind(ip: u32, port: i32): i32;
 
 @external("env", "ms_net_udp_send_to")
-@alloc(NoRetain)
 declare function hostNetUdpSendTo(fd: i32, ptr: usize, len: usize, ip: u32, port: i32): i32;
 
 @external("env", "ms_net_udp_recv_from")
-@alloc(NoRetain)
 declare function hostNetUdpRecvFrom(fd: i32, ptr: usize, len: usize, outIpPtr: usize, outPortPtr: usize): i32;
 
 @external("env", "ms_net_resolve_ipv4")
-@alloc(NoRetain)
 declare function hostNetResolveIpv4(hostPtr: usize, hostLen: i32): i64;
 
 export enum ShutdownHow {

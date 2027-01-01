@@ -18,7 +18,6 @@ mmio UartRegs @ 0x4000_1000 {
 let gIsrIrqCount: i32 = 0;
 let gLastRxBase: usize = 0;
 
-@profile(embedded)
 function uartInit(base: usize, baud: u32): void {
   let uart = UartRegs.at(base);
   uart.CTRL().write(0u32);
@@ -27,13 +26,11 @@ function uartInit(base: usize, baud: u32): void {
   uart.CTRL().setEN(1);
 }
 
-@effects(no_alloc)
 function uartCanTransmit(base: usize): bool {
   let uart = UartRegs.at(base);
   return uart.STATUS().TXE() != 0u32;
 }
 
-@effects(isr_safe)
 function uartWriteByteIsrSafe(base: usize, b: u8): bool {
   if (!uartCanTransmit(base)) return false;
   let uart = UartRegs.at(base);
@@ -43,7 +40,7 @@ function uartWriteByteIsrSafe(base: usize, b: u8): bool {
 
 @interrupt(irq: 12, priority: 3)
 function uartIrqHandler(): void {
-  critical {
+  synchronized (gIsrIrqCount) {
     gIsrIrqCount += 1;
     if (gLastRxBase != 0) {
       let uart = UartRegs.at(gLastRxBase);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --check-threads --shared-memory
+// msc-flags: --shared-memory
 // Phase 4 tests: portable stackful Fibers (`FiberScheduler`, `FiberContext`, `FiberHandle`, `FiberTask`).
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";
 import { regionAlloc } from "@modelscript/std/mem/region";

@@ -915,7 +915,6 @@ export function fvmBuildTopologyKernel(
   }
 }
 
-@alloc(ManualScratch)
 export function unstructuredFvmNew(
   mesh: FluidsTetMeshSoA,
   gamma: f64,
@@ -1365,7 +1364,6 @@ export function fvmComputeWallForcesKernel(
   }
 }
 
-@alloc(ManualScratch)
 export function fvmComputeWallForces(fvm: UnstructuredFvmSolver): WallForces3D {
   let fx: f64 = 0.0; let fy: f64 = 0.0; let fz: f64 = 0.0;
   let saved: usize = scratchMark();
@@ -1688,7 +1686,6 @@ export function nilssInitBasisKernel(s: NilssAdjointSolver, f0Ptr: f64*, rTmpMm:
   }
 }
 
-@alloc(ManualScratch)
 export function nilssInitBasis(s: NilssAdjointSolver, f0Ptr: f64*): void {
   let saved: usize = scratchMark();
   unsafe {
@@ -1943,7 +1940,6 @@ export function nilssFinalizeKernel(
   }
 }
 
-@alloc(ManualScratch)
 export function nilssFinalize(s: NilssAdjointSolver): NilssResult {
   let k: i32 = s.numSegments;
   let m: i32 = s.numHomogeneous;

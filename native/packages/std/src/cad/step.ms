@@ -179,7 +179,6 @@ function stepComputeOrthoDir(nx: f64, ny: f64, nz: f64, outR: f64*): void {
   }
 }
 
-@alloc(ManualScratch)
 export function stepExportMesh(m: TriMesh, productName: String, out: ByteBuffer): i32 {
   if ((m as usize) == 0 || (out as usize) == 0) return -1;
 
@@ -279,7 +278,6 @@ export function stepExportMesh(m: TriMesh, productName: String, out: ByteBuffer)
   return 0;
 }
 
-@alloc(ManualScratch)
 function stepEmitBoxFace(
   out: ByteBuffer,
   nextIdPtr: i32*,
@@ -385,7 +383,6 @@ function stepEmitBoxEdge(
   return ecId;
 }
 
-@alloc(ManualScratch)
 export function stepExportBoxSolid(
   name: String,
   lx: f64,
@@ -567,7 +564,6 @@ function stepParseF64(buf: u8*, len: i32, posPtr: i32*): f64 {
   return -val if neg else val;
 }
 
-@alloc(ManualScratch)
 export function stepParseSummary(
   stepText: String,
   outPoints: i32*,
@@ -865,7 +861,6 @@ function stepEvalMates(
   return 0.5 * sumSq;
 }
 
-@alloc(ManualScratch)
 export function assemblyMatesSolve(
   partCount: i32,
   tx: f64*,

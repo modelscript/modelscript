@@ -729,6 +729,30 @@ class RegexCompiler {
     if (c == 42 || c == 43 || c == 63 || c == 123) {
       throw regexErr(this.pos, "regex: quantifier has nothing to repeat" as u8*);
     }
+    if (c >= 0x80) {
+      let seqLen: isize = 0;
+      if (c >= 0xC2 && c <= 0xDF && this.pos + 2 <= this.len) {
+        let b1 = byteAt(this.data, this.pos + 1) as i32;
+        if ((b1 & 0xC0) == 0x80) seqLen = 2;
+      } else if (c >= 0xE0 && c <= 0xEF && this.pos + 3 <= this.len) {
+        let b1 = byteAt(this.data, this.pos + 1) as i32;
+        let b2 = byteAt(this.data, this.pos + 2) as i32;
+        if ((b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80) seqLen = 3;
+      } else if (c >= 0xF0 && c <= 0xF4 && this.pos + 4 <= this.len) {
+        let b1 = byteAt(this.data, this.pos + 1) as i32;
+        let b2 = byteAt(this.data, this.pos + 2) as i32;
+        let b3 = byteAt(this.data, this.pos + 3) as i32;
+        if ((b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80) seqLen = 4;
+      }
+      if (seqLen > 1) {
+        let acc = this.addLiteral(c);
+        for (let k: isize = 1; k < seqLen; k += 1) {
+          acc = this.concatFrags(acc, this.addLiteral(byteAt(this.data, this.pos + k) as i32));
+        }
+        this.pos += seqLen;
+        return acc;
+      }
+    }
     this.pos += 1;
     return this.addLiteral(c);
   }

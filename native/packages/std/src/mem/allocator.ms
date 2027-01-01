@@ -32,7 +32,6 @@ export class ScratchAllocator implements Allocator {
     this.reserved = 0;
   }
 
-  @alloc(ManualScratch)
   allocate(bytes: usize): usize {
     return scratchAlloc(bytes);
   }

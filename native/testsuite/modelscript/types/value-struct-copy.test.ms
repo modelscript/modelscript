@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// `@value struct` has value semantics: binding a value copies it; `class` stays a reference.
+// `struct` has value semantics by default: binding a value copies it; `class` stays a reference.
 import { alloc } from "@modelscript/std/mem/arena";
 
-@value
 struct Point {
   x: i32;
   y: i32;
@@ -12,7 +11,6 @@ struct Point {
   }
 }
 
-@value
 struct Segment {
   start: Point;
   finish: Point;

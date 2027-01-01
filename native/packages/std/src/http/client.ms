@@ -117,7 +117,6 @@ export function completeResponseLength(buf: String): isize {
 
 // Performs an HTTP/1.1 request over a TCP connection, reading until peer close and
 // parsing via `parseHttpResponse` (enforces CL+TE smuggling rejection and chunk decoding).
-@alloc(ManualScratch)
 export function httpRequestOverTcp(
   address: SocketAddress,
   host: String,
@@ -182,7 +181,6 @@ export function httpPost(
   return httpRequestOverTcp(address, host, String.fromCString("POST" as usize), path, contentType, body);
 }
 
-@alloc(ManualScratch)
 function sendHttpWireOverTls(tls: TlsStream, wire: String): HttpResponse throws Error {
   let respBuf = new ByteBuffer(4096);
   let mark = scratchMark();
@@ -356,7 +354,6 @@ export class HttpConnectionPool {
     return b.toView();
   }
 
-  @alloc(ManualScratch)
   request(
     address: SocketAddress,
     host: String,

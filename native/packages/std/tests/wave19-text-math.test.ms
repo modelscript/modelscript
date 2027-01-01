@@ -269,7 +269,9 @@ export function test_wave19_unicode_case_norm_graphemes(): i32 {
     if (assertEqual(pair[1], 0x0301) != 0) return 22;
   }
   if (assertEqual(composeCanonical(0x0065, 0x0301), 0x00E9) != 0) return 23;
-  if (assertEqual(composeCanonical(0x0065, 0x0327), -1) != 0) return 24;
+  // U+0065 + U+0327 canonically composes to U+0229 (ȩ); U+0062 + U+0327 has no composition.
+  if (assertEqual(composeCanonical(0x0065, 0x0327), 0x0229) != 0) return 24;
+  if (assertEqual(composeCanonical(0x0062, 0x0327), -1) != 0) return 24;
 
   // NFC / NFD normalization & round-trip ("café")
   let nfcCafe = sv("caf\xC3\xA9" as u8*);

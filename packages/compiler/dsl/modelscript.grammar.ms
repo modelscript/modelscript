@@ -44,7 +44,7 @@ language modelscript {
     );
 
     type_bound = seq(type_ref, repeat(seq("+", type_ref)));
-    type_param = seq(ident, optional(seq(":", type_bound)));
+    type_param = seq(optional(semanticToken("keyword", "const")), ident, optional(seq(":", type_bound)));
     type_params = seq("<", type_param, repeat(seq(",", type_param)), ">");
     where_pred = seq(ident, ":", type_bound);
     where_clause = seq(semanticToken("keyword", "where"), where_pred, repeat(seq(",", where_pred)), optional(","));
@@ -350,12 +350,13 @@ language modelscript {
     tuple_type = seq("(", type_ref, ",", optional(type_list), ")");
     array_type = seq("[", type_ref, optional(seq(";", expr)), "]");
     type_base = choice(fn_type, tuple_type, array_type, qname, ident);
+    type_arg = choice(type_ref, int_lit);
     type_ref = choice(
       seq(
         field("name", choice(qname, ident)),
         "<",
-        type_ref,
-        repeat(seq(",", type_ref)),
+        type_arg,
+        repeat(seq(",", type_arg)),
         ">"
       ),
       type_base
@@ -377,6 +378,7 @@ language modelscript {
       block,
       let_stmt,
       return_stmt,
+      launch_stmt,
       prefix_decl,
       comptime_if_stmt,
       if_stmt,
@@ -447,6 +449,7 @@ language modelscript {
     );
 
     let_stmt = seq(
+      repeat(annotation),
       choice(semanticToken("keyword", "let"), semanticToken("keyword", "const")),
       field("name", choice(ident, pattern_destructure)),
       optional(seq(":", type_ref)),
@@ -457,6 +460,19 @@ language modelscript {
     return_stmt = seq(
       semanticToken("keyword", "return"),
       optional(expr),
+      ";"
+    );
+
+    launch_stmt = seq(
+      semanticToken("keyword", "launch"),
+      field("kernel", ident),
+      "[",
+      field("gx", expr),
+      optional(seq(",", field("gy", expr))),
+      "]",
+      "(",
+      optional(arg_list),
+      ")",
       ";"
     );
 
@@ -573,7 +589,7 @@ language modelscript {
     range_expr = prec(11, seq(shift_expr, optional(seq("..", shift_expr))));
     shift_expr = prec(12, seq(add_expr, repeat(seq(choice("<<", seq(">", ">")), add_expr))));
     add_expr = prec(13, seq(mul_expr, repeat(seq(choice("+", "-", ".+", ".-"), mul_expr))));
-    mul_expr = prec(14, seq(unary_expr, repeat(seq(choice("*", "/", "%", ".*", "./"), unary_expr))));
+    mul_expr = prec(14, seq(unary_expr, repeat(seq(choice("*", "/", "%", "@", ".*", "./"), unary_expr))));
 
     unary_expr = prec(15, choice(
       seq(choice("-", "!", "~", "*", "**", "&"), unary_expr),
@@ -603,7 +619,7 @@ language modelscript {
     postfix_expr = prec(16, seq(
       primary_expr,
       repeat(choice(
-        seq("<", type_ref, ">", "(", optional(arg_list), ")"),
+        seq("<", type_arg, repeat(seq(",", type_arg)), ">", "(", optional(arg_list), ")"),
         seq(".(", optional(arg_list), ")"),
         seq("(", optional(choice(comp_clause, arg_list)), ")"),
         seq(".", choice(qname, ident, "*", "meta", "type", "in", "is", "from", "as", "default", "for")),

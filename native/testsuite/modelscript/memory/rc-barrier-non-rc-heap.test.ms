@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Track 6A: Verifies RC write barriers are skipped for known non-RC Heap/Arena/Stack/Cast
 // expressions and locals (preventing TLSF metadata corruption at ptr - 24), while genuine
-// `new<Rc>` field assignments and `= null` clears still retain/release properly.
+// `new` (RC-inferred) field assignments and `= null` clears still retain/release properly.
 import { arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
 import { Vector } from "@modelscript/std/coll/vector";
 import { Heap } from "@modelscript/std/mem/heap";

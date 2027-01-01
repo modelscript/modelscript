@@ -2,7 +2,9 @@
 // Optional system OpenSSL libssl C-ABI FFI bindings (`@modelscript/std/http/tls-ffi`).
 // Mirrors `crypto/openssl-ffi.ms`: NOT re-exported from `http/index.ms` so WASI builds
 // importing `@modelscript/std/http` never pull in `@external("dl", ...)` / `"ssl"` imports.
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
+import { palDlclose, palDlopen, palDlsym } from "@modelscript/std/sys/pal/dynlib";
 import { String } from "@modelscript/std/text/string";
 
 export const TLS_FFI_RTLD_LAZY: i32 = 1;
@@ -14,68 +16,55 @@ export const OPENSSL_SSL_LINUX_SO3: u8* = "libssl.so.3" as u8*;
 export const OPENSSL_SSL_LINUX_SO11: u8* = "libssl.so.1.1" as u8*;
 export const OPENSSL_SSL_MACOS_DYLIB: u8* = "libssl.dylib" as u8*;
 
-@external("dl", "dlopen")
-@alloc(NoRetain)
-declare function sslDlopenRaw(path: usize, flags: i32): usize;
+function sslDlopenRaw(path: usize, flags: i32): usize {
+  return palDlopen(path, flags);
+}
 
-@external("dl", "dlsym")
-@alloc(NoRetain)
-declare function sslDlsymRaw(handle: usize, symbol: usize): usize;
+function sslDlsymRaw(handle: usize, symbol: usize): usize {
+  return palDlsym(handle, symbol);
+}
 
-@external("dl", "dlclose")
-@alloc(NoRetain)
-declare function sslDlcloseRaw(handle: usize): i32;
+function sslDlcloseRaw(handle: usize): i32 {
+  return palDlclose(handle);
+}
 
 @external("ssl", "TLS_client_method")
-@alloc(NoRetain)
 declare function tlsClientMethodRaw(): usize;
 
 @external("ssl", "SSL_CTX_new")
-@alloc(NoRetain)
 declare function sslCtxNewRaw(method: usize): usize;
 
 @external("ssl", "SSL_CTX_free")
-@alloc(NoRetain)
 declare function sslCtxFreeRaw(ctx: usize): void;
 
 @external("ssl", "SSL_CTX_set_default_verify_paths")
-@alloc(NoRetain)
 declare function sslCtxSetDefaultVerifyPathsRaw(ctx: usize): i32;
 
 @external("ssl", "SSL_CTX_set_verify")
-@alloc(NoRetain)
 declare function sslCtxSetVerifyRaw(ctx: usize, mode: i32, callback: usize): void;
 
 @external("ssl", "SSL_new")
-@alloc(NoRetain)
 declare function sslNewRaw(ctx: usize): usize;
 
 @external("ssl", "SSL_free")
-@alloc(NoRetain)
 declare function sslFreeRaw(ssl: usize): void;
 
 @external("ssl", "SSL_set_fd")
-@alloc(NoRetain)
 declare function sslSetFdRaw(ssl: usize, fd: i32): i32;
 
 @external("ssl", "SSL_ctrl")
-@alloc(NoRetain)
 declare function sslCtrlRaw(ssl: usize, cmd: i32, larg: i64, parg: usize): i64;
 
 @external("ssl", "SSL_connect")
-@alloc(NoRetain)
 declare function sslConnectRaw(ssl: usize): i32;
 
 @external("ssl", "SSL_read")
-@alloc(NoRetain)
 declare function sslReadRaw(ssl: usize, buf: usize, num: i32): i32;
 
 @external("ssl", "SSL_write")
-@alloc(NoRetain)
 declare function sslWriteRaw(ssl: usize, buf: usize, num: i32): i32;
 
 @external("ssl", "SSL_shutdown")
-@alloc(NoRetain)
 declare function sslShutdownRaw(ssl: usize): i32;
 
 export struct OpenSslTlsFfi {
@@ -181,8 +170,7 @@ export function loadOpenSslTlsFfi(): OpenSslTlsFfi {
 }
 
 // High-level wrapper around system OpenSSL `libssl` for full Web-PKI TLS 1.2/1.3 connections.
-@resource
-export class SystemTlsClient {
+export class SystemTlsClient implements Closeable {
   private ctx: usize;
   private ssl: usize;
   private closed: bool;
@@ -260,7 +248,6 @@ export class SystemTlsClient {
     return n;
   }
 
-  @closes("default")
   close(): void {
     if (this.closed) return;
     this.closed = true;

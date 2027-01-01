@@ -866,7 +866,6 @@ export class DigitalThreadHypergraph {
   }
 
   // BFS collecting all hyperedge slots transitively reachable from `(domainId, nodeId)`.
-  @alloc(ManualScratch)
   blastRadius(domainId: i32, nodeId: i32, outSlots: i32*, maxOut: i32): i32 {
     if (this.count <= 0 || domainId < 0 || nodeId < 0 || maxOut <= 0) return 0;
     let savedOff: usize = scratchMark();
@@ -905,7 +904,6 @@ export class DigitalThreadHypergraph {
   }
 
   // Marks every hyperedge reachable from `(domainId, nodeId)` as STALE and increments revision.
-  @alloc(ManualScratch)
   propagateStaleFromNode(domainId: i32, nodeId: i32): i32 {
     if (this.count <= 0) return 0;
     let savedOff: usize = scratchMark();
@@ -1580,7 +1578,6 @@ export class CorrespondenceCoordinator {
     return created;
   }
 
-  @alloc(ManualScratch)
   impactAnalysis(rootNode: i32, outNodes: i32*, maxOut: i32): i32 {
     if (rootNode < 0 || rootNode >= this.nodeCount || maxOut <= 0) return 0;
     let savedOff: usize = scratchMark();
@@ -1852,7 +1849,6 @@ export class ProvenanceGraph {
     }
   }
 
-  @alloc(ManualScratch)
   verifyLineage(entityId: i32, outRoots: i32*, maxRoots: i32): i32 {
     if (entityId < 0 || entityId >= this.entityCount) return -1;
     let savedOff: usize = scratchMark();
@@ -2596,7 +2592,6 @@ export struct WallThicknessFitResult {
   residualRms: f64;
 }
 
-@alloc(ManualScratch)
 export function shapeFitCylinderRadius(
   points: SurfacePoint3D*,
   n: i32,
@@ -2825,7 +2820,6 @@ export class PhysicsSimplexReconciler {
     this.conCount = idx + 1;
   }
 
-  @alloc(ManualScratch)
   solve(outValues: f64*, outTotalWeightedDev: f64*): ReconcileStatus {
     let nP: i32 = this.paramCount;
     unsafe {

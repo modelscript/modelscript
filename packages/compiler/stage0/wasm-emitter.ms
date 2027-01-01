@@ -38,7 +38,7 @@ import {
   NK_UNARY,
   NK_WHILE,
 } from "./ast";
-import { CheckContext, isPtrType, ptrElemType, StrEntry, TY_BOOL, TY_F32, TY_F64, TY_I32, TY_I64, TY_U32, TY_U64, TY_U8, TY_USIZE, TY_VOID } from "./checker";
+import { CheckContext, isLowpFloat, isPtrType, ptrElemType, StrEntry, TY_BF16, TY_BOOL, TY_F16, TY_F32, TY_F64, TY_F8E4M3, TY_F8E5M2, TY_I32, TY_I64, TY_U32, TY_U64, TY_U8, TY_USIZE, TY_VOID } from "./checker";
 import {
   TK_AMP,
   TK_ANDAND,
@@ -279,6 +279,8 @@ function scanFnScratchFlags(nodePtr: usize, depth: i32): i32 {
     let elemTy = atomicElemTypeS0(n, arg0, arg1);
     if (elemTy == TY_I64) fl = fl | 8;
     else fl = fl | 4;
+  } else if (k == NK_CAST && (isLowpFloat(n.intVal) || isLowpFloat(n.resolvedType))) {
+    fl = fl | 4;
   }
   if (n.left != 0) fl = fl | scanFnScratchFlags(n.left, depth + 1);
   if (n.right != 0) fl = fl | scanFnScratchFlags(n.right, depth + 1);
@@ -291,6 +293,249 @@ function scanFnScratchFlags(nodePtr: usize, depth: i32): i32 {
     c = changetype<AstNode>(c).next;
   }
   return fl;
+}
+
+function emitFpToF32(st: EmitState, expBits: i32, mantBits: i32, bias: i32, hasInf: i32): void {
+  // Input: i32 lowp bits on stack. Output: f32 on stack. Uses rmw32BaseLocal + 0..2.
+  let b = st.out;
+  let t0: i32 = st.rmw32BaseLocal;
+  let t1: i32 = t0 + 1;
+  let t2: i32 = t0 + 2;
+  let totalBits: i32 = 1 + expBits + mantBits;
+  let widthMask: i32 = (1 << totalBits) - 1;
+  let expMask: i32 = (1 << expBits) - 1;
+  let mantMask: i32 = (1 << mantBits) - 1;
+  let mantLead: i32 = 1 << mantBits;
+  let mantShift: i32 = 23 - mantBits;
+  let signShift: i32 = 32 - totalBits;
+  let expBiasDiff: i32 = 127 - bias;
+
+  emitByte(b, 0x41); emitI32(b, widthMask); emitByte(b, 0x71);
+  emitByte(b, 0x22); emitU32(b, t0); // t0 = masked bits
+  emitByte(b, 0x41); emitI32(b, mantBits); emitByte(b, 0x76);
+  emitByte(b, 0x41); emitI32(b, expMask); emitByte(b, 0x71);
+  emitByte(b, 0x21); emitU32(b, t1); // t1 = exp
+  emitByte(b, 0x20); emitU32(b, t0);
+  emitByte(b, 0x41); emitI32(b, mantMask); emitByte(b, 0x71);
+  emitByte(b, 0x21); emitU32(b, t2); // t2 = mant
+  // t0 = sign << 31
+  emitByte(b, 0x20); emitU32(b, t0);
+  emitByte(b, 0x41); emitI32(b, totalBits - 1); emitByte(b, 0x76);
+  emitByte(b, 0x41); emitI32(b, 31); emitByte(b, 0x74);
+  emitByte(b, 0x21); emitU32(b, t0);
+
+  // if (exp == 0)
+  emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x45);
+  emitByte(b, 0x04); emitByte(b, 0x7f); // if (result i32)
+    // if (mant == 0) return sign
+    emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x45);
+    emitByte(b, 0x04); emitByte(b, 0x7f);
+      emitByte(b, 0x20); emitU32(b, t0);
+    emitByte(b, 0x05);
+      // subnormal normalize: e = 1 - bias; while ((m & mantLead) == 0) { m <<= 1; e -= 1; }
+      emitByte(b, 0x41); emitI32(b, 1 - bias); emitByte(b, 0x21); emitU32(b, t1);
+      emitByte(b, 0x03); emitByte(b, 0x40); // loop
+        emitByte(b, 0x20); emitU32(b, t2);
+        emitByte(b, 0x41); emitI32(b, mantLead); emitByte(b, 0x71);
+        emitByte(b, 0x45); // (m & mantLead) == 0
+        emitByte(b, 0x04); emitByte(b, 0x40);
+          emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x41); emitI32(b, 1); emitByte(b, 0x74); emitByte(b, 0x21); emitU32(b, t2);
+          emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, 1); emitByte(b, 0x6b); emitByte(b, 0x21); emitU32(b, t1);
+          emitByte(b, 0x0c); emitU32(b, 1); // continue loop
+        emitByte(b, 0x0b);
+      emitByte(b, 0x0b);
+      // sign | ((t1 + 127) << 23) | ((t2 & mantMask) << mantShift)
+      emitByte(b, 0x20); emitU32(b, t0);
+      emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, 127); emitByte(b, 0x6a);
+      emitByte(b, 0x41); emitI32(b, 23); emitByte(b, 0x74); emitByte(b, 0x72);
+      emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x41); emitI32(b, mantMask); emitByte(b, 0x71);
+      emitByte(b, 0x41); emitI32(b, mantShift); emitByte(b, 0x74); emitByte(b, 0x72);
+    emitByte(b, 0x0b);
+  emitByte(b, 0x05);
+    // else if (exp == maxExp && (hasInf || mant == mantMask))
+    emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, expMask); emitByte(b, 0x46);
+    if (hasInf == 0) {
+      emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x41); emitI32(b, mantMask); emitByte(b, 0x46);
+      emitByte(b, 0x71);
+    }
+    emitByte(b, 0x04); emitByte(b, 0x7f);
+      if (hasInf != 0) {
+        emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x45);
+        emitByte(b, 0x04); emitByte(b, 0x7f);
+          emitByte(b, 0x20); emitU32(b, t0); emitByte(b, 0x41); emitI32(b, 0x7f800000); emitByte(b, 0x72);
+        emitByte(b, 0x05);
+          emitByte(b, 0x20); emitU32(b, t0); emitByte(b, 0x41); emitI32(b, 0x7fc00000); emitByte(b, 0x72);
+          emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x41); emitI32(b, mantShift); emitByte(b, 0x74); emitByte(b, 0x72);
+        emitByte(b, 0x0b);
+      } else {
+        emitByte(b, 0x20); emitU32(b, t0); emitByte(b, 0x41); emitI32(b, 0x7fc00000); emitByte(b, 0x72);
+      }
+    emitByte(b, 0x05);
+      // normal: sign | ((exp + expBiasDiff) << 23) | (mant << mantShift)
+      emitByte(b, 0x20); emitU32(b, t0);
+      emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, expBiasDiff); emitByte(b, 0x6a);
+      emitByte(b, 0x41); emitI32(b, 23); emitByte(b, 0x74); emitByte(b, 0x72);
+      emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x41); emitI32(b, mantShift); emitByte(b, 0x74); emitByte(b, 0x72);
+    emitByte(b, 0x0b);
+  emitByte(b, 0x0b);
+  emitByte(b, 0xbe); // f32.reinterpret_i32
+}
+
+function emitF32ToFp(st: EmitState, expBits: i32, mantBits: i32, bias: i32, hasInf: i32): void {
+  // Input: f32 on stack. Output: i32 lowp bits (zero-extended) on stack. Uses rmw32BaseLocal + 0..2.
+  let b = st.out;
+  let t0: i32 = st.rmw32BaseLocal;
+  let t1: i32 = t0 + 1;
+  let t2: i32 = t0 + 2;
+  let totalBits: i32 = 1 + expBits + mantBits;
+  let signShift: i32 = 32 - totalBits;
+  let signMask: i32 = 1 << (totalBits - 1);
+  let expMask: i32 = (1 << expBits) - 1;
+  let infCode: i32 = expMask << mantBits;
+  let nanCode: i32 = infCode | (1 << (mantBits - 1)) if hasInf != 0 else ((1 << (totalBits - 1)) - 1);
+  let maxFinCode: i32 = (expMask << mantBits) | ((1 << mantBits) - 2); // e4m3fn max = 0x7e
+  let mantShift: i32 = 23 - mantBits;
+  let roundMask: i32 = (1 << mantShift) - 1;
+  let roundHalf: i32 = 1 << (mantShift - 1);
+  let mantCarry: i32 = 1 << mantBits;
+  let expShiftDiff: i32 = 127 - bias;
+
+  emitByte(b, 0xbc); // i32.reinterpret_f32
+  emitByte(b, 0x22); emitU32(b, t0); // t0 = f32 bits
+  emitByte(b, 0x41); emitI32(b, 23); emitByte(b, 0x76);
+  emitByte(b, 0x41); emitI32(b, 0xff); emitByte(b, 0x71);
+  emitByte(b, 0x21); emitU32(b, t1); // t1 = f32 exp (0..255)
+  emitByte(b, 0x20); emitU32(b, t0);
+  emitByte(b, 0x41); emitI32(b, 0x7fffff); emitByte(b, 0x71);
+  emitByte(b, 0x21); emitU32(b, t2); // t2 = f32 mant
+  // t0 = sign bit placed at target MSB
+  emitByte(b, 0x20); emitU32(b, t0);
+  emitByte(b, 0x41); emitI32(b, signShift); emitByte(b, 0x76);
+  emitByte(b, 0x41); emitI32(b, signMask); emitByte(b, 0x71);
+  emitByte(b, 0x21); emitU32(b, t0);
+
+  // if (fExp == 255)
+  emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, 255); emitByte(b, 0x46);
+  emitByte(b, 0x04); emitByte(b, 0x7f);
+    if (hasInf != 0) {
+      emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x45);
+      emitByte(b, 0x04); emitByte(b, 0x7f);
+        emitByte(b, 0x20); emitU32(b, t0); emitByte(b, 0x41); emitI32(b, infCode); emitByte(b, 0x72);
+      emitByte(b, 0x05);
+        emitByte(b, 0x20); emitU32(b, t0); emitByte(b, 0x41); emitI32(b, nanCode); emitByte(b, 0x72);
+      emitByte(b, 0x0b);
+    } else {
+      emitByte(b, 0x20); emitU32(b, t0); emitByte(b, 0x41); emitI32(b, nanCode); emitByte(b, 0x72);
+    }
+  emitByte(b, 0x05);
+    // t1 = e = fExp - 127 + bias
+    emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, expShiftDiff); emitByte(b, 0x6b);
+    emitByte(b, 0x22); emitU32(b, t1);
+    let ovfLimit: i32 = expMask if hasInf != 0 else (expMask + 1);
+    let ovfCode: i32 = infCode if hasInf != 0 else maxFinCode;
+    emitByte(b, 0x41); emitI32(b, ovfLimit); emitByte(b, 0x4e); // e >= ovfLimit
+    emitByte(b, 0x04); emitByte(b, 0x7f);
+      emitByte(b, 0x20); emitU32(b, t0); emitByte(b, 0x41); emitI32(b, ovfCode); emitByte(b, 0x72);
+    emitByte(b, 0x05);
+      // if (e <= 0) subnormal / zero
+      emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, 0); emitByte(b, 0x4c);
+      emitByte(b, 0x04); emitByte(b, 0x7f);
+        emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, -mantBits); emitByte(b, 0x48);
+        emitByte(b, 0x04); emitByte(b, 0x7f);
+          emitByte(b, 0x20); emitU32(b, t0);
+        emitByte(b, 0x05);
+          // fullMant = t2 | 0x800000; shift = (mantShift + 1) - t1
+          emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x41); emitI32(b, 0x800000); emitByte(b, 0x72);
+          emitByte(b, 0x21); emitU32(b, t2);
+          emitByte(b, 0x41); emitI32(b, mantShift + 1); emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x6b);
+          emitByte(b, 0x21); emitU32(b, t1); // t1 = shift
+          // q = (t2 + (1 << (shift - 1)) - 1 + ((t2 >> shift) & 1)) >> shift (RNE)
+          emitByte(b, 0x20); emitU32(b, t2);
+          emitByte(b, 0x41); emitI32(b, 1); emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, 1); emitByte(b, 0x6b); emitByte(b, 0x74);
+          emitByte(b, 0x41); emitI32(b, 1); emitByte(b, 0x6b); emitByte(b, 0x6a);
+          emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x76); emitByte(b, 0x41); emitI32(b, 1); emitByte(b, 0x71); emitByte(b, 0x6a);
+          emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x76);
+          emitByte(b, 0x20); emitU32(b, t0); emitByte(b, 0x72);
+        emitByte(b, 0x0b);
+      emitByte(b, 0x05);
+        // normal RNE: q = (t2 + roundHalf - 1 + ((t2 >> mantShift) & 1)) >> mantShift
+        emitByte(b, 0x20); emitU32(b, t2);
+        emitByte(b, 0x41); emitI32(b, roundHalf - 1); emitByte(b, 0x6a);
+        emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x41); emitI32(b, mantShift); emitByte(b, 0x76); emitByte(b, 0x41); emitI32(b, 1); emitByte(b, 0x71); emitByte(b, 0x6a);
+        emitByte(b, 0x41); emitI32(b, mantShift); emitByte(b, 0x76);
+        emitByte(b, 0x22); emitU32(b, t2); // t2 = q
+        emitByte(b, 0x41); emitI32(b, mantCarry); emitByte(b, 0x46);
+        emitByte(b, 0x04); emitByte(b, 0x40);
+          emitByte(b, 0x41); emitI32(b, 0); emitByte(b, 0x21); emitU32(b, t2);
+          emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, 1); emitByte(b, 0x6a); emitByte(b, 0x21); emitU32(b, t1);
+        emitByte(b, 0x0b);
+        if (hasInf != 0) {
+          emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, expMask); emitByte(b, 0x4e);
+          emitByte(b, 0x04); emitByte(b, 0x7f);
+            emitByte(b, 0x20); emitU32(b, t0); emitByte(b, 0x41); emitI32(b, infCode); emitByte(b, 0x72);
+          emitByte(b, 0x05);
+            emitByte(b, 0x20); emitU32(b, t0);
+            emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, mantBits); emitByte(b, 0x74); emitByte(b, 0x72);
+            emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x72);
+          emitByte(b, 0x0b);
+        } else {
+          // e4m3fn: saturate if (e > 15 || (e == 15 && q >= 7))
+          emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, expMask); emitByte(b, 0x4a);
+          emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, expMask); emitByte(b, 0x46);
+          emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x41); emitI32(b, (1 << mantBits) - 1); emitByte(b, 0x4e);
+          emitByte(b, 0x71); emitByte(b, 0x72);
+          emitByte(b, 0x04); emitByte(b, 0x7f);
+            emitByte(b, 0x20); emitU32(b, t0); emitByte(b, 0x41); emitI32(b, maxFinCode); emitByte(b, 0x72);
+          emitByte(b, 0x05);
+            emitByte(b, 0x20); emitU32(b, t0);
+            emitByte(b, 0x20); emitU32(b, t1); emitByte(b, 0x41); emitI32(b, mantBits); emitByte(b, 0x74); emitByte(b, 0x72);
+            emitByte(b, 0x20); emitU32(b, t2); emitByte(b, 0x72);
+          emitByte(b, 0x0b);
+        }
+      emitByte(b, 0x0b);
+    emitByte(b, 0x0b);
+  emitByte(b, 0x0b);
+}
+
+function emitLowpToF32(st: EmitState, src: i32): void {
+  if (src == TY_BF16) {
+    emitByte(st.out, 0x41); emitI32(st.out, 16); emitByte(st.out, 0x74);
+    emitByte(st.out, 0xbe); // f32.reinterpret_i32
+  } else if (src == TY_F16) {
+    emitFpToF32(st, 5, 10, 15, 1);
+  } else if (src == TY_F8E4M3) {
+    emitFpToF32(st, 4, 3, 7, 0);
+  } else if (src == TY_F8E5M2) {
+    emitFpToF32(st, 5, 2, 15, 1);
+  }
+}
+
+function emitF32ToLowp(st: EmitState, dst: i32): void {
+  if (dst == TY_BF16) {
+    let b = st.out;
+    let t0: i32 = st.rmw32BaseLocal;
+    emitByte(b, 0xbc); // i32.reinterpret_f32
+    emitByte(b, 0x22); emitU32(b, t0);
+    // NaN check
+    emitByte(b, 0x41); emitI32(b, 0x7f800000); emitByte(b, 0x71); emitByte(b, 0x41); emitI32(b, 0x7f800000); emitByte(b, 0x46);
+    emitByte(b, 0x20); emitU32(b, t0); emitByte(b, 0x41); emitI32(b, 0x7fffff); emitByte(b, 0x71); emitByte(b, 0x41); emitI32(b, 0); emitByte(b, 0x47);
+    emitByte(b, 0x71);
+    emitByte(b, 0x04); emitByte(b, 0x7f);
+      emitByte(b, 0x20); emitU32(b, t0); emitByte(b, 0x41); emitI32(b, 16); emitByte(b, 0x76); emitByte(b, 0x41); emitI32(b, 0x0040); emitByte(b, 0x72);
+    emitByte(b, 0x05);
+      emitByte(b, 0x20); emitU32(b, t0);
+      emitByte(b, 0x41); emitI32(b, 0x7fff);
+      emitByte(b, 0x20); emitU32(b, t0); emitByte(b, 0x41); emitI32(b, 16); emitByte(b, 0x76); emitByte(b, 0x41); emitI32(b, 1); emitByte(b, 0x71);
+      emitByte(b, 0x6a); emitByte(b, 0x6a);
+      emitByte(b, 0x41); emitI32(b, 16); emitByte(b, 0x76);
+    emitByte(b, 0x0b);
+  } else if (dst == TY_F16) {
+    emitF32ToFp(st, 5, 10, 15, 1);
+  } else if (dst == TY_F8E4M3) {
+    emitF32ToFp(st, 4, 3, 7, 0);
+  } else if (dst == TY_F8E5M2) {
+    emitF32ToFp(st, 5, 2, 15, 1);
+  }
 }
 
 export function emitExpr(st: EmitState, exprPtr: usize): void {
@@ -342,6 +587,25 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     emitExpr(st, node.left);
     let src = node.intVal;
     let dst = node.resolvedType;
+    if (isLowpFloat(src) && isLowpFloat(dst)) {
+      if (src != dst) {
+        emitLowpToF32(st, src);
+        emitF32ToLowp(st, dst);
+      }
+      return;
+    }
+    if (isLowpFloat(dst)) {
+      if (src == TY_F64) emitByte(b, 0xb6); // f32.demote_f64
+      else if (src == TY_I64) emitByte(b, 0xb4); // f32.convert_i64_s
+      else if (src == TY_U64) emitByte(b, 0xb5); // f32.convert_i64_u
+      else if (src != TY_F32) emitByte(b, 0xb2); // f32.convert_i32_s
+      emitF32ToLowp(st, dst);
+      return;
+    }
+    if (isLowpFloat(src)) {
+      emitLowpToF32(st, src);
+      src = TY_F32;
+    }
     if (dst == TY_F64) {
       if (src == TY_F32) emitByte(b, 0xbb); // f64.promote_f32
       else if (src == TY_I64) emitByte(b, 0xb9); // f64.convert_i64_s
@@ -400,7 +664,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       if (rty == TY_F64) { emitByte(b, 0x2b); emitByte(b, 0x03); emitU32(b, off); }
       else if (rty == TY_F32) { emitByte(b, 0x2a); emitByte(b, 0x02); emitU32(b, off); }
       else if (rty == TY_I64 || rty == TY_U64) { emitByte(b, 0x29); emitByte(b, 0x03); emitU32(b, off); }
-      else if (rty == TY_U8 || rty == TY_BOOL) { emitByte(b, 0x2d); emitByte(b, 0x00); emitU32(b, off); }
+      else if (rty == TY_U8 || rty == TY_BOOL || rty == TY_F8E4M3 || rty == TY_F8E5M2) { emitByte(b, 0x2d); emitByte(b, 0x00); emitU32(b, off); }
+      else if (rty == TY_F16 || rty == TY_BF16) { emitByte(b, 0x2f); emitByte(b, 0x01); emitU32(b, off); }
       else { emitByte(b, 0x28); emitByte(b, 0x02); emitU32(b, off); }
       return;
     }
@@ -437,7 +702,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       }
     } else if (node.op == TK_STAR) {
       emitExpr(st, node.left);
-      if (node.resolvedType == TY_U8) { emitByte(b, 0x2d); emitU32(b, 0); emitU32(b, 0); } // i32.load8_u
+      if (node.resolvedType == TY_U8 || node.resolvedType == TY_F8E4M3 || node.resolvedType == TY_F8E5M2) { emitByte(b, 0x2d); emitU32(b, 0); emitU32(b, 0); } // i32.load8_u
+      else if (node.resolvedType == TY_F16 || node.resolvedType == TY_BF16) { emitByte(b, 0x2f); emitU32(b, 1); emitU32(b, 0); } // i32.load16_u
       else if (node.resolvedType == TY_F64) { emitByte(b, 0x2b); emitU32(b, 3); emitU32(b, 0); } // f64.load
       else if (node.resolvedType == TY_F32) { emitByte(b, 0x2a); emitU32(b, 2); emitU32(b, 0); } // f32.load
       else if (node.resolvedType == TY_I64 || node.resolvedType == TY_U64) { emitByte(b, 0x29); emitU32(b, 3); emitU32(b, 0); } // i64.load
@@ -609,9 +875,12 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
 
   if (k == NK_MEMBER) {
     emitExpr(st, node.left);
-    if (node.resolvedType == TY_U8) {
+    if (node.resolvedType == TY_U8 || node.resolvedType == TY_F8E4M3 || node.resolvedType == TY_F8E5M2) {
       emitByte(b, 0x2d); // i32.load8_u
-      emitU32(b, 0);     // align 1
+      emitU32(b, 0);
+    } else if (node.resolvedType == TY_F16 || node.resolvedType == TY_BF16) {
+      emitByte(b, 0x2f); // i32.load16_u
+      emitU32(b, 1);     // align 1
     } else if (node.resolvedType == TY_F64) {
       emitByte(b, 0x2b); // f64.load
       emitU32(b, 3);     // align 8
@@ -674,9 +943,12 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
         let rTy = changetype<AstNode>(node.right).resolvedType;
         if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) emitByte(b, 0xad if (lhs.resolvedType == TY_U64 || rTy == TY_U32) else 0xac);
       }
-      if (lhs.resolvedType == TY_U8) {
+      if (lhs.resolvedType == TY_U8 || lhs.resolvedType == TY_F8E4M3 || lhs.resolvedType == TY_F8E5M2) {
         emitByte(b, 0x3a); // i32.store8
         emitU32(b, 0);
+      } else if (lhs.resolvedType == TY_F16 || lhs.resolvedType == TY_BF16) {
+        emitByte(b, 0x3b); // i32.store16
+        emitU32(b, 1);
       } else if (lhs.resolvedType == TY_F64) {
         emitByte(b, 0x39); // f64.store
         emitU32(b, 3);
@@ -726,7 +998,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
         else if (lhs.resolvedType == TY_F32 && rTy == TY_F64) emitByte(b, 0xb6);
         else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) emitByte(b, 0xbb if rTy == TY_F32 else 0xb7);
       }
-      if (lhs.resolvedType == TY_U8) { emitByte(b, 0x3a); emitU32(b, 0); emitU32(b, 0); }
+      if (lhs.resolvedType == TY_U8 || lhs.resolvedType == TY_F8E4M3 || lhs.resolvedType == TY_F8E5M2) { emitByte(b, 0x3a); emitU32(b, 0); emitU32(b, 0); }
+      else if (lhs.resolvedType == TY_F16 || lhs.resolvedType == TY_BF16) { emitByte(b, 0x3b); emitU32(b, 1); emitU32(b, 0); }
       else if (lhs.resolvedType == TY_F64) { emitByte(b, 0x39); emitU32(b, 3); emitU32(b, 0); }
       else if (lhs.resolvedType == TY_F32) { emitByte(b, 0x38); emitU32(b, 2); emitU32(b, 0); }
       else if (lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) { emitByte(b, 0x37); emitU32(b, 3); emitU32(b, 0); }
@@ -740,7 +1013,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) emitByte(b, 0xad if (lhs.resolvedType == TY_U64 || rTy == TY_U32) else 0xac);
       else if (lhs.resolvedType == TY_F32 && rTy == TY_F64) emitByte(b, 0xb6);
       else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) emitByte(b, 0xbb if rTy == TY_F32 else 0xb7);
-      if (lhs.resolvedType == TY_U8) { emitByte(b, 0x3a); emitU32(b, 0); emitU32(b, 0); }
+      if (lhs.resolvedType == TY_U8 || lhs.resolvedType == TY_F8E4M3 || lhs.resolvedType == TY_F8E5M2) { emitByte(b, 0x3a); emitU32(b, 0); emitU32(b, 0); }
+      else if (lhs.resolvedType == TY_F16 || lhs.resolvedType == TY_BF16) { emitByte(b, 0x3b); emitU32(b, 1); emitU32(b, 0); }
       else if (lhs.resolvedType == TY_F64) { emitByte(b, 0x39); emitU32(b, 3); emitU32(b, 0); }
       else if (lhs.resolvedType == TY_F32) { emitByte(b, 0x38); emitU32(b, 2); emitU32(b, 0); }
       else if (lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) { emitByte(b, 0x37); emitU32(b, 3); emitU32(b, 0); }
@@ -756,8 +1030,10 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -2) {
       // load<T>(ptr)
       emitExpr(st, node.firstChild);
-      if (node.resolvedType == TY_U8) {
+      if (node.resolvedType == TY_U8 || node.resolvedType == TY_F8E4M3 || node.resolvedType == TY_F8E5M2) {
         emitByte(b, 0x2d); emitU32(b, 0); emitU32(b, 0);
+      } else if (node.resolvedType == TY_F16 || node.resolvedType == TY_BF16) {
+        emitByte(b, 0x2f); emitU32(b, 1); emitU32(b, 0);
       } else if (node.resolvedType == TY_F64) {
         emitByte(b, 0x2b); emitU32(b, 0); emitU32(b, 0);
       } else if (node.resolvedType == TY_F32) {
@@ -776,8 +1052,10 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       emitExpr(st, arg0);
       emitExpr(st, arg1);
       let storeTy = changetype<AstNode>(node.extra).resolvedType if node.extra != 0 else 1;
-      if (storeTy == TY_U8) {
+      if (storeTy == TY_U8 || storeTy == TY_F8E4M3 || storeTy == TY_F8E5M2) {
         emitByte(b, 0x3a); emitU32(b, 0); emitU32(b, 0);
+      } else if (storeTy == TY_F16 || storeTy == TY_BF16) {
+        emitByte(b, 0x3b); emitU32(b, 1); emitU32(b, 0);
       } else if (storeTy == TY_F64) {
         emitByte(b, 0x39); emitU32(b, 0); emitU32(b, 0);
       } else if (storeTy == TY_F32) {
@@ -1159,6 +1437,38 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       }
       return;
     }
+    if (node.resolvedIdx == -36) {
+      // workgroup_barrier() -> no-op on single-lane CPU/WASM
+      return;
+    }
+    if (node.resolvedIdx == -37) {
+      // subgroup_reduce_add_f32(val) -> single-lane returns val
+      if (node.firstChild != 0) emitExpr(st, node.firstChild);
+      else { emitByte(b, 0x43); emitF32(b, 0.0); }
+      return;
+    }
+    if (node.resolvedIdx == -38) {
+      // subgroup_shuffle_f32(val, lane) -> single-lane drops lane, returns val
+      if (node.firstChild != 0) {
+        emitExpr(st, node.firstChild);
+        let laneArg = changetype<AstNode>(node.firstChild).next;
+        if (laneArg != 0) { emitExpr(st, laneArg); emitByte(b, 0x1a); }
+      } else {
+        emitByte(b, 0x43); emitF32(b, 0.0);
+      }
+      return;
+    }
+    if (node.resolvedIdx == -53) {
+      // subgroup_ballot(pred) -> single-lane returns 1 if pred != 0 else 0
+      if (node.firstChild != 0) {
+        emitExpr(st, node.firstChild);
+        emitByte(b, 0x41); emitI32(b, 0);
+        emitByte(b, 0x47); // i32.ne
+      } else {
+        emitByte(b, 0x41); emitI32(b, 0);
+      }
+      return;
+    }
     if (node.resolvedIdx == -39) {
       // workgroupLoadF32(idx) -> drop idx, push f32.const 0.0 fallback on CPU/WASM
       if (node.firstChild != 0) {
@@ -1175,6 +1485,30 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
         emitExpr(st, a);
         if (changetype<AstNode>(a).resolvedType != TY_VOID) emitByte(b, 0x1a);
         a = changetype<AstNode>(a).next;
+      }
+      return;
+    }
+    if (node.resolvedIdx <= -90 && node.resolvedIdx >= -93) {
+      emitByte(b, 0x41); emitI32(b, 0);
+      return;
+    }
+    if (node.resolvedIdx == -94) {
+      emitByte(b, 0x41); emitI32(b, 32);
+      return;
+    }
+    if (node.resolvedIdx == -95) {
+      // mma_f32(a, b, acc) -> a * b + acc
+      let a0 = node.firstChild;
+      let a1 = changetype<AstNode>(a0).next if a0 != 0 else 0;
+      let a2 = changetype<AstNode>(a1).next if a1 != 0 else 0;
+      if (a0 != 0 && a1 != 0 && a2 != 0) {
+        emitExpr(st, a0);
+        emitExpr(st, a1);
+        emitByte(b, 0x94); // f32.mul
+        emitExpr(st, a2);
+        emitByte(b, 0x92); // f32.add
+      } else {
+        emitByte(b, 0x43); emitF32(b, 0.0);
       }
       return;
     }
@@ -1197,8 +1531,10 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -60) {
       // volatileLoad<T>(ptr)
       emitExpr(st, node.firstChild);
-      if (node.resolvedType == TY_U8) {
+      if (node.resolvedType == TY_U8 || node.resolvedType == TY_F8E4M3 || node.resolvedType == TY_F8E5M2) {
         emitByte(b, 0x2d); emitU32(b, 0); emitU32(b, 0);
+      } else if (node.resolvedType == TY_F16 || node.resolvedType == TY_BF16) {
+        emitByte(b, 0x2f); emitU32(b, 1); emitU32(b, 0);
       } else if (node.resolvedType == TY_F64) {
         emitByte(b, 0x2b); emitU32(b, 0); emitU32(b, 0);
       } else if (node.resolvedType == TY_F32) {
@@ -1222,8 +1558,10 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
         if (isPtrType(pTy)) storeTy = ptrElemType(pTy);
         else if (arg1 != 0) storeTy = changetype<AstNode>(arg1).resolvedType;
       }
-      if (storeTy == TY_U8) {
+      if (storeTy == TY_U8 || storeTy == TY_F8E4M3 || storeTy == TY_F8E5M2) {
         emitByte(b, 0x3a); emitU32(b, 0); emitU32(b, 0);
+      } else if (storeTy == TY_F16 || storeTy == TY_BF16) {
+        emitByte(b, 0x3b); emitU32(b, 1); emitU32(b, 0);
       } else if (storeTy == TY_F64) {
         emitByte(b, 0x39); emitU32(b, 0); emitU32(b, 0);
       } else if (storeTy == TY_F32) {
@@ -1333,7 +1671,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       emitByte(b, 0x6c); // i32.mul
     }
     emitByte(b, 0x6a); // i32.add
-    if (node.resolvedType == TY_U8) { emitByte(b, 0x2d); emitU32(b, 0); emitU32(b, 0); }
+    if (node.resolvedType == TY_U8 || node.resolvedType == TY_F8E4M3 || node.resolvedType == TY_F8E5M2) { emitByte(b, 0x2d); emitU32(b, 0); emitU32(b, 0); }
+    else if (node.resolvedType == TY_F16 || node.resolvedType == TY_BF16) { emitByte(b, 0x2f); emitU32(b, 1); emitU32(b, 0); }
     else if (node.resolvedType == TY_F64) { emitByte(b, 0x2b); emitU32(b, 3); emitU32(b, 0); }
     else if (node.resolvedType == TY_F32) { emitByte(b, 0x2a); emitU32(b, 2); emitU32(b, 0); }
     else if (node.resolvedType == TY_I64 || node.resolvedType == TY_U64) { emitByte(b, 0x29); emitU32(b, 3); emitU32(b, 0); }
@@ -1375,8 +1714,10 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
           if ((prop.resolvedType == TY_I64 || prop.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) {
             emitByte(b2, 0xad if (prop.resolvedType == TY_U64 || rTy == TY_U32) else 0xac);
           }
-          if (prop.resolvedType == TY_U8) {
+          if (prop.resolvedType == TY_U8 || prop.resolvedType == TY_F8E4M3 || prop.resolvedType == TY_F8E5M2) {
             emitByte(b2, 0x3a); emitU32(b2, 0);
+          } else if (prop.resolvedType == TY_F16 || prop.resolvedType == TY_BF16) {
+            emitByte(b2, 0x3b); emitU32(b2, 1);
           } else if (prop.resolvedType == TY_F32) {
             emitByte(b2, 0x38); emitU32(b2, 2);
           } else if (prop.resolvedType == TY_F64) {
@@ -1431,6 +1772,13 @@ export function emitStmt(st: EmitState, stmtPtr: usize): void {
   }
 
   if (k == NK_LET) {
+    if (node.op == 64 && node.right == 0 && node.extra != 0) {
+      emitByte(b, 0x41); // i32.const <static shared addr>
+      emitI32(b, node.extra as i32);
+      emitByte(b, 0x21); // local.set
+      emitU32(b, node.resolvedIdx);
+      return;
+    }
     if (node.right != 0) {
       emitExpr(st, node.right);
       let rTy = changetype<AstNode>(node.right).resolvedType;
@@ -1710,6 +2058,39 @@ export function emitElementSection(outPtr: usize, fnTotal: i32): void {
 }
 
 @unsafe
+export function reserveSharedLocalBuffers(nodePtr: usize, dataBuf: usize): void {
+  if (nodePtr == 0) return;
+  let n = changetype<AstNode>(nodePtr);
+  if (n.kind == NK_LET && n.op == 64 && n.right == 0 && n.intVal > 0) {
+    while ((changetype<ByteBuf>(dataBuf).len & 7) != 0) {
+      emitByte(dataBuf, 0);
+    }
+    let elemTy = ptrElemType(n.resolvedType) if isPtrType(n.resolvedType) else n.resolvedType;
+    let elemBytes = 4;
+    if (elemTy == TY_F16 || elemTy == TY_BF16) elemBytes = 2;
+    else if (elemTy == TY_U8 || elemTy == TY_F8E4M3 || elemTy == TY_F8E5M2) elemBytes = 1;
+    else if (elemTy == TY_F64 || elemTy == TY_I64 || elemTy == TY_U64) elemBytes = 8;
+    let totalBytes = n.intVal * elemBytes;
+    if (totalBytes > 65536) totalBytes = 65536;
+    n.extra = (1024 + changetype<ByteBuf>(dataBuf).len) as usize;
+    let i = 0;
+    while (i < totalBytes) {
+      emitByte(dataBuf, 0);
+      i += 1;
+    }
+  }
+  reserveSharedLocalBuffers(n.left, dataBuf);
+  reserveSharedLocalBuffers(n.right, dataBuf);
+  if (n.kind != NK_PROGRAM && n.kind != NK_LET && n.extra != 0) {
+    reserveSharedLocalBuffers(n.extra, dataBuf);
+  }
+  let c = n.firstChild;
+  while (c != 0) {
+    reserveSharedLocalBuffers(c, dataBuf);
+    c = changetype<AstNode>(c).next;
+  }
+}
+
 export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
   let prog = changetype<AstNode>(progPtr);
   let outPtr = newBuf(65536);
@@ -1814,6 +2195,7 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
     }
   }
 
+  reserveSharedLocalBuffers(progPtr, dataBuf);
   let totalDataLen = changetype<ByteBuf>(dataBuf).len;
   let bumpStart = (1024 + totalDataLen + 7) & ~7;
   if (bumpStart < 65536) bumpStart = 65536;

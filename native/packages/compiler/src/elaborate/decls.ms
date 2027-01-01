@@ -11,6 +11,7 @@ import {
   DECL_FLAG_GETTER,
   DECL_FLAG_SETTER,
   DECL_FLAG_STATIC,
+  DECL_FLAG_UNION_OVERLAY,
   NodeKind,
   appendChild,
   makeBlock,
@@ -334,9 +335,7 @@ export function endElabDeclIndex(): void {
   gElabIdxLastTail = null;
 }
 
-export function findDeclByKindAndName(prog: AstNode, kind: i32, name: String): AstNode? {
-  let nLen = name.len as i32;
-  let nPtr = name.data as usize;
+export function findDeclByKindAndNamePtr(prog: AstNode, kind: i32, nPtr: usize, nLen: i32): AstNode? {
   if (nLen > 0 && nPtr != 0 && syncElabDeclIndex(prog)) {
     let bucket = (fnv1a32Elab(nPtr, nLen) as i32) & gElabIdxBucketMask;
     unsafe { let slots = gElabIdxSlots as i32*;
@@ -354,10 +353,14 @@ export function findDeclByKindAndName(prog: AstNode, kind: i32, name: String): A
   }
   let cur = prog.firstChild;
   while (cur != null) {
-    if (cur.kind == kind && cur.hasName(name)) return cur;
+    if (cur.kind == kind && cur.nameLen == nLen && (nLen == 0 || bytesSliceEqual(cur.namePtr, nLen, nPtr, nLen))) return cur;
     cur = cur.next;
   }
   return null;
+}
+
+export function findDeclByKindAndName(prog: AstNode, kind: i32, name: String): AstNode? {
+  return findDeclByKindAndNamePtr(prog, kind, name.data as usize, name.len as i32);
 }
 
 export function findCallableTraitDeclByName(prog: AstNode, name: String): AstNode? {
@@ -635,15 +638,6 @@ function extractManagedSetting(ent: AstNode): void {
     }
     cur = nxt;
   }
-
-  // Also check @managed annotations in ent.extra
-  let ann = ent.extra;
-  while (ann != null) {
-    if (isManagedLit(ann.nameView())) {
-      ent.intVal = (ent.intVal & ~6) | 2;
-    }
-    ann = ann.next;
-  }
 }
 
 export function elaborateEntity(prog: AstNode, ent: AstNode?, depth: i32): void {
@@ -781,12 +775,7 @@ function hasClosesAnnotation(head: AstNode?): bool {
 }
 
 function hasReferenceAnnotation(decl: AstNode): bool {
-  let an = decl.extra;
-  while (an != null) {
-    if (an.hasName(String.fromCString("reference" as usize))) return true;
-    an = an.next;
-  }
-  return false;
+  return (decl.op & DECL_FLAG_UNION_OVERLAY) != 0;
 }
 
 function wrapAutoAllocConstructor(fnNode: AstNode, decl: AstNode, tyNode: AstNode): void {
@@ -3142,6 +3131,14 @@ function makeForwardWrapper(orig: AstNode, alias: String, target: String): AstNo
   return w;
 }
 
+export function isDeferredImplDecl(im: AstNode): bool {
+  if (im.kind != NodeKind.Impl) return false;
+  if (im.left != null) return true;
+  let tyNode = im.typeNode;
+  if (tyNode != null && tyNode.firstChild != null) return true;
+  return false;
+}
+
 export function lowerImplDecl(prog: AstNode, im: AstNode): void {
   let tyNode = im.typeNode;
   if (tyNode == null) return;
@@ -3261,7 +3258,7 @@ export function synthesizeDefaultInterfaceMethods(prog: AstNode): void {
         }
         t = t.next;
       }
-    } else if (d.kind == NodeKind.Impl && d.nameLen > 0) {
+    } else if (d.kind == NodeKind.Impl && d.nameLen > 0 && !isDeferredImplDecl(d)) {
       let tyNode = d.typeNode;
       if (tyNode != null && tyNode.kind == NodeKind.TypeNamed) {
         let tr = findTraitDecl(prog, d.nameView());
@@ -3323,27 +3320,123 @@ export function evalComptimeExpr(expr: AstNode?): i32 {
   return 0;
 }
 
+const ENUM_VAR_HASH_BUCKETS: i32 = 1024;
+const ENUM_VAR_HASH_MASK: i32 = 1023;
+let gEnumVarIdxHead: EnumVariantInfo? = null;
+let gEnumVarSlots: usize = 0;
+let gEnumVarTails: usize = 0;
+let gEnumVarNodes: usize = 0;
+let gEnumVarNext: usize = 0;
+let gEnumVarCap: i32 = 0;
+let gEnumVarCount: i32 = 0;
+
+function syncEnumVarIndex(head: EnumVariantInfo?): void {
+  if (head == gEnumVarIdxHead && gEnumVarSlots != 0) return;
+  if (gEnumVarSlots == 0) {
+    gEnumVarSlots = alloc((ENUM_VAR_HASH_BUCKETS * 4) as usize);
+    gEnumVarTails = alloc((ENUM_VAR_HASH_BUCKETS * 4) as usize);
+    gEnumVarCap = 512;
+    gEnumVarNodes = alloc((gEnumVarCap * 8) as usize);
+    gEnumVarNext = alloc((gEnumVarCap * 4) as usize);
+  }
+  unsafe {
+    let slots = gEnumVarSlots as i32*;
+    let tails = gEnumVarTails as i32*;
+    let z = 0;
+    while (z < ENUM_VAR_HASH_BUCKETS) {
+      slots[z] = -1;
+      tails[z] = -1;
+      z += 1;
+    }
+  }
+  gEnumVarCount = 0;
+  let cur = head;
+  while (cur != null) {
+    if (gEnumVarCount >= gEnumVarCap) {
+      let newCap = gEnumVarCap * 2;
+      let newNodes = alloc((newCap * 8) as usize);
+      let newNext = alloc((newCap * 4) as usize);
+      copyBytes(newNodes, gEnumVarNodes, (gEnumVarCount * 8) as usize);
+      copyBytes(newNext, gEnumVarNext, (gEnumVarCount * 4) as usize);
+      gEnumVarNodes = newNodes;
+      gEnumVarNext = newNext;
+      gEnumVarCap = newCap;
+    }
+    let idx = gEnumVarCount;
+    gEnumVarCount = idx + 1;
+    unsafe {
+      let slots = gEnumVarSlots as i32*;
+      let tails = gEnumVarTails as i32*;
+      let nodes = gEnumVarNodes as usize*;
+      let nexts = gEnumVarNext as i32*;
+      nodes[idx] = cur as usize;
+      nexts[idx] = -1;
+      let b = (fnv1a32Elab(cur.namePtr, cur.nameLen) as i32) & ENUM_VAR_HASH_MASK;
+      let t = tails[b];
+      if (t < 0) {
+        slots[b] = idx;
+        tails[b] = idx;
+      } else {
+        nexts[t] = idx;
+        tails[b] = idx;
+      }
+    }
+    cur = cur.next;
+  }
+  gEnumVarIdxHead = head;
+}
+
 export extend Elaborator {
   findEnumVar(name: String): EnumVariantInfo? {
-    let cur = this.firstEnumVar;
-    while (cur != null) {
-      if (name.equals(String.new(cur.namePtr, cur.nameLen as isize))) return cur;
-      cur = cur.next;
+    let head = this.firstEnumVar;
+    if (head == null) return null;
+    let nLen = name.len as i32;
+    let nPtr = name.data as usize;
+    syncEnumVarIndex(head);
+    let b = (fnv1a32Elab(nPtr, nLen) as i32) & ENUM_VAR_HASH_MASK;
+    unsafe {
+      let slots = gEnumVarSlots as i32*;
+      let nodes = gEnumVarNodes as usize*;
+      let nexts = gEnumVarNext as i32*;
+      let idx = slots[b];
+      while (idx >= 0) {
+        let cur = nodes[idx] as EnumVariantInfo;
+        if (cur.nameLen == nLen && (nLen == 0 || bytesSliceEqual(cur.namePtr, nLen, nPtr, nLen))) {
+          return cur;
+        }
+        idx = nexts[idx];
+      }
     }
     return null;
   }
 
   findEnumVarForEnum(enumName: String, varName: String): EnumVariantInfo? {
-    if (enumName.len == 0) return this.findEnumVar(varName);
-    let cur = this.firstEnumVar;
-    while (cur != null) {
-      if (
-        enumName.equals(String.new(cur.enumNamePtr, cur.enumNameLen as isize)) &&
-        varName.equals(String.new(cur.namePtr, cur.nameLen as isize))
-      ) {
-        return cur;
+    let eLen = enumName.len as i32;
+    if (eLen == 0) return this.findEnumVar(varName);
+    let head = this.firstEnumVar;
+    if (head == null) return null;
+    let ePtr = enumName.data as usize;
+    let vLen = varName.len as i32;
+    let vPtr = varName.data as usize;
+    syncEnumVarIndex(head);
+    let b = (fnv1a32Elab(vPtr, vLen) as i32) & ENUM_VAR_HASH_MASK;
+    unsafe {
+      let slots = gEnumVarSlots as i32*;
+      let nodes = gEnumVarNodes as usize*;
+      let nexts = gEnumVarNext as i32*;
+      let idx = slots[b];
+      while (idx >= 0) {
+        let cur = nodes[idx] as EnumVariantInfo;
+        if (
+          cur.nameLen == vLen &&
+          cur.enumNameLen == eLen &&
+          (vLen == 0 || bytesSliceEqual(cur.namePtr, vLen, vPtr, vLen)) &&
+          bytesSliceEqual(cur.enumNamePtr, eLen, ePtr, eLen)
+        ) {
+          return cur;
+        }
+        idx = nexts[idx];
       }
-      cur = cur.next;
     }
     return null;
   }
@@ -3948,5 +4041,130 @@ export function lowerMmioDecl(prog: AstNode, mn: AstNode): void {
   }
 
   hoistMethods(prog, mn);
+}
+
+export function elaborateStructBitfields(sn: AstNode): void {
+  let exportFlag = sn.op & DECL_FLAG_EXPORT;
+  let svU8 = String.fromCString("u8" as usize);
+  let svI8 = String.fromCString("i8" as usize);
+  let svU16 = String.fromCString("u16" as usize);
+  let svI16 = String.fromCString("i16" as usize);
+  let svU32 = String.fromCString("u32" as usize);
+  let svI32 = String.fromCString("i32" as usize);
+  let svU64 = String.fromCString("u64" as usize);
+  let svI64 = String.fromCString("i64" as usize);
+  let svVoid = String.fromCString("void" as usize);
+
+  let child = sn.firstChild;
+  while (child != null) {
+    if (child.kind == NodeKind.Field && child.firstChild != null) {
+      let hasBf = false;
+      let chk: AstNode? = child.firstChild;
+      while (chk != null) {
+        if (chk.kind == NodeKind.MmioField) { hasBf = true; break; }
+        chk = chk.next;
+      }
+      if (hasBf) {
+        let backingTy = child.typeNode;
+        let backingBits = 0;
+        let is64 = false;
+        if (backingTy != null) {
+          if (backingTy.hasName(svU8) || backingTy.hasName(svI8)) backingBits = 8;
+          else if (backingTy.hasName(svU16) || backingTy.hasName(svI16)) backingBits = 16;
+          else if (backingTy.hasName(svU32) || backingTy.hasName(svI32)) backingBits = 32;
+          else if (backingTy.hasName(svU64) || backingTy.hasName(svI64)) { backingBits = 64; is64 = true; }
+        }
+        if (backingBits == 0) {
+          diagErrorAtFileId(child.fileId, child.line, child.col, "struct bitfield backing type must be an integer type (u8/i8/u16/i16/u32/i32/u64/i64)");
+          child.firstChild = null;
+          child = child.next;
+          continue;
+        }
+        let workTyName = svU64 if is64 else svU32;
+        let backingName = child.nameView();
+        let usedMask: u64 = 0u64;
+        let bf = child.firstChild;
+        while (bf != null) {
+          let nextBf = bf.next;
+          if (bf.kind == NodeKind.MmioField) {
+            let fLn = bf.line;
+            let fCl = bf.col;
+            let bfName = bf.nameView();
+            let lo = bf.intVal;
+            let width = bf.op if bf.op > 0 else 1;
+            let hi = lo + width;
+            if (lo < 0 || width <= 0 || hi > backingBits) {
+              diagErrorAtFileId(bf.fileId, fLn, fCl, "bitfield range out of bounds");
+              bf = nextBf;
+              continue;
+            }
+            let mask64: u64 = (0xffffffffffffffff as u64) if width >= 64 else (((1 as u64) << (width as u64)) - (1 as u64));
+            let mask32 = (mask64 as i32) if width < 32 else (-1);
+            let shifted64: u64 = mask64 << (lo as u64);
+            if ((usedMask & shifted64) != (0 as u64)) {
+              diagErrorAtFileId(bf.fileId, fLn, fCl, "overlapping bitfield range");
+              bf = nextBf;
+              continue;
+            }
+            usedMask = usedMask | shifted64;
+            let invMask64: i64 = (~shifted64) as i64;
+            let invMask32: i32 = (invMask64 as i32);
+
+            // Getter: <bfName>(): <BackingTy>
+            let getFn = newNode(NodeKind.Fn, fLn, fCl);
+            getFn.setNameView(bfName);
+            getFn.op = exportFlag;
+            getFn.extra = mmioCloneType(backingTy, fLn, fCl);
+            let rawRead = mmioMakeCastNode(mmioMakeThisMember(backingName, fLn, fCl), makeTypeView(workTyName, fLn, fCl), fLn, fCl);
+            let shiftedExpr = rawRead;
+            if (lo > 0) {
+              shiftedExpr = mmioMakeBin(TK_SHR, rawRead, mmioMakeCastInt(lo, lo as i64, workTyName, fLn, fCl), fLn, fCl);
+            }
+            let maskedExpr = mmioMakeBin(TK_AMP, shiftedExpr, mmioMakeCastInt(mask32, mask64 as i64, workTyName, fLn, fCl), fLn, fCl);
+            let getRet = newNode(NodeKind.Return, fLn, fCl);
+            getRet.left = mmioMakeCastNode(maskedExpr, mmioCloneType(backingTy, fLn, fCl), fLn, fCl);
+            let getBlk = newNode(NodeKind.Block, fLn, fCl);
+            appendChild(getBlk, getRet);
+            getFn.right = getBlk;
+            appendChild(sn, getFn);
+
+            // Setter: set<bfName>(v: <BackingTy>): void
+            let setFn = newNode(NodeKind.Fn, fLn, fCl);
+            setFn.setNameView(mmioMakeSetName(bfName));
+            setFn.op = exportFlag;
+            setFn.extra = makeTypeView(svVoid, fLn, fCl);
+            let svParam = newNode(NodeKind.Param, fLn, fCl);
+            svParam.namePtr = "v" as usize;
+            svParam.nameLen = 1;
+            svParam.typeNode = mmioCloneType(backingTy, fLn, fCl);
+            appendChild(setFn, svParam);
+
+            let curVal = mmioMakeCastNode(mmioMakeThisMember(backingName, fLn, fCl), makeTypeView(workTyName, fLn, fCl), fLn, fCl);
+            let cleared = mmioMakeBin(TK_AMP, curVal, mmioMakeCastInt(invMask32, invMask64, workTyName, fLn, fCl), fLn, fCl);
+            let vWork = mmioMakeCastNode(makeIdent("v" as usize, 1, fLn, fCl), makeTypeView(workTyName, fLn, fCl), fLn, fCl);
+            let maskedV = mmioMakeBin(TK_AMP, vWork, mmioMakeCastInt(mask32, mask64 as i64, workTyName, fLn, fCl), fLn, fCl);
+            let placedV = maskedV;
+            if (lo > 0) {
+              placedV = mmioMakeBin(TK_SHL, maskedV, mmioMakeCastInt(lo, lo as i64, workTyName, fLn, fCl), fLn, fCl);
+            }
+            let combined = mmioMakeBin(TK_PIPE, cleared, placedV, fLn, fCl);
+            let assignNode = newNode(NodeKind.Assign, fLn, fCl);
+            assignNode.op = TK_EQ;
+            assignNode.left = mmioMakeThisMember(backingName, fLn, fCl);
+            assignNode.right = mmioMakeCastNode(combined, mmioCloneType(backingTy, fLn, fCl), fLn, fCl);
+            let setStmt = newNode(NodeKind.ExprStmt, fLn, fCl);
+            setStmt.left = assignNode;
+            let setBlk = newNode(NodeKind.Block, fLn, fCl);
+            appendChild(setBlk, setStmt);
+            setFn.right = setBlk;
+            appendChild(sn, setFn);
+          }
+          bf = nextBf;
+        }
+        child.firstChild = null;
+      }
+    }
+    child = child.next;
+  }
 }
 

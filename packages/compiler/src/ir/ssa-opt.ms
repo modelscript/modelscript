@@ -84,6 +84,8 @@ import {
   OP_VEC_FMA,
   OP_VEC_HADD,
   OP_VEC_LOAD,
+  OP_VEC_MAX,
+  OP_VEC_MIN,
   OP_VEC_MUL,
   OP_VEC_SPLAT,
   OP_VEC_STORE,
@@ -1204,7 +1206,7 @@ function isGvnPureOp(op: i32): bool {
   if (op == OP_CONST_I64 || op == OP_CONST_F64 || op == OP_COPY) return true;
   if (op >= OP_ADD && op <= OP_LNOT) return true;
   if (op >= OP_FADD && op <= OP_SEXT) return true;
-  if (op >= OP_VEC_ADD && op <= OP_VEC_HADD) return true;
+  if (op >= OP_VEC_ADD && op <= OP_VEC_MAX) return true;
   return false;
 }
 
@@ -2505,7 +2507,7 @@ function isLicmHoistablePureOp(op: i32): bool {
   if (op >= OP_AND && op <= OP_LNOT) return true;
   if (op >= OP_FADD && op <= OP_FNEG) return true;
   if (op == OP_CMP || op == OP_FCMP || op == OP_SELECT || op == OP_ITOF || op == OP_SEXT) return true;
-  if (op >= OP_VEC_ADD && op <= OP_VEC_HADD) return true;
+  if (op >= OP_VEC_ADD && op <= OP_VEC_MAX) return true;
   return false;
 }
 

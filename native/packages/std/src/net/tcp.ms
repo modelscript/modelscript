@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // TCP streams and listeners over WASI sockets (`throws Error`).
+import { ThrowingCloseable } from "@modelscript/std/core/throwing-closeable";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { ShutdownHow, acceptConnection, bindTcp, connectTcp, getSocketLocalPort, receiveSocket, sendSocket, shutdownSocket } from "@modelscript/std/sys/pal/net";
 import { Descriptor, INVALID_DESCRIPTOR, closeDescriptor } from "@modelscript/std/sys/pal";
@@ -8,15 +9,13 @@ import { SocketAddress } from "@modelscript/std/net/address";
 import { INTEREST_READ, INTEREST_WRITE, Reactor, Waker } from "@modelscript/std/sync";
 import { POLL_READ, POLL_WRITE, pollFdReadiness } from "@modelscript/std/sys/pal/poll";
 
-@resource
-export class TcpStream implements InputStream, OutputStream {
+export class TcpStream implements InputStream, OutputStream, ThrowingCloseable {
   private descriptor: Descriptor;
 
   constructor(descriptor: Descriptor) {
     this.descriptor = descriptor;
   }
 
-  @closes("default")
   dispose(): void {
     if ((this.descriptor as i32) >= 0) {
       shutdownSocket(this.descriptor as i32, ShutdownHow.Both);
@@ -54,7 +53,6 @@ export class TcpStream implements InputStream, OutputStream {
     if (n < 0) throw Error.fromNegativeErrno(n);
   }
 
-  @closes
   close(): void throws Error {
     if ((this.descriptor as i32) < 0) return;
     let fd = this.descriptor as i32;
@@ -65,8 +63,7 @@ export class TcpStream implements InputStream, OutputStream {
   }
 }
 
-@resource
-export class TcpListener {
+export class TcpListener implements ThrowingCloseable {
   private descriptor: Descriptor;
 
   constructor(descriptor: Descriptor) {
@@ -77,7 +74,6 @@ export class TcpListener {
     return new TcpListener(descriptor);
   }
 
-  @closes("default")
   dispose(): void {
     if ((this.descriptor as i32) >= 0) {
       closeDescriptor(this.descriptor as i32);
@@ -107,7 +103,6 @@ export class TcpListener {
     return new TcpStream(fd as Descriptor);
   }
 
-  @closes
   close(): void throws Error {
     if ((this.descriptor as i32) < 0) return;
     let fd = this.descriptor as i32;

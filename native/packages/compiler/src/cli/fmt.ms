@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// `msc fmt [--check] [--tab-size=<N>] [--tabs] <files...>` — CLI wrapper over
-// `lspHandleFormatting` from `lsp/providers.ms`.
+// `msc fmt [--check] [--materialize-types] [--tab-size=<N>] [--tabs] <files...>` — CLI wrapper over
+// `lspHandleFormatting` from `lsp/providers.ms` and `materializeInferredTypesInSource` from `passes/infer-params.ms`.
 // Stage-0 safe: zero generics, no `Class*` pointer arrays.
 import { alloc } from "@modelscript/std/mem/arena";
 import { readFileToStringView, writeFile } from "@modelscript/std/sys/bootstrap/fs";
@@ -8,8 +8,17 @@ import { print, printError } from "@modelscript/std/sys/bootstrap/io";
 import { getArgument } from "@modelscript/std/sys/bootstrap/sys";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { lspHandleFormatting } from "../lsp/providers";
+import { diagRegisterFile, diagRegisterFileSource } from "../diag";
+import { lspHandleFormatting, lspHandleMsxFormatting } from "../lsp/providers";
 import { LspDoc, lspDecodeJsonString } from "../lsp/workspace";
+import { aotGlrLastArena, ensureAotTablesLoaded, parseWithAot } from "../parse/driver";
+import { inferOmittedParams, materializeInferredTypesInSource } from "../passes/infer-params";
+import { setLowerFileId } from "../syntax/helpers";
+import { lowerGlrCstToAst } from "../syntax/lower";
+
+function isMsxFilePath(path: String): bool {
+  return path.endsWith(".msx");
+}
 
 function readFmtArg(idx: i32): String {
   let buf = alloc(512);
@@ -75,10 +84,24 @@ function printFmtMsg(msg: String, toStderr: bool): void {
   else print(msg.data as usize, msg.len as usize);
 }
 
+function tryMaterializeSourceTypes(filePath: String, src: String): String {
+  if (!ensureAotTablesLoaded()) return src;
+  let fid = diagRegisterFile(filePath);
+  diagRegisterFileSource(fid, src.data as usize, src.len as i32);
+  let rootId = parseWithAot(src);
+  if (rootId < 0) return src;
+  setLowerFileId(fid);
+  let prog = lowerGlrCstToAst(aotGlrLastArena(), rootId, src.data as usize);
+  inferOmittedParams(prog);
+  return materializeInferredTypesInSource(src, fid);
+}
+
 // Formats all file paths found in CLI arguments `[argStartIdx..argc)`.
 // When `checkOnly` is true (or `--check` is present), exits 1 if any file would change.
+// When `--materialize-types` is present, stamps inferred concrete parameter types back into source.
 export function runCliFmt(argStartIdx: i32, argc: i32, checkOnly: bool): i32 {
   let effectiveCheck = checkOnly;
+  let materializeTypes = false;
   let tabSize = 2;
   let insertSpaces = true;
   let tabSizePrefix: String = "--tab-size=";
@@ -93,6 +116,8 @@ export function runCliFmt(argStartIdx: i32, argc: i32, checkOnly: bool): i32 {
     let a = readFmtArg(i);
     if (a.equals("--check")) {
       effectiveCheck = true;
+    } else if (a.equals("--materialize-types")) {
+      materializeTypes = true;
     } else if (a.equals("--tabs")) {
       insertSpaces = false;
     } else if (a.startsWith(tabSizePrefix)) {
@@ -115,11 +140,11 @@ export function runCliFmt(argStartIdx: i32, argc: i32, checkOnly: bool): i32 {
   }
 
   if (fileCount == 0) {
-    printFmtMsg("usage: msc fmt [--check] [--tab-size=<1..8>] [--tabs] <files...>\n", true);
+    printFmtMsg("usage: msc fmt [--check] [--materialize-types] [--tab-size=<1..8>] [--tabs] <files...>\n", true);
     return 1;
   }
 
-  // Second pass: format each file using `lspHandleFormatting`.
+  // Second pass: optionally materialize inferred parameter types, then format each file.
   for (let i = argStartIdx; i < argc; i += 1) {
     let filePath = readFmtArg(i);
     if (filePath.startsWith(dashPrefix)) continue;
@@ -136,18 +161,32 @@ export function runCliFmt(argStartIdx: i32, argc: i32, checkOnly: bool): i32 {
     }
     if (src.len == 0) continue;
 
-    let doc = new LspDoc(filePath, filePath, src.data as usize, src.len as i32, 1, 1);
-    let editsJson = lspHandleFormatting(doc, tabSize, insertSpaces);
-    if (editsJson.equals("[]")) continue;
+    let workSrc = src;
+    let materialized = false;
+    if (materializeTypes && !isMsxFilePath(filePath)) {
+      let mat = tryMaterializeSourceTypes(filePath, src);
+      if (mat.isValid() && !mat.equals(src)) {
+        workSrc = mat;
+        materialized = true;
+      }
+    }
 
-    let formatted = findNewTextInJsonEdits(editsJson);
-    if (!formatted.isValid() || formatted.len < 0) {
-      let eb = new ByteBuffer(256);
-      eb.writeString("error: formatter failed on '" as u8*);
-      eb.writeView(filePath);
-      eb.writeString("'\n" as u8*);
-      printFmtMsg(eb.toView(), true);
-      ioErrors += 1;
+    let doc = new LspDoc(filePath, filePath, workSrc.data as usize, workSrc.len as i32, 1, 1);
+    let editsJson = lspHandleMsxFormatting(doc, tabSize, insertSpaces) if isMsxFilePath(filePath) else lspHandleFormatting(doc, tabSize, insertSpaces);
+    let finalText = workSrc;
+    if (!editsJson.equals("[]")) {
+      let formatted = findNewTextInJsonEdits(editsJson);
+      if (!formatted.isValid() || formatted.len < 0) {
+        let eb = new ByteBuffer(256);
+        eb.writeString("error: formatter failed on '" as u8*);
+        eb.writeView(filePath);
+        eb.writeString("'\n" as u8*);
+        printFmtMsg(eb.toView(), true);
+        ioErrors += 1;
+        continue;
+      }
+      finalText = formatted;
+    } else if (!materialized) {
       continue;
     }
 
@@ -159,7 +198,7 @@ export function runCliFmt(argStartIdx: i32, argc: i32, checkOnly: bool): i32 {
       mb.writeByte(10);
       printFmtMsg(mb.toView(), true);
     } else {
-      let wr = writeFile(filePath.data as usize, filePath.len, formatted.data as usize, formatted.len);
+      let wr = writeFile(filePath.data as usize, filePath.len, finalText.data as usize, finalText.len);
       if (wr < 0) {
         let eb = new ByteBuffer(256);
         eb.writeString("error: failed to write '" as u8*);

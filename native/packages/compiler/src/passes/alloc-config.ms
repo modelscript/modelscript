@@ -13,12 +13,21 @@ export const MEMORY_MODE_GC: i32 = 1;
 export const MEMORY_MODE_STATIC: i32 = 2;
 export const MEMORY_MODE_RC: i32 = 3;
 
+// Rung 5 vs. Rung 6 automatic backend selection results (`selectRung5Or6Backend`).
+export const RUNG56_NONE: i32 = 0;   // 0 Rung 5/6 spills -> link neither ORC nor GC runtime
+export const RUNG56_ORC: i32 = 1;    // Rung 5: ORC (atomic RC + cycle collector)
+export const RUNG56_GC: i32 = 2;     // Rung 6: native tracing GC (Immix / nursery)
+export const RUNG56_WASMGC: i32 = 3; // Rung 6: WasmGC for web targets
+export const RUNG56_ERROR: i32 = -1; // Forbidden unbounded spill on restricted target
+
 class AllocConfigState {
   explainAlloc: i32;
   allocStats: i32;
   stackAllocLimitOverride: i32; // < 0 means use target default; 0 disables stack alloc
   allocFallback: i32;
   memoryMode: i32;
+  selectedRung56Backend: i32;
+  forceRung6Test: i32;
   warnRedundantStackGuard: i32;
   warnPtrLaunder: i32;
   warnRcCycle: i32;
@@ -37,12 +46,14 @@ class AllocConfigState {
     this.stackAllocLimitOverride = -1;
     this.allocFallback = ALLOC_FALLBACK_ARENA;
     this.memoryMode = MEMORY_MODE_AUTO;
+    this.selectedRung56Backend = RUNG56_NONE;
+    this.forceRung6Test = 0;
     this.warnRedundantStackGuard = 0;
     this.warnPtrLaunder = 0;
     this.warnRcCycle = 0;
     this.enableAutoPlacement = 1;
     this.checkThreads = 0;
-    this.regionInfer = 0;
+    this.regionInfer = 1;
     this.rcReuse = 1;
     this.rcCycleCollect = 0;
     this.wasmGcNative = 0;
@@ -253,4 +264,47 @@ export function setNativeGcTarget(enabled: bool): void {
 
 export function getNativeGcTarget(): bool {
   return allocConfig().nativeGcTarget != 0;
+}
+
+export function setSelectedRung56Backend(backend: i32): void {
+  allocConfig().selectedRung56Backend = backend;
+}
+
+export function getSelectedRung56Backend(): i32 {
+  return allocConfig().selectedRung56Backend;
+}
+
+export function setForceRung6Test(enabled: bool): void {
+  allocConfig().forceRung6Test = 1 if enabled else 0;
+}
+
+export function getForceRung6Test(): bool {
+  return allocConfig().forceRung6Test != 0;
+}
+
+// Returns true for targets where unbounded Rung 5+ allocations (ORC / GC) are forbidden.
+export function isNoUnboundedAllocTarget(): bool {
+  let t = getPkgTarget();
+  if (t.len <= 0) return false;
+  return (
+    t.equals(String.fromCString("kernel" as usize)) ||
+    t.equals(String.fromCString("embedded" as usize)) ||
+    t.equals(String.fromCString("freestanding" as usize)) ||
+    t.equals(String.fromCString("baremetal" as usize)) ||
+    t.equals(String.fromCString("bare-metal" as usize)) ||
+    t.equals(String.fromCString("realtime" as usize)) ||
+    t.startsWith(String.fromCString("arm-none" as usize)) ||
+    t.startsWith(String.fromCString("thumb" as usize))
+  );
+}
+
+// Returns true for browser / web WASM targets where Rung 6 maps to WasmGC.
+export function isWebTarget(): bool {
+  let t = getPkgTarget();
+  if (t.len <= 0) return false;
+  return (
+    t.equals(String.fromCString("web" as usize)) ||
+    t.equals(String.fromCString("browser" as usize)) ||
+    t.equals(String.fromCString("wasm32-web" as usize))
+  );
 }

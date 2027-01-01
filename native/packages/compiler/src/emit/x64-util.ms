@@ -10,7 +10,7 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { MirFunc, MirModule } from "../ir/mir";
 import { MirBuilder } from "../ir/mir-builder";
 import { mirAnalyzeFunc, mirDominates } from "../ir/mir-cfg";
-import { BUILTIN_CALL_INDIRECT1, BUILTIN_CALL_INDIRECT_RANGE, BUILTIN_STACK_ALLOC, BUILTIN_SYSCALL } from "../ir/types";
+import { BUILTIN_CALL_INDIRECT1, BUILTIN_CALL_INDIRECT_RANGE, BUILTIN_INLINE_ASM, BUILTIN_LONGJMP, BUILTIN_SETJMP, BUILTIN_STACK_ALLOC, BUILTIN_SYSCALL } from "../ir/types";
 import {
   MIR_CC_EQ,
   MIR_CC_NE,
@@ -487,7 +487,10 @@ export function mirSplitCallFreeLoopRanges(mod: MirModule, fn: MirFunc): i32 {
             fn.instExtra[ii] == BUILTIN_CALL_INDIRECT1 ||
             fn.instExtra[ii] == BUILTIN_CALL_INDIRECT_RANGE ||
             fn.instExtra[ii] == BUILTIN_STACK_ALLOC ||
-            fn.instExtra[ii] == BUILTIN_SYSCALL
+            fn.instExtra[ii] == BUILTIN_SYSCALL ||
+            fn.instExtra[ii] == BUILTIN_INLINE_ASM ||
+            fn.instExtra[ii] == BUILTIN_SETJMP ||
+            fn.instExtra[ii] == BUILTIN_LONGJMP
           ))
         ) {
           blkHasCall[bi] = 1u8;

@@ -192,7 +192,6 @@ export function ukfNew(n: i32, m: i32, alpha: f64, beta: f64, kappa: f64): usize
   }
 }
 
-@alloc(ManualScratch)
 export function ukfGenerateSigmas(up: usize): bool {
   if (up == 0) return false;
   let savedPos: usize = scratchMark();
@@ -224,7 +223,6 @@ export function ukfGenerateSigmas(up: usize): bool {
 }
 
 // Updates state & covariance from propagated state sigmas X_sig ((2n+1)*n) and measurement sigmas Y_sig ((2n+1)*m).
-@alloc(ManualScratch)
 export function ukfMeasurementUpdate(up: usize, xSig: f64*, ySig: f64*, yMeas: f64*): bool {
   if (up == 0) return false;
   let savedPos: usize = scratchMark();

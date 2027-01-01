@@ -8,6 +8,7 @@ import {
   NK_CLASS,
   NK_FN,
   NK_IDENT,
+  NK_INT,
   NK_RECORD_LIT,
   NK_STRUCT,
   NK_TRAIT,
@@ -127,11 +128,17 @@ function cloneAstSubst(nodePtr: usize, bindings: usize, depth: i32): usize {
     if (boundTy != 0 && src.firstChild == 0) {
       return cloneAstSubst(boundTy, 0, depth + 1);
     }
+  } else if (src.kind == NK_IDENT) {
+    let boundVal: usize = findMonoBinding(bindings, src.namePtr, src.nameLen);
+    if (boundVal != 0 && (boundVal as AstNode).kind == NK_INT) {
+      return cloneAstSubst(boundVal, 0, depth + 1);
+    }
   }
   let dstPtr: usize = newNode(src.kind, src.line, src.col);
   let dst: AstNode = dstPtr as AstNode;
   dst.op = src.op;
   dst.intVal = src.intVal;
+  dst.intVal64 = src.intVal64;
   dst.floatVal = src.floatVal;
   dst.namePtr = src.namePtr;
   dst.nameLen = src.nameLen;
@@ -276,7 +283,7 @@ function verifyTraitBounds(progPtr: usize, tpHead: usize, typeArgs: usize): void
   while (tp != 0 && ta != 0) {
     let tpn: AstNode = tp as AstNode;
     let tan: AstNode = ta as AstNode;
-    if (tpn.typeNode != 0) {
+    if (tpn.op != 1 && tpn.typeNode != 0) {
       let bn: AstNode = tpn.typeNode as AstNode;
       if (bn.nameLen > 0 && tan.nameLen > 0) {
         if (!hasTraitImplMethod(progPtr, bn.namePtr, bn.nameLen, tan.namePtr, tan.nameLen)) {

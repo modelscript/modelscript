@@ -21,6 +21,7 @@ import { TK_AMP, TK_ANDAND, TK_EQ, TK_OROR, TK_PLUS } from "../parse/tokens";
 import {
   AstNode,
   DECL_FLAG_CALLABLE,
+  DECL_FLAG_EXPORT,
   DECL_FLAG_GETTER,
   DECL_FLAG_SETTER,
   DECL_FLAG_STATIC,
@@ -45,7 +46,7 @@ import {
   nodeHasExprRightChild,
   nodeHasFirstChildList,
 } from "../ir/visit";
-import { findConcreteDecl, findConcreteMethodDecl, inferExprTypeNodeRef } from "./monomorph";
+import { findConcreteDecl, findConcreteMethodDecl, fnScopePrewarm, inferExprTypeNodeRef, monoIdxAdd, monoIdxBuild, monoIdxClear } from "./monomorph";
 
 function concat3(a: String, mid: String, b: String): String {
   let alen = a.len as i32;
@@ -149,9 +150,19 @@ class TraitImpl {
   next: TraitImpl?;
 }
 
+class SlotEntry {
+  sig: AstNode;
+  isCloseAlias: bool;
+  next: SlotEntry?;
+}
+
 class TraitEntry {
   decl: AstNode;
   used: bool;
+  isExported: bool;
+  isCloseable: bool;
+  slotsHead: SlotEntry?;
+  slotsTail: SlotEntry?;
   implsHead: TraitImpl?;
   implsTail: TraitImpl?;
   implCount: i32;
@@ -267,6 +278,10 @@ class InterfacePass {
         let entry = TraitEntry {
           decl: d,
           used: false,
+          isExported: (d.op & DECL_FLAG_EXPORT) != 0,
+          isCloseable: false,
+          slotsHead: null,
+          slotsTail: null,
           implsHead: null,
           implsTail: null,
           implCount: 0,
@@ -334,7 +349,7 @@ class InterfacePass {
           if (tr != null) {
             if (!rename) {
               tr.used = true;
-            } else if (tr.used && tr.implCount > 0) {
+            } else if (tr.used) {
               let dn = dynName(tr.decl);
               tn.namePtr = dn.data as usize;
               tn.nameLen = dn.len as i32;
@@ -457,6 +472,7 @@ class InterfacePass {
                   cloned.firstChild = tp;
                 }
                 appendChild(this.prog, cloned);
+                monoIdxAdd(cloned);
               }
             }
           }
@@ -468,13 +484,105 @@ class InterfacePass {
     }
   }
 
-  private emitDynClass(t: AstNode): void {
+  private findImplMethodForSlot(traitDecl: AstNode, implDecl: AstNode, methodName: String, isCloseAlias: bool): AstNode? {
+    let f = this.findImplMethod(traitDecl, implDecl, methodName);
+    if (f != null || !isCloseAlias) return f;
+    let closeName = String.fromCString("close" as usize);
+    let destroyName = String.fromCString("destroy" as usize);
+    if (methodName.equals(closeName)) return this.findImplMethod(traitDecl, implDecl, destroyName);
+    if (methodName.equals(destroyName)) return this.findImplMethod(traitDecl, implDecl, closeName);
+    return null;
+  }
+
+  private traitExtendsCloseable(tr: TraitEntry, depth: i32): bool {
+    if (depth >= MAX_AST_VISIT_DEPTH) return false;
+    let mustCloseName = String.fromCString("MustClose" as usize);
+    let closeableName = String.fromCString("Closeable" as usize);
+    let tn = tr.decl.typeNode;
+    while (tn != null) {
+      if (tn.kind == NodeKind.TypeNamed) {
+        if (tn.hasName(mustCloseName) || tn.hasName(closeableName)) return true;
+        let parent = this.findTrait(tn.nameView());
+        if (parent != null && this.traitExtendsCloseable(parent, depth + 1)) return true;
+      }
+      tn = tn.next;
+    }
+    return false;
+  }
+
+  private appendSlot(tr: TraitEntry, sig: AstNode, isCloseAlias: bool): void {
+    let entry = SlotEntry { sig: sig, isCloseAlias: isCloseAlias, next: null };
+    let st = tr.slotsTail;
+    if (st == null) {
+      tr.slotsHead = entry;
+      tr.slotsTail = entry;
+    } else {
+      st.next = entry;
+      tr.slotsTail = entry;
+    }
+  }
+
+  // Builds deterministic declaration-ordered vtable slots for exported interfaces.
+  // If extending `MustClose`/`Closeable`, slot 0 is guaranteed to be `close` (or `destroy`).
+  private buildExportedTraitSlots(): void {
+    let closeName = String.fromCString("close" as usize);
+    let destroyName = String.fromCString("destroy" as usize);
+    let tr = this.traitsHead;
+    while (tr != null) {
+      if (tr.isExported) {
+        tr.slotsHead = null;
+        tr.slotsTail = null;
+        tr.isCloseable = this.traitExtendsCloseable(tr, 0);
+        let slotZeroNode: AstNode? = null;
+        if (tr.isCloseable) {
+          let m = tr.decl.firstChild;
+          while (m != null) {
+            if (m.kind == NodeKind.Fn && m.hasName(closeName)) {
+              slotZeroNode = m;
+              break;
+            }
+            m = m.next;
+          }
+          if (slotZeroNode == null) {
+            m = tr.decl.firstChild;
+            while (m != null) {
+              if (m.kind == NodeKind.Fn && m.hasName(destroyName)) {
+                slotZeroNode = m;
+                break;
+              }
+              m = m.next;
+            }
+          }
+          if (slotZeroNode == null) {
+            let synth = newNode(NodeKind.Fn, tr.decl.line, tr.decl.col);
+            synth.namePtr = "close" as usize;
+            synth.nameLen = 5;
+            appendChild(synth, makeParam("this" as usize, 4, makeTypeView(tr.decl.nameView(), tr.decl.line, tr.decl.col), tr.decl.line, tr.decl.col));
+            this.appendSlot(tr, synth, true);
+          } else {
+            this.appendSlot(tr, slotZeroNode, true);
+          }
+        }
+        let m = tr.decl.firstChild;
+        while (m != null) {
+          if (m.kind == NodeKind.Fn && m != slotZeroNode) {
+            this.appendSlot(tr, m, false);
+          }
+          m = m.next;
+        }
+      }
+      tr = tr.next;
+    }
+  }
+
+  private emitDynClass(t: AstNode, isExported: bool): void {
     let line = t.line;
     let col = t.col;
     let dn = dynName(t);
     let cls = newNode(NodeKind.Class, line, col);
     cls.namePtr = dn.data as usize;
     cls.nameLen = dn.len as i32;
+    if (isExported) cls.op = DECL_FLAG_EXPORT;
     let dataField = newNode(NodeKind.Field, line, col);
     dataField.namePtr = "data" as usize;
     dataField.nameLen = 4;
@@ -486,6 +594,7 @@ class InterfacePass {
     vtableField.typeNode = makeType("usize" as usize, 5, line, col);
     appendChild(cls, vtableField);
     appendChild(this.prog, cls);
+    monoIdxAdd(cls);
   }
 
   private emitBoxClass(t: AstNode, implDecl: AstNode): String {
@@ -501,16 +610,18 @@ class InterfacePass {
     valField.typeNode = makeTypeView(implDecl.nameView(), line, col);
     appendChild(cls, valField);
     appendChild(this.prog, cls);
+    monoIdxAdd(cls);
     return bn;
   }
 
-  private emitThunk(t: AstNode, implDecl: AstNode, sig: AstNode): String {
+  private emitThunk(t: AstNode, implDecl: AstNode, sig: AstNode, isExported: bool, isCloseAlias: bool): String {
     let line = sig.line;
     let col = sig.col;
     let name = vfnName(t, implDecl.nameView(), sig.nameView());
     let fn = newNode(NodeKind.Fn, line, col);
     fn.namePtr = name.data as usize;
     fn.nameLen = name.len as i32;
+    if (isExported) fn.op = DECL_FLAG_EXPORT;
     appendChild(fn, makeParam("__data" as usize, 6, makeType("usize" as usize, 5, line, col), line, col));
     let p = sig.firstChild;
     if (p != null && isReceiverParam(p)) p = p.next;
@@ -523,7 +634,7 @@ class InterfacePass {
     let isVoid = sigExtra == null || sigExtra.hasName(String.fromCString("void" as usize));
     if (isVoid) fn.extra = null;
     let blk = makeBlock(line, col);
-    let implFn = this.findImplMethod(t, implDecl, sig.nameView());
+    let implFn = this.findImplMethodForSlot(t, implDecl, sig.nameView(), isCloseAlias);
     if (implFn != null) {
       let call = makeImplCall(implFn, implDecl, sig, line, col);
       if (isVoid) {
@@ -542,27 +653,41 @@ class InterfacePass {
     }
     fn.right = blk;
     appendChild(this.prog, fn);
+    monoIdxAdd(fn);
     return name;
   }
 
-  private emitVtabFn(t: AstNode, implDecl: AstNode): String {
+  private emitVtabFn(tr: TraitEntry, implDecl: AstNode): String {
+    let t = tr.decl;
     let line = t.line;
     let col = t.col;
     let name = vtabName(t, implDecl.nameView());
     let fn = newNode(NodeKind.Fn, line, col);
     fn.namePtr = name.data as usize;
     fn.nameLen = name.len as i32;
+    if (tr.isExported) fn.op = DECL_FLAG_EXPORT;
     let mCount = 0;
     let firstParamName: String = String.new(0, 0);
-    let m = t.firstChild;
-    while (m != null) {
-      if (m.kind == NodeKind.Fn) {
-        let pName = concat3(String.fromCString("f" as usize), String.fromCString("_" as usize), m.nameView());
+    if (tr.isExported) {
+      let sl = tr.slotsHead;
+      while (sl != null) {
+        let pName = concat3(String.fromCString("f" as usize), String.fromCString("_" as usize), sl.sig.nameView());
         if (mCount == 0) firstParamName = pName;
         appendChild(fn, makeParam(pName.data as usize, pName.len as i32, makeType("usize" as usize, 5, line, col), line, col));
         mCount += 1;
+        sl = sl.next;
       }
-      m = m.next;
+    } else {
+      let m = t.firstChild;
+      while (m != null) {
+        if (m.kind == NodeKind.Fn) {
+          let pName = concat3(String.fromCString("f" as usize), String.fromCString("_" as usize), m.nameView());
+          if (mCount == 0) firstParamName = pName;
+          appendChild(fn, makeParam(pName.data as usize, pName.len as i32, makeType("usize" as usize, 5, line, col), line, col));
+          mCount += 1;
+        }
+        m = m.next;
+      }
     }
     fn.extra = makeType("usize" as usize, 5, line, col);
     let ret = newNode(NodeKind.Return, line, col);
@@ -572,18 +697,21 @@ class InterfacePass {
     appendChild(blk, ret);
     fn.right = blk;
     appendChild(this.prog, fn);
+    monoIdxAdd(fn);
     return name;
   }
 
-  private emitFromFn(t: AstNode, implDecl: AstNode): void {
+  private emitFromFn(tr: TraitEntry, implDecl: AstNode): void {
+    let t = tr.decl;
     let line = t.line;
     let col = t.col;
     let dn = dynName(t);
     let fnName = fromName(t, implDecl.nameView());
-    let vtName = this.emitVtabFn(t, implDecl);
+    let vtName = this.emitVtabFn(tr, implDecl);
     let fn = newNode(NodeKind.Fn, line, col);
     fn.namePtr = fnName.data as usize;
     fn.nameLen = fnName.len as i32;
+    if (tr.isExported) fn.op = DECL_FLAG_EXPORT;
     appendChild(fn, makeParam("v" as usize, 1, makeTypeView(implDecl.nameView(), line, col), line, col));
     fn.extra = makeTypeView(dn, line, col);
     let rec = newNode(NodeKind.RecordLit, line, col);
@@ -610,15 +738,26 @@ class InterfacePass {
     dataProp.right = cast;
     appendChild(rec, dataProp);
     let vtabCall = makeCall(makeIdentView(vtName, line, col), line, col);
-    let m = t.firstChild;
-    while (m != null) {
-      if (m.kind == NodeKind.Fn) {
-        let thunkName = this.emitThunk(t, implDecl, m);
+    if (tr.isExported) {
+      let sl = tr.slotsHead;
+      while (sl != null) {
+        let thunkName = this.emitThunk(t, implDecl, sl.sig, true, sl.isCloseAlias);
         let fa = makeCall(makeIdent("fnAddr" as usize, 6, line, col), line, col);
         appendChild(fa, makeIdentView(thunkName, line, col));
         appendChild(vtabCall, fa);
+        sl = sl.next;
       }
-      m = m.next;
+    } else {
+      let m = t.firstChild;
+      while (m != null) {
+        if (m.kind == NodeKind.Fn) {
+          let thunkName = this.emitThunk(t, implDecl, m, false, false);
+          let fa = makeCall(makeIdent("fnAddr" as usize, 6, line, col), line, col);
+          appendChild(fa, makeIdentView(thunkName, line, col));
+          appendChild(vtabCall, fa);
+        }
+        m = m.next;
+      }
     }
     let vtabProp = newNode(NodeKind.Prop, line, col);
     vtabProp.namePtr = "vtable" as usize;
@@ -631,6 +770,7 @@ class InterfacePass {
     appendChild(blk, ret);
     fn.right = blk;
     appendChild(this.prog, fn);
+    monoIdxAdd(fn);
   }
 
   private emitVdispFn(tr: TraitEntry, sig: AstNode): String {
@@ -641,6 +781,7 @@ class InterfacePass {
     let fn = newNode(NodeKind.Fn, line, col);
     fn.namePtr = name.data as usize;
     fn.nameLen = name.len as i32;
+    if (tr.isExported) fn.op = DECL_FLAG_EXPORT;
     appendChild(fn, makeParam("__fp" as usize, 4, makeType("i32" as usize, 3, line, col), line, col));
     appendChild(fn, makeParam("__data" as usize, 6, makeType("usize" as usize, 5, line, col), line, col));
     let p = sig.firstChild;
@@ -661,6 +802,7 @@ class InterfacePass {
     }
     fn.right = blk;
     appendChild(this.prog, fn);
+    monoIdxAdd(fn);
     return name;
   }
 
@@ -670,10 +812,10 @@ class InterfacePass {
     let col = sig.col;
     let dn = dynName(t);
     let name = dispatchName(t, sig.nameView());
-    let vdName = this.emitVdispFn(tr, sig);
     let fn = newNode(NodeKind.Fn, line, col);
     fn.namePtr = name.data as usize;
     fn.nameLen = name.len as i32;
+    if (tr.isExported) fn.op = DECL_FLAG_EXPORT;
     let ann = sig.typeNode;
     let consumesName = String.fromCString("consumes" as usize);
     let closesName = String.fromCString("closes" as usize);
@@ -699,6 +841,19 @@ class InterfacePass {
     fn.extra = cloneType(sigExtra);
     let isVoid = sigExtra == null || sigExtra.hasName(String.fromCString("void" as usize));
     if (isVoid) fn.extra = null;
+    let blk = makeBlock(line, col);
+    if (tr.implCount == 0 && !tr.isExported) {
+      if (!isVoid) {
+        let ret = newNode(NodeKind.Return, line, col);
+        ret.left = makeCall(makeIdent("__trap" as usize, 6, line, col), line, col);
+        appendChild(blk, ret);
+      }
+      fn.right = blk;
+      appendChild(this.prog, fn);
+      monoIdxAdd(fn);
+      return;
+    }
+    let vdName = this.emitVdispFn(tr, sig);
     // Call `T__vdisp_m(load<i32>(self.vtable + slotIdx * 4), self.data, args...)` -> lowered to `call_indirect`.
     let loadCall = makeCall(makeIdent("load" as usize, 4, line, col), line, col);
     loadCall.extra = makeType("i32" as usize, 3, line, col);
@@ -720,7 +875,6 @@ class InterfacePass {
       appendChild(vdCall, makeIdentView(p.nameView(), line, col));
       p = p.next;
     }
-    let blk = makeBlock(line, col);
     if (isVoid) {
       let es = newNode(NodeKind.ExprStmt, line, col);
       es.left = vdCall;
@@ -732,27 +886,37 @@ class InterfacePass {
     }
     fn.right = blk;
     appendChild(this.prog, fn);
+    monoIdxAdd(fn);
   }
 
   private generate(): void {
     let tr = this.traitsHead;
     while (tr != null) {
-      if (tr.used && tr.implCount > 0) {
+      if (tr.used) {
         let t = tr.decl;
-        this.emitDynClass(t);
+        this.emitDynClass(t, tr.isExported);
         let im = tr.implsHead;
         while (im != null) {
-          this.emitFromFn(t, im.decl);
+          this.emitFromFn(tr, im.decl);
           im = im.next;
         }
         let slotIdx = 0;
-        let m = t.firstChild;
-        while (m != null) {
-          if (m.kind == NodeKind.Fn) {
-            this.emitDispatcher(tr, m, slotIdx);
+        if (tr.isExported) {
+          let sl = tr.slotsHead;
+          while (sl != null) {
+            this.emitDispatcher(tr, sl.sig, slotIdx);
             slotIdx += 1;
+            sl = sl.next;
           }
-          m = m.next;
+        } else {
+          let m = t.firstChild;
+          while (m != null) {
+            if (m.kind == NodeKind.Fn) {
+              this.emitDispatcher(tr, m, slotIdx);
+              slotIdx += 1;
+            }
+            m = m.next;
+          }
         }
       }
       tr = tr.next;
@@ -802,6 +966,13 @@ class InterfacePass {
   }
 
   private findSignature(tr: TraitEntry, methodName: String): AstNode? {
+    if (tr.isExported && tr.slotsHead != null) {
+      let sl: SlotEntry? = tr.slotsHead;
+      while (sl != null) {
+        if (sl.sig.hasName(methodName)) return sl.sig;
+        sl = sl.next;
+      }
+    }
     let m = tr.decl.firstChild;
     while (m != null) {
       if (m.kind == NodeKind.Fn && m.hasName(methodName)) return m;
@@ -1002,11 +1173,11 @@ class InterfacePass {
     let bt = baseTy;
     if (bt.kind != NodeKind.TypeNamed || bt.firstChild != null) return;
     let tr = this.findTrait(bt.nameView());
-    if (tr != null && tr.used && tr.implCount > 0) {
+    if (tr != null && tr.used) {
       let sig = this.findSignature(tr, callee.nameView());
       if (sig == null) return;
       this.convertArgs(curFn, n, sig.firstChild, true);
-      if (calleeLeft.kind == NodeKind.Ident) {
+      if (calleeLeft.kind == NodeKind.Ident && !tr.isExported) {
         let knownImpl = this.findLocalImpl(calleeLeft.nameView(), tr);
         if (knownImpl != null) {
           let implFn = this.findImplMethod(tr.decl, knownImpl, callee.nameView());
@@ -1222,15 +1393,18 @@ class InterfacePass {
 
   public run(): void {
     this.collectTraitsAndImpls();
-    if (this.traitsHead == null || !this.hasImpls) return;
+    if (this.traitsHead == null) return;
     // Synthesize any omitted interface default methods before checking dynamic usage so both
     // direct `implVal.m()` and dynamic `dynIface.m()` calls resolve to the synthesized function.
-    this.synthesizeDefaultMethods();
+    if (this.hasImpls) {
+      this.synthesizeDefaultMethods();
+    }
+    this.buildExportedTraitSlots();
     this.walkTypePositions(this.prog.firstChild, false, 0);
     let anyUsed = false;
     let tr: TraitEntry? = this.traitsHead;
     while (tr != null) {
-      if (tr.used && tr.implCount > 0) {
+      if (tr.used) {
         anyUsed = true;
         break;
       }
@@ -1275,6 +1449,8 @@ class InterfacePass {
 }
 
 export function lowerInterfaceValues(prog: AstNode): void {
+  monoIdxBuild(prog);
   let pass = new InterfacePass(prog);
   pass.run();
+  monoIdxClear();
 }

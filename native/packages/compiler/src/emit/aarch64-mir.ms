@@ -60,6 +60,8 @@ import {
   CAST_ZEXT,
   LINK_EXPORT,
   LINK_IMPORT,
+  instMemOrder,
+  MO_RELAXED,
   MIR_CC_EQ,
   MIR_CC_NE,
   MIR_CC_SGE,
@@ -707,38 +709,36 @@ class A64RegAlloc {
         }
       }
 
-      // Compute block loop depth (with back-edge fallback when blkLoopDepth is null)
+      // Compute block loop depth deterministically from CFG back-edges
+      // (fn.blkLoopDepth is not serialized in the MIR cache, so using it causes miss/hit drift).
       let blkDepth = alloc(((bc + 1) as usize) * 4) as i32*;
-      let hasLD = (fn.blkLoopDepth as usize) != 0;
       for (let bi = 0; bi < bc; bi += 1) {
-        blkDepth[bi] = fn.blkLoopDepth[bi] if hasLD else 0;
+        blkDepth[bi] = 0;
       }
-      if (!hasLD) {
-        for (let bi = 0; bi < bc; bi += 1) {
-          let top = fn.blkTermOp[bi];
-          if (top == TERM_JMP || top == TERM_BR) {
-            let s0 = fn.blkSucc0[bi];
-            if (s0 >= 0 && s0 <= bi) {
-              for (let j = s0; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
+      for (let bi = 0; bi < bc; bi += 1) {
+        let top = fn.blkTermOp[bi];
+        if (top == TERM_JMP || top == TERM_BR) {
+          let s0 = fn.blkSucc0[bi];
+          if (s0 >= 0 && s0 <= bi) {
+            for (let j = s0; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
+          }
+          if (top == TERM_BR) {
+            let s1 = fn.blkSucc1[bi];
+            if (s1 >= 0 && s1 <= bi) {
+              for (let j = s1; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
             }
-            if (top == TERM_BR) {
-              let s1 = fn.blkSucc1[bi];
-              if (s1 >= 0 && s1 <= bi) {
-                for (let j = s1; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
-              }
-            }
-          } else if (top == TERM_SWITCH) {
-            let s0 = fn.blkSucc0[bi];
-            if (s0 >= 0 && s0 <= bi) {
-              for (let j = s0; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
-            }
-            let ss = fn.blkSwitchStart[bi];
-            let sc = fn.blkSwitchCount[bi];
-            for (let si = 0; si < sc; si += 1) {
-              let tb = fn.switchTargets[ss + si];
-              if (tb >= 0 && tb <= bi) {
-                for (let j = tb; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
-              }
+          }
+        } else if (top == TERM_SWITCH) {
+          let s0 = fn.blkSucc0[bi];
+          if (s0 >= 0 && s0 <= bi) {
+            for (let j = s0; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
+          }
+          let ss = fn.blkSwitchStart[bi];
+          let sc = fn.blkSwitchCount[bi];
+          for (let si = 0; si < sc; si += 1) {
+            let tb = fn.switchTargets[ss + si];
+            if (tb >= 0 && tb <= bi) {
+              for (let j = tb; j <= bi; j += 1) blkDepth[j] = blkDepth[j] + 1;
             }
           }
         }
@@ -1461,10 +1461,18 @@ function a64EmitFunc(
             else enc.movz(A64_TMP1, 0, 0);
             enc.addRR(A64_TMP1, A64_MEM_BASE, A64_TMP1);
             let bits = a64TyBits(mod, ty);
-            if (bits <= 8) enc.ldar8(A64_TMP0, A64_TMP1);
-            else if (bits <= 16) enc.ldar16(A64_TMP0, A64_TMP1);
-            else if (bits <= 32) enc.ldar32(A64_TMP0, A64_TMP1);
-            else enc.ldar64(A64_TMP0, A64_TMP1);
+            let mo = instMemOrder(fn.instFlags[ii] as i32);
+            if (mo == MO_RELAXED) {
+              if (bits <= 8) enc.ldr8(A64_TMP0, A64_TMP1);
+              else if (bits <= 16) enc.ldr16(A64_TMP0, A64_TMP1);
+              else if (bits <= 32) enc.ldr32(A64_TMP0, A64_TMP1, 0);
+              else enc.ldr64(A64_TMP0, A64_TMP1, 0);
+            } else {
+              if (bits <= 8) enc.ldar8(A64_TMP0, A64_TMP1);
+              else if (bits <= 16) enc.ldar16(A64_TMP0, A64_TMP1);
+              else if (bits <= 32) enc.ldar32(A64_TMP0, A64_TMP1);
+              else enc.ldar64(A64_TMP0, A64_TMP1);
+            }
             a64StoreVal(enc, ra, savedBytes, dst, A64_TMP0);
           }
         } else if (op == MIR_OP_STACK_LOAD || op == MIR_OP_LOAD || op == MIR_OP_GLOBAL_LOAD) {
@@ -1490,10 +1498,18 @@ function a64EmitFunc(
             enc.addRR(A64_TMP1, A64_MEM_BASE, A64_TMP1);
             a64LoadVal(enc, ra, savedBytes, a1, A64_TMP0);
             let bits = a64TyBits(mod, fn.valTy[a1]);
-            if (bits <= 8) enc.stlr8(A64_TMP0, A64_TMP1);
-            else if (bits <= 16) enc.stlr16(A64_TMP0, A64_TMP1);
-            else if (bits <= 32) enc.stlr32(A64_TMP0, A64_TMP1);
-            else enc.stlr64(A64_TMP0, A64_TMP1);
+            let mo = instMemOrder(fn.instFlags[ii] as i32);
+            if (mo == MO_RELAXED) {
+              if (bits <= 8) enc.str8(A64_TMP0, A64_TMP1);
+              else if (bits <= 16) enc.str16(A64_TMP0, A64_TMP1);
+              else if (bits <= 32) enc.str32(A64_TMP0, A64_TMP1, 0);
+              else enc.str64(A64_TMP0, A64_TMP1, 0);
+            } else {
+              if (bits <= 8) enc.stlr8(A64_TMP0, A64_TMP1);
+              else if (bits <= 16) enc.stlr16(A64_TMP0, A64_TMP1);
+              else if (bits <= 32) enc.stlr32(A64_TMP0, A64_TMP1);
+              else enc.stlr64(A64_TMP0, A64_TMP1);
+            }
           }
         } else if (op == MIR_OP_ATOMIC_CAS) {
           if (ac >= 3 && dst >= 0) {
@@ -1694,7 +1710,7 @@ function a64EmitFunc(
             a64StoreVal(enc, ra, savedBytes, dst, A64_TMP0);
           }
         } else if (op == MIR_OP_FENCE) {
-          enc.dmbIsh();
+          if (instMemOrder(fn.instFlags[ii] as i32) != MO_RELAXED) enc.dmbIsh();
         } else if (op == MIR_OP_CALL || op == MIR_OP_CALL_INDIRECT) {
           let gArg = 0;
           let fArg = 0;

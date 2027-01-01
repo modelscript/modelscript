@@ -2,6 +2,7 @@
 // Arena-backed double-ended queue (`Deque<T>`) on a growable ring buffer.
 import { alloc } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Iterable, Iterator } from "@modelscript/std/core/iter";
 import { panic } from "@modelscript/std/core/panic";
 
@@ -32,7 +33,7 @@ function initDequeHeap<T>(d: Deque<T>, cap: isize): Deque<T> {
   return d;
 }
 
-export class Deque<T> implements Iterable<T, DequeIter<T>> {
+export class Deque<T> implements Iterable<T, DequeIter<T>>, Closeable {
   data: T*;
   head: isize;
   len: isize;
@@ -65,10 +66,15 @@ export class Deque<T> implements Iterable<T, DequeIter<T>> {
   static withHeap(initCap: isize): Deque<T> {
     let cap = initCap;
     if (cap < 8) cap = 8;
-    return initDequeHeap<T>(new<Heap> Deque<T>(-1), cap);
+    unsafe {
+      return initDequeHeap<T>(Heap.allocate(sizeof(Deque<T>)) as Deque<T>, cap);
+    }
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (this.backingHeap && (this.data as usize) != 0) {
       Heap.deallocate(this.data as usize);

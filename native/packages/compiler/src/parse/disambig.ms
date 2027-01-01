@@ -2,7 +2,7 @@
 // Precedence- and associativity-aware GLR ambiguity & deferred-node disambiguation
 // Ported from packages/dsl/src/codegen/runtime/parser/loop/{loop-deferred,loop-glr,loop-tree}.ts
 import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
-import { CST_ERROR, CstArena, CstNode, cstNodeKind } from "./cst";
+import { CST_ERROR, CstArena, cstPtrKind } from "./cst";
 
 export enum Associativity {
   None = 0,
@@ -131,8 +131,8 @@ function scoreSubtree(arena: CstArena, rootId: i32, precTblPtr: usize, maxVisit:
     sp -= 1;
     visited += 1;
     unsafe { let nid = stack[sp];
-    let n = arena.nodePtr(nid) as CstNode;
-    let nk = cstNodeKind(n);
+    let np = arena.nodePtr(nid);
+    let nk = cstPtrKind(np);
     if (nk == CST_ERROR) errs += 1;
     if (precTblPtr != 0) {
       let rp = findPrecRule(precTblPtr, nk);
@@ -140,11 +140,11 @@ function scoreSubtree(arena: CstArena, rootId: i32, precTblPtr: usize, maxVisit:
         dynScore += (rp as GlrPrecedenceRule).prec;
       }
     }
-    let c = n.firstChild;
+    let c = (np as i32*)[3];
     while (c >= 0 && sp < maxVisit) {
       stack[sp] = c;
       sp += 1;
-      c = (arena.nodePtr(c) as CstNode).nextSibling;
+      c = (arena.nodePtr(c) as i32*)[4];
     } }
   }
   gDynScoreOut = dynScore;
@@ -163,11 +163,13 @@ export function glrIsPreferredSubtree(
   if (nodeA < 0 && nodeB >= 0) return false;
 
   if ((arena as usize) != 0 && nodeA >= 0 && nodeB >= 0) {
-    unsafe { let nA = arena.nodePtr(nodeA) as CstNode;
-    let nB = arena.nodePtr(nodeB) as CstNode;
+    unsafe { let npA = arena.nodePtr(nodeA);
+    let npB = arena.nodePtr(nodeB);
+    let kA = cstPtrKind(npA);
+    let kB = cstPtrKind(npB);
 
-    let isErrA = cstNodeKind(nA) == CST_ERROR;
-    let isErrB = cstNodeKind(nB) == CST_ERROR;
+    let isErrA = kA == CST_ERROR;
+    let isErrB = kB == CST_ERROR;
     if (isErrA != isErrB) return !isErrA;
 
     let errsA = scoreSubtree(arena, nodeA, precTblPtr, 256);
@@ -179,7 +181,7 @@ export function glrIsPreferredSubtree(
     if (dynA != dynB) return dynA > dynB;
 
     if (precTblPtr != 0) {
-      let cmp = glrPickByPrec(precTblPtr, nA.kind, nB.kind);
+      let cmp = glrPickByPrec(precTblPtr, kA, kB);
       if (cmp != 0) return cmp < 0;
     }
 
@@ -189,8 +191,8 @@ export function glrIsPreferredSubtree(
     let chB = arena.childCount(nodeB);
     if (chA != chB) return chA < chB;
 
-    let spanA = nA.byteLen;
-    let spanB = nB.byteLen;
+    let spanA = (npA as i32*)[2];
+    let spanB = (npB as i32*)[2];
     if (spanA != spanB) return spanA > spanB; }
   }
 
@@ -202,7 +204,6 @@ function stackTopNode(s: GlrStackHeader): i32 {
   unsafe { return (s.nodesPtr as i32*)[s.depth - 1]; }
 }
 
-@alloc(ManualScratch)
 function glrPruneStacksByPrecNodes(
   arena: CstArena,
   head: GlrStackHeader?,

@@ -3,6 +3,7 @@
 // Supports non-blocking `trySend()` / `tryReceive()` / `tryReceiveStatus()`,
 // blocking `send()` / `receive()` via `atomicWait32` / `atomicNotify`,
 // split RAII `Sender<T>` / `Receiver<T>` handles, and async `recvAsync()`.
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Deque } from "@modelscript/std/coll/deque";
 import { Vector } from "@modelscript/std/coll/vector";
 import { Waker } from "./executor";
@@ -335,8 +336,7 @@ export class Channel<T> {
   }
 }
 
-@resource
-export class Sender<T> {
+export class Sender<T> implements Closeable {
   private ch: Channel<T>;
   private active: bool;
 
@@ -360,7 +360,6 @@ export class Sender<T> {
     return new Sender<T>(this.ch);
   }
 
-  @closes
   close(): void {
     if (this.active) {
       this.active = false;

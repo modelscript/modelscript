@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Fixed-capacity packed bitset (`BitSet`) backed by 64-bit words (`u64*`).
 // All bit queries, mutations, SWAR popcount, word-skipping scans, and bulk bitwise ops are `@effects(no_alloc)`.
+import { Closeable } from "@modelscript/std/core/closeable";
 import { alloc } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
 import { zeroBytes } from "@modelscript/std/mem/bytes";
@@ -88,7 +89,7 @@ function initBitSetHeap(b: BitSet, numBits: isize): BitSet {
   return b;
 }
 
-export class BitSet {
+export class BitSet implements Closeable {
   words: u64*;
   wordCount: isize;
   bitCapacity: isize;
@@ -120,10 +121,15 @@ export class BitSet {
   // `destructor()` reclaims the backing buffer and returns it to TLSF free lists.
   static withHeap(numBits: isize): BitSet {
     let cap: isize = numBits if numBits > 0 else 0;
-    return initBitSetHeap(new<Heap> BitSet(-1), cap);
+    unsafe {
+      return initBitSetHeap(Heap.allocate(sizeof(BitSet)) as BitSet, cap);
+    }
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (this.backingHeap && (this.words as usize) != 0) {
       Heap.deallocate(this.words as usize);

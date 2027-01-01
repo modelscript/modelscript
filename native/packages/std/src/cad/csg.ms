@@ -456,7 +456,6 @@ function csgCellIdx(cx: i32, cy: i32, cz: i32, res: i32): i32 {
 }
 
 // Surface Nets dual-cell SDF mesher
-@alloc(ManualScratch)
 export function sdfExtractMesh(t: SdfTape, rootId: i32, minB: f64, maxB: f64, resIn: i32): TriMesh {
   if ((t as usize) == 0) return 0 as TriMesh;
   let res: i32 = resIn if resIn >= 2 else 2;

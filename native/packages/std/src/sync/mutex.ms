@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Mutual-exclusion lock backed by a 3-state inline atomic i32 (`0 = unlocked`, `1 = locked`, `2 = contended`).
 // Uncontended lock/unlock performs zero futex wake syscalls; slow path spins briefly then parks on `atomicWait32`.
+import { Closeable } from "@modelscript/std/core/closeable";
 import { panic } from "@modelscript/std/core/panic";
 
 enum MutexState {
@@ -62,9 +63,7 @@ export class Mutex {
 }
 
 // RAII scope guard that locks a `Mutex` on construction and unlocks it on scope exit.
-@local
-@resource
-export class MutexGuard {
+export class MutexGuard implements Closeable {
   private mutex: Mutex;
   private active: bool;
 
@@ -74,12 +73,15 @@ export class MutexGuard {
     m.lock();
   }
 
-  @closes
   unlock(): void {
     if (this.active) {
       this.active = false;
       this.mutex.unlock();
     }
+  }
+
+  close(): void {
+    this.unlock();
   }
 }
 
@@ -119,10 +121,8 @@ export class Locked<T> {
 }
 
 // RAII scope guard that locks a `Locked<T>` on construction, exposes `get()`/`set(v)`,
-// and unlocks automatically on scope exit (or early via `unlock()`).
-@local
-@resource
-export class LockGuard<T> {
+// and unlocks automatically on scope exit (or early via `unlock()` or `close()`).
+export class LockGuard<T> implements Closeable {
   private locked: Locked<T>;
   private active: bool;
 
@@ -146,11 +146,14 @@ export class LockGuard<T> {
     this.locked.value = v;
   }
 
-  @closes
   unlock(): void {
     if (this.active) {
       this.active = false;
       this.locked.mutex.unlock();
     }
+  }
+
+  close(): void {
+    this.unlock();
   }
 }

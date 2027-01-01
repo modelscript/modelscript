@@ -646,7 +646,6 @@ export class WritebackSpec {
     if ((this as usize) != 0) this.editCount = 0;
   }
 
-  @alloc(ManualScratch)
   applyEdits(srcPtr: usize, srcLen: i32, outBuf: ByteBuffer): i32 {
     if ((this as usize) == 0 || (outBuf as usize) == 0) return 0;
     let n: i32 = this.editCount;

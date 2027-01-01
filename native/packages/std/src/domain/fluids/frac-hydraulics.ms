@@ -638,7 +638,6 @@ export function perfSolveFlowSplitKernel(
   }
 }
 
-@alloc(ManualScratch)
 export function perfSolveFlowSplit(
   p: PerforationErosionModel,
   totalSlurryRate: f64,
@@ -1148,7 +1147,6 @@ export function complianceMheCostGradKernel(
   return c0;
 }
 
-@alloc(ManualScratch)
 export function complianceMheEstimate(
   m: ComplianceMhe,
   numSamples: i32,

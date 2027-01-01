@@ -189,7 +189,6 @@ function diagRtFaceAnchorY(sc: DiagramScene, node: i32, face: i32, slot: i32, to
   }
 }
 
-@alloc(ManualScratch)
 export function diagRouteOrthogonal(sc: DiagramScene, channelGap: f64): i32 {
   if ((sc as usize) == 0) return -1;
   let n: i32 = sc.nodeCount;

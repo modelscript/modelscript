@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Core namespace barrel (`@modelscript/std/core`).
 export { BigInt } from "./bigint";
+export { Closeable, MustClose } from "./closeable";
+export { ThrowingCloseable } from "./throwing-closeable";
 export { Decimal } from "./decimal";
 export { Error, ErrorKind } from "./error";
 export { FnvHasher, Hasher, SipHasher, hashBytes, hashInteger, hashSlice, sipHash24, sipHash24Slice } from "./hash";

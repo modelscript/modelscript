@@ -30,7 +30,6 @@ export class ModalAnalysisResult {
 // 1. Schur-Complement State Matrix Reduction: A = f_x - f_y * g_y^-1 * g_x
 // ============================================================================
 
-@alloc(ManualScratch)
 export function modalReduceStateMatrix(
   nX: i32,
   nY: i32,
@@ -97,7 +96,6 @@ export function modalReduceStateMatrix(
 // 2. Upper-Hessenberg Householder Reduction + Francis Double-Shift QR
 // ============================================================================
 
-@alloc(ManualScratch)
 export function modalComputeEigenvalues(
   aMat: f64*,
   n: i32,
@@ -371,7 +369,6 @@ export function modalComputeEigenvalues(
 // 3. Complex Shifted Inverse Iteration for Right & Left Eigenvectors
 // ============================================================================
 
-@alloc(ManualScratch)
 function computeModalEigenvector(
   aMat: f64*,
   n: i32,
@@ -531,7 +528,6 @@ function computeModalEigenvector(
 // 4. Full Modal Analysis Driver (Eigenvalues, Damping, Freq, Participation)
 // ============================================================================
 
-@alloc(ManualScratch)
 export function modalAnalyzeMatrix(aMat: f64*, n: i32): ModalAnalysisResult {
   let res: ModalAnalysisResult = new ModalAnalysisResult();
   res.nStates = 0;

@@ -9,60 +9,50 @@ struct Pair {
   b: i32;
 }
 
-@effects(no_alloc)
 function svLiteral(cstr: u8*): String {
   return String { data: cstr, len: cStringLength(cstr as usize) as isize };
 }
 
-@effects(no_alloc)
 function sv(cstr: u8*): String {
   return String.fromCString(cstr as usize);
 }
 
-@effects(no_alloc)
 function maybeStringView(flag: bool, ptr: u8*): String? {
   if (!flag) return null;
   let s = svLiteral(ptr);
   return s;
 }
 
-@effects(no_alloc)
 function maybeStringViewTernary(flag: bool, a: u8*, b: u8*): String? {
   let sa = svLiteral(a);
   let sb: String? = svLiteral(b) if flag else null;
   return sb if flag else sa;
 }
 
-@effects(no_alloc)
 function maybePair(flag: bool, a: i32, b: i32): Pair? {
   if (!flag) return null;
   return Pair { a: a, b: b };
 }
 
-@effects(no_alloc)
 function maybePairLvalue(flag: bool, p: Pair): Pair? {
   if (!flag) return null;
   return p;
 }
 
-@effects(no_alloc)
 function maybePairForward(flag: bool, a: i32, b: i32): Pair? {
   let p = maybePair(flag, a, b);
   return p;
 }
 
-@effects(no_alloc)
 function maybeMat4Inverse(m: Mat4): Mat4? {
   return m.inverse();
 }
 
-@effects(no_alloc)
 function maybeNdView2(data: f64*, rows: isize, cols: isize, ok: bool): NdView2<f64>? {
   if (!ok) return null;
   return NdView2<f64>.fromRowMajor(data, rows, cols);
 }
 
-@effects(no_alloc)
 function callStringViewOnce(i: i32): i32 {
   let s = maybeStringView((i & 1) == 0, "hello" as u8*);
   let _clobber = svLiteral("zzzzz" as u8*);
@@ -86,7 +76,6 @@ function callStringViewOnce(i: i32): i32 {
   return 0;
 }
 
-@effects(no_alloc)
 function callPairOnce(i: i32): i32 {
   let b0 = arenaAllocatedBytes();
   let p = maybePair((i & 1) == 0, i, i + 10);
@@ -115,7 +104,6 @@ function callPairOnce(i: i32): i32 {
   return 0;
 }
 
-@effects(no_alloc)
 function callMat4Once(i: i32, good: Mat4, singular: Mat4): i32 {
   if ((i & 1) == 0) {
     let inv = maybeMat4Inverse(good);
@@ -131,7 +119,6 @@ function callMat4Once(i: i32, good: Mat4, singular: Mat4): i32 {
   return 0;
 }
 
-@effects(no_alloc)
 function callStringViewCtorOnce(i: i32): i32 {
   let b0 = arenaAllocatedBytes();
   let s1 = String.fromCString("hello" as usize);
@@ -150,7 +137,6 @@ function callStringViewCtorOnce(i: i32): i32 {
   return 0;
 }
 
-@effects(no_alloc)
 function callNdViewOnce(i: i32, buf: f64*): i32 {
   let v = maybeNdView2(buf, 2, 2, (i & 1) == 0);
   if ((i & 1) == 0) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Generic binary min-heap (`BinaryHeap<T>`) parameterized by comparator `cmp: (T, T) => i32`,
 // where `cmp(a, b) < 0` means `a` has higher priority than `b` (surfaces first on `peek`/`pop`).
+import { Closeable } from "@modelscript/std/core/closeable";
 import { alloc } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
 import { copyBytes } from "@modelscript/std/mem/bytes";
@@ -28,7 +29,7 @@ function initBinaryHeapHeap<T>(h: BinaryHeap<T>, cap: isize, cmp: (T, T) => i32)
   return h;
 }
 
-export class BinaryHeap<T> {
+export class BinaryHeap<T> implements Closeable {
   data: T*;
   len: isize;
   cap: isize;
@@ -61,10 +62,15 @@ export class BinaryHeap<T> {
   static withHeap(initCap: isize, cmp: (T, T) => i32): BinaryHeap<T> {
     let cap = initCap;
     if (cap < 8) cap = 8;
-    return initBinaryHeapHeap<T>(new<Heap> BinaryHeap<T>(-1, cmp), cap, cmp);
+    unsafe {
+      return initBinaryHeapHeap<T>(Heap.allocate(sizeof(BinaryHeap<T>)) as BinaryHeap<T>, cap, cmp);
+    }
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (this.backingHeap && (this.data as usize) != 0) {
       Heap.deallocate(this.data as usize);

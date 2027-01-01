@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --check-threads --shared-memory
+// msc-flags: --shared-memory
 // Verifies zero-syntax thread-safety inference passes cleanly for:
 // Atomic<i32>, Locked<i32>, RwLocked<i32>, SpscRing<i32>, Channel<i32>,
 // plain value structs, and immutable/frozen classes.

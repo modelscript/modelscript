@@ -9,6 +9,8 @@
 // Uses arena-backed `Vector` and `Deque`; zero GC and zero manual scratch management.
 import { Deque } from "@modelscript/std/coll/deque";
 import { Vector } from "@modelscript/std/coll/vector";
+import { Allocator } from "@modelscript/std/mem/allocator";
+import { copyBytes } from "@modelscript/std/mem/bytes";
 import { regionCreateDetached, regionDestroyDetached, regionSwapCurrent } from "@modelscript/std/mem/region";
 
 const TASK_FLAG_QUEUED: i32 = 1;
@@ -20,12 +22,23 @@ class TaskEntry {
   ctx: usize;
   flags: i32;
   regionPool: usize;
+  frameAlloc: Allocator?;
+  framePtr: usize;
 
-  constructor(pollFn: (usize) => bool, ctx: usize, flags: i32, regionPool: usize) {
+  constructor(
+    pollFn: (usize) => bool,
+    ctx: usize,
+    flags: i32,
+    regionPool: usize,
+    frameAlloc: Allocator?,
+    framePtr: usize
+  ) {
     this.pollFn = pollFn;
     this.ctx = ctx;
     this.flags = flags;
     this.regionPool = regionPool;
+    this.frameAlloc = frameAlloc;
+    this.framePtr = framePtr;
   }
 }
 
@@ -66,36 +79,98 @@ export class Executor {
     return exec;
   }
 
-  private enqueue(pollFn: (usize) => bool, ctx: usize, autoYield: bool, regionPool: usize): u32 {
+  private enqueue(
+    pollFn: (usize) => bool,
+    ctx: usize,
+    autoYield: bool,
+    regionPool: usize,
+    frameAlloc: Allocator?,
+    framePtr: usize
+  ): u32 {
     let id = this.tasks.len as u32;
     let flags = TASK_FLAG_QUEUED;
     if (autoYield) flags = flags | TASK_FLAG_AUTO_YIELD;
-    this.tasks.push(new TaskEntry(pollFn, ctx, flags, regionPool));
+    this.tasks.push(new TaskEntry(pollFn, ctx, flags, regionPool, frameAlloc, framePtr));
     this.ready.pushBack(id);
     this.liveCount += 1;
     return id;
   }
 
+  private enqueueIn(
+    allocator: Allocator,
+    pollFn: (usize) => bool,
+    ctx: usize,
+    frameBytes: usize,
+    autoYield: bool
+  ): u32? {
+    let slot = allocator.allocate(frameBytes);
+    if (slot == 0) return null;
+    if (ctx != 0 && frameBytes > 0) {
+      copyBytes(slot, ctx, frameBytes);
+    }
+    return this.enqueue(pollFn, slot, autoYield, 0, allocator, slot);
+  }
+
   // Spawn a cooperative round-robin task (re-queued automatically whenever `pollFn` returns `false`).
   spawn(pollFn: (usize) => bool, ctx: usize): u32 {
-    return this.enqueue(pollFn, ctx, true, 0);
+    return this.enqueue(pollFn, ctx, true, 0, null, 0);
   }
 
   // Spawn a waker-driven task (stays parked after returning `false` until `wake(id)` / `waker.wake()`).
   spawnParked(pollFn: (usize) => bool, ctx: usize): u32 {
-    return this.enqueue(pollFn, ctx, false, 0);
+    return this.enqueue(pollFn, ctx, false, 0, null, 0);
+  }
+
+  // Spawn a cooperative round-robin task storing its inline future/context frame in `allocator`
+  // (e.g. a `SlabAllocator`). Copies `frameBytes` from `ctx` if `ctx != 0`, passes the pool slot
+  // to `pollFn`, and releases the slot via `allocator.free(slot)` on task completion.
+  // Returns `null` if `allocator.allocate(frameBytes)` returns `0`.
+  spawnIn(allocator: Allocator, pollFn: (usize) => bool, ctx: usize, frameBytes: usize): u32? {
+    return this.enqueueIn(allocator, pollFn, ctx, frameBytes, true);
+  }
+
+  // Spawn a waker-driven task storing its inline future/context frame in `allocator`.
+  // The pool slot stays live across park/wake cycles and is released via `allocator.free(slot)`
+  // when `pollFn` returns `true`. Returns `null` if allocation fails.
+  spawnParkedIn(allocator: Allocator, pollFn: (usize) => bool, ctx: usize, frameBytes: usize): u32? {
+    return this.enqueueIn(allocator, pollFn, ctx, frameBytes, false);
   }
 
   // Spawn a cooperative round-robin task with its own detached bump-region pool.
   // The region is swapped in during each poll, restored on yield, and destroyed on completion.
   spawnWithRegion(pollFn: (usize) => bool, ctx: usize): u32 {
-    return this.enqueue(pollFn, ctx, true, regionCreateDetached());
+    return this.enqueue(pollFn, ctx, true, regionCreateDetached(), null, 0);
   }
 
   // Spawn a waker-driven task with its own detached bump-region pool.
   // The region stays isolated across park/wake cycles and is destroyed on completion.
   spawnParkedWithRegion(pollFn: (usize) => bool, ctx: usize): u32 {
-    return this.enqueue(pollFn, ctx, false, regionCreateDetached());
+    return this.enqueue(pollFn, ctx, false, regionCreateDetached(), null, 0);
+  }
+
+  // Return the pool-allocated frame pointer attached to `taskId`, or `0` if none, completed, or invalid.
+  taskFrame(taskId: u32): usize {
+    let idx = taskId as isize;
+    if (idx < 0 || idx >= this.tasks.len) return 0;
+    let task = this.tasks.getUnchecked(idx);
+    if ((task.flags & TASK_FLAG_DONE) != 0) return 0;
+    return task.framePtr;
+  }
+
+  // Release pool-allocated frames attached to any unfinished tasks (e.g. when discarding an executor early).
+  destroyTaskFrames(): void {
+    let i: isize = 0;
+    while (i < this.tasks.len) {
+      let task = this.tasks.getUnchecked(i);
+      let fa = task.frameAlloc;
+      let fp = task.framePtr;
+      if (fa != null && fp != 0) {
+        task.frameAlloc = null;
+        task.framePtr = 0;
+        fa.free(fp);
+      }
+      i += 1;
+    }
   }
 
   // Return the detached region pool pointer attached to `taskId`, or `0` if none, completed, or invalid.
@@ -181,6 +256,13 @@ export class Executor {
       if (task.regionPool != 0) {
         regionDestroyDetached(task.regionPool);
         task.regionPool = 0;
+      }
+      let fa = task.frameAlloc;
+      let fp = task.framePtr;
+      if (fa != null && fp != 0) {
+        task.frameAlloc = null;
+        task.framePtr = 0;
+        fa.free(fp);
       }
       this.liveCount -= 1;
     } else if ((task.flags & TASK_FLAG_AUTO_YIELD) != 0 && (task.flags & TASK_FLAG_QUEUED) == 0) {

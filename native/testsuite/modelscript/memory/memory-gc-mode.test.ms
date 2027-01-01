@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --memory=gc
-// Verifies seamless `--memory=gc` compilation & execution:
+// msc-flags: --test-force-rung6
+// Verifies seamless Rung 6 GC compilation & execution (via hidden `--test-force-rung6` flag):
 //   - `@alloc(Stack)` / `@alloc(Heap)` annotations become advisory no-ops (no placement errors).
-//   - `@resource` + `@closes` + `using` still run deterministically on scope exit.
+//   - `Closeable` still runs deterministically on scope exit.
 //   - `new Type { ... }` and constructors work identically without source changes.
+import { Closeable } from "@modelscript/std/core/closeable";
 import { alloc } from "@modelscript/std/mem/arena";
 
 let gGcClosed: i32 = 0;
 
-@resource
-class GcHandle {
+class GcHandle implements Closeable {
   id: i32;
 
-  @closes
   close(): void {
     gGcClosed += this.id;
   }
@@ -29,8 +28,7 @@ class GcNode {
 }
 
 function makeEscapingWithAdvisoryAlloc(v: i32): GcNode {
-  // Under `--memory=auto`, `@alloc(Stack)` on an escaping return is a hard error.
-  // Under `--memory=gc`, `@alloc(Stack)` is advisory so the exact same code upgrades cleanly.
+  // Under Rung 6 (`--test-force-rung6`), advisory placement upgrades cleanly.
   @alloc(Stack) let n = new GcNode(v);
   return n;
 }
@@ -38,7 +36,7 @@ function makeEscapingWithAdvisoryAlloc(v: i32): GcNode {
 export function test_memory_gc_mode(): i32 {
   gGcClosed = 0;
   {
-    using h = new GcHandle { id: 7 };
+    let h = new GcHandle { id: 7 };
     if (h.id != 7) return 1;
   }
   if (gGcClosed != 7) return 2;

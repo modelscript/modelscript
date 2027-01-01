@@ -11,23 +11,18 @@ import { setProcessHooks, setProcessIoBackend, setProcessPipedBackend } from "@m
 // ---------------------------------------------------------------------------
 
 @external("libc", "read")
-@alloc(NoRetain)
 declare function libcRead(fd: i32, buf: usize, count: usize): isize;
 
 @external("libc", "write")
-@alloc(NoRetain)
 declare function libcWrite(fd: i32, buf: usize, count: usize): isize;
 
 @external("libc", "close")
-@alloc(NoRetain)
 declare function libcClose(fd: i32): i32;
 
 @external("libc", "open")
-@alloc(NoRetain)
 declare function libcOpen(path: usize, flags: i32, mode: i32): i32;
 
 @external("libc", "_exit")
-@alloc(NoRetain)
 declare function libcExit(code: i32): void;
 
 // ---------------------------------------------------------------------------
@@ -35,35 +30,27 @@ declare function libcExit(code: i32): void;
 // ---------------------------------------------------------------------------
 
 @external("libc", "lseek")
-@alloc(NoRetain)
 declare function libcLseek(fd: i32, offset: i64, whence: i32): i64;
 
 @external("libc", "unlink")
-@alloc(NoRetain)
 declare function libcUnlink(path: usize): i32;
 
 @external("libc", "mkdir")
-@alloc(NoRetain)
 declare function libcMkdir(path: usize, mode: i32): i32;
 
 @external("libc", "rmdir")
-@alloc(NoRetain)
 declare function libcRmdir(path: usize): i32;
 
 @external("libc", "rename")
-@alloc(NoRetain)
 declare function libcRename(oldPath: usize, newPath: usize): i32;
 
 @external("libc", "ftruncate")
-@alloc(NoRetain)
 declare function libcFtruncate(fd: i32, length: i64): i32;
 
 @external("libc", "symlink")
-@alloc(NoRetain)
 declare function libcSymlink(target: usize, linkPath: usize): i32;
 
 @external("libc", "readlink")
-@alloc(NoRetain)
 declare function libcReadlink(path: usize, buf: usize, bufSize: usize): isize;
 
 // ---------------------------------------------------------------------------
@@ -71,11 +58,9 @@ declare function libcReadlink(path: usize, buf: usize, bufSize: usize): isize;
 // ---------------------------------------------------------------------------
 
 @external("libc", "clock_gettime")
-@alloc(NoRetain)
 declare function libcClockGettime(clockId: i32, timespecPtr: usize): i32;
 
 @external("libc", "getrandom")
-@alloc(NoRetain)
 declare function libcGetrandom(buf: usize, len: usize, flags: i32): isize;
 
 // ---------------------------------------------------------------------------
@@ -83,23 +68,18 @@ declare function libcGetrandom(buf: usize, len: usize, flags: i32): isize;
 // ---------------------------------------------------------------------------
 
 @external("libc", "accept")
-@alloc(NoRetain)
 declare function libcAccept(fd: i32, addr: usize, addrlen: usize): i32;
 
 @external("libc", "recv")
-@alloc(NoRetain)
 declare function libcRecv(fd: i32, buf: usize, len: usize, flags: i32): isize;
 
 @external("libc", "send")
-@alloc(NoRetain)
 declare function libcSend(fd: i32, buf: usize, len: usize, flags: i32): isize;
 
 @external("libc", "shutdown")
-@alloc(NoRetain)
 declare function libcShutdown(fd: i32, how: i32): i32;
 
 @external("libc", "poll")
-@alloc(NoRetain)
 declare function libcPoll(fds: usize, nfds: i32, timeoutMs: i32): i32;
 
 // ---------------------------------------------------------------------------
@@ -151,35 +131,27 @@ declare function libcPoll(fds: usize, nfds: i32, timeoutMs: i32): i32;
 // ---------------------------------------------------------------------------
 
 @external("env", "ms_posix_errno")
-@alloc(NoRetain)
 declare function msPosixErrno(): i32;
 
 @external("env", "ms_posix_readdir")
-@alloc(NoRetain)
 declare function msPosixReaddir(fd: i32, bufPtr: usize, bufLen: i32, cookie: i64): i32;
 
 @external("env", "ms_posix_environ_count")
-@alloc(NoRetain)
 declare function msPosixEnvironCount(): i32;
 
 @external("env", "ms_posix_environ_get")
-@alloc(NoRetain)
 declare function msPosixEnvironGet(index: i32, outPtr: usize, maxLen: i32): i32;
 
 @external("env", "ms_posix_args_count")
-@alloc(NoRetain)
 declare function msPosixArgsCount(): i32;
 
 @external("env", "ms_posix_args_get")
-@alloc(NoRetain)
 declare function msPosixArgsGet(index: i32, outPtr: usize, maxLen: i32): i32;
 
 @external("env", "ms_posix_spawn")
-@alloc(NoRetain)
 declare function msPosixSpawn(pathPtr: usize, pathLen: i32, argvPtr: usize, argvCount: i32): i32;
 
 @external("env", "ms_posix_spawn_io")
-@alloc(NoRetain)
 declare function msPosixSpawnIo(
   pathPtr: usize,
   pathLen: i32,
@@ -194,11 +166,9 @@ declare function msPosixSpawnIo(
 ): i32;
 
 @external("env", "ms_posix_waitpid")
-@alloc(NoRetain)
 declare function msPosixWaitpid(pid: i32, outStatusPtr: usize): i32;
 
 @external("env", "ms_posix_spawn_piped")
-@alloc(NoRetain)
 declare function msPosixSpawnPiped(
   pathPtr: usize,
   pathLen: i32,
@@ -210,75 +180,57 @@ declare function msPosixSpawnPiped(
 ): i32;
 
 @external("env", "ms_posix_kill")
-@alloc(NoRetain)
 declare function msPosixKill(pid: i32, sig: i32): i32;
 
 @external("env", "ms_posix_try_waitpid")
-@alloc(NoRetain)
 declare function msPosixTryWaitpid(pid: i32, outStatusPtr: usize): i32;
 
 @external("env", "ms_posix_stat")
-@alloc(NoRetain)
 declare function msPosixStat(pathPtr: usize, pathLen: i32, followSymlinks: i32, outPtr: usize): i32;
 
 @external("env", "ms_posix_poll_batch")
-@alloc(NoRetain)
 declare function msPosixPollBatch(fds: usize, count: i32, timeoutMs: i32): i32;
 
 @external("env", "ms_posix_epoll_create")
-@alloc(NoRetain)
 declare function msPosixEpollCreate(): i32;
 
 @external("env", "ms_posix_epoll_ctl")
-@alloc(NoRetain)
 declare function msPosixEpollCtl(epfd: i32, op: i32, fd: i32, events: i32): i32;
 
 @external("env", "ms_posix_epoll_wait")
-@alloc(NoRetain)
 declare function msPosixEpollWait(epfd: i32, outPtr: usize, maxEvents: i32, timeoutMs: i32): i32;
 
 @external("env", "ms_posix_shm_alloc")
-@alloc(NoRetain)
 declare function msPosixShmAlloc(size: i32): i32;
 
 @external("env", "ms_posix_shm_write")
-@alloc(NoRetain)
 declare function msPosixShmWrite(id: i32, off: i32, srcPtr: usize, len: i32): i32;
 
 @external("env", "ms_posix_shm_read")
-@alloc(NoRetain)
 declare function msPosixShmRead(id: i32, off: i32, dstPtr: usize, len: i32): i32;
 
 @external("env", "ms_posix_shm_close")
-@alloc(NoRetain)
 declare function msPosixShmClose(id: i32): i32;
 
 @external("env", "ms_net_resolve_ipv4")
-@alloc(NoRetain)
 declare function msNetResolveIpv4(hostPtr: usize, hostLen: i32): i64;
 
 @external("env", "ms_net_tcp_connect")
-@alloc(NoRetain)
 declare function hostNetTcpConnect(ip: u32, port: i32): i32;
 
 @external("env", "ms_net_tcp_bind")
-@alloc(NoRetain)
 declare function hostNetTcpBind(ip: u32, port: i32, backlog: i32): i32;
 
 @external("env", "ms_net_local_port")
-@alloc(NoRetain)
 declare function hostNetLocalPort(fd: i32): i32;
 
 @external("env", "ms_net_udp_bind")
-@alloc(NoRetain)
 declare function hostNetUdpBind(ip: u32, port: i32): i32;
 
 @external("env", "ms_net_udp_send_to")
-@alloc(NoRetain)
 declare function hostNetUdpSendTo(fd: i32, ptr: usize, len: usize, ip: u32, port: i32): i32;
 
 @external("env", "ms_net_udp_recv_from")
-@alloc(NoRetain)
 declare function hostNetUdpRecvFrom(fd: i32, ptr: usize, len: usize, outIpPtr: usize, outPortPtr: usize): i32;
 
 // ---------------------------------------------------------------------------

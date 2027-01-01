@@ -185,7 +185,6 @@ export function tfVmapPlan(
   return 0;
 }
 
-@alloc(ManualScratch)
 export function tfScan(
   stepG: TensorGraph,
   initState: f64,
@@ -214,7 +213,6 @@ export function tfScan(
   return state;
 }
 
-@alloc(ManualScratch)
 export function tfScanGrad(
   stepG: TensorGraph,
   initState: f64,
@@ -358,7 +356,6 @@ function tfAddOptBin(opt: TensorGraph, op: i32, a: i32, b: i32): i32 {
   return tgMatmul(opt, a, b);
 }
 
-@alloc(ManualScratch)
 function tfMarkReachable(opt: TensorGraph, root: i32, reach: i32*): void {
   if (root < 0 || root >= opt.nodeCount) return;
   let savedPos: usize = scratchMark();
@@ -397,7 +394,6 @@ function tfMarkReachable(opt: TensorGraph, root: i32, reach: i32*): void {
   scratchReset(savedPos);
 }
 
-@alloc(ManualScratch)
 function tfPlanSchedule(plan: TransformPlan): void {
   let n: i32 = plan.instCount;
   if (n <= 0) {
@@ -484,7 +480,6 @@ function tfPlanSchedule(plan: TransformPlan): void {
 }
 
 // Compile a TensorGraph into a fused, CSE/DCE-optimized TransformPlan with static scratch reuse.
-@alloc(ManualScratch)
 export function tfCompile(src: TensorGraph): TransformPlan {
   if (!tgIsValid(src) || src.nodeCount <= 0) {
     unsafe {
@@ -978,7 +973,6 @@ export function tfRun(plan: TransformPlan, inputsPtr: f64*, outPtr: f64*): i32 {
 }
 
 // Reverse-mode AD directly on a compiled/fused TransformPlan.
-@alloc(ManualScratch)
 export function tfRunGrad(plan: TransformPlan, primalsPtr: f64*, outGradsPtr: f64*): i32 {
   if (!tfPlanIsValid(plan) || plan.instCount <= 0) return -1;
   let n: i32 = plan.instCount;

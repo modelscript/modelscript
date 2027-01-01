@@ -148,7 +148,6 @@ function isInt32Or64(mod: MirModule, ty: i32): bool {
   }
 }
 
-@alloc(ManualScratch)
 function runLoopIvStrengthReduction(
   mod: MirModule,
   fn: MirFunc,
@@ -684,7 +683,6 @@ function runLoopIvStrengthReduction(
   }
 }
 
-@alloc(ManualScratch)
 export function mirRunLicm(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 1 || fn.valCount <= 0) return 0;
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
@@ -976,7 +974,6 @@ function isUnrollAllowedOp(op: i32, flags: i32, extra: i32): bool {
 // Handles u8/i16/i32/i64/f32/f64 element stores with overflow-safe signed/unsigned entry
 // guards (`stride > 0`, `stride <= MAX/4`, `lim - 3*stride` no underflow, `lim + stride`
 // no overflow) and falls back into the original scalar header `h` for cleanup tails.
-@alloc(ManualScratch)
 function tryUnrollStrideStoreLoop(mod: MirModule, fn: MirFunc, h: i32): bool {
   unsafe {
     let depth = fn.blkLoopDepth[h];
@@ -1219,7 +1216,6 @@ function tryUnrollStrideStoreLoop(mod: MirModule, fn: MirFunc, h: i32): bool {
 // 4x scalar unrolling for tight single-block inner counted loops with unit counter step,
 // invariant-stride pointer/index IVs, and at most one wrapping integer-add reduction
 // accumulator (split into dual accumulators to break the loop-carried add dependency chain).
-@alloc(ManualScratch)
 export function mirRunUnroll(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 2 || fn.valCount <= 0 || fn.cc == CC_KERNEL) return 0;
   let unrolled = 0;

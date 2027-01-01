@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Generic hash set (`HashSet<K>`) on top of `HashMap<K, u8>`.
 // Key type `K` must provide `hash(): u64` and `equals(other: K): bool`.
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Iterable, Iterator } from "@modelscript/std/core/iter";
 import { Heap } from "@modelscript/std/mem/heap";
 import { HashMap, newHeapHashMap } from "@modelscript/std/coll/hash-map";
@@ -12,7 +13,7 @@ function initHashSetHeap<K>(s: HashSet<K>, initCap: isize): HashSet<K> {
   return s;
 }
 
-export class HashSet<K> implements Iterable<K, HashSetIter<K>> {
+export class HashSet<K> implements Iterable<K, HashSetIter<K>>, Closeable {
   map: HashMap<K, u8>;
   ownedMapHeader: bool;
   destroyed: bool;
@@ -30,10 +31,15 @@ export class HashSet<K> implements Iterable<K, HashSetIter<K>> {
   // Construct a set whose header and underlying `HashMap` storage live on the TLSF `Heap` (0 arena bytes).
   // `destructor()` reclaims all backing storage and returns it to TLSF free lists.
   static withHeap(initCap: isize): HashSet<K> {
-    return initHashSetHeap<K>(new<Heap> HashSet<K>(-1), initCap);
+    unsafe {
+      return initHashSetHeap<K>(Heap.allocate(sizeof(HashSet<K>)) as HashSet<K>, initCap);
+    }
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (this.destroyed) return;
     this.destroyed = true;

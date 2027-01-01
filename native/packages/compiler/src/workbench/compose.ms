@@ -593,7 +593,6 @@ function wbMergeTokens(
 //   WB_COMPOSE_EXTEND_ALT (1): combine colliding rule IDs with `wbAlt(base, ext)`
 //   WB_COMPOSE_PREFIX_MERGE (2): conflict-free merge offsetting rule IDs, CST kinds,
 //     namespace-prefixing rule names as `<nsPrefix>_<name>`, and remapping token/prec IDs.
-@alloc(ManualScratch)
 export function wbComposeGrammars(
   base: WbGrammarDef,
   ext: WbGrammarDef,

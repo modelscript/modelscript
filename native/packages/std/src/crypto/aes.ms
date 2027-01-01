@@ -10,61 +10,167 @@ export const AES256_KEY_SIZE: isize = 32;
 export const AES_GCM_NONCE_SIZE: isize = 12;
 export const AES_GCM_TAG_SIZE: isize = 16;
 
-let gSbox: u8* = 0 as u8*;
-let gInvSbox: u8* = 0 as u8*;
+// 16-lane bitsliced AES S-box / InvS-box over GF(2^8) mod x^8 + x^4 + x^3 + x + 1 (0x11b).
+// Eliminates secret-indexed 256-byte lookup tables (zero cache-timing side channels, zero S-box heap state).
+const BS_LANE_MASK: u32 = 0xffffu32;
 
-function rotl8(x: u8, shift: u32): u8 {
-  let v = x as u32;
-  return (((v << shift) | (v >> ((8 as u32) - shift))) & (0xff as u32)) as u8;
-}
-
-// Branchless GF(2^8) multiplication modulo x^8 + x^4 + x^3 + x + 1 (0x11b).
-function gmul(a: u8, b: u8): u8 {
-  let p: u32 = 0 as u32;
-  let aa: u32 = a as u32;
-  let bb: u32 = b as u32;
-  for (let i: i32 = 0; i < 8; i += 1) {
-    let mask: u32 = (0 as u32) - (bb & (1 as u32));
-    p = p ^ (aa & mask);
-    let hi: u32 = (0 as u32) - ((aa >> (7 as u32)) & (1 as u32));
-    aa = (aa << (1 as u32)) ^ ((0x11b as u32) & hi);
-    bb = bb >> (1 as u32);
-  }
-  return (p & (0xff as u32)) as u8;
-}
-
-// Multiplicative inverse in GF(2^8) via Fermat's little theorem: a^254 (0 -> 0).
-function gfInv(a: u8): u8 {
-  if (a == 0u8) return 0u8;
-  let r: u8 = 1u8;
-  let base: u8 = a;
-  let exp: i32 = 254;
-  while (exp > 0) {
-    if ((exp & 1) != 0) r = gmul(r, base);
-    base = gmul(base, base);
-    exp = exp >> 1;
-  }
-  return r;
-}
-
-function ensureSboxes(): void {
-  if ((gSbox as usize) != 0) return;
-  let sb: u8* = 0 as u8*;
-  let isb: u8* = 0 as u8*;
+function bsPtrAdd(p: u32*, off: isize): u32* {
   unsafe {
-    sb = alloc(256) as u8*;
-    isb = alloc(256) as u8*;
+    return ((p as usize) + ((off as usize) * 4)) as u32*;
   }
-  for (let i: i32 = 0; i < 256; i += 1) {
-    let inv = gfInv(i as u8);
-    let s = (inv ^ rotl8(inv, 1 as u32) ^ rotl8(inv, 2 as u32) ^ rotl8(inv, 3 as u32) ^ rotl8(inv, 4 as u32) ^ 0x63u8);
-    unsafe {
-      sb[i] = s;
-      isb[s as isize] = i as u8;
+}
+
+function bsPack16(s: u8*, planes: u32*): void {
+  unsafe {
+    for (let k: isize = 0; k < 8; k += 1) {
+      let acc: u32 = 0u32;
+      for (let i: isize = 0; i < 16; i += 1) {
+        let bit = ((s[i] as u32) >> (k as u32)) & 1u32;
+        acc = acc | (bit << (i as u32));
+      }
+      planes[k] = acc;
     }
   }
-  gSbox = sb;
-  gInvSbox = isb;
+}
+
+function bsUnpack16(planes: u32*, s: u8*): void {
+  unsafe {
+    for (let i: isize = 0; i < 16; i += 1) {
+      let shift = i as u32;
+      let b0 = (planes[0] >> shift) & 1u32;
+      let b1 = (planes[1] >> shift) & 1u32;
+      let b2 = (planes[2] >> shift) & 1u32;
+      let b3 = (planes[3] >> shift) & 1u32;
+      let b4 = (planes[4] >> shift) & 1u32;
+      let b5 = (planes[5] >> shift) & 1u32;
+      let b6 = (planes[6] >> shift) & 1u32;
+      let b7 = (planes[7] >> shift) & 1u32;
+      s[i] = (b0 | (b1 << 1u32) | (b2 << 2u32) | (b3 << 3u32) | (b4 << 4u32) | (b5 << 5u32) | (b6 << 6u32) | (b7 << 7u32)) as u8;
+    }
+  }
+}
+
+// Linear GF(2^8) squaring mod 0x11b (basis squares: 01, 04, 10, 40, 1b, 6c, ab, 9a).
+function bsGfSq(a: u32*, out: u32*): void {
+  unsafe {
+    let a0 = a[0]; let a1 = a[1]; let a2 = a[2]; let a3 = a[3];
+    let a4 = a[4]; let a5 = a[5]; let a6 = a[6]; let a7 = a[7];
+    out[0] = a0 ^ a4 ^ a6;
+    out[1] = a4 ^ a6 ^ a7;
+    out[2] = a1 ^ a5;
+    out[3] = a4 ^ a5 ^ a6 ^ a7;
+    out[4] = a2 ^ a4 ^ a7;
+    out[5] = a5 ^ a6;
+    out[6] = a3 ^ a5;
+    out[7] = a6 ^ a7;
+  }
+}
+
+// Branchless bitsliced GF(2^8) multiply mod 0x11b (`t` is an 8-word scratch slice).
+function bsGfMul(a: u32*, b: u32*, out: u32*, t: u32*): void {
+  unsafe {
+    for (let i: isize = 0; i < 8; i += 1) {
+      t[i] = a[i];
+      out[i] = 0u32;
+    }
+    for (let k: isize = 0; k < 8; k += 1) {
+      let bk = b[k];
+      for (let i: isize = 0; i < 8; i += 1) {
+        out[i] = out[i] ^ (t[i] & bk);
+      }
+      let t7 = t[7];
+      t[7] = t[6];
+      t[6] = t[5];
+      t[5] = t[4];
+      t[4] = t[3] ^ t7;
+      t[3] = t[2] ^ t7;
+      t[2] = t[1];
+      t[1] = t[0] ^ t7;
+      t[0] = t7;
+    }
+  }
+}
+
+// Constant-time multiplicative inverse in GF(2^8): x^254 (0 -> 0).
+// `work` must hold 40 u32 words (5 x 8-plane scratch slots).
+function bsGfInv(x: u32*, out: u32*, work: u32*): void {
+  let s0 = work;               // holds x2
+  let s1 = bsPtrAdd(work, 8);  // x3 -> x15 -> x60 -> x240
+  let s2 = bsPtrAdd(work, 16); // x6 -> x30 -> x120 -> x252
+  let s3 = bsPtrAdd(work, 24); // holds x12
+  let tmp = bsPtrAdd(work, 32);
+  bsGfSq(x, s0);                 // x2
+  bsGfMul(s0, x, s1, tmp);       // x3
+  bsGfSq(s1, s2);                // x6
+  bsGfSq(s2, s3);                // x12
+  bsGfMul(s3, s1, out, tmp);     // x15 (no aliasing)
+  bsGfSq(out, s2);               // x30
+  bsGfSq(s2, s1);                // x60
+  bsGfSq(s1, s2);                // x120
+  bsGfSq(s2, s1);                // x240
+  bsGfMul(s1, s3, s2, tmp);      // x252 (no aliasing)
+  bsGfMul(s2, s0, out, tmp);     // x254 (no aliasing)
+}
+
+// AES forward affine transform: y_i = x_i ^ x_{(i+4)%8} ^ x_{(i+5)%8} ^ x_{(i+6)%8} ^ x_{(i+7)%8} ^ c_i (c = 0x63).
+function bsAffine(x: u32*, out: u32*): void {
+  unsafe {
+    let x0 = x[0]; let x1 = x[1]; let x2 = x[2]; let x3 = x[3];
+    let x4 = x[4]; let x5 = x[5]; let x6 = x[6]; let x7 = x[7];
+    out[0] = (x0 ^ x4 ^ x5 ^ x6 ^ x7 ^ BS_LANE_MASK);
+    out[1] = (x1 ^ x5 ^ x6 ^ x7 ^ x0 ^ BS_LANE_MASK);
+    out[2] = (x2 ^ x6 ^ x7 ^ x0 ^ x1);
+    out[3] = (x3 ^ x7 ^ x0 ^ x1 ^ x2);
+    out[4] = (x4 ^ x0 ^ x1 ^ x2 ^ x3);
+    out[5] = (x5 ^ x1 ^ x2 ^ x3 ^ x4 ^ BS_LANE_MASK);
+    out[6] = (x6 ^ x2 ^ x3 ^ x4 ^ x5 ^ BS_LANE_MASK);
+    out[7] = (x7 ^ x3 ^ x4 ^ x5 ^ x6);
+  }
+}
+
+// AES inverse affine transform: y_i = x_{(i+2)%8} ^ x_{(i+5)%8} ^ x_{(i+7)%8} ^ d_i (d = 0x05).
+function bsInvAffine(x: u32*, out: u32*): void {
+  unsafe {
+    let x0 = x[0]; let x1 = x[1]; let x2 = x[2]; let x3 = x[3];
+    let x4 = x[4]; let x5 = x[5]; let x6 = x[6]; let x7 = x[7];
+    out[0] = (x2 ^ x5 ^ x7 ^ BS_LANE_MASK);
+    out[1] = (x3 ^ x6 ^ x0);
+    out[2] = (x4 ^ x7 ^ x1 ^ BS_LANE_MASK);
+    out[3] = (x5 ^ x0 ^ x2);
+    out[4] = (x6 ^ x1 ^ x3);
+    out[5] = (x7 ^ x2 ^ x4);
+    out[6] = (x0 ^ x3 ^ x5);
+    out[7] = (x1 ^ x4 ^ x6);
+  }
+}
+
+// `bsWork` must hold 56 u32 words (in[8], out[8], invWork[40]).
+function ctSubBytes16(s: u8*, bsWork: u32*): void {
+  let inP = bsWork;
+  let outP = bsPtrAdd(bsWork, 8);
+  let invWork = bsPtrAdd(bsWork, 16);
+  bsPack16(s, inP);
+  bsGfInv(inP, outP, invWork);
+  bsAffine(outP, inP);
+  bsUnpack16(inP, s);
+}
+
+// `bsWork` must hold 56 u32 words (in[8], out[8], invWork[40]).
+function ctInvSubBytes16(s: u8*, bsWork: u32*): void {
+  let inP = bsWork;
+  let outP = bsPtrAdd(bsWork, 8);
+  let invWork = bsPtrAdd(bsWork, 16);
+  bsPack16(s, inP);
+  bsInvAffine(inP, outP);
+  bsGfInv(outP, inP, invWork);
+  bsUnpack16(inP, s);
+}
+
+function ctSubWord(w: u32, blockBuf: u8*, bsWork: u32*): u32 {
+  zeroBytes(blockBuf as usize, 16);
+  storeBe32(blockBuf, 0, w);
+  ctSubBytes16(blockBuf, bsWork);
+  return loadBe32(blockBuf, 0);
 }
 
 function xtime(a: u8): u8 {
@@ -117,26 +223,48 @@ function storeBe64(p: u8*, off: isize, v: u64): void {
   }
 }
 
-function subWord(w: u32, sb: u8*): u32 {
-  unsafe {
-    let b0 = sb[((w >> (24 as u32)) & (0xff as u32)) as isize] as u32;
-    let b1 = sb[((w >> (16 as u32)) & (0xff as u32)) as isize] as u32;
-    let b2 = sb[((w >> (8 as u32)) & (0xff as u32)) as isize] as u32;
-    let b3 = sb[(w & (0xff as u32)) as isize] as u32;
-    return (b0 << (24 as u32)) | (b1 << (16 as u32)) | (b2 << (8 as u32)) | b3;
-  }
-}
-
 function rotWord(w: u32): u32 {
   return (w << (8 as u32)) | (w >> (24 as u32));
+}
+
+function gfMul0e(a: u8): u8 {
+  let x2 = xtime(a);
+  let x4 = xtime(x2);
+  let x8 = xtime(x4);
+  return x8 ^ x4 ^ x2;
+}
+
+function gfMul0d(a: u8): u8 {
+  let x2 = xtime(a);
+  let x4 = xtime(x2);
+  let x8 = xtime(x4);
+  return x8 ^ x4 ^ a;
+}
+
+function gfMul0b(a: u8): u8 {
+  let x2 = xtime(a);
+  let x4 = xtime(x2);
+  let x8 = xtime(x4);
+  return x8 ^ x2 ^ a;
+}
+
+function gfMul09(a: u8): u8 {
+  let x2 = xtime(a);
+  let x4 = xtime(x2);
+  let x8 = xtime(x4);
+  return x8 ^ a;
 }
 
 // Expands an AES-128 (16-byte) or AES-256 (32-byte) key into `rk` (up to 60 u32 words).
 // Returns the number of rounds (10 or 14), or 0 on invalid key length.
 function expandKey(key: u8*, keyLen: isize, rk: u32*): i32 {
   if (keyLen != 16 && keyLen != 32) return 0;
-  ensureSboxes();
-  let sb = gSbox;
+  let blockBuf: u8* = 0 as u8*;
+  let bsWork: u32* = 0 as u32*;
+  unsafe {
+    blockBuf = alloc(16) as u8*;
+    bsWork = alloc(56 * 4) as u32*;
+  }
   let nk: i32 = (keyLen / 4) as i32;
   let nr: i32 = nk + 6;
   let totalWords: i32 = 4 * (nr + 1);
@@ -148,10 +276,10 @@ function expandKey(key: u8*, keyLen: isize, rk: u32*): i32 {
     for (let i: i32 = nk; i < totalWords; i += 1) {
       let temp = rk[i - 1];
       if ((i % nk) == 0) {
-        temp = subWord(rotWord(temp), sb) ^ ((rcon as u32) << (24 as u32));
+        temp = ctSubWord(rotWord(temp), blockBuf, bsWork) ^ ((rcon as u32) << (24 as u32));
         rcon = xtime(rcon);
       } else if (nk > 6 && (i % nk) == 4) {
-        temp = subWord(temp, sb);
+        temp = ctSubWord(temp, blockBuf, bsWork);
       }
       rk[i] = rk[i - nk] ^ temp;
     }
@@ -174,11 +302,11 @@ function addRoundKey(state: u8*, rk: u32*, round: i32): void {
 }
 
 function encryptBlockExpanded(rk: u32*, nr: i32, in16: u8*, out16: u8*): void {
-  ensureSboxes();
-  let sb = gSbox;
   let s: u8* = 0 as u8*;
+  let bsWork: u32* = 0 as u32*;
   unsafe {
     s = alloc(16) as u8*;
+    bsWork = alloc(56 * 4) as u32*;
   }
   copyBytes(s as usize, in16 as usize, 16);
 
@@ -186,10 +314,8 @@ function encryptBlockExpanded(rk: u32*, nr: i32, in16: u8*, out16: u8*): void {
 
   unsafe {
     for (let r: i32 = 1; r <= nr; r += 1) {
-      // SubBytes
-      for (let i: isize = 0; i < 16; i += 1) {
-        s[i] = sb[s[i] as isize];
-      }
+      // Constant-time bitsliced SubBytes
+      ctSubBytes16(s, bsWork);
       // ShiftRows (column-major layout: index = 4*c + row)
       let t1 = s[1]; s[1] = s[5]; s[5] = s[9]; s[9] = s[13]; s[13] = t1;
       let t2 = s[2]; s[2] = s[10]; s[10] = t2;
@@ -223,11 +349,11 @@ function encryptBlockExpanded(rk: u32*, nr: i32, in16: u8*, out16: u8*): void {
 }
 
 function decryptBlockExpanded(rk: u32*, nr: i32, in16: u8*, out16: u8*): void {
-  ensureSboxes();
-  let isb = gInvSbox;
   let s: u8* = 0 as u8*;
+  let bsWork: u32* = 0 as u32*;
   unsafe {
     s = alloc(16) as u8*;
+    bsWork = alloc(56 * 4) as u32*;
   }
   copyBytes(s as usize, in16 as usize, 16);
 
@@ -241,10 +367,8 @@ function decryptBlockExpanded(rk: u32*, nr: i32, in16: u8*, out16: u8*): void {
       let t6 = s[6]; s[6] = s[14]; s[14] = t6;
       let t3 = s[3]; s[3] = s[7]; s[7] = s[11]; s[11] = s[15]; s[15] = t3;
 
-      // InvSubBytes
-      for (let i: isize = 0; i < 16; i += 1) {
-        s[i] = isb[s[i] as isize];
-      }
+      // Constant-time bitsliced InvSubBytes
+      ctInvSubBytes16(s, bsWork);
 
       addRoundKey(s, rk, r);
 
@@ -256,10 +380,10 @@ function decryptBlockExpanded(rk: u32*, nr: i32, in16: u8*, out16: u8*): void {
           let a1 = s[o + 1];
           let a2 = s[o + 2];
           let a3 = s[o + 3];
-          s[o] = gmul(a0, 0x0eu8) ^ gmul(a1, 0x0bu8) ^ gmul(a2, 0x0du8) ^ gmul(a3, 0x09u8);
-          s[o + 1] = gmul(a0, 0x09u8) ^ gmul(a1, 0x0eu8) ^ gmul(a2, 0x0bu8) ^ gmul(a3, 0x0du8);
-          s[o + 2] = gmul(a0, 0x0du8) ^ gmul(a1, 0x09u8) ^ gmul(a2, 0x0eu8) ^ gmul(a3, 0x0bu8);
-          s[o + 3] = gmul(a0, 0x0bu8) ^ gmul(a1, 0x0du8) ^ gmul(a2, 0x09u8) ^ gmul(a3, 0x0eu8);
+          s[o] = gfMul0e(a0) ^ gfMul0b(a1) ^ gfMul0d(a2) ^ gfMul09(a3);
+          s[o + 1] = gfMul09(a0) ^ gfMul0e(a1) ^ gfMul0b(a2) ^ gfMul0d(a3);
+          s[o + 2] = gfMul0d(a0) ^ gfMul09(a1) ^ gfMul0e(a2) ^ gfMul0b(a3);
+          s[o + 3] = gfMul0b(a0) ^ gfMul0d(a1) ^ gfMul09(a2) ^ gfMul0e(a3);
         }
       }
     }

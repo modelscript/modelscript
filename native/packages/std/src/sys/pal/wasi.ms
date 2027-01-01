@@ -10,19 +10,15 @@
 // functions it actually uses.
 
 @external("wasi_snapshot_preview1", "fd_write")
-@alloc(NoRetain)
 declare function wasiFdWrite(fd: i32, iovs: usize, iovsLen: i32, nwritten: usize): i32;
 
 @external("wasi_snapshot_preview1", "fd_read")
-@alloc(NoRetain)
 declare function wasiFdRead(fd: i32, iovs: usize, iovsLen: i32, nread: usize): i32;
 
 @external("wasi_snapshot_preview1", "fd_close")
-@alloc(NoRetain)
 declare function wasiFdClose(fd: i32): i32;
 
 @external("wasi_snapshot_preview1", "path_open")
-@alloc(NoRetain)
 declare function wasiPathOpen(
   dirfd: i32,
   dirflags: i32,
@@ -36,15 +32,12 @@ declare function wasiPathOpen(
 ): i32;
 
 @external("wasi_snapshot_preview1", "args_sizes_get")
-@alloc(NoRetain)
 declare function wasiArgsSizesGet(argcPtr: usize, argvBufSizePtr: usize): i32;
 
 @external("wasi_snapshot_preview1", "args_get")
-@alloc(NoRetain)
 declare function wasiArgsGet(argvPtr: usize, argvBufPtr: usize): i32;
 
 @external("wasi_snapshot_preview1", "proc_exit")
-@alloc(NoRetain)
 declare function wasiProcExit(code: i32): void;
 
 // Fixed low-memory syscall scratch area (addresses 16..256, below the data segment at 1024).

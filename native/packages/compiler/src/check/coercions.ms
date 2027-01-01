@@ -8,10 +8,12 @@ import {
   TY_I16,
   TY_I32,
   TY_I64,
+  TY_I128,
   TY_I8,
   TY_U16,
   TY_U32,
   TY_U64,
+  TY_U128,
   TY_U8,
   TY_USIZE,
 } from "../ir/types";
@@ -120,13 +122,15 @@ export function isCoercibleIntTypeId(ty: i32): bool {
     ty == TY_U32 ||
     ty == TY_I64 ||
     ty == TY_U64 ||
+    ty == TY_I128 ||
+    ty == TY_U128 ||
     ty == TY_USIZE
   );
 }
 
 // Returns true when `ty` is an unsigned primitive integer type.
 export function isUnsignedIntTypeId(ty: i32): bool {
-  return ty == TY_U8 || ty == TY_U16 || ty == TY_U32 || ty == TY_U64 || ty == TY_USIZE;
+  return ty == TY_U8 || ty == TY_U16 || ty == TY_U32 || ty == TY_U64 || ty == TY_U128 || ty == TY_USIZE;
 }
 
 // Checks whether a decoded literal `(val, isNeg)` fits cleanly inside target `TY_*` integer type `targetTy`.
@@ -159,6 +163,12 @@ export function intLiteralFitsTypeId(val: i64, isNeg: bool, targetTy: i32, is64B
     return true;
   }
   if (targetTy == TY_U64) {
+    return !isNeg;
+  }
+  if (targetTy == TY_I128) {
+    return true;
+  }
+  if (targetTy == TY_U128) {
     return !isNeg;
   }
   if (targetTy == TY_USIZE) {

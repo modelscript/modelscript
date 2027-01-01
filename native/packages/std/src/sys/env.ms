@@ -60,7 +60,6 @@ export function environmentCount(): i32 {
 }
 
 // Value of variable `name`, copied into the arena (`null` when unset). Entries over 32 KiB are skipped.
-@alloc(ManualScratch)
 export function getEnvironment(name: String): String? {
   let overrides = gEnvOverrides;
   if (overrides != null) {
@@ -95,7 +94,6 @@ export function getEnvironment(name: String): String? {
 }
 
 // Returns all process environment variables as a `HashMap<String, String>` copied into the arena.
-@alloc(ManualScratch)
 export function envVars(): HashMap<String, String> {
   let count = countEnvironmentEntries();
   let map = new HashMap<String, String>(count if count > 8 else 8);

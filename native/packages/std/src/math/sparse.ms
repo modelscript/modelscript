@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // CSR sparse matrices, COO triplet builder, and zero-allocation Krylov iterative solvers
 // (Conjugate Gradient and BiCGSTAB).
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Heap } from "@modelscript/std/mem/heap";
 import { zeroBytes } from "@modelscript/std/mem/bytes";
 import { Vector } from "@modelscript/std/coll/vector";
@@ -92,7 +93,7 @@ export struct IterativeSolveResult {
 }
 
 // Compressed Sparse Row (CSR) matrix with sorted column indices within each row.
-export class CsrMatrix {
+export class CsrMatrix implements Closeable {
   rows: isize;
   cols: isize;
   nnz: isize;
@@ -152,7 +153,10 @@ export class CsrMatrix {
   }
 
   // Idempotent cleanup: frees `rowPtr`, `colIdx`, and `values` via TLSF `Heap` when heap-backed.
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (!this.backingHeap) return;
     if ((this.rowPtr as usize) != 0) {

@@ -198,8 +198,14 @@ class WasmCursor {
 
   skipLimits(): bool {
     let flags = this.readU8();
-    this.readU32Leb();
-    if ((flags & 1) != 0) this.readU32Leb();
+    if ((flags & 4) != 0) {
+      // memory64 limits use u64 LEB128
+      this.readI64Leb();
+      if ((flags & 1) != 0) this.readI64Leb();
+    } else {
+      this.readU32Leb();
+      if ((flags & 1) != 0) this.readU32Leb();
+    }
     return this.ok;
   }
 }

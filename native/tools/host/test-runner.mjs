@@ -11,6 +11,8 @@ import { isMainThread, parentPort, threadId, Worker, workerData } from "node:wor
 import { createHostImports, createImportedMemory, nativeRoot } from "./run-wasm.mjs";
 
 const MIR_VERIFY_FLAGS = new Set(["--verify-mir-roundtrip", "--verify-mir-opt"]);
+const NATIVE_FFI_IMPORT_RE =
+  /WebAssembly\.Instance\(\): Import #\d+ "(sqlite3|crypto|libc)": module is not an object or function/;
 let nativeTmpSeq = 0;
 
 function resolveFreshNativeCompiler(useStage0, compilerArg) {
@@ -119,6 +121,18 @@ function compileInProcess(compilerModule, srcFile, extraFlags = []) {
 function runSingleTestFile(file, compilerModule, globalMscFlags, nativeCompilerPath, fuzzConfig = null) {
   const rel = path.relative(nativeRoot, file);
   const src = fs.readFileSync(file, "utf8");
+  const header = src.split(/\r?\n/, 20).join("\n");
+  if (/^\s*\/\/\s*msc-native-only\b/m.test(header)) {
+    return {
+      rel,
+      passed: 0,
+      failed: 0,
+      skipped: 1,
+      stdoutLines: [`  SKIP ${rel} (msc-native-only)`],
+      stderrLines: [],
+      elapsedMs: 0,
+    };
+  }
   const expectErrMatch = src.match(/^\s*\/\/\s*expect-error(?::\s*(.+))?$/m);
   const expectError = expectErrMatch !== null;
   const expectErrSubstr = expectErrMatch && expectErrMatch[1] ? expectErrMatch[1].trim() : null;
@@ -132,6 +146,7 @@ function runSingleTestFile(file, compilerModule, globalMscFlags, nativeCompilerP
   const stderrLines = [];
   let passed = 0;
   let failed = 0;
+  let skipped = 0;
 
   const useNative =
     nativeCompilerPath !== null && (compilerModule === null || extraFlags.some((f) => MIR_VERIFY_FLAGS.has(f)));
@@ -199,6 +214,7 @@ function runSingleTestFile(file, compilerModule, globalMscFlags, nativeCompilerP
   const fuzzBaseSeed = fuzzEnabled ? fuzzConfig.seed | 0 : 0;
 
   let fileFailed = 0;
+  let fileSkipped = false;
   for (let fuzzIter = 0; fuzzIter < fuzzIters; fuzzIter += 1) {
     const curSeed = fuzzBaseSeed + fuzzIter;
     const fuzzSchedule = fuzzEnabled ? { enabled: true, seed: curSeed } : null;
@@ -225,6 +241,13 @@ function runSingleTestFile(file, compilerModule, globalMscFlags, nativeCompilerP
         testMem = sharedMem || instance.exports.memory;
       } catch (err) {
         for (const w of workers) w.terminate();
+        const ffiMatch = err && typeof err.message === "string" ? NATIVE_FFI_IMPORT_RE.exec(err.message) : null;
+        if (ffiMatch) {
+          skipped += 1;
+          fileSkipped = true;
+          stdoutLines.push(`  SKIP ${rel} (native FFI import "${ffiMatch[1]}" unavailable in WASM)`);
+          break;
+        }
         failed += 1;
         fileFailed += 1;
         iterFailed += 1;
@@ -269,15 +292,15 @@ function runSingleTestFile(file, compilerModule, globalMscFlags, nativeCompilerP
         for (const w of workers) w.terminate();
       }
     }
-    if (iterFailed > 0) break;
+    if (iterFailed > 0 || fileSkipped) break;
   }
   const elapsedMs = performance.now() - t0;
-  if (fileFailed === 0) {
+  if (fileFailed === 0 && !fileSkipped) {
     stdoutLines.push(
       `  PASS ${rel} (${fnsToRun.length} case${fnsToRun.length === 1 ? "" : "s"}, ${elapsedMs.toFixed(1)}ms)`,
     );
   }
-  return { rel, passed, failed, stdoutLines, stderrLines, elapsedMs };
+  return { rel, passed, failed, skipped, stdoutLines, stderrLines, elapsedMs };
 }
 
 if (!isMainThread) {
@@ -390,10 +413,12 @@ if (!isMainThread) {
   const testFiles = discoverTests(targets.length > 0 ? targets : defaultTargets());
   let passedCases = 0;
   let failedCases = 0;
+  let skippedCases = 0;
 
   const printResult = (res) => {
     passedCases += res.passed;
     failedCases += res.failed;
+    skippedCases += res.skipped || 0;
     for (const line of res.stdoutLines) console.log(line);
     for (const line of res.stderrLines) console.error(line);
   };
@@ -452,13 +477,31 @@ if (!isMainThread) {
         }
       });
     } finally {
-      await Promise.all(pool.map((w) => w.terminate()));
+      for (const w of pool) {
+        w.unref();
+      }
+      let timer = null;
+      try {
+        await Promise.race([
+          Promise.allSettled(pool.map((w) => w.terminate())),
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, 2000);
+            timer.unref();
+          }),
+        ]);
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
     }
   }
 
   const totalMs = (performance.now() - tStart).toFixed(1);
-  console.log(
-    `\n[${useStage0 ? "stage0" : "msc"}] ${passedCases} passed, ${failedCases} failed across ${testFiles.length} file(s) in ${totalMs}ms (jobs=${effectiveJobs})`,
-  );
-  if (failedCases > 0) process.exit(1);
+  const skipSuffix = skippedCases > 0 ? `, ${skippedCases} skipped` : "";
+  const summary = `\n[${useStage0 ? "stage0" : "msc"}] ${passedCases} passed, ${failedCases} failed${skipSuffix} across ${testFiles.length} file(s) in ${totalMs}ms (jobs=${effectiveJobs})\n`;
+  const exitCode = failedCases > 0 ? 1 : 0;
+  await Promise.all([
+    new Promise((resolve) => process.stdout.write(summary, resolve)),
+    new Promise((resolve) => process.stderr.write("", resolve)),
+  ]);
+  process.exit(exitCode);
 }

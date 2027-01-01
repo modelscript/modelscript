@@ -37,7 +37,14 @@ import { loadEntryProgramGlr } from "../../src/loader";
 import { constFoldProgram } from "../../src/passes/const-fold";
 import { dceProgram } from "../../src/passes/dce";
 import { egraphOptProgram } from "../../src/passes/egraph-opt";
-import { findKernelFn, getKernelWorkgroupSize, isKernelFn } from "../../src/passes/gpu-lower";
+import {
+  findKernelFn,
+  getKernelSharedFloats,
+  getKernelWorkgroupSize,
+  getKernelWorkgroupSizeY,
+  getKernelWorkgroupSizeZ,
+  isKernelFn,
+} from "../../src/passes/gpu-lower";
 import { gvnProgram } from "../../src/passes/gvn";
 import { inlineProgram } from "../../src/passes/inline";
 import { lowerProgramToIr } from "../../src/passes/lower-to-ir";
@@ -193,16 +200,45 @@ function emitXeExpr(b: usize, exprPtr: usize, dstReg: i32): void {
       xeMovReg(b, dstReg, 1); // r1: thread payload local/global id x
       return;
     }
-    if (ri == -31) {
+    if (ri == -31 || ri == -92) {
       xeMovReg(b, dstReg, 2);
       return;
     }
-    if (ri == -32) {
+    if (ri == -32 || ri == -93) {
       xeMovReg(b, dstReg, 3);
       return;
     }
     if (ri == -33) {
       xeMovReg(b, dstReg, 0); // r0: group id x
+      return;
+    }
+    if (ri == -90) {
+      xeMovReg(b, dstReg, 4); // group id y
+      return;
+    }
+    if (ri == -91) {
+      xeMovReg(b, dstReg, 5); // group id z
+      return;
+    }
+    if (ri == -94) {
+      xeMovImm(b, dstReg, 16); // Xe-LPG EU SIMD16
+      return;
+    }
+    if (ri == -95) {
+      // mma_f32(a, b, acc) -> Xe-LPG DPAS systolic matrix multiply-accumulate (opcode 0x59)
+      let a0: usize = node.firstChild;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
+      let a2: usize = (a1 as AstNode).next if a1 != 0 else 0;
+      if (a0 != 0) emitXeExpr(b, a0, dstReg);
+      if (a1 != 0) emitXeExpr(b, a1, dstReg + 1);
+      if (a2 != 0) emitXeExpr(b, a2, dstReg + 2);
+      xeEu4(
+        b,
+        0x00000059 | ((dstReg & 0xFF) << 16),
+        (dstReg + 2) & 0xFF,
+        ((dstReg & 0xFF) << 8) | ((dstReg + 1) & 0xFF),
+        0
+      );
       return;
     }
     if (ri == -36) {
@@ -344,6 +380,9 @@ export function main(): i32 {
   let kernelFn: usize = findKernelFn(progPtr);
   let hasKernelAnnot: bool = kernelFn != 0 && isKernelFn(kernelFn);
   let _wgSize: i32 = getKernelWorkgroupSize(kernelFn) if kernelFn != 0 else 64;
+  let _wgSizeY: i32 = getKernelWorkgroupSizeY(kernelFn) if kernelFn != 0 else 1;
+  let _wgSizeZ: i32 = getKernelWorkgroupSizeZ(kernelFn) if kernelFn != 0 else 1;
+  let _sharedFloats: i32 = getKernelSharedFloats(kernelFn) if kernelFn != 0 else 256;
   macroExpandProgram(progPtr);
   inlineProgram(progPtr);
   checkProgram(progPtr);

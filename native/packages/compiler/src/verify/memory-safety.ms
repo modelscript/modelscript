@@ -31,6 +31,11 @@ export const MS_ERR_FREE_STACK: i32 = 7;
 export const MS_ERR_USE_AFTER_MOVE: i32 = 8;
 export const MS_ERR_DANGLING_RETURN: i32 = 9;
 export const MS_WARN_LEAK: i32 = 10;
+export const MS_ERR_POOL_MISMATCH: i32 = 11;
+export const MS_ERR_DANGLING_ARENA: i32 = 12;
+export const MS_ERR_POOL_LEAK: i32 = 13;
+
+export const MS_POOL_NONE: i32 = -1;
 
 export class MemSafetyViolation {
   code: i32;
@@ -63,6 +68,8 @@ export class MemSafetyViolation {
 export class MemSafetyChecker {
   heap: AbstractHeap;
   siteKillLine: i32*;
+  sitePoolId: i32*;
+  sitePoolClosed: u8*;
   viols: usize*;
   violCount: i32;
   violCap: i32;
@@ -77,8 +84,14 @@ export class MemSafetyChecker {
     this.provedSafeCount = 0;
     unsafe {
       this.siteKillLine = alloc((sc as usize) * 4) as i32*;
+      this.sitePoolId = alloc((sc as usize) * 4) as i32*;
+      this.sitePoolClosed = alloc(sc as usize) as u8*;
       this.viols = alloc((vc as usize) * 8) as usize*;
-      for (let i = 0; i < sc; i += 1) this.siteKillLine[i] = 0;
+      for (let i = 0; i < sc; i += 1) {
+        this.siteKillLine[i] = 0;
+        this.sitePoolId[i] = MS_POOL_NONE;
+        this.sitePoolClosed[i] = 0 as u8;
+      }
     }
   }
 
@@ -105,6 +118,18 @@ export class MemSafetyChecker {
 
   allocHeap(ptrVar: i32, sizeLo: i64, sizeHi: i64, line: i32): i32 {
     return this.heap.allocHeap(ptrVar, sizeLo, sizeHi, false, line);
+  }
+
+  // Tracks an allocation originating from a pool (`Slab`, `DmaPool`, or owned `Arena`).
+  allocInPool(ptrVar: i32, poolId: i32, byteSize: i64, line: i32): i32 {
+    let sid = this.heap.allocHeap(ptrVar, byteSize, byteSize, false, line);
+    if (sid >= 0 && sid < this.heap.alias.siteCap) {
+      unsafe {
+        this.sitePoolId[sid] = poolId;
+        this.sitePoolClosed[sid] = 0 as u8;
+      }
+    }
+    return sid;
   }
 
   assignCopy(dstVar: i32, srcVar: i32): void {
@@ -142,6 +167,8 @@ export class MemSafetyChecker {
         let state = alias.siteState[sid];
         if (kind == ALLOC_STACK) {
           bad = this.recordViolation(MS_ERR_FREE_STACK, ptrVar, sid, line, 0, 0 as i64, 0 as i64);
+        } else if (this.sitePoolId[sid] != MS_POOL_NONE) {
+          bad = this.recordViolation(MS_ERR_POOL_MISMATCH, ptrVar, sid, line, this.siteKillLine[sid], 0 as i64, 0 as i64);
         } else if (state == SITE_FREED) {
           bad = this.recordViolation(MS_ERR_DOUBLE_FREE, ptrVar, sid, line, this.siteKillLine[sid], 0 as i64, 0 as i64);
         } else {
@@ -151,6 +178,54 @@ export class MemSafetyChecker {
       }
     }
     return bad;
+  }
+
+  // Frees a pointer via a specific pool, verifying nullability, stack/double-free, and pool provenance.
+  freeInPool(ptrVar: i32, poolId: i32, line: i32): i32 {
+    this.heap.solve();
+    let ns = this.heap.alias.getNullState(ptrVar);
+    if (ns == NULL_MUST) {
+      return this.recordViolation(MS_ERR_NULL_DEREF, ptrVar, -1, line, 0, 0 as i64, 0 as i64);
+    }
+    let bad = MS_OK;
+    let alias = this.heap.alias;
+    for (let sid = 0; sid < alias.siteCount; sid += 1) {
+      if (!alias.mayPointToSite(ptrVar, sid)) continue;
+      unsafe {
+        let kind = alias.siteKind[sid];
+        let state = alias.siteState[sid];
+        if (kind == ALLOC_STACK) {
+          bad = this.recordViolation(MS_ERR_FREE_STACK, ptrVar, sid, line, 0, 0 as i64, 0 as i64);
+        } else if (this.sitePoolId[sid] != poolId) {
+          bad = this.recordViolation(MS_ERR_POOL_MISMATCH, ptrVar, sid, line, this.siteKillLine[sid], 0 as i64, 0 as i64);
+        } else if (state == SITE_FREED) {
+          bad = this.recordViolation(MS_ERR_DOUBLE_FREE, ptrVar, sid, line, this.siteKillLine[sid], 0 as i64, 0 as i64);
+        } else {
+          alias.setSiteState(sid, SITE_FREED);
+          this.siteKillLine[sid] = line;
+        }
+      }
+    }
+    return bad;
+  }
+
+  // Marks all live allocation sites belonging to `poolId` as freed/closed so subsequent
+  // dereferences or returns report `MS_ERR_DANGLING_ARENA`.
+  closePool(poolId: i32, line: i32): i32 {
+    this.heap.solve();
+    let alias = this.heap.alias;
+    let closedCount = 0;
+    for (let sid = 0; sid < alias.siteCount; sid += 1) {
+      unsafe {
+        if (this.sitePoolId[sid] == poolId && alias.siteState[sid] != SITE_FREED) {
+          alias.setSiteState(sid, SITE_FREED);
+          this.siteKillLine[sid] = line;
+          this.sitePoolClosed[sid] = 1 as u8;
+          closedCount += 1;
+        }
+      }
+    }
+    return closedCount;
   }
 
   movePtr(ptrVar: i32, line: i32): i32 {
@@ -192,7 +267,8 @@ export class MemSafetyChecker {
       unsafe {
         let state = alias.siteState[sid];
         if (state == SITE_FREED) {
-          let code = this.recordViolation(MS_ERR_USE_AFTER_FREE, ptrVar, sid, line, this.siteKillLine[sid], accLo, accHi);
+          let errCode = MS_ERR_DANGLING_ARENA if this.sitePoolClosed[sid] != (0 as u8) else MS_ERR_USE_AFTER_FREE;
+          let code = this.recordViolation(errCode, ptrVar, sid, line, this.siteKillLine[sid], accLo, accHi);
           if (firstErr == MS_OK) firstErr = code;
           continue;
         }
@@ -250,7 +326,10 @@ export class MemSafetyChecker {
     for (let sid = 0; sid < alias.siteCount; sid += 1) {
       if (!alias.mayPointToSite(ptrVar, sid)) continue;
       unsafe {
-        if (alias.siteKind[sid] == ALLOC_STACK) {
+        if (this.sitePoolClosed[sid] != (0 as u8)) {
+          let code = this.recordViolation(MS_ERR_DANGLING_ARENA, ptrVar, sid, line, this.siteKillLine[sid], 0 as i64, 0 as i64);
+          if (firstErr == MS_OK) firstErr = code;
+        } else if (alias.siteKind[sid] == ALLOC_STACK) {
           let code = this.recordViolation(MS_ERR_DANGLING_RETURN, ptrVar, sid, line, 0, 0 as i64, 0 as i64);
           if (firstErr == MS_OK) firstErr = code;
         } else {
@@ -267,8 +346,31 @@ export class MemSafetyChecker {
     let leaks = 0;
     for (let sid = 0; sid < alias.siteCount; sid += 1) {
       unsafe {
-        if (alias.siteKind[sid] == ALLOC_HEAP && alias.siteState[sid] != SITE_FREED && alias.siteEscaped[sid] == (0 as u8)) {
+        if (
+          alias.siteKind[sid] == ALLOC_HEAP &&
+          this.sitePoolId[sid] == MS_POOL_NONE &&
+          alias.siteState[sid] != SITE_FREED &&
+          alias.siteEscaped[sid] == (0 as u8)
+        ) {
           this.recordViolation(MS_WARN_LEAK, -1, sid, alias.siteLine[sid], 0, 0 as i64, 0 as i64);
+          leaks += 1;
+        }
+      }
+    }
+    return leaks;
+  }
+
+  // Reports unfreed non-escaped pool allocations.
+  // Emits `MS_ERR_POOL_LEAK` on kernel/embedded targets and `MS_WARN_LEAK` otherwise.
+  checkPoolLeaks(isKernelOrEmbedded: bool): i32 {
+    this.heap.solve();
+    let alias = this.heap.alias;
+    let code = MS_ERR_POOL_LEAK if isKernelOrEmbedded else MS_WARN_LEAK;
+    let leaks = 0;
+    for (let sid = 0; sid < alias.siteCount; sid += 1) {
+      unsafe {
+        if (this.sitePoolId[sid] != MS_POOL_NONE && alias.siteState[sid] != SITE_FREED && alias.siteEscaped[sid] == (0 as u8)) {
+          this.recordViolation(code, -1, sid, alias.siteLine[sid], 0, 0 as i64, 0 as i64);
           leaks += 1;
         }
       }

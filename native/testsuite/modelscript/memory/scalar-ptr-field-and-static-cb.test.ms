@@ -58,17 +58,14 @@ class HeapBitBuf {
   }
 }
 
-@effects(no_alloc)
 function doubleVal(x: i32): i32 {
   return x * 2;
 }
 
-@effects(no_alloc)
 function applyCb(cb: (i32) => i32, x: i32): i32 {
   return cb(x);
 }
 
-@effects(no_alloc)
 function sumDirectCallbacks(n: i32): i32 {
   let acc = 0;
   for (let i = 0; i < n; i += 1) {

@@ -6,6 +6,7 @@
 // scheduler via `ctx.yieldNow()`. Falls back to local run-to-completion when threading is
 // unavailable (single-threaded WASI / baremetal MCU).
 import { Vector } from "@modelscript/std/coll/vector";
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Send, Sync } from "@modelscript/std/core/ops";
 import { regionCreateDetached, regionDestroyDetached, regionSwapCurrent } from "@modelscript/std/mem/region";
 import { Atomic } from "./atomic";
@@ -190,8 +191,7 @@ class FiberEntry {
   }
 }
 
-@resource
-export class FiberScheduler implements Send, Sync {
+export class FiberScheduler implements Closeable, Send, Sync {
   private entries: Vector<FiberEntry>;
   private nextId: i32;
   private cursor: i32;
@@ -296,7 +296,6 @@ export class FiberScheduler implements Send, Sync {
     return total;
   }
 
-  @closes
   close(): void {
     if (this.closed) return;
     this.closed = true;

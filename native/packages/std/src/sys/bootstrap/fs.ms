@@ -51,7 +51,6 @@ export function writeFile(pathPtr: usize, pathLen: usize, dataPtr: usize, dataLe
 
 // Reads a whole file into a NUL-terminated arena copy. Returns `String(0, -1)` on failure
 // (use `fs/file`'s `File.readAll` for `throws Error`).
-@alloc(ManualScratch)
 export function readFileToStringView(path: String): String {
   let cap: usize = 65536;
   let mark = scratchMark();

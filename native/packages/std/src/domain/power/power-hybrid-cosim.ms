@@ -149,7 +149,6 @@ export function emtRmsDaeAddEvent(
 }
 
 // Solves steady-state nodal AC power balance for non-slack buses using Newton-Raphson.
-@alloc(ManualScratch)
 function emtRmsDaeSolvePowerBalance(rms: EmtRmsDaeView, tol: f64, maxIters: i32): f64 {
   let n: i32 = rms.nBuses;
   if (n <= 1) return 0.0;

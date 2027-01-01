@@ -17,7 +17,6 @@ import {
 } from "../../ir/mir-types";
 import { mirComputeUseCounts, mirUnlinkInst } from "./mir-opt-util";
 
-@alloc(ManualScratch)
 export function mirRunFuncDce(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0) return 0;
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
@@ -80,7 +79,6 @@ export function mirRunFuncDce(mod: MirModule, fn: MirFunc): i32 {
   return removed;
 }
 
-@alloc(ManualScratch)
 export function mirRunModuleReachabilityDce(mod: MirModule): i32 {
   let n = mod.fnCount;
   if (n <= 0) return 0;

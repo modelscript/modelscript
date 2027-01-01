@@ -29,8 +29,8 @@ class IniSection {
 
   constructor(name: String) {
     this.name = name;
-    this.entries = new<Arena> HashMap<String, String>(8);
-    this.keys = new<Arena> Vector<String>(8);
+    this.entries = new HashMap<String, String>(8);
+    this.keys = new Vector<String>(8);
   }
 
   // All fields are arena-backed; explicit no-op prevents auto-synthesized destructor
@@ -43,8 +43,8 @@ export class IniDocument {
   private sectionList: Vector<usize>;
 
   constructor() {
-    this.sectionIndex = new<Arena> HashMap<String, isize>(8);
-    this.sectionList = new<Arena> Vector<usize>(8);
+    this.sectionIndex = new HashMap<String, isize>(8);
+    this.sectionList = new Vector<usize>(8);
   }
 
   // All fields are arena-backed; explicit no-op prevents auto-synthesized destructor
@@ -62,7 +62,7 @@ export class IniDocument {
     if (idx >= 0) {
       return this.sectionAt(idx);
     }
-    let sec = new<Arena> IniSection(section);
+    let sec = new IniSection(section);
     let newIdx = this.sectionList.len;
     this.sectionList.push(sec as usize);
     this.sectionIndex.put(section, newIdx);
@@ -93,10 +93,10 @@ export class IniDocument {
 
   sectionKeys(section: String): Vector<String> {
     let idx = this.sectionIndex.getOr(section, -1);
-    if (idx < 0) return new<Arena> Vector<String>(0);
+    if (idx < 0) return new Vector<String>(0);
     let sec = this.sectionAt(idx);
     let src = sec.keys;
-    let out = new<Arena> Vector<String>(src.len);
+    let out = new Vector<String>(src.len);
     for (let i: isize = 0; i < src.len; i += 1) {
       out.push(src.get(i));
     }
@@ -104,7 +104,7 @@ export class IniDocument {
   }
 
   sections(): Vector<String> {
-    let out = new<Arena> Vector<String>(this.sectionList.len);
+    let out = new Vector<String>(this.sectionList.len);
     for (let i: isize = 0; i < this.sectionList.len; i += 1) {
       let sec = this.sectionAt(i);
       out.push(sec.name);
@@ -115,7 +115,7 @@ export class IniDocument {
 
 function parseIniDoubleQuoted(raw: String, lineNum: i32): String throws Error {
   // raw starts with '"'
-  let out = new<Arena> ByteBuffer(raw.len);
+  let out = new ByteBuffer(raw.len);
   let i: isize = 1;
   let closed = false;
   while (i < raw.len) {
@@ -181,7 +181,7 @@ function stripInlineComment(raw: String): String {
 }
 
 export function parseIni(text: String): IniDocument throws Error {
-  let doc = new<Arena> IniDocument();
+  let doc = new IniDocument();
   let currentSection = String.new(0, 0);
   let data = text.data;
   let len = text.len;

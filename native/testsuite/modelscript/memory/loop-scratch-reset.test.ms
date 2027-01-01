@@ -11,7 +11,6 @@ import {
 } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 
-@alloc(ManualScratch)
 export function test_while_loop_scratch_reset_o1(): i32 {
   arenaInit(4);
   let arenaBefore = arenaAllocatedBytes();
@@ -56,7 +55,6 @@ export function test_while_loop_scratch_reset_o1(): i32 {
   return 0;
 }
 
-@alloc(ManualScratch)
 export function test_for_loop_scratch_reset_and_outer_escape_soundness(): i32 {
   arenaInit(4);
   let firstMark0: usize = 0;

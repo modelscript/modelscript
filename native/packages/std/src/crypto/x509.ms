@@ -2,7 +2,9 @@
 // ASN.1 DER decoder and X.509 certificate parser (`@modelscript/std/crypto/x509`).
 import { Vector } from "@modelscript/std/coll/vector";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
-import { File } from "@modelscript/std/fs/file";
+import { Directory, File } from "@modelscript/std/fs/file";
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { copySystemCaBundlePath, systemCaBundlePathCount, systemCaDirPath } from "@modelscript/std/sys/pal/tls-ca";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { ED25519_PUBLIC_KEY_SIZE, ED25519_SIGNATURE_SIZE, ed25519Verify } from "./ed25519";
@@ -673,27 +675,64 @@ export function parseX509PemBundle(pemText: String): Vector<X509Cert> {
   return out;
 }
 
-// Loads trusted root CA certificates from standard OS certificate bundle locations.
+// Loads trusted root CA certificates from platform certificate locations supplied by `@modelscript/std/sys/pal/tls-ca`.
 export function loadSystemCaRoots(): Vector<X509Cert> throws Error {
-  let paths = new Vector<String>(4);
-  paths.push(String.fromCString("/etc/ssl/certs/ca-certificates.crt" as usize));
-  paths.push(String.fromCString("/etc/pki/tls/certs/ca-bundle.crt" as usize));
-  paths.push(String.fromCString("/etc/ssl/cert.pem" as usize));
-  paths.push(String.fromCString("/etc/ssl/ca-bundle.pem" as usize));
-
-  for (let i: isize = 0; i < paths.len; i += 1) {
-    let p = paths.get(i);
-    let content: String = "";
+  let pathCount = systemCaBundlePathCount();
+  let mark = scratchMark();
+  let pathBuf = scratchAlloc(512);
+  let i: i32 = 0;
+  while (i < pathCount) {
+    let n = copySystemCaBundlePath(i, pathBuf, 511);
+    if (n > 0) {
+      let p = String.new(0, 0);
+      unsafe { p = String.fromBytes(pathBuf as u8*, n as isize); }
+      let content: String = "";
+      let ok = false;
+      try {
+        content = File.readAll(p);
+        ok = true;
+      } catch (_e) {
+        ok = false;
+      }
+      if (ok && content.len > 0) {
+        let certs = parseX509PemBundle(content);
+        scratchReset(mark);
+        return certs;
+      }
+    }
+    i += 1;
+  }
+  let dirLen = systemCaDirPath(pathBuf, 511);
+  if (dirLen > 0) {
+    let dirPath = String.new(0, 0);
+    unsafe { dirPath = String.fromBytes(pathBuf as u8*, dirLen as isize); }
+    let out = new Vector<X509Cert>(8);
     let ok = false;
     try {
-      content = File.readAll(p);
+      let entries = Directory.read(dirPath);
+      for (let ei: isize = 0; ei < entries.len; ei += 1) {
+        let entry = entries.get(ei);
+        if (entry.isDirectory) continue;
+        let full = dirPath + "/" + entry.name;
+        let content = File.readAll(full) catch (_e) {
+          continue;
+        };
+        if (content.len > 0) {
+          let batch = parseX509PemBundle(content);
+          for (let j: isize = 0; j < batch.len; j += 1) {
+            out.push(batch.get(j));
+          }
+        }
+      }
       ok = true;
     } catch (_e) {
       ok = false;
     }
-    if (ok && content.len > 0) {
-      return parseX509PemBundle(content);
+    if (ok && out.len > 0) {
+      scratchReset(mark);
+      return out;
     }
   }
+  scratchReset(mark);
   throw Error.withMessage(ErrorKind.NotFound, 44, String.fromCString("x509: no system CA bundle found" as usize));
 }

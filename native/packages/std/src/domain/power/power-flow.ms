@@ -376,7 +376,6 @@ export function pfBuildYbusDenseKernel(pf: PowerFlowSolver): i32 {
   }
 }
 
-@alloc(ManualScratch)
 export function pfBuildYbusCsrDirectKernel(pf: PowerFlowSolver): void {
   let n: i32 = pf.nBuses;
   unsafe {
@@ -644,7 +643,6 @@ export function pfSolveDcKernelImpl(
   }
 }
 
-@alloc(ManualScratch)
 export function pfSolveDcKernel(pf: PowerFlowSolver, outFlowsMw: f64*): bool {
   let n: i32 = pf.nBuses;
   let nRed: i32 = n - 1 if n > 1 else 1;
@@ -713,7 +711,6 @@ export function pfBranchFlowsKernel(
   }
 }
 
-@alloc(ManualScratch)
 export function pfSolveAcNrKernelImpl(
   pf: PowerFlowSolver,
   tol: f64,
@@ -1055,7 +1052,6 @@ export function pfSolveAcNrKernelImpl(
   }
 }
 
-@alloc(ManualScratch)
 export function pfSolveAcNrKernel(
   pf: PowerFlowSolver,
   tol: f64,
@@ -1575,7 +1571,6 @@ export function dcOpfSolveKernelImpl(
   }
 }
 
-@alloc(ManualScratch)
 export function dcOpfSolveKernel(
   s: DcOpfSolver,
   enforceLimits: bool,
@@ -1625,7 +1620,6 @@ export function dcOpfSolveKernel(
   return res;
 }
 
-@alloc(ManualScratch)
 export function acOpfSolveKernel(
   s: DcOpfSolver,
   busTypes: i32*,

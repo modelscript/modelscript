@@ -254,7 +254,6 @@ export function wbValidateTblb(blobPtr: usize, blobLen: i32): i32 {
 }
 
 // Extract a raw TLV section slice by FourCC tag from a TBLB v2 blob (zero-copy).
-@alloc(ManualScratch)
 export function wbExtractTblbSection(
   blobPtr: usize,
   blobLen: i32,
@@ -312,7 +311,6 @@ export function wbListTblbSections(
 
 // Rebuild a TBLB v2 blob replacing an existing section `tag` (or appending if absent).
 // Preserves all other sections byte-for-byte. Returns output byte length or negative error code.
-@alloc(ManualScratch)
 export function wbReplaceTblbSection(
   blobPtr: usize,
   blobLen: i32,
@@ -369,7 +367,6 @@ export function wbReplaceTblbSection(
 // Atomically validate and hot-patch a TBLB v2 (or v1) blob into `rt`.
 // On failure, existing tables in `rt` remain untouched and a negative error code is returned.
 // On success, returns the incremented `rt.generation` (> 0).
-@alloc(ManualScratch)
 export function wbPatchTblbIntoRuntime(rt: WbRuntimeTables, blobPtr: usize, blobLen: i32): i32 {
   if ((rt as usize) == 0) return WB_TBLB_ERR_LOAD_FAIL;
   let vr = wbValidateTblb(blobPtr, blobLen);
@@ -456,7 +453,6 @@ export function wbPatchTblbIntoRuntime(rt: WbRuntimeTables, blobPtr: usize, blob
 // Patch `wasmPtr[0..wasmLen]` by appending an active linear-memory Data segment at `baseOffset`
 // containing `blobPtr[0..blobLen]`. Updates DataCount (section 12) if present, or creates Data (section 11).
 // Returns total patched WASM byte length in `out`, or -1 on malformed input.
-@alloc(ManualScratch)
 export function wbPatchWasmDataSection(
   wasmPtr: usize,
   wasmLen: i32,
@@ -604,7 +600,6 @@ export function wbAppendWasmCustomSection(
 }
 
 // Locate a named Custom section in `wasmPtr[0..wasmLen]`. Sets payload offset/length in `outOff[0]`/`outLen[0]`.
-@alloc(ManualScratch)
 export function wbFindWasmCustomSection(
   wasmPtr: usize,
   wasmLen: i32,

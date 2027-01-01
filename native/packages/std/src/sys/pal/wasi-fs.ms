@@ -10,23 +10,18 @@ import {
 } from "@modelscript/std/sys/pal";
 
 @external("wasi_snapshot_preview1", "fd_seek")
-@alloc(NoRetain)
 declare function wasiFdSeek(fd: i32, offset: i64, whence: i32, outPtr: usize): i32;
 
 @external("wasi_snapshot_preview1", "path_filestat_get")
-@alloc(NoRetain)
 declare function wasiPathFilestatGet(dirfd: i32, flags: i32, pathPtr: usize, pathLen: i32, outPtr: usize): i32;
 
 @external("wasi_snapshot_preview1", "path_unlink_file")
-@alloc(NoRetain)
 declare function wasiPathUnlinkFile(dirfd: i32, pathPtr: usize, pathLen: i32): i32;
 
 @external("wasi_snapshot_preview1", "path_create_directory")
-@alloc(NoRetain)
 declare function wasiPathCreateDirectory(dirfd: i32, pathPtr: usize, pathLen: i32): i32;
 
 @external("wasi_snapshot_preview1", "path_remove_directory")
-@alloc(NoRetain)
 declare function wasiPathRemoveDirectory(dirfd: i32, pathPtr: usize, pathLen: i32): i32;
 
 export enum SeekWhence {
@@ -42,19 +37,15 @@ export enum FileKind {
 }
 
 @external("wasi_snapshot_preview1", "path_rename")
-@alloc(NoRetain)
 declare function wasiPathRename(oldDirfd: i32, oldPtr: usize, oldLen: i32, newDirfd: i32, newPtr: usize, newLen: i32): i32;
 
 @external("wasi_snapshot_preview1", "fd_filestat_set_size")
-@alloc(NoRetain)
 declare function wasiFdFilestatSetSize(fd: i32, size: i64): i32;
 
 @external("wasi_snapshot_preview1", "path_symlink")
-@alloc(NoRetain)
 declare function wasiPathSymlink(targetPtr: usize, targetLen: i32, dirfd: i32, linkPtr: usize, linkLen: i32): i32;
 
 @external("wasi_snapshot_preview1", "path_readlink")
-@alloc(NoRetain)
 declare function wasiPathReadlink(dirfd: i32, pathPtr: usize, pathLen: i32, bufPtr: usize, bufLen: i32, bufUsedPtr: usize): i32;
 
 // Repositions the descriptor. Returns the new absolute offset, or `-errno`.
@@ -106,7 +97,6 @@ export function removeDirectory(pathPtr: usize, pathLen: usize): i32 {
 }
 
 @external("wasi_snapshot_preview1", "fd_readdir")
-@alloc(NoRetain)
 declare function wasiFdReaddir(fd: i32, bufPtr: usize, bufLen: i32, cookie: i64, outUsed: usize): i32;
 
 export function openDirectory(pathPtr: usize, pathLen: usize): i32 {

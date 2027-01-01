@@ -103,7 +103,6 @@ export function test_if_else_and_early_return_gen(): i32 {
   return 0;
 }
 
-@effects(no_alloc)
 function* zeroAllocSeq(n: i32): i32 {
   let i = 0;
   while (i < n) {

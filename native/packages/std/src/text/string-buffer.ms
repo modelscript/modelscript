@@ -5,6 +5,7 @@ import { allocUninit } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { growCapacity } from "@modelscript/std/core/num";
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Display } from "@modelscript/std/core/ops";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String, Utf8CharIter, utf8EncodeChar } from "@modelscript/std/text/string";
@@ -25,7 +26,7 @@ function initStringBufferHeap(s: StringBuffer, c: isize): StringBuffer {
   }
 }
 
-export class StringBuffer implements Display {
+export class StringBuffer implements Closeable, Display {
   buffer: ByteBuffer;
   backingHeap: bool;
   ownedBufHeader: bool;
@@ -48,7 +49,10 @@ export class StringBuffer implements Display {
     }
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (this.backingHeap) {
       let b = this.buffer;

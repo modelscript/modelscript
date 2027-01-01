@@ -287,3 +287,16 @@ export {
   stlRobustnessEventually,
   stlRobustnessUntil,
 } from "./reach";
+export * from "./autodiff";
+export {
+  SOLVE_KIND_FAILED,
+  SOLVE_KIND_CHOLESKY,
+  SOLVE_KIND_LU,
+  SOLVE_KIND_QR_LS,
+  SOLVE_KIND_QR_MIN_NORM,
+  TypedMatrix,
+  ComplexMatrix,
+  Matrix as StridedMatrix,
+  solve,
+  solveSparse,
+} from "./matrix";

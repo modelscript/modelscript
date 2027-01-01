@@ -237,7 +237,6 @@ export class Regex {
   // PikeVM execution starting at `startPos`.
   // Returns match end byte index (respecting greedy/lazy priority), or -1.
   // When `outCaps != null` and `this.groupCount > 0`, writes `groupCount * 2` capture indices.
-  @alloc(ManualScratch)
   private execAt(text: String, startPos: isize, outCaps: i32*): i32 {
     let textLen = text.len;
     if (startPos < 0 || startPos > textLen) return -1;
@@ -445,7 +444,6 @@ export class Regex {
   }
 
   // Single-pass O(n * m) unanchored PikeVM returning the leftmost match start byte index, or -1.
-  @alloc(ManualScratch)
   private execUnanchored(text: String): i32 {
     let textLen = text.len;
     let textData = text.data;
@@ -661,7 +659,6 @@ export class Regex {
   }
 
   // Returns the first match in `text` (including capture group spans), or `null`.
-  @alloc(ManualScratch)
   findMatch(text: String): RegexMatch? {
     let slotCount: isize = (this.groupCount * 2) as isize;
     let mark = scratchMark();
@@ -686,7 +683,6 @@ export class Regex {
   }
 
   // Returns all non-overlapping matches in `text`. Advances by >= 1 byte on zero-length matches.
-  @alloc(ManualScratch)
   findAll(text: String): Vector<RegexMatch> {
     let results = new Vector<RegexMatch>(8);
     let slotCount: isize = (this.groupCount * 2) as isize;

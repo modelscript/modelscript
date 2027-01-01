@@ -70,7 +70,6 @@ function hasLangDirectivePrefix(src: String): bool {
 // Snapshot-aware incremental relexing using Worker 2B's `LexerModeSnapshot` API.
 // Safely supports edits < 512B, block comments, line comments, and nested modal templates
 // without forcing a full prefix re-lex.
-@alloc(ManualScratch)
 export function relexLexerIncrementalWithSnapshots(
   lex: DslLexer,
   prevSrc: String,
@@ -374,7 +373,6 @@ class ParserDriver {
     return readFile(path.data as usize, path.len as i32, buf, maxBlob);
   }
 
-  @alloc(ManualScratch)
   ensureTblbLoaded(): bool {
     if (this.cachedTblPtr != 0) return true;
     let blobBuf: usize = 0;
@@ -825,7 +823,6 @@ function drvIsAsciiIdentWord(s: String): bool {
 }
 
 // Levenshtein distance with early cutoff when distance > maxDist (returns maxDist + 1).
-@alloc(ManualScratch)
 function drvLevenshteinBounded(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32, maxDist: i32): i32 {
   let diff = aLen - bLen;
   if (diff < 0) diff = -diff;
@@ -1008,7 +1005,6 @@ function drvMapTokToTerm(tokKind: i32, termMapPtr: usize, numTerms: i32): i32 {
 
 // Fast deterministic comb-table state walk to cursorByte for GLR-state-aware LSP completions.
 // Returns count of valid keyword terminal tokIds written into `outToks` (0 if state ambiguous/broken).
-@alloc(ManualScratch)
 export function aotGlrValidKeywordsAtOffset(
   src: String,
   cursorByte: i32,

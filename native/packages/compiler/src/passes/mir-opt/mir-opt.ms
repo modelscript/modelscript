@@ -20,6 +20,7 @@ import { isNativeGcMode, runGcLowerPass } from "./gc-lower";
 import { mirClearInterprocIntervals, mirRunAbstractInterp, mirRunDevirt, mirRunInterprocAttrProp } from "./mir-abstract-interp";
 import { mirRunFuncDce } from "./mir-dce";
 import { mirRunEgraph } from "./mir-egraph";
+import { mirRunFusion } from "./mir-fusion";
 import { mirRunGvn } from "./mir-gvn";
 import { mirRunIdiom } from "./mir-idiom";
 import { mirRunIfConvert } from "./mir-ifconv";
@@ -225,42 +226,53 @@ export function optimizeMir(
     mirRunGvn(mod, fn);
     if (verifyEachPass && !verifyPass(mod, "gvn" as u8*, errOut)) return 1;
 
-    mirRunLicm(mod, fn);
+    let didLicm = mirRunLicm(mod, fn);
     if (verifyEachPass && !verifyPass(mod, "licm" as u8*, errOut)) return 1;
 
-    mirRunTailRecToLoop(mod, fn);
+    let didTailRec = mirRunTailRecToLoop(mod, fn);
     if (verifyEachPass && !verifyPass(mod, "tailrec" as u8*, errOut)) return 1;
 
+    let didIdiom0 = 0;
+    let didScev0 = 0;
     if (level >= 2) {
-      if (mirRunIdiom(mod, fn) > 0) {
+      didIdiom0 = mirRunIdiom(mod, fn);
+      if (didIdiom0 > 0) {
         mirRunSccp(mod, fn);
         collapseSingleBlockRetFunc(fn);
       }
       if (verifyEachPass && !verifyPass(mod, "idiom0" as u8*, errOut)) return 1;
-      mirRunScev(mod, fn);
+      didScev0 = mirRunScev(mod, fn);
       if (verifyEachPass && !verifyPass(mod, "scev0" as u8*, errOut)) return 1;
     }
 
+    let didInline = 0;
+    let didMem2Reg2 = 0;
     if (level >= 2) {
-      mirRunInline(mod, fn);
+      didInline = mirRunInline(mod, fn);
       if (verifyEachPass && !verifyPass(mod, "inline" as u8*, errOut)) return 1;
-      mirRunMem2Reg(mod, fn);
-      if (verifyEachPass && !verifyPass(mod, "mem2reg2" as u8*, errOut)) return 1;
+      if (didInline > 0) {
+        didMem2Reg2 = mirRunMem2Reg(mod, fn);
+        if (verifyEachPass && !verifyPass(mod, "mem2reg2" as u8*, errOut)) return 1;
+      }
     }
 
-    mirRunSccp(mod, fn);
-    if (verifyEachPass && !verifyPass(mod, "sccp2" as u8*, errOut)) return 1;
-    mirRunGvn(mod, fn);
-    if (verifyEachPass && !verifyPass(mod, "gvn2" as u8*, errOut)) return 1;
+    let didSccp2 = 0;
+    let didGvn2 = 0;
+    if (didLicm > 0 || didTailRec > 0 || didIdiom0 > 0 || didScev0 > 0 || didInline > 0 || didMem2Reg2 > 0) {
+      didSccp2 = mirRunSccp(mod, fn);
+      if (verifyEachPass && !verifyPass(mod, "sccp2" as u8*, errOut)) return 1;
+      didGvn2 = mirRunGvn(mod, fn);
+      if (verifyEachPass && !verifyPass(mod, "gvn2" as u8*, errOut)) return 1;
+    }
+    let didAiGuards = false;
     if (level >= 2 && fn.blkCount <= 64 && fn.valCount <= 512 && funcHasUnprovedDynamicDivRem(fn)) {
       mirRunAbstractInterp(mod, fn, true);
+      didAiGuards = true;
       if (verifyEachPass && !verifyPass(mod, "ai-guards" as u8*, errOut)) return 1;
     }
-    if (level >= 2) {
+    if (level >= 2 && (didInline > 0 || didMem2Reg2 > 0 || didSccp2 > 0 || didGvn2 > 0 || didAiGuards)) {
       mirRunIdiom(mod, fn);
       if (verifyEachPass && !verifyPass(mod, "idiom" as u8*, errOut)) return 1;
-    }
-    if (level >= 2) {
       mirRunScev(mod, fn);
       if (verifyEachPass && !verifyPass(mod, "scev" as u8*, errOut)) return 1;
     }
@@ -269,6 +281,8 @@ export function optimizeMir(
       if (verifyEachPass && !verifyPass(mod, "ifconv" as u8*, errOut)) return 1;
     }
     if (level >= 2 && fn.cc != CC_KERNEL) {
+      mirRunFusion(mod, fn);
+      if (verifyEachPass && !verifyPass(mod, "fusion" as u8*, errOut)) return 1;
       mirRunVectorize(mod, fn);
       if (verifyEachPass && !verifyPass(mod, "vectorize" as u8*, errOut)) return 1;
     }

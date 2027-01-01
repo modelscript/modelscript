@@ -471,7 +471,6 @@ function evalConstFloatBin(op: i32, b0: i64, b1: i64, isF32: bool, outBits: i64*
 }
 
 // Runs bounded equality saturation on the block e-graph.
-@alloc(ManualScratch)
 function saturateBlockEgraph(mod: MirModule, eg: EGraph, fastMath: bool): i32 {
   let totalUnions = 0;
   let iters = 0;
@@ -985,7 +984,6 @@ function canMaterializeOperand(
   return false;
 }
 
-@alloc(ManualScratch)
 function runEgraphOnBlock(
   mod: MirModule,
   fn: MirFunc,
@@ -1397,7 +1395,6 @@ function runEgraphOnBlock(
   return rewrites; }
 }
 
-@alloc(ManualScratch)
 export function mirRunEgraph(mod: MirModule, fn: MirFunc, fastMath: bool): i32 {
   if (fn.blkCount <= 0 || fn.valCount <= 0 || fn.usePool1) return 0;
   let pool0Save = scratchMark();

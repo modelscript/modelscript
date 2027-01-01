@@ -4,9 +4,21 @@
 // WASI Preview 1 and freestanding targets lack process spawning, so `spawn()` / `status()`
 // return `-38` (`-ENOSYS`) by default without pulling POSIX-only imports into WASM builds.
 // POSIX callers (or deterministic unit tests) install host implementations via `setProcessHooks`.
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { Vector } from "@modelscript/std/coll/vector";
+import {
+  palProcessClosePipe,
+  palProcessKill,
+  palProcessReadPipe,
+  palProcessSpawn,
+  palProcessSpawnIo,
+  palProcessSpawnPiped,
+  palProcessTryWait,
+  palProcessWait,
+  palProcessWritePipe,
+} from "@modelscript/std/sys/pal/process";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 
@@ -277,11 +289,9 @@ export class Command {
   // Spawns the command via the installed process hook (or `setProcessIoBackend` when no basic spawn
   // hook is installed), passing `argv` as `(ptr: u32, len: u32)` pairs with `argv[0] = this.program`.
   // Returns child PID (`> 0`) or `-errno` (`-38` when unsupported).
-  @alloc(ManualScratch)
   spawn(): i32 {
     let hook = gSpawnHook;
     let ioHook = gIoSpawnHook;
-    if (hook == null && ioHook == null) return -ERR_ENOSYS;
     let argvCount = (1 as isize) + this.args.len;
     let mark = scratchMark();
     let argvBuf = scratchAlloc((argvCount as usize) * 8);
@@ -317,24 +327,37 @@ export class Command {
         0,
         0
       );
+    } else if (this.workDir.len > 0) {
+      pid = palProcessSpawnIo(
+        this.program.data as usize,
+        this.program.len as usize,
+        argvBuf,
+        argvCount as i32,
+        this.workDir.data as usize,
+        this.workDir.len as usize,
+        0,
+        0,
+        0,
+        0
+      );
+    } else {
+      pid = palProcessSpawn(this.program.data as usize, this.program.len as usize, argvBuf, argvCount as i32);
     }
     scratchReset(mark);
     return pid;
   }
 
   // Spawns the command and waits for completion. Returns `ExitStatus { code: -38 }` when unsupported.
-  @alloc(ManualScratch)
   status(): ExitStatus {
     let pid = this.spawn();
     if (pid < 0) return ExitStatus { code: pid };
     let waitFn = gWaitHook;
-    if (waitFn == null) return ExitStatus { code: -ERR_ENOSYS };
     let mark = scratchMark();
     let statusPtr = scratchAlloc(4);
     unsafe {
       (statusPtr as i32*)[0] = 0;
     }
-    let waited = invokeWaitHook(waitFn, pid, statusPtr);
+    let waited = invokeWaitHook(waitFn, pid, statusPtr) if waitFn != null else palProcessWait(pid, statusPtr);
     let code: i32 = 0;
     unsafe {
       code = (statusPtr as i32*)[0];
@@ -348,7 +371,6 @@ export class Command {
   // pipes (`setProcessPipedBackend`) when no file redirection paths are specified, or delegates to
   // `setProcessIoBackend` (`ms_posix_spawn_io`-compatible) with `cwd` / redirection paths.
   // Throws `ErrorKind.Unsupported` when no output, piped, or I/O backend hook is configured (default WASI).
-  @alloc(ManualScratch)
   output(): CommandOutput throws Error {
     let hook = gOutputHook;
     let pipedHook = gPipedSpawnHook;
@@ -480,16 +502,8 @@ export class Command {
   }
 
   // Spawns the command with anonymous stdin/stdout/stderr pipes via `setProcessPipedBackend`.
-  @alloc(ManualScratch)
   spawnPiped(): ChildProcess throws Error {
     let hook = gPipedSpawnHook;
-    if (hook == null) {
-      throw Error.withMessage(
-        ErrorKind.Unsupported,
-        ERR_ENOSYS,
-        "piped subprocess spawning requires a process piped backend"
-      );
-    }
     let argvCount = (1 as isize) + this.args.len;
     let mark = scratchMark();
     let argvBuf = scratchAlloc((argvCount as usize) * 8);
@@ -522,6 +536,14 @@ export class Command {
       cwdPtr,
       cwdLen,
       fdsBuf
+    ) if hook != null else palProcessSpawnPiped(
+      this.program.data as usize,
+      this.program.len as usize,
+      argvBuf,
+      argvCount as i32,
+      cwdPtr,
+      cwdLen,
+      fdsBuf
     );
     let inFd: i32 = -1;
     let outFd: i32 = -1;
@@ -542,8 +564,7 @@ export class Command {
   }
 }
 
-@resource
-export class ChildProcess {
+export class ChildProcess implements Closeable {
   private childPid: i32;
   private inFd: i32;
   private outFd: i32;
@@ -580,12 +601,12 @@ export class ChildProcess {
 
   writeStdin(data: String): i32 {
     let wf = gPipeWriteHook;
-    if (wf == null || this.inFd < 0) return -ERR_ENOSYS;
+    if (this.inFd < 0) return -ERR_ENOSYS;
     let total: isize = 0;
     while (total < data.len) {
       let ptr = (data.data as usize) + (total as usize);
       let rem = (data.len - total) as usize;
-      let n = invokePipeIoHook(wf, this.inFd, ptr, rem);
+      let n = invokePipeIoHook(wf, this.inFd, ptr, rem) if wf != null else palProcessWritePipe(this.inFd, ptr, rem);
       if (n < 0) return n;
       if (n == 0) break;
       total += n as isize;
@@ -598,20 +619,21 @@ export class ChildProcess {
       let cf = gPipeCloseHook;
       if (cf != null) {
         let _ = invokePipeCloseHook(cf, this.inFd);
+      } else {
+        let _ = palProcessClosePipe(this.inFd);
       }
       this.inFd = -1;
     }
   }
 
-  @alloc(ManualScratch)
   private readFdAll(fd: i32): String {
     let rf = gPipeReadHook;
-    if (rf == null || fd < 0) return "";
+    if (fd < 0) return "";
     let buf = new ByteBuffer(256);
     let mark = scratchMark();
     let chunk = scratchAlloc(1024);
     while (true) {
-      let n = invokePipeIoHook(rf, fd, chunk, 1024);
+      let n = invokePipeIoHook(rf, fd, chunk, 1024) if rf != null else palProcessReadPipe(fd, chunk, 1024);
       if (n <= 0) break;
       unsafe {
         buf.writeBytes(chunk as u8*, n as isize);
@@ -625,15 +647,14 @@ export class ChildProcess {
     return this.readFdAll(this.outFd);
   }
 
-  @alloc(ManualScratch)
   readStdoutLine(): String {
     let rf = gPipeReadHook;
-    if (rf == null || this.outFd < 0) return "";
+    if (this.outFd < 0) return "";
     let buf = new ByteBuffer(128);
     let mark = scratchMark();
     let byteBuf = scratchAlloc(1);
     while (true) {
-      let n = invokePipeIoHook(rf, this.outFd, byteBuf, 1);
+      let n = invokePipeIoHook(rf, this.outFd, byteBuf, 1) if rf != null else palProcessReadPipe(this.outFd, byteBuf, 1);
       if (n <= 0) break;
       let b: u8 = 0u8;
       unsafe {
@@ -650,17 +671,16 @@ export class ChildProcess {
     return this.readFdAll(this.errFd);
   }
 
-  @alloc(ManualScratch)
   tryWait(): ExitStatus? {
     if (this.waited) return ExitStatus { code: this.exitCode };
     let tw = gTryWaitHook;
-    if (tw == null || this.childPid <= 0) return null;
+    if (this.childPid <= 0) return null;
     let mark = scratchMark();
     let statusPtr = scratchAlloc(4);
     unsafe {
       (statusPtr as i32*)[0] = 0;
     }
-    let r = invokeWaitHook(tw, this.childPid, statusPtr);
+    let r = invokeWaitHook(tw, this.childPid, statusPtr) if tw != null else palProcessTryWait(this.childPid, statusPtr);
     let code: i32 = 0;
     unsafe {
       code = (statusPtr as i32*)[0];
@@ -673,17 +693,16 @@ export class ChildProcess {
     return ExitStatus { code: code };
   }
 
-  @alloc(ManualScratch)
   wait(): ExitStatus {
     if (this.waited) return ExitStatus { code: this.exitCode };
     let wf = gWaitHook;
-    if (wf == null || this.childPid <= 0) return ExitStatus { code: -ERR_ENOSYS };
+    if (this.childPid <= 0) return ExitStatus { code: -ERR_ENOSYS };
     let mark = scratchMark();
     let statusPtr = scratchAlloc(4);
     unsafe {
       (statusPtr as i32*)[0] = 0;
     }
-    let r = invokeWaitHook(wf, this.childPid, statusPtr);
+    let r = invokeWaitHook(wf, this.childPid, statusPtr) if wf != null else palProcessWait(this.childPid, statusPtr);
     let code: i32 = 0;
     unsafe {
       code = (statusPtr as i32*)[0];
@@ -697,25 +716,31 @@ export class ChildProcess {
 
   kill(sig: i32 = 15): i32 {
     let kf = gKillHook;
-    if (kf == null || this.childPid <= 0) return -ERR_ENOSYS;
-    return invokeKillHook(kf, this.childPid, sig);
+    if (this.childPid <= 0) return -ERR_ENOSYS;
+    if (kf != null) return invokeKillHook(kf, this.childPid, sig);
+    return palProcessKill(this.childPid, sig);
   }
 
-  @closes
   close(): void {
     if (this.closed) return;
     this.closed = true;
     this.closeStdin();
     let cf = gPipeCloseHook;
-    if (cf != null) {
-      if (this.outFd >= 0) {
+    if (this.outFd >= 0) {
+      if (cf != null) {
         let _ = invokePipeCloseHook(cf, this.outFd);
-        this.outFd = -1;
+      } else {
+        let _ = palProcessClosePipe(this.outFd);
       }
-      if (this.errFd >= 0) {
+      this.outFd = -1;
+    }
+    if (this.errFd >= 0) {
+      if (cf != null) {
         let _ = invokePipeCloseHook(cf, this.errFd);
-        this.errFd = -1;
+      } else {
+        let _ = palProcessClosePipe(this.errFd);
       }
+      this.errFd = -1;
     }
     if (!this.waited && this.childPid > 0) {
       let _ = this.wait();

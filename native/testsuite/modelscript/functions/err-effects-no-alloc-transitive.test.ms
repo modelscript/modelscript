@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// expect-error: violates '@effects(no_alloc)' (transitively allocates)
+// expect-error: violates '@interrupt' (isr_safe: transitively allocates)
 class Box {
   val: i32;
   constructor(v: i32) {
@@ -11,7 +11,7 @@ function makeBox(v: i32): Box {
   return new Box(v);
 }
 
-@effects(no_alloc)
+@interrupt
 function forbiddenAllocCaller(x: i32): i32 {
   let b = makeBox(x);
   return b.val;

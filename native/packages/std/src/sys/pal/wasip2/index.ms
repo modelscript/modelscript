@@ -4,27 +4,21 @@
 // `wasi:cli/exit`, and `wasi:cli/environment`.
 
 @external("wasi:io/streams@0.2.0", "[method]output-stream.blocking-write-and-flush")
-@alloc(NoRetain)
 declare function wasip2StreamWrite(stream: i32, ptr: usize, len: i32, outResult: usize): void;
 
 @external("wasi:io/streams@0.2.0", "[method]input-stream.blocking-read")
-@alloc(NoRetain)
 declare function wasip2StreamRead(stream: i32, maxLen: i64, outResult: usize): void;
 
 @external("wasi:io/streams@0.2.0", "[resource-drop]input-stream")
-@alloc(NoRetain)
 declare function wasip2DropStream(stream: i32): void;
 
 @external("wasi:io/poll@0.2.0", "poll")
-@alloc(NoRetain)
 declare function wasip2Poll(inPtr: usize, inLen: i32, outResult: usize): void;
 
 @external("wasi:filesystem/preopens@0.2.0", "get-directories")
-@alloc(NoRetain)
 declare function wasip2GetDirectories(outResult: usize): void;
 
 @external("wasi:filesystem/types@0.2.0", "[method]descriptor.open-at")
-@alloc(NoRetain)
 declare function wasip2OpenAt(
   dirFd: i32,
   pathFlags: i32,
@@ -36,35 +30,27 @@ declare function wasip2OpenAt(
 ): void;
 
 @external("wasi:filesystem/types@0.2.0", "[method]descriptor.read-via-stream")
-@alloc(NoRetain)
 declare function wasip2ReadViaStream(desc: i32, offset: i64, outResult: usize): void;
 
 @external("wasi:filesystem/types@0.2.0", "[method]descriptor.write-via-stream")
-@alloc(NoRetain)
 declare function wasip2WriteViaStream(desc: i32, offset: i64, outResult: usize): void;
 
 @external("wasi:clocks/monotonic-clock@0.2.0", "now")
-@alloc(NoRetain)
 declare function wasip2MonotonicNow(): i64;
 
 @external("wasi:cli/environment@0.2.0", "get-arguments")
-@alloc(NoRetain)
 declare function wasip2GetArguments(outResult: usize): void;
 
 @external("wasi:cli/environment@0.2.0", "get-environment")
-@alloc(NoRetain)
 declare function wasip2GetEnvironment(outResult: usize): void;
 
 @external("wasi:cli/stdout@0.2.0", "get-stdout")
-@alloc(NoRetain)
 declare function wasip2GetStdout(): i32;
 
 @external("wasi:cli/stderr@0.2.0", "get-stderr")
-@alloc(NoRetain)
 declare function wasip2GetStderr(): i32;
 
 @external("wasi:cli/exit@0.2.0", "exit")
-@alloc(NoRetain)
 declare function wasip2Exit(status: i32): void;
 
 export const SCRATCH_IOVEC: usize = 16;
@@ -74,10 +60,15 @@ export const SCRATCH_SIZES: usize = 32;
 export const SCRATCH_WIDE: usize = 40;
 export const SCRATCH_RECORD: usize = 64;
 
+export newtype Descriptor = i32;
+export const INVALID_DESCRIPTOR: Descriptor = (-1) as Descriptor;
 export const STDIN_DESCRIPTOR: i32 = 0;
 export const STDOUT_DESCRIPTOR: i32 = 1;
 export const STDERR_DESCRIPTOR: i32 = 2;
 export const PREOPEN_DIRECTORY_DESCRIPTOR: i32 = 3;
+export const POLL_READ: i32 = 1;
+export const POLL_WRITE: i32 = 2;
+export const POLL_ERROR: i32 = 4;
 
 export enum OpenFlags {
   Read = 1,
@@ -200,6 +191,11 @@ export function pollDescriptor(fd: i32, events: i32, timeoutMs: i32): i32 {
   }
   if (readyCount > (0 as u32)) return events;
   return 0;
+}
+
+export function pollFdReadiness(fd: i32, events: i32, timeoutNs: u64): i32 {
+  let timeoutMs = (timeoutNs / (1000000 as u64)) as i32;
+  return pollDescriptor(fd, events, timeoutMs);
 }
 
 // Number of program arguments, excluding the program name (`argv[0]`).

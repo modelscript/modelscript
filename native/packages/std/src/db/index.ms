@@ -46,8 +46,31 @@ export {
   sqliteReset,
   sqliteStep,
 } from "./sqlite-ffi";
-export { Migration, SqliteDatabase, SqliteRow, SqliteStatement, SqliteValue } from "./sqlite";
-export { InsertBuilder, SelectBuilder, SqlQuery, UpdateBuilder } from "./query-builder";
+export {
+  DbExecutor,
+  DbRow,
+  DbValue,
+  SqlDialect,
+  dbValueFromSqlite,
+  dbValueToSqlite,
+} from "./value";
+export {
+  Migration,
+  SqliteDatabase,
+  SqliteDbExecutor,
+  SqliteRow,
+  SqliteStatement,
+  SqliteValue,
+  sqliteRowToDbRow,
+} from "./sqlite";
+export {
+  DeleteBuilder,
+  DialectSqlQuery,
+  InsertBuilder,
+  SelectBuilder,
+  SqlQuery,
+  UpdateBuilder,
+} from "./query-builder";
 export {
   PG_AUTH_CLEARTEXT_PASSWORD,
   PG_AUTH_MD5_PASSWORD,
@@ -78,9 +101,22 @@ export {
   pgScramComputeProof,
 } from "./postgres";
 export {
+  PG_SSL_REQUEST_CODE,
   PgConfig,
   PgConnection,
+  PgDbExecutor,
   PgPool,
   PgQueryResult,
+  PgSslMode,
   pgCollectQueryResult,
+  pgEncodeSslRequest,
+  pgParseSslResponseByte,
 } from "./pg-client";
+export {
+  OutboxJob,
+  OutboxQueue,
+  OutboxStatus,
+  computeRetryBackoffSec,
+  nextCronEpochSec,
+  outboxSchemaSql,
+} from "./outbox";

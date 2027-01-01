@@ -366,7 +366,6 @@ export class I18nExtractor {
     }
   }
 
-  @alloc(ManualScratch)
   addEntry(
     msgPtr: usize,
     msgLen: i32,
@@ -534,7 +533,6 @@ export class I18nExtractor {
     return pos;
   }
 
-  @alloc(ManualScratch)
   walkNode(
     arena: CstArena,
     absStarts: i32*,
@@ -638,7 +636,6 @@ export class I18nExtractor {
     return added;
   }
 
-  @alloc(ManualScratch)
   extractFromCst(
     arena: CstArena,
     rootId: i32,
@@ -849,7 +846,6 @@ export class HookExtractor {
     return idx;
   }
 
-  @alloc(ManualScratch)
   extractFromCst(arena: CstArena, rootId: i32): i32 {
     if ((this as usize) == 0 || (arena as usize) == 0 || rootId < 0 || rootId >= arena.nodeCount) return 0;
     let extracted: i32 = 0;

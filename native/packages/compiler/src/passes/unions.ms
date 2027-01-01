@@ -20,11 +20,13 @@
 //
 // Runs right after `lowerThrows` and before `lowerInterfaceValues` / `lowerValueStructs`.
 import { alloc } from "@modelscript/std/mem/arena";
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { TK_ANDAND, TK_BANG, TK_EQ, TK_EQEQ, TK_NEQ } from "../parse/tokens";
 import {
   AstNode,
+  DECL_FLAG_UNION_OVERLAY,
   NodeKind,
   appendChild,
   makeBlock,
@@ -42,7 +44,7 @@ import {
   makeTypeView,
   newNode,
 } from "../ir/ast";
-import { findConcreteDecl, findConcreteMethodDecl, inferExprTypeNodeRef } from "./monomorph";
+import { findConcreteDecl, findConcreteMethodDecl, fnScopePrewarm, inferExprTypeNodeRef, monoIdxBuild, monoIdxClear } from "./monomorph";
 
 class UnionMember {
   key: String;
@@ -1623,8 +1625,8 @@ export function lowerUnions(prog: AstNode): void {
 //     tag: i32;
 //     _payload: i64[w8]; // or u32[w4] when maxAlign == 4, or u8[b] when maxAlign < 4
 //   }
-// plus `@reference` overlay views per active payload variant:
-//   @reference
+// plus `DECL_FLAG_UNION_OVERLAY` overlay views per active payload variant:
+//   struct <E>__v<tag> { ... } (with DECL_FLAG_UNION_OVERLAY set)
 //   struct E__v<tag> {
 //     tag: i32;
 //     _pad: i32;         // only when maxAlign == 8 so payload starts at offset 8
@@ -1647,6 +1649,28 @@ class TypeLayoutEntry {
   explicitAlign: i32;
   isCompactableEnum: bool;
   next: TypeLayoutEntry?;
+  hashNext: TypeLayoutEntry?;
+}
+
+class NewtypeLayoutEntry {
+  decl: AstNode;
+  next: NewtypeLayoutEntry?;
+}
+
+const COMPACT_LAYOUT_BUCKETS: i32 = 1024;
+const COMPACT_LAYOUT_MASK: i32 = 1023;
+
+function fnv1aCompact(ptr: usize, len: i32): i32 {
+  let h: u32 = 2166136261 as u32;
+  let i = 0;
+  unsafe {
+    let b = ptr as u8*;
+    while (i < len) {
+      h = (h ^ (b[i] as u32)) * (16777619 as u32);
+      i += 1;
+    }
+  }
+  return (h as i32) & COMPACT_LAYOUT_MASK;
 }
 
 class CompactVariantSpec {
@@ -1763,7 +1787,7 @@ function declExplicitAlign(decl: AstNode): i32 {
 
 function isCompactCandidateStruct(d: AstNode): bool {
   if (d.kind != NodeKind.Struct) return false;
-  if (hasDeclAnnotation(d, String.fromCString("reference" as usize))) return false;
+  if ((d.op & DECL_FLAG_UNION_OVERLAY) != 0) return false;
   if (hasDeclAnnotation(d, String.fromCString("__compact_enum" as usize))) return false;
   if (declIsPacked(d)) return false;
   if (declExplicitAlign(d) > 8) return false;
@@ -1844,6 +1868,8 @@ function compactSpecHasVariantField(spec: CompactEnumSpec, fieldName: String): C
 class CompactEnumsPass {
   private prog: AstNode;
   private layouts: TypeLayoutEntry?;
+  private layoutBuckets: usize;
+  private newtypes: NewtypeLayoutEntry?;
   private compacts: CompactEnumSpec?;
   private tmpCounter: i32;
   private curFn: AstNode?;
@@ -1851,6 +1877,8 @@ class CompactEnumsPass {
   constructor(prog: AstNode) {
     this.prog = prog;
     this.layouts = null;
+    this.layoutBuckets = 0;
+    this.newtypes = null;
     this.compacts = null;
     this.tmpCounter = 0;
     this.curFn = null;
@@ -1865,6 +1893,23 @@ class CompactEnumsPass {
   }
 
   private findLayout(name: String): TypeLayoutEntry? {
+    let nPtr = name.data as usize;
+    let nLen = name.len as i32;
+    if (nLen <= 0 || nPtr == 0) return null;
+    if (this.layoutBuckets != 0) {
+      let slot = fnv1aCompact(nPtr, nLen);
+      let cur: TypeLayoutEntry? = null;
+      unsafe {
+        let p = (this.layoutBuckets as usize*)[slot];
+        if (p != 0) cur = p as TypeLayoutEntry;
+      }
+      while (cur != null) {
+        let d = cur.decl;
+        if (d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) return cur;
+        cur = cur.hashNext;
+      }
+      return null;
+    }
     let cur = this.layouts;
     while (cur != null) {
       if (cur.name.equals(name)) return cur;
@@ -1874,9 +1919,13 @@ class CompactEnumsPass {
   }
 
   private findNewtypeBase(name: String): AstNode? {
-    let cur = this.prog.firstChild;
+    let nPtr = name.data as usize;
+    let nLen = name.len as i32;
+    if (nLen <= 0 || nPtr == 0) return null;
+    let cur = this.newtypes;
     while (cur != null) {
-      if (cur.kind == NodeKind.Newtype && cur.hasName(name)) return cur.typeNode;
+      let d = cur.decl;
+      if (d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, nPtr, nLen)) return d.typeNode;
       cur = cur.next;
     }
     return null;
@@ -2073,23 +2122,58 @@ class CompactEnumsPass {
   }
 
   private computeAllLayouts(): void {
-    // Register all structs/classes/entities/metaclasses
+    let buckets = alloc((COMPACT_LAYOUT_BUCKETS as usize) * (sizeof(usize) as usize));
+    unsafe {
+      let arr = buckets as usize*;
+      for (let i = 0; i < COMPACT_LAYOUT_BUCKETS; i += 1) arr[i] = 0;
+    }
+    this.layoutBuckets = buckets;
+    // Register all structs/classes/entities/metaclasses and newtypes in one pass
     let d = this.prog.firstChild;
     while (d != null) {
-      if (d.kind == NodeKind.Struct || d.kind == NodeKind.Class || d.kind == NodeKind.Entity || d.kind == NodeKind.Metaclass) {
-        let isVal = d.kind == NodeKind.Struct && !hasDeclAnnotation(d, String.fromCString("reference" as usize));
-        let le = TypeLayoutEntry {
-          name: d.nameView(),
-          decl: d,
-          size: 0 if isVal else 4,
-          align: 4,
-          isValue: isVal,
-          isPacked: declIsPacked(d),
-          explicitAlign: declExplicitAlign(d),
-          isCompactableEnum: isVal && isCompactCandidateStruct(d),
-          next: this.layouts,
-        };
-        this.layouts = le;
+      let dk = d.kind;
+      if (dk == NodeKind.Struct || dk == NodeKind.Class || dk == NodeKind.Entity || dk == NodeKind.Metaclass) {
+        let isVal = dk == NodeKind.Struct && (d.op & DECL_FLAG_UNION_OVERLAY) == 0;
+        let prevH: TypeLayoutEntry? = null;
+        if (d.nameLen > 0 && d.namePtr != 0) {
+          let slot = fnv1aCompact(d.namePtr, d.nameLen);
+          unsafe {
+            let p = (buckets as usize*)[slot];
+            if (p != 0) prevH = p as TypeLayoutEntry;
+          }
+          let le = TypeLayoutEntry {
+            name: d.nameView(),
+            decl: d,
+            size: 0 if isVal else 4,
+            align: 4,
+            isValue: isVal,
+            isPacked: declIsPacked(d),
+            explicitAlign: declExplicitAlign(d),
+            isCompactableEnum: isVal && isCompactCandidateStruct(d),
+            next: this.layouts,
+            hashNext: prevH,
+          };
+          unsafe {
+            (buckets as usize*)[slot] = le as usize;
+          }
+          this.layouts = le;
+        } else {
+          let le = TypeLayoutEntry {
+            name: d.nameView(),
+            decl: d,
+            size: 0 if isVal else 4,
+            align: 4,
+            isValue: isVal,
+            isPacked: declIsPacked(d),
+            explicitAlign: declExplicitAlign(d),
+            isCompactableEnum: isVal && isCompactCandidateStruct(d),
+            next: this.layouts,
+            hashNext: null,
+          };
+          this.layouts = le;
+        }
+      } else if (dk == NodeKind.Newtype && d.nameLen > 0) {
+        this.newtypes = NewtypeLayoutEntry { decl: d, next: this.newtypes };
       }
       d = d.next;
     }
@@ -2181,7 +2265,7 @@ class CompactEnumsPass {
     };
     this.compacts = spec;
 
-    // Collect distinct tags and emit `@reference struct <E>__v<tag>` overlays.
+    // Collect distinct tags and emit `DECL_FLAG_UNION_OVERLAY` `struct <E>__v<tag>` overlays.
     let cur = tagField.next;
     while (cur != null) {
       if (cur.kind == NodeKind.Field) {
@@ -2191,7 +2275,7 @@ class CompactEnumsPass {
           let ov = newNode(NodeKind.Struct, line, col);
           ov.namePtr = overlayName.data as usize;
           ov.nameLen = overlayName.len as i32;
-          addAnnotationNode(ov, String.fromCString("reference" as usize));
+          ov.op = ov.op | DECL_FLAG_UNION_OVERLAY;
           appendChild(ov, makeField("tag" as usize, 3, makeType("i32" as usize, 3, line, col), line, col));
           if (payloadAlign >= 8) {
             appendChild(ov, makeField("_pad" as usize, 4, makeType("i32" as usize, 3, line, col), line, col));
@@ -2485,10 +2569,12 @@ class CompactEnumsPass {
     }
     if (this.compacts == null) return;
 
+    monoIdxBuild(this.prog);
     let d = this.prog.firstChild;
     while (d != null) {
       if (d.kind == NodeKind.Fn && d.right != null) {
         this.curFn = d;
+        fnScopePrewarm(d);
         d.right = this.rewriteStmt(d.right, 0);
         this.curFn = null;
       } else if (d.kind == NodeKind.GlobalLet && d.right != null) {
@@ -2497,6 +2583,7 @@ class CompactEnumsPass {
       }
       d = d.next;
     }
+    monoIdxClear();
   }
 }
 

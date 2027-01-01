@@ -14,9 +14,9 @@ import {
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { AstNode, NodeKind } from "../ir/ast";
+import { AstNode, BLOCK_FLAG_THREADED, NodeKind, PARAM_FLAG_NOALIAS } from "../ir/ast";
 import { CheckContext } from "../ir/symbols";
-import { getEmitBoundsCheck, getSanitizeOverflow } from "../emit/config";
+import { getEmitBoundsCheck, getSanitizeOverflow, isFlat64 } from "../emit/config";
 import { emitSymData, SymbolicDataOutput } from "../emit/symbolic";
 import { evalConstI32, evalConstI64 } from "../emit/config";
 import { getWasmGcNative } from "./alloc-config";
@@ -25,6 +25,7 @@ import {
   BUILTIN_ATOMIC_ADD,
   BUILTIN_ATOMIC_AND,
   BUILTIN_ATOMIC_CAS,
+  BUILTIN_ATOMIC_CAS_WEAK,
   BUILTIN_ATOMIC_LOAD,
   BUILTIN_ATOMIC_MAX,
   BUILTIN_ATOMIC_MIN,
@@ -39,7 +40,9 @@ import {
   BUILTIN_CT_DECLASSIFY_I32,
   BUILTIN_FENCE,
   BUILTIN_FN_ADDR,
+  BUILTIN_INLINE_ASM,
   BUILTIN_LOAD,
+  BUILTIN_LONGJMP,
   BUILTIN_MEM_COPY,
   BUILTIN_MEM_FILL,
   BUILTIN_MEM_GROW,
@@ -51,12 +54,16 @@ import {
   BUILTIN_MS_SYM_COUNT,
   BUILTIN_MS_SYM_PTR,
   BUILTIN_SELECT_CT_I32,
+  BUILTIN_SETJMP,
   BUILTIN_STORE,
   BUILTIN_SUBGROUP_BALLOT,
   BUILTIN_SUBGROUP_REDUCE_ADD_F32,
   BUILTIN_SUBGROUP_SHUFFLE_F32,
   BUILTIN_THREAD_SPAWN,
   BUILTIN_TRAP,
+  BUILTIN_VA_ARG,
+  BUILTIN_VA_END,
+  BUILTIN_VA_START,
   BUILTIN_VOLATILE_LOAD,
   BUILTIN_VOLATILE_STORE,
   BUILTIN_WORKGROUP_BARRIER,
@@ -65,17 +72,25 @@ import {
   GlobalInfo,
   arrayElemType,
   isArrayType,
+  isFamType,
   isFnType,
+  isHalfFloatType,
+  isInt128Type,
+  isNullableType,
   isPtrType,
+  isReadonlyPtr,
   isStructId,
   ptrElemType,
   StringLiteralEntry,
   StructInfo,
+  TY_BF16,
   TY_BOOL,
+  TY_F16,
   TY_F32,
   TY_F32X4,
   TY_F64,
   TY_F64X2,
+  TY_I128,
   TY_I16,
   TY_I32,
   TY_I32X4,
@@ -85,6 +100,7 @@ import {
   TY_NULL,
   TY_STR,
   TY_STRUCT_BASE,
+  TY_U128,
   TY_U16,
   TY_U32,
   TY_U64,
@@ -155,12 +171,32 @@ import {
   CC_KERNEL,
   EFF_ALL,
   EFF_NONE,
+  IF_ATOMIC_WEAK,
   IF_CONST_TIME,
+  IF_MO_ACQ_REL,
   IF_VOLATILE,
+  MO_ACQ,
+  MO_ACQ_REL,
+  MO_REL,
+  MO_RELAXED,
+  MO_SEQ_CST,
   OVF_TRAP,
   LINK_EXPORT,
   LINK_IMPORT,
   LINK_INTERNAL,
+  LINK_WEAK,
+  CC_C,
+  CC_INTERRUPT,
+  CC_STDCALL,
+  CC_SYSV,
+  CC_WIN64,
+  FN_FLAG_HIDDEN,
+  FN_FLAG_NAKED,
+  FN_FLAG_NORETURN,
+  FN_FLAG_USED,
+  FN_FLAG_VARIADIC,
+  VF_CONST,
+  VF_NOALIAS,
   MIR_CC_EQ,
   MIR_CC_NE,
   MIR_CC_SGE,
@@ -215,6 +251,7 @@ import {
   MIR_OP_NEG,
   MIR_OP_OR,
   MIR_OP_SDIV,
+  MIR_OP_SELECT,
   MIR_OP_SELECT_CT,
   MIR_OP_SHL,
   MIR_OP_SREM,
@@ -254,6 +291,7 @@ import {
   TY_MIR_I32,
   TY_MIR_I32X4,
   TY_MIR_I64,
+  TY_MIR_I64X2,
   TY_MIR_I8,
   TY_MIR_PTR_U8,
   TY_MIR_U16,
@@ -264,7 +302,10 @@ import {
   TY_MIR_V128,
   TY_MIR_VOID,
   UNIF_WORKGROUP,
+  VEC_EXTRACT,
+  VEC_LOAD_128,
   VEC_SPLAT,
+  VEC_STORE_128,
 } from "../ir/mir-types";
 
 const MAX_LOOP_STACK: i32 = 64;
@@ -297,10 +338,26 @@ function evalConstF64(node: AstNode?): f64 {
 
 function isExplicitManagedDecl(decl: AstNode?): bool {
   if (decl == null) return false;
-  if ((decl.intVal & 2) != 0) return true;
+  return (decl.intVal & 2) != 0;
+}
+
+function hasReprC(decl: AstNode?): bool {
+  if (decl == null) return false;
   let an = decl.extra;
   while (an != null) {
-    if (an.nameLen == 7 && bytesSliceEqual(an.namePtr, 7, "managed" as usize, 7)) return true;
+    if (bytesSliceEqual(an.namePtr, an.nameLen, "repr" as usize, 4)) {
+      let arg = an.firstChild;
+      while (arg != null) {
+        if (
+          (arg.kind == NodeKind.Ident || arg.kind == NodeKind.Str) &&
+          arg.nameLen == 1 &&
+          bytesSliceEqual(arg.namePtr, 1, "C" as usize, 1)
+        ) {
+          return true;
+        }
+        arg = arg.next;
+      }
+    }
     an = an.next;
   }
   return false;
@@ -323,12 +380,16 @@ class HirToMirLowerer {
 
   // Map structId -> MirTypeId (MIR_TY_STRUCT)
   structMirTys: i32*;
+  zstStructs: u8*;
   structCount: i32;
 
   // Map dataOffset -> canonical strId & offset for deduplicated string literals
   strOffsets: i32*;
   strCanonIds: i32*;
   strCanonOffsets: i32*;
+  strOffBuckets: i32*;
+  strOffNext: i32*;
+  strOffMask: i32;
   strCount: i32;
 
   // Per-function local slot ValIds & MirTypes
@@ -353,12 +414,18 @@ class HirToMirLowerer {
   // Scratch arg buffer for calls/builtin
   callArgBuf: i32*;
   callArgCap: i32;
+  fnByIdx: usize*;
+  fnByIdxCount: i32;
+  orderedStructs: usize*;
   curFnRetValSize: i32;
+  curFnRetHirTy: i32;
+  curFnVaPtrParamVal: i32;
   stagingFn: MirFunc;
   lastLocFileId: i32;
   lastLocLine: i32;
   lastLocCol: i32;
   lastLocId: i32;
+  inThreadedSwitch: bool;
 
   constructor(mod: MirModule, ctx: CheckContext, prog: AstNode) {
     this.mod = mod;
@@ -381,11 +448,18 @@ class HirToMirLowerer {
 
     this.structCount = ctx.structCount;
     unsafe { this.structMirTys = alloc(((ctx.structCount + 1) as usize) * 4) as i32*;
-    for (let i = 0; i <= ctx.structCount; i += 1) this.structMirTys[i] = -1; }
+    this.zstStructs = alloc((ctx.structCount + 1) as usize) as u8*;
+    for (let i = 0; i <= ctx.structCount; i += 1) {
+      this.structMirTys[i] = -1;
+      this.zstStructs[i] = 0u8;
+    } }
 
     this.strOffsets = 0 as i32*;
     this.strCanonIds = 0 as i32*;
     this.strCanonOffsets = 0 as i32*;
+    this.strOffBuckets = 0 as i32*;
+    this.strOffNext = 0 as i32*;
+    this.strOffMask = 0;
     this.strCount = 0;
 
     this.localSlotVals = 0 as i32*;
@@ -406,7 +480,13 @@ class HirToMirLowerer {
 
     this.callArgCap = 32;
     unsafe { this.callArgBuf = alloc(32 * 4) as i32*; }
+    this.fnByIdx = 0 as usize*;
+    this.fnByIdxCount = 0;
+    this.orderedStructs = 0 as usize*;
     this.curFnRetValSize = 0;
+    this.curFnRetHirTy = TY_VOID;
+    this.curFnVaPtrParamVal = -1;
+    this.inThreadedSwitch = false;
   }
 
   private ensureCallArgCap(n: i32): void {
@@ -421,7 +501,7 @@ class HirToMirLowerer {
 
   private isUnsignedHirType(hirTy: i32): bool {
     let t = unwrapNullable(this.ctx.unwrapNewtype(hirTy));
-    return t == TY_U8 || t == TY_U16 || t == TY_U32 || t == TY_U64 || t == TY_USIZE || t == TY_BOOL || isPtrType(t) || isStructId(t) || t == TY_STR || t == TY_NULL;
+    return t == TY_U8 || t == TY_U16 || t == TY_U32 || t == TY_U64 || t == TY_U128 || t == TY_USIZE || t == TY_BOOL || isPtrType(t) || isStructId(t) || t == TY_STR || t == TY_NULL;
   }
 
   mapHirType(hirTy: i32): i32 {
@@ -439,6 +519,8 @@ class HirToMirLowerer {
       case TY_I16:
         return TY_MIR_I16;
       case TY_U16:
+      case TY_F16:
+      case TY_BF16:
         return TY_MIR_U16;
       case TY_I32:
         return TY_MIR_I32;
@@ -448,6 +530,9 @@ class HirToMirLowerer {
         return TY_MIR_I64;
       case TY_U64:
         return TY_MIR_U64;
+      case TY_I128:
+      case TY_U128:
+        return TY_MIR_I64X2;
       case TY_USIZE:
         return TY_MIR_USIZE;
       case TY_F32:
@@ -484,11 +569,11 @@ class HirToMirLowerer {
       if (mElem == TY_MIR_VOID) mElem = TY_MIR_U8;
       return this.mod.internPtrType(mElem, AS_GENERIC);
     }
-    if (isArrayType(t)) {
+    if (isArrayType(t) || isFamType(t)) {
       return TY_MIR_PTR_U8;
     }
     if (isFnType(t)) {
-      return TY_MIR_I32;
+      return TY_MIR_PTR_U8 if isFlat64() else TY_MIR_I32;
     }
     // Check unit-qualified floats or compound types via physical fallback.
     let phys = this.ctx.unwrapPhysicalType(t);
@@ -517,7 +602,7 @@ class HirToMirLowerer {
     if (k == MIR_TY_F32 || k == MIR_TY_F64) return this.bld.appendInst0(MIR_OP_CONST_FLOAT, ty, 0, 0, 0 as i64, locId);
     if (k == MIR_TY_PTR || k == MIR_TY_GCREF) return this.bld.appendInst0(MIR_OP_CONST_NULL, ty, 0, 0, 0 as i64, locId);
     if (k == MIR_TY_VEC) {
-      let laneTy = TY_MIR_F64 if ty == TY_MIR_F64X2 else (TY_MIR_F32 if ty == TY_MIR_F32X4 else TY_MIR_I32);
+      let laneTy = TY_MIR_F64 if ty == TY_MIR_F64X2 else (TY_MIR_F32 if ty == TY_MIR_F32X4 else (TY_MIR_I64 if ty == TY_MIR_I64X2 else TY_MIR_I32));
       let z = this.emitConstZero(laneTy, locId);
       return this.bld.appendInst1(MIR_OP_VEC_OP, ty, 0, VEC_SPLAT, 0 as i64, locId, z);
     } }
@@ -590,16 +675,549 @@ class HirToMirLowerer {
     return this.bld.appendInst1(MIR_OP_CAST, dstTy, 0, castKind, 0 as i64, locId, val); }
   }
 
+  private emitF32BitConst(bits: u32, locId: i32): i32 {
+    let iv = this.bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, bits as i64, locId);
+    return this.bld.appendInst1(MIR_OP_CAST, TY_MIR_F32, 0, CAST_BITCAST, 0 as i64, locId, iv);
+  }
+
+  private emitBf16ToF32(u16Val: i32, locId: i32): i32 {
+    let bld = this.bld;
+    let u32v = this.emitCoerce(u16Val, TY_MIR_U16, TY_MIR_U32, locId);
+    let c16 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 16 as i64, locId);
+    let sh = bld.appendInst2(MIR_OP_SHL, TY_MIR_U32, 0, 0, 0 as i64, locId, u32v, c16);
+    return bld.appendInst1(MIR_OP_CAST, TY_MIR_F32, 0, CAST_BITCAST, 0 as i64, locId, sh);
+  }
+
+  private emitF32ToBf16(f32Val: i32, locId: i32): i32 {
+    let bld = this.bld;
+    let bits = bld.appendInst1(MIR_OP_CAST, TY_MIR_U32, 0, CAST_BITCAST, 0 as i64, locId, f32Val);
+    let c16 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 16 as i64, locId);
+    let c1 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 1 as i64, locId);
+    let c7fff = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x7fff as i64, locId);
+    let cAbs = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x7fffffff as i64, locId);
+    let cInf = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x7f800000 as i64, locId);
+    let cQnan = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x0040 as i64, locId);
+    let top = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U32, 0, 0, 0 as i64, locId, bits, c16);
+    let lsb = bld.appendInst2(MIR_OP_AND, TY_MIR_U32, 0, 0, 0 as i64, locId, top, c1);
+    let r0 = bld.appendInst2(MIR_OP_ADD, TY_MIR_U32, 0, 0, 0 as i64, locId, bits, c7fff);
+    let r1 = bld.appendInst2(MIR_OP_ADD, TY_MIR_U32, 0, 0, 0 as i64, locId, r0, lsb);
+    let bf32 = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U32, 0, 0, 0 as i64, locId, r1, c16);
+    let abs32 = bld.appendInst2(MIR_OP_AND, TY_MIR_U32, 0, 0, 0 as i64, locId, bits, cAbs);
+    let isNan = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_UGT, 0 as i64, locId, abs32, cInf);
+    let nanBf32 = bld.appendInst2(MIR_OP_OR, TY_MIR_U32, 0, 0, 0 as i64, locId, top, cQnan);
+    let sel32 = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U32, 0, 0, 0 as i64, locId, isNan, nanBf32, bf32);
+    return bld.appendInst1(MIR_OP_CAST, TY_MIR_U16, 0, CAST_TRUNC, 0 as i64, locId, sel32);
+  }
+
+  private emitF16ToF32(u16Val: i32, locId: i32): i32 {
+    let bld = this.bld;
+    let h = this.emitCoerce(u16Val, TY_MIR_U16, TY_MIR_U32, locId);
+    let c0 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0 as i64, locId);
+    let c10 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 10 as i64, locId);
+    let c13 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 13 as i64, locId);
+    let c16 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 16 as i64, locId);
+    let c23 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 23 as i64, locId);
+    let c31 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 31 as i64, locId);
+    let c112 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 112 as i64, locId);
+    let cSign = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x8000 as i64, locId);
+    let cMant = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x03ff as i64, locId);
+    let cInf = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x7f800000 as i64, locId);
+    let cQnan = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x00400000 as i64, locId);
+
+    let s16 = bld.appendInst2(MIR_OP_AND, TY_MIR_U32, 0, 0, 0 as i64, locId, h, cSign);
+    let sign32 = bld.appendInst2(MIR_OP_SHL, TY_MIR_U32, 0, 0, 0 as i64, locId, s16, c16);
+    let expSh = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U32, 0, 0, 0 as i64, locId, h, c10);
+    let exp = bld.appendInst2(MIR_OP_AND, TY_MIR_U32, 0, 0, 0 as i64, locId, expSh, c31);
+    let mant = bld.appendInst2(MIR_OP_AND, TY_MIR_U32, 0, 0, 0 as i64, locId, h, cMant);
+    let mantSh = bld.appendInst2(MIR_OP_SHL, TY_MIR_U32, 0, 0, 0 as i64, locId, mant, c13);
+
+    // Normal: sign32 | ((exp + 112) << 23) | (mant << 13)
+    let expN = bld.appendInst2(MIR_OP_ADD, TY_MIR_U32, 0, 0, 0 as i64, locId, exp, c112);
+    let expNSh = bld.appendInst2(MIR_OP_SHL, TY_MIR_U32, 0, 0, 0 as i64, locId, expN, c23);
+    let n0 = bld.appendInst2(MIR_OP_OR, TY_MIR_U32, 0, 0, 0 as i64, locId, sign32, expNSh);
+    let normBits = bld.appendInst2(MIR_OP_OR, TY_MIR_U32, 0, 0, 0 as i64, locId, n0, mantSh);
+
+    // Inf/NaN (exp == 31)
+    let isInfNan = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_EQ, 0 as i64, locId, exp, c31);
+    let hasMant = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_NE, 0 as i64, locId, mant, c0);
+    let qBit = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U32, 0, 0, 0 as i64, locId, hasMant, cQnan, c0);
+    let i0 = bld.appendInst2(MIR_OP_OR, TY_MIR_U32, 0, 0, 0 as i64, locId, sign32, cInf);
+    let i1 = bld.appendInst2(MIR_OP_OR, TY_MIR_U32, 0, 0, 0 as i64, locId, i0, mantSh);
+    let infNanBits = bld.appendInst2(MIR_OP_OR, TY_MIR_U32, 0, 0, 0 as i64, locId, i1, qBit);
+
+    // Zero / subnormal (exp == 0): sign32 | bitcast(uitofp(mant) * 2^-24)
+    let isZeroSub = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_EQ, 0 as i64, locId, exp, c0);
+    let mantF = bld.appendInst1(MIR_OP_CAST, TY_MIR_F32, 0, CAST_UITOFP, 0 as i64, locId, mant);
+    let scaleSub = this.emitF32BitConst(0x33800000 as u32, locId);
+    let subF = bld.appendInst2(MIR_OP_FMUL, TY_MIR_F32, 0, 0, 0 as i64, locId, mantF, scaleSub);
+    let subU = bld.appendInst1(MIR_OP_CAST, TY_MIR_U32, 0, CAST_BITCAST, 0 as i64, locId, subF);
+    let subBits = bld.appendInst2(MIR_OP_OR, TY_MIR_U32, 0, 0, 0 as i64, locId, sign32, subU);
+
+    let sel1 = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U32, 0, 0, 0 as i64, locId, isInfNan, infNanBits, normBits);
+    let resBits = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U32, 0, 0, 0 as i64, locId, isZeroSub, subBits, sel1);
+    return bld.appendInst1(MIR_OP_CAST, TY_MIR_F32, 0, CAST_BITCAST, 0 as i64, locId, resBits);
+  }
+
+  private emitF32ToF16(f32Val: i32, locId: i32): i32 {
+    let bld = this.bld;
+    let bits = bld.appendInst1(MIR_OP_CAST, TY_MIR_U32, 0, CAST_BITCAST, 0 as i64, locId, f32Val);
+    let c1 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 1 as i64, locId);
+    let c13 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 13 as i64, locId);
+    let c16 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 16 as i64, locId);
+    let cSign = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x8000 as i64, locId);
+    let cAbs = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x7fffffff as i64, locId);
+    let cOv = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x47800000 as i64, locId);
+    let cInf32 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x7f800000 as i64, locId);
+    let cInf16 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x7c00 as i64, locId);
+    let cNan16 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x7e00 as i64, locId);
+    let cMinNorm = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x38800000 as i64, locId);
+    let cBias = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x38000000 as i64, locId);
+    let cRnd = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U32, 0, 0, 0x0fff as i64, locId);
+
+    let top = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U32, 0, 0, 0 as i64, locId, bits, c16);
+    let sign16 = bld.appendInst2(MIR_OP_AND, TY_MIR_U32, 0, 0, 0 as i64, locId, top, cSign);
+    let abs32 = bld.appendInst2(MIR_OP_AND, TY_MIR_U32, 0, 0, 0 as i64, locId, bits, cAbs);
+
+    // Overflow / Inf / NaN
+    let isOv = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_UGE, 0 as i64, locId, abs32, cOv);
+    let isNan = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_UGT, 0 as i64, locId, abs32, cInf32);
+    let ovMag = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U32, 0, 0, 0 as i64, locId, isNan, cNan16, cInf16);
+
+    // Normal: RNE rounding
+    let nSh = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U32, 0, 0, 0 as i64, locId, abs32, c13);
+    let lsb = bld.appendInst2(MIR_OP_AND, TY_MIR_U32, 0, 0, 0 as i64, locId, nSh, c1);
+    let r0 = bld.appendInst2(MIR_OP_ADD, TY_MIR_U32, 0, 0, 0 as i64, locId, abs32, cRnd);
+    let r1 = bld.appendInst2(MIR_OP_ADD, TY_MIR_U32, 0, 0, 0 as i64, locId, r0, lsb);
+    let r2 = bld.appendInst2(MIR_OP_SUB, TY_MIR_U32, 0, 0, 0 as i64, locId, r1, cBias);
+    let normMag = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U32, 0, 0, 0 as i64, locId, r2, c13);
+
+    // Subnormal / underflow: fptoui(absF * 2^24 + 0.5f)
+    let isSub = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULT, 0 as i64, locId, abs32, cMinNorm);
+    let absF = bld.appendInst1(MIR_OP_CAST, TY_MIR_F32, 0, CAST_BITCAST, 0 as i64, locId, abs32);
+    let scaleUp = this.emitF32BitConst(0x4b800000 as u32, locId);
+    let scaled = bld.appendInst2(MIR_OP_FMUL, TY_MIR_F32, 0, 0, 0 as i64, locId, absF, scaleUp);
+    let halfF = this.emitF32BitConst(0x3f000000 as u32, locId);
+    let roundedSub = bld.appendInst2(MIR_OP_FADD, TY_MIR_F32, 0, 0, 0 as i64, locId, scaled, halfF);
+    let subMag = bld.appendInst1(MIR_OP_CAST, TY_MIR_U32, 0, CAST_FPTOUI, 0 as i64, locId, roundedSub);
+
+    let selSub = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U32, 0, 0, 0 as i64, locId, isSub, subMag, normMag);
+    let mag16 = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U32, 0, 0, 0 as i64, locId, isOv, ovMag, selSub);
+    let combined = bld.appendInst2(MIR_OP_OR, TY_MIR_U32, 0, 0, 0 as i64, locId, sign16, mag16);
+    return bld.appendInst1(MIR_OP_CAST, TY_MIR_U16, 0, CAST_TRUNC, 0 as i64, locId, combined);
+  }
+
+  private extract128Lo(v: i32, locId: i32): i32 {
+    let loI = this.bld.appendInst1(MIR_OP_VEC_OP, TY_MIR_I64, 0, VEC_EXTRACT, 0 as i64, locId, v);
+    return this.emitCoerce(loI, TY_MIR_I64, TY_MIR_U64, locId);
+  }
+
+  private extract128Hi(v: i32, locId: i32): i32 {
+    let hiI = this.bld.appendInst1(MIR_OP_VEC_OP, TY_MIR_I64, 0, VEC_EXTRACT, 1 as i64, locId, v);
+    return this.emitCoerce(hiI, TY_MIR_I64, TY_MIR_U64, locId);
+  }
+
+  private pack128(lo: i32, hi: i32, locId: i32): i32 {
+    let bld = this.bld;
+    let loU = this.emitCoerce(lo, this.exprMirTy(lo), TY_MIR_U64, locId);
+    let hiU = this.emitCoerce(hi, this.exprMirTy(hi), TY_MIR_U64, locId);
+    let slot = bld.appendInst0(MIR_OP_STACK_SLOT, TY_MIR_PTR_U8, 0, 16, 1 as i64, locId);
+    bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, slot, loU);
+    let hiAddr = bld.appendInst1(MIR_OP_FIELD_ADDR, TY_MIR_PTR_U8, 0, 8, 0 as i64, locId, slot);
+    bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, hiAddr, hiU);
+    return bld.appendInst1(MIR_OP_VEC_OP, TY_MIR_I64X2, 0, VEC_LOAD_128, 0 as i64, locId, slot);
+  }
+
+  private emitIntTo128(val: i32, srcMir: i32, isSigned: bool, locId: i32): i32 {
+    let bld = this.bld;
+    if (isSigned) {
+      let loI = this.emitCoerce(val, srcMir, TY_MIR_I64, locId);
+      let c63 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_I64, 0, 0, 63 as i64, locId);
+      let hiI = bld.appendInst2(MIR_OP_ASHR, TY_MIR_I64, 0, 0, 0 as i64, locId, loI, c63);
+      return this.pack128(loI, hiI, locId);
+    }
+    let loU = this.emitCoerce(val, srcMir, TY_MIR_U64, locId);
+    let z = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 0 as i64, locId);
+    return this.pack128(loU, z, locId);
+  }
+
+  private emit128Add(a: i32, b: i32, locId: i32): i32 {
+    let bld = this.bld;
+    let aLo = this.extract128Lo(a, locId);
+    let aHi = this.extract128Hi(a, locId);
+    let bLo = this.extract128Lo(b, locId);
+    let bHi = this.extract128Hi(b, locId);
+    let rLo = bld.appendInst2(MIR_OP_ADD, TY_MIR_U64, 0, 0, 0 as i64, locId, aLo, bLo);
+    let carryB = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULT, 0 as i64, locId, rLo, aLo);
+    let carry = this.emitCoerce(carryB, TY_MIR_BOOL, TY_MIR_U64, locId);
+    let h0 = bld.appendInst2(MIR_OP_ADD, TY_MIR_U64, 0, 0, 0 as i64, locId, aHi, bHi);
+    let rHi = bld.appendInst2(MIR_OP_ADD, TY_MIR_U64, 0, 0, 0 as i64, locId, h0, carry);
+    return this.pack128(rLo, rHi, locId);
+  }
+
+  private emit128Sub(a: i32, b: i32, locId: i32): i32 {
+    let bld = this.bld;
+    let aLo = this.extract128Lo(a, locId);
+    let aHi = this.extract128Hi(a, locId);
+    let bLo = this.extract128Lo(b, locId);
+    let bHi = this.extract128Hi(b, locId);
+    let rLo = bld.appendInst2(MIR_OP_SUB, TY_MIR_U64, 0, 0, 0 as i64, locId, aLo, bLo);
+    let borrowB = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULT, 0 as i64, locId, aLo, bLo);
+    let borrow = this.emitCoerce(borrowB, TY_MIR_BOOL, TY_MIR_U64, locId);
+    let h0 = bld.appendInst2(MIR_OP_SUB, TY_MIR_U64, 0, 0, 0 as i64, locId, aHi, bHi);
+    let rHi = bld.appendInst2(MIR_OP_SUB, TY_MIR_U64, 0, 0, 0 as i64, locId, h0, borrow);
+    return this.pack128(rLo, rHi, locId);
+  }
+
+  private emit128Neg(a: i32, locId: i32): i32 {
+    let z = this.bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 0 as i64, locId);
+    let z128 = this.pack128(z, z, locId);
+    return this.emit128Sub(z128, a, locId);
+  }
+
+  private emit128BitNot(a: i32, locId: i32): i32 {
+    let bld = this.bld;
+    let aLo = this.extract128Lo(a, locId);
+    let aHi = this.extract128Hi(a, locId);
+    let rLo = bld.appendInst1(MIR_OP_BITNOT, TY_MIR_U64, 0, 0, 0 as i64, locId, aLo);
+    let rHi = bld.appendInst1(MIR_OP_BITNOT, TY_MIR_U64, 0, 0, 0 as i64, locId, aHi);
+    return this.pack128(rLo, rHi, locId);
+  }
+
+  private emit128Bitwise(mop: i32, a: i32, b: i32, locId: i32): i32 {
+    let bld = this.bld;
+    let aLo = this.extract128Lo(a, locId);
+    let aHi = this.extract128Hi(a, locId);
+    let bLo = this.extract128Lo(b, locId);
+    let bHi = this.extract128Hi(b, locId);
+    let rLo = bld.appendInst2(mop, TY_MIR_U64, 0, 0, 0 as i64, locId, aLo, bLo);
+    let rHi = bld.appendInst2(mop, TY_MIR_U64, 0, 0, 0 as i64, locId, aHi, bHi);
+    return this.pack128(rLo, rHi, locId);
+  }
+
+  private emit128Mul(a: i32, b: i32, locId: i32): i32 {
+    let bld = this.bld;
+    let aLo = this.extract128Lo(a, locId);
+    let aHi = this.extract128Hi(a, locId);
+    let bLo = this.extract128Lo(b, locId);
+    let bHi = this.extract128Hi(b, locId);
+    let c32 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 32 as i64, locId);
+    let mask = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 0xffffffff as i64, locId);
+    let a0 = bld.appendInst2(MIR_OP_AND, TY_MIR_U64, 0, 0, 0 as i64, locId, aLo, mask);
+    let a1 = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, aLo, c32);
+    let b0 = bld.appendInst2(MIR_OP_AND, TY_MIR_U64, 0, 0, 0 as i64, locId, bLo, mask);
+    let b1 = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, bLo, c32);
+    let p00 = bld.appendInst2(MIR_OP_MUL, TY_MIR_U64, 0, 0, 0 as i64, locId, a0, b0);
+    let p01 = bld.appendInst2(MIR_OP_MUL, TY_MIR_U64, 0, 0, 0 as i64, locId, a0, b1);
+    let p10 = bld.appendInst2(MIR_OP_MUL, TY_MIR_U64, 0, 0, 0 as i64, locId, a1, b0);
+    let p11 = bld.appendInst2(MIR_OP_MUL, TY_MIR_U64, 0, 0, 0 as i64, locId, a1, b1);
+    let p00Hi = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, p00, c32);
+    let p01Lo = bld.appendInst2(MIR_OP_AND, TY_MIR_U64, 0, 0, 0 as i64, locId, p01, mask);
+    let p10Lo = bld.appendInst2(MIR_OP_AND, TY_MIR_U64, 0, 0, 0 as i64, locId, p10, mask);
+    let m0 = bld.appendInst2(MIR_OP_ADD, TY_MIR_U64, 0, 0, 0 as i64, locId, p00Hi, p01Lo);
+    let mid = bld.appendInst2(MIR_OP_ADD, TY_MIR_U64, 0, 0, 0 as i64, locId, m0, p10Lo);
+    let p00Lo = bld.appendInst2(MIR_OP_AND, TY_MIR_U64, 0, 0, 0 as i64, locId, p00, mask);
+    let midLo = bld.appendInst2(MIR_OP_SHL, TY_MIR_U64, 0, 0, 0 as i64, locId, mid, c32);
+    let mulLo = bld.appendInst2(MIR_OP_OR, TY_MIR_U64, 0, 0, 0 as i64, locId, p00Lo, midLo);
+    let p01Hi = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, p01, c32);
+    let p10Hi = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, p10, c32);
+    let midHi = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, mid, c32);
+    let h0 = bld.appendInst2(MIR_OP_ADD, TY_MIR_U64, 0, 0, 0 as i64, locId, p11, p01Hi);
+    let h1 = bld.appendInst2(MIR_OP_ADD, TY_MIR_U64, 0, 0, 0 as i64, locId, h0, p10Hi);
+    let mulHi = bld.appendInst2(MIR_OP_ADD, TY_MIR_U64, 0, 0, 0 as i64, locId, h1, midHi);
+    let c1 = bld.appendInst2(MIR_OP_MUL, TY_MIR_U64, 0, 0, 0 as i64, locId, aLo, bHi);
+    let c2 = bld.appendInst2(MIR_OP_MUL, TY_MIR_U64, 0, 0, 0 as i64, locId, aHi, bLo);
+    let rHi0 = bld.appendInst2(MIR_OP_ADD, TY_MIR_U64, 0, 0, 0 as i64, locId, mulHi, c1);
+    let rHi = bld.appendInst2(MIR_OP_ADD, TY_MIR_U64, 0, 0, 0 as i64, locId, rHi0, c2);
+    return this.pack128(mulLo, rHi, locId);
+  }
+
+  private emit128Shl(a: i32, shRaw: i32, locId: i32): i32 {
+    let bld = this.bld;
+    let aLo = this.extract128Lo(a, locId);
+    let aHi = this.extract128Hi(a, locId);
+    let shMir = this.exprMirTy(shRaw);
+    let sU = this.extract128Lo(shRaw, locId) if shMir == TY_MIR_I64X2 else this.emitCoerce(shRaw, shMir, TY_MIR_U64, locId);
+    let c0 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 0 as i64, locId);
+    let c64 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 64 as i64, locId);
+    let c127 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 127 as i64, locId);
+    let s = bld.appendInst2(MIR_OP_AND, TY_MIR_U64, 0, 0, 0 as i64, locId, sU, c127);
+    let isZ = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_EQ, 0 as i64, locId, s, c0);
+    let isGe = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_UGE, 0 as i64, locId, s, c64);
+    let invS = bld.appendInst2(MIR_OP_SUB, TY_MIR_U64, 0, 0, 0 as i64, locId, c64, s);
+    let sSub = bld.appendInst2(MIR_OP_SUB, TY_MIR_U64, 0, 0, 0 as i64, locId, s, c64);
+    let lo1 = bld.appendInst2(MIR_OP_SHL, TY_MIR_U64, 0, 0, 0 as i64, locId, aLo, s);
+    let hi1a = bld.appendInst2(MIR_OP_SHL, TY_MIR_U64, 0, 0, 0 as i64, locId, aHi, s);
+    let hi1b = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, aLo, invS);
+    let hi1 = bld.appendInst2(MIR_OP_OR, TY_MIR_U64, 0, 0, 0 as i64, locId, hi1a, hi1b);
+    let hi2 = bld.appendInst2(MIR_OP_SHL, TY_MIR_U64, 0, 0, 0 as i64, locId, aLo, sSub);
+    let loS = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, isGe, c0, lo1);
+    let hiS = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, isGe, hi2, hi1);
+    let rLo = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, isZ, aLo, loS);
+    let rHi = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, isZ, aHi, hiS);
+    return this.pack128(rLo, rHi, locId);
+  }
+
+  private emit128Shr(a: i32, shRaw: i32, isSigned: bool, locId: i32): i32 {
+    let bld = this.bld;
+    let aLo = this.extract128Lo(a, locId);
+    let aHi = this.extract128Hi(a, locId);
+    let aHiS = this.emitCoerce(aHi, TY_MIR_U64, TY_MIR_I64, locId);
+    let shMir = this.exprMirTy(shRaw);
+    let sU = this.extract128Lo(shRaw, locId) if shMir == TY_MIR_I64X2 else this.emitCoerce(shRaw, shMir, TY_MIR_U64, locId);
+    let c0 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 0 as i64, locId);
+    let c63 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_I64, 0, 0, 63 as i64, locId);
+    let c64 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 64 as i64, locId);
+    let c127 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 127 as i64, locId);
+    let s = bld.appendInst2(MIR_OP_AND, TY_MIR_U64, 0, 0, 0 as i64, locId, sU, c127);
+    let isZ = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_EQ, 0 as i64, locId, s, c0);
+    let isGe = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_UGE, 0 as i64, locId, s, c64);
+    let invS = bld.appendInst2(MIR_OP_SUB, TY_MIR_U64, 0, 0, 0 as i64, locId, c64, s);
+    let sSub = bld.appendInst2(MIR_OP_SUB, TY_MIR_U64, 0, 0, 0 as i64, locId, s, c64);
+    let lo1a = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, aLo, s);
+    let lo1b = bld.appendInst2(MIR_OP_SHL, TY_MIR_U64, 0, 0, 0 as i64, locId, aHi, invS);
+    let lo1 = bld.appendInst2(MIR_OP_OR, TY_MIR_U64, 0, 0, 0 as i64, locId, lo1a, lo1b);
+    let sI = this.emitCoerce(s, TY_MIR_U64, TY_MIR_I64, locId) if isSigned else s;
+    let sSubI = this.emitCoerce(sSub, TY_MIR_U64, TY_MIR_I64, locId) if isSigned else sSub;
+    let hi1 = bld.appendInst2(MIR_OP_ASHR, TY_MIR_I64, 0, 0, 0 as i64, locId, aHiS, sI) if isSigned else bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, aHi, s);
+    let hi1U = this.emitCoerce(hi1, TY_MIR_I64, TY_MIR_U64, locId) if isSigned else hi1;
+    let lo2 = bld.appendInst2(MIR_OP_ASHR, TY_MIR_I64, 0, 0, 0 as i64, locId, aHiS, sSubI) if isSigned else bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, aHi, sSub);
+    let lo2U = this.emitCoerce(lo2, TY_MIR_I64, TY_MIR_U64, locId) if isSigned else lo2;
+    let hi2U = this.emitCoerce(bld.appendInst2(MIR_OP_ASHR, TY_MIR_I64, 0, 0, 0 as i64, locId, aHiS, c63), TY_MIR_I64, TY_MIR_U64, locId) if isSigned else c0;
+    let loS = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, isGe, lo2U, lo1);
+    let hiS = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, isGe, hi2U, hi1U);
+    let rLo = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, isZ, aLo, loS);
+    let rHi = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, isZ, aHi, hiS);
+    return this.pack128(rLo, rHi, locId);
+  }
+
+  private emit128Cmp(op: i32, a: i32, b: i32, isSigned: bool, locId: i32): i32 {
+    let bld = this.bld;
+    let aLo = this.extract128Lo(a, locId);
+    let aHi = this.extract128Hi(a, locId);
+    let bLo = this.extract128Lo(b, locId);
+    let bHi = this.extract128Hi(b, locId);
+    let eqHi = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_EQ, 0 as i64, locId, aHi, bHi);
+    let eqLo = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_EQ, 0 as i64, locId, aLo, bLo);
+    if (op == TK_EQEQ) return bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, locId, eqHi, eqLo);
+    if (op == TK_NEQ) {
+      let eq = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, locId, eqHi, eqLo);
+      return bld.appendInst1(MIR_OP_LNOT, TY_MIR_BOOL, 0, 0, 0 as i64, locId, eq);
+    }
+    let isGt = op == TK_GT || op == TK_LTE;
+    let hiCc = (MIR_CC_SGT if isSigned else MIR_CC_UGT) if isGt else (MIR_CC_SLT if isSigned else MIR_CC_ULT);
+    let loCc = MIR_CC_UGT if isGt else MIR_CC_ULT;
+    let cmpHi = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, hiCc, 0 as i64, locId, aHi, bHi);
+    let cmpLo = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, loCc, 0 as i64, locId, aLo, bLo);
+    let tie = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, locId, eqHi, cmpLo);
+    let strictRes = bld.appendInst2(MIR_OP_OR, TY_MIR_BOOL, 0, 0, 0 as i64, locId, cmpHi, tie);
+    if (op == TK_LTE || op == TK_GTE) {
+      return bld.appendInst1(MIR_OP_LNOT, TY_MIR_BOOL, 0, 0, 0 as i64, locId, strictRes);
+    }
+    return strictRes;
+  }
+
+  private emit128DivRem(a: i32, b: i32, isSigned: bool, isRem: bool, locId: i32): i32 {
+    let bld = this.bld;
+    let c0 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 0 as i64, locId);
+    let c1 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 1 as i64, locId);
+    let c63 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 63 as i64, locId);
+    let aLo0 = this.extract128Lo(a, locId);
+    let aHi0 = this.extract128Hi(a, locId);
+    let bLo0 = this.extract128Lo(b, locId);
+    let bHi0 = this.extract128Hi(b, locId);
+
+    // Trap on divide by zero
+    let bOr = bld.appendInst2(MIR_OP_OR, TY_MIR_U64, 0, 0, 0 as i64, locId, bLo0, bHi0);
+    let bZero = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_EQ, 0 as i64, locId, bOr, c0);
+    let srcBlk = bld.curBlock;
+    let trapBlk = bld.addBlock(this.fn.rootRegion);
+    let goBlk = bld.addBlock(this.fn.rootRegion);
+    bld.setTermBr(srcBlk, bZero, trapBlk, 0, 0, goBlk, 0, 0);
+    bld.positionAtBlock(trapBlk);
+    bld.setTermUnreachable(trapBlk);
+    bld.positionAtBlock(goBlk);
+
+    let aNeg = bld.appendInst0(MIR_OP_CONST_BOOL, TY_MIR_BOOL, 0, 0, 0 as i64, locId);
+    let bNeg = aNeg;
+    let uALo = aLo0;
+    let uAHi = aHi0;
+    let uBLo = bLo0;
+    let uBHi = bHi0;
+    if (isSigned) {
+      aNeg = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_SLT, 0 as i64, locId, aHi0, c0);
+      bNeg = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_SLT, 0 as i64, locId, bHi0, c0);
+      let negA = this.emit128Neg(a, locId);
+      let negB = this.emit128Neg(b, locId);
+      uALo = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, aNeg, this.extract128Lo(negA, locId), aLo0);
+      uAHi = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, aNeg, this.extract128Hi(negA, locId), aHi0);
+      uBLo = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, bNeg, this.extract128Lo(negB, locId), bLo0);
+      uBHi = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, bNeg, this.extract128Hi(negB, locId), bHi0);
+    }
+
+    let c128 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_I32, 0, 0, 128 as i64, locId);
+    let ci0 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_I32, 0, 0, 0 as i64, locId);
+    let ci1 = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_I32, 0, 0, 1 as i64, locId);
+    let preBlk = bld.curBlock;
+    let hdrBlk = bld.addBlock(this.fn.rootRegion);
+    let exitBlk = bld.addBlock(this.fn.rootRegion);
+
+    let pI = bld.addBlockParam(hdrBlk, TY_MIR_I32);
+    let pNLo = bld.addBlockParam(hdrBlk, TY_MIR_U64);
+    let pNHi = bld.addBlockParam(hdrBlk, TY_MIR_U64);
+    let pQLo = bld.addBlockParam(hdrBlk, TY_MIR_U64);
+    let pQHi = bld.addBlockParam(hdrBlk, TY_MIR_U64);
+    let pRLo = bld.addBlockParam(hdrBlk, TY_MIR_U64);
+    let pRHi = bld.addBlockParam(hdrBlk, TY_MIR_U64);
+    let initS = this.fn.pushArg(c128);
+    this.fn.pushArg(uALo);
+    this.fn.pushArg(uAHi);
+    this.fn.pushArg(c0);
+    this.fn.pushArg(c0);
+    this.fn.pushArg(c0);
+    this.fn.pushArg(c0);
+    bld.setTermJmp(preBlk, hdrBlk, initS, 7);
+
+    bld.positionAtBlock(hdrBlk);
+    let topN = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, pNHi, c63);
+    let nLoSh = bld.appendInst2(MIR_OP_SHL, TY_MIR_U64, 0, 0, 0 as i64, locId, pNLo, c1);
+    let nHiSh = bld.appendInst2(MIR_OP_SHL, TY_MIR_U64, 0, 0, 0 as i64, locId, pNHi, c1);
+    let nCarry = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, pNLo, c63);
+    let nextNHi = bld.appendInst2(MIR_OP_OR, TY_MIR_U64, 0, 0, 0 as i64, locId, nHiSh, nCarry);
+    let rLoSh = bld.appendInst2(MIR_OP_SHL, TY_MIR_U64, 0, 0, 0 as i64, locId, pRLo, c1);
+    let rLo1 = bld.appendInst2(MIR_OP_OR, TY_MIR_U64, 0, 0, 0 as i64, locId, rLoSh, topN);
+    let rHiSh = bld.appendInst2(MIR_OP_SHL, TY_MIR_U64, 0, 0, 0 as i64, locId, pRHi, c1);
+    let rCarry = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, pRLo, c63);
+    let rHi1 = bld.appendInst2(MIR_OP_OR, TY_MIR_U64, 0, 0, 0 as i64, locId, rHiSh, rCarry);
+
+    let hiGt = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_UGT, 0 as i64, locId, rHi1, uBHi);
+    let hiEq = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_EQ, 0 as i64, locId, rHi1, uBHi);
+    let loGe = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_UGE, 0 as i64, locId, rLo1, uBLo);
+    let tieGe = bld.appendInst2(MIR_OP_AND, TY_MIR_BOOL, 0, 0, 0 as i64, locId, hiEq, loGe);
+    let ge = bld.appendInst2(MIR_OP_OR, TY_MIR_BOOL, 0, 0, 0 as i64, locId, hiGt, tieGe);
+
+    let subLo = bld.appendInst2(MIR_OP_SUB, TY_MIR_U64, 0, 0, 0 as i64, locId, rLo1, uBLo);
+    let borrowB = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_ULT, 0 as i64, locId, rLo1, uBLo);
+    let borrow = this.emitCoerce(borrowB, TY_MIR_BOOL, TY_MIR_U64, locId);
+    let subH0 = bld.appendInst2(MIR_OP_SUB, TY_MIR_U64, 0, 0, 0 as i64, locId, rHi1, uBHi);
+    let subHi = bld.appendInst2(MIR_OP_SUB, TY_MIR_U64, 0, 0, 0 as i64, locId, subH0, borrow);
+    let nextRLo = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, ge, subLo, rLo1);
+    let nextRHi = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, ge, subHi, rHi1);
+    let qBit = this.emitCoerce(ge, TY_MIR_BOOL, TY_MIR_U64, locId);
+    let qLoSh = bld.appendInst2(MIR_OP_SHL, TY_MIR_U64, 0, 0, 0 as i64, locId, pQLo, c1);
+    let nextQLo = bld.appendInst2(MIR_OP_OR, TY_MIR_U64, 0, 0, 0 as i64, locId, qLoSh, qBit);
+    let qHiSh = bld.appendInst2(MIR_OP_SHL, TY_MIR_U64, 0, 0, 0 as i64, locId, pQHi, c1);
+    let qCarry = bld.appendInst2(MIR_OP_LSHR, TY_MIR_U64, 0, 0, 0 as i64, locId, pQLo, c63);
+    let nextQHi = bld.appendInst2(MIR_OP_OR, TY_MIR_U64, 0, 0, 0 as i64, locId, qHiSh, qCarry);
+    let nextI = bld.appendInst2(MIR_OP_SUB, TY_MIR_I32, 0, 0, 0 as i64, locId, pI, ci1);
+    let keep = bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_SGT, 0 as i64, locId, nextI, ci0);
+    let loopS = this.fn.pushArg(nextI);
+    this.fn.pushArg(nLoSh);
+    this.fn.pushArg(nextNHi);
+    this.fn.pushArg(nextQLo);
+    this.fn.pushArg(nextQHi);
+    this.fn.pushArg(nextRLo);
+    this.fn.pushArg(nextRHi);
+    bld.setTermBr(hdrBlk, keep, hdrBlk, loopS, 7, exitBlk, 0, 0);
+
+    bld.positionAtBlock(exitBlk);
+    let rawRes = this.pack128(nextRLo, nextRHi, locId) if isRem else this.pack128(nextQLo, nextQHi, locId);
+    if (!isSigned) return rawRes;
+    let resNeg = aNeg if isRem else bld.appendInst2(MIR_OP_XOR, TY_MIR_BOOL, 0, 0, 0 as i64, locId, aNeg, bNeg);
+    let negRes = this.emit128Neg(rawRes, locId);
+    let rLo = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, resNeg, this.extract128Lo(negRes, locId), this.extract128Lo(rawRes, locId));
+    let rHi = bld.appendInst3(MIR_OP_SELECT, TY_MIR_U64, 0, 0, 0 as i64, locId, resNeg, this.extract128Hi(negRes, locId), this.extract128Hi(rawRes, locId));
+    return this.pack128(rLo, rHi, locId);
+  }
+
+  private emitHirCoerce(val: i32, srcHir: i32, dstHir: i32, srcMir: i32, dstMir: i32, locId: i32): i32 {
+    if (dstMir == TY_MIR_VOID) return val;
+    let sH = unwrapNullable(srcHir);
+    let dH = unwrapNullable(dstHir);
+    let s128 = isInt128Type(sH);
+    let d128 = isInt128Type(dH);
+    if (s128 || d128) {
+      if (s128 && d128) return val;
+      if (s128) {
+        let lo = this.extract128Lo(val, locId);
+        let hi = this.extract128Hi(val, locId);
+        if (dstMir == TY_MIR_BOOL) {
+          let orV = this.bld.appendInst2(MIR_OP_OR, TY_MIR_U64, 0, 0, 0 as i64, locId, lo, hi);
+          let z = this.bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, 0 as i64, locId);
+          return this.bld.appendInst2(MIR_OP_ICMP, TY_MIR_BOOL, 0, MIR_CC_NE, 0 as i64, locId, orV, z);
+        }
+        unsafe { if (dstMir == TY_MIR_F32 || dstMir == TY_MIR_F64 || isHalfFloatType(dH)) {
+          let hiIn = this.emitCoerce(hi, TY_MIR_U64, TY_MIR_I64, locId) if sH == TY_I128 else hi;
+          let hiF = this.emitCoerce(hiIn, TY_MIR_I64 if sH == TY_I128 else TY_MIR_U64, TY_MIR_F64, locId);
+          let loF = this.emitCoerce(lo, TY_MIR_U64, TY_MIR_F64, locId);
+          let two64 = this.bld.appendInst0(MIR_OP_CONST_FLOAT, TY_MIR_F64, 0, 0, 0x43f0000000000000 as i64, locId);
+          let hiScaled = this.bld.appendInst2(MIR_OP_FMUL, TY_MIR_F64, 0, 0, 0 as i64, locId, hiF, two64);
+          let sum = this.bld.appendInst2(MIR_OP_FADD, TY_MIR_F64, 0, 0, 0 as i64, locId, hiScaled, loF);
+          if (isHalfFloatType(dH)) {
+            let f32v = this.emitCoerce(sum, TY_MIR_F64, TY_MIR_F32, locId);
+            return this.emitF32ToF16(f32v, locId) if dH == TY_F16 else this.emitF32ToBf16(f32v, locId);
+          }
+          return this.emitCoerce(sum, TY_MIR_F64, dstMir, locId);
+        } }
+        return this.emitCoerce(lo, TY_MIR_U64, dstMir, locId);
+      }
+      if (isHalfFloatType(sH)) {
+        let f32v = this.emitF16ToF32(val, locId) if sH == TY_F16 else this.emitBf16ToF32(val, locId);
+        return this.emitIntTo128(f32v, TY_MIR_F32, dH == TY_I128, locId);
+      }
+      let isSignedSrc = (dH == TY_I128) if (srcMir == TY_MIR_F32 || srcMir == TY_MIR_F64) else !this.isUnsignedHirType(sH);
+      return this.emitIntTo128(val, srcMir, isSignedSrc, locId);
+    }
+    let sHalf = isHalfFloatType(sH);
+    let dHalf = isHalfFloatType(dH);
+    if (!sHalf && !dHalf) return this.emitCoerce(val, srcMir, dstMir, locId);
+    if (sH == dH) return val;
+    if (sHalf) {
+      let fv = this.emitF16ToF32(val, locId) if sH == TY_F16 else this.emitBf16ToF32(val, locId);
+      if (dH == TY_F16) return this.emitF32ToF16(fv, locId);
+      if (dH == TY_BF16) return this.emitF32ToBf16(fv, locId);
+      return this.emitCoerce(fv, TY_MIR_F32, dstMir, locId);
+    }
+    let fv = this.emitCoerce(val, srcMir, TY_MIR_F32, locId);
+    return this.emitF32ToF16(fv, locId) if dH == TY_F16 else this.emitF32ToBf16(fv, locId);
+  }
+
+  private findFnInfoByIdx(idx: i32): usize {
+    if ((this.fnByIdx as usize) != 0 && idx >= 0 && idx < this.fnByIdxCount) {
+      unsafe { return this.fnByIdx[idx]; }
+    }
+    let cur = this.ctx.firstFn;
+    while (cur != 0) {
+      unsafe {
+        let fi = cur as FunctionInfo;
+        if (fi.wasmIdx == idx) return cur;
+        cur = fi.next;
+      }
+    }
+    return 0;
+  }
+
   private findStrIdByOffset(off: i32): i32 {
-    for (let i = 0; i < this.strCount; i += 1) {
-      unsafe { if (this.strOffsets[i] == off) return this.strCanonIds[i]; }
+    if (this.strCount <= 0 || (this.strOffBuckets as usize) == 0) return -1;
+    let slot = ((((off as u32) * (2654435761 as u32)) >> 16) as i32) & this.strOffMask;
+    unsafe {
+      let i = this.strOffBuckets[slot];
+      while (i >= 0) {
+        if (this.strOffsets[i] == off) return this.strCanonIds[i];
+        i = this.strOffNext[i];
+      }
     }
     return -1;
   }
 
   private findCanonStrOffset(off: i32): i32 {
-    for (let i = 0; i < this.strCount; i += 1) {
-      unsafe { if (this.strOffsets[i] == off) return this.strCanonOffsets[i]; }
+    if (this.strCount <= 0 || (this.strOffBuckets as usize) == 0) return off;
+    let slot = ((((off as u32) * (2654435761 as u32)) >> 16) as i32) & this.strOffMask;
+    unsafe {
+      let i = this.strOffBuckets[slot];
+      while (i >= 0) {
+        if (this.strOffsets[i] == off) return this.strCanonOffsets[i];
+        i = this.strOffNext[i];
+      }
     }
     return off;
   }
@@ -607,6 +1225,14 @@ class HirToMirLowerer {
   private findValueStructSize(hirTy: i32): i32 {
     if (!isStructId(hirTy)) return 0;
     let targetId = hirTy - TY_STRUCT_BASE;
+    if ((this.orderedStructs as usize) != 0 && targetId >= 0 && targetId < this.structCount) {
+      unsafe {
+        let sp = this.orderedStructs[targetId];
+        if (sp == 0) return 0;
+        let si = sp as StructInfo;
+        return si.size if si.isValue != 0 else 0;
+      }
+    }
     let sc = this.ctx.firstStruct;
     while (sc != 0) {
       unsafe { let si = sc as StructInfo;
@@ -729,7 +1355,9 @@ class HirToMirLowerer {
     }
     this.scanMaxLocal(node.left);
     this.scanMaxLocal(node.right);
-    this.scanMaxLocal(node.extra);
+    if (k != NodeKind.Cast && k != NodeKind.Ident) {
+      this.scanMaxLocal(node.extra);
+    }
     let ch = node.firstChild;
     while (ch != null) {
       this.scanMaxLocal(ch);
@@ -751,7 +1379,9 @@ class HirToMirLowerer {
     }
     this.scanLocalTypes(node.left);
     this.scanLocalTypes(node.right);
-    this.scanLocalTypes(node.extra);
+    if (k != NodeKind.Cast && k != NodeKind.Ident) {
+      this.scanLocalTypes(node.extra);
+    }
     let ch = node.firstChild;
     while (ch != null) {
       this.scanLocalTypes(ch);
@@ -759,7 +1389,13 @@ class HirToMirLowerer {
     }
   }
 
-  @alloc(ManualScratch)
+  private isZstHirType(hirTy: i32): bool {
+    if (isNullableType(hirTy) || !isStructId(hirTy)) return false;
+    let sid = hirTy - TY_STRUCT_BASE;
+    if (sid < 0 || sid >= this.structCount) return false;
+    unsafe { return this.zstStructs[sid] != 0u8; }
+  }
+
   lowerModuleDecls(): void {
     let mod = this.mod;
     let ctx = this.ctx;
@@ -778,6 +1414,7 @@ class HirToMirLowerer {
       }
       stPtr = st.next;
     }
+    this.orderedStructs = orderedStructs;
     for (let i = 0; i < this.structCount; i += 1) {
       let sp = orderedStructs[i];
       if (sp == 0) {
@@ -804,11 +1441,48 @@ class HirToMirLowerer {
         this.structMirTys[sid] = mod.internStructType(sid);
       }
     }
+    // Compute auto-ZST status for non-@repr("C"), non-managed, non-MMIO value structs
+    // with 0 runtime fields (or recursively only non-nullable ZST struct fields).
+    let zstChanged = true;
+    let zstRounds = 0;
+    while (zstChanged && zstRounds < 16) {
+      zstChanged = false;
+      zstRounds += 1;
+      for (let sIdx = 0; sIdx < this.structCount; sIdx += 1) {
+        if (this.zstStructs[sIdx] != 0u8) continue;
+        let sp = orderedStructs[sIdx];
+        if (sp == 0) continue;
+        let st = sp as StructInfo;
+        if (st.isValue == 0 || st.isMmio != 0 || mod.structIsManaged[sIdx] != 0u8 || st.explicitAlign > 1) continue;
+        if (hasReprC(st.nodePtr)) continue;
+        let allZst = true;
+        let fPtr = st.firstField;
+        while (fPtr != 0) {
+          let f = fPtr as FieldInfo;
+          if (isNullableType(f.nominalTypeId) || isNullableType(f.typeId) || isFamType(f.typeId) || !isStructId(f.typeId)) {
+            allZst = false;
+            break;
+          }
+          let fSid = f.typeId - TY_STRUCT_BASE;
+          if (fSid < 0 || fSid >= this.structCount || this.zstStructs[fSid] == 0u8) {
+            allZst = false;
+            break;
+          }
+          fPtr = f.next;
+        }
+        if (allZst) {
+          this.zstStructs[sIdx] = 1u8;
+          zstChanged = true;
+        }
+      }
+    }
     for (let sIdx = 0; sIdx < this.structCount; sIdx += 1) {
       let sp = orderedStructs[sIdx];
       if (sp == 0) continue;
       let st = sp as StructInfo;
-      let relayoutNativeGc = isNativeGcMode() && !getWasmGcNative() && mod.structIsManaged[sIdx] != 0u8;
+      let isZstStruct = this.zstStructs[sIdx] != 0u8;
+      let isReprC = hasReprC(st.nodePtr);
+      let relayoutNativeGc = !isZstStruct && isNativeGcMode() && !getWasmGcNative() && mod.structIsManaged[sIdx] != 0u8;
       let gcCurOff = 0;
       let gcMaxAlign = 1;
       let fPtr = st.firstField;
@@ -818,7 +1492,18 @@ class HirToMirLowerer {
         if (fTy == TY_MIR_VOID) fTy = TY_MIR_I32;
         let fOff = f.offset;
         let fSz = f.size;
-        if (relayoutNativeGc) {
+        let fIsZst = !isReprC && !isNullableType(f.nominalTypeId) && !isNullableType(f.typeId) && isStructId(f.typeId) &&
+          (f.typeId - TY_STRUCT_BASE) >= 0 && (f.typeId - TY_STRUCT_BASE) < this.structCount &&
+          this.zstStructs[f.typeId - TY_STRUCT_BASE] != 0u8;
+        if (isZstStruct) {
+          fOff = 0;
+          fSz = 0;
+        } else if (fIsZst) {
+          fSz = 0;
+          if (relayoutNativeGc) {
+            fOff = gcCurOff;
+          }
+        } else if (relayoutNativeGc) {
           let fIsGcRef = fTy >= 0 && fTy < mod.tyCount && mod.tyKind[fTy] == MIR_TY_GCREF;
           let fAlign = 1;
           if (fIsGcRef) {
@@ -836,7 +1521,10 @@ class HirToMirLowerer {
         mod.addStructField(sIdx, f.namePtr, f.nameLen, fTy, fOff, fSz);
         fPtr = f.next;
       }
-      if (relayoutNativeGc) {
+      if (isZstStruct) {
+        mod.structAlign[sIdx] = 1;
+        mod.structSize[sIdx] = 0;
+      } else if (relayoutNativeGc) {
         if (gcMaxAlign < 1) gcMaxAlign = 1;
         let finalSize = gcCurOff if gcMaxAlign <= 1 else ((gcCurOff + gcMaxAlign - 1) & ~(gcMaxAlign - 1));
         if (finalSize < 8) finalSize = 8;
@@ -860,17 +1548,39 @@ class HirToMirLowerer {
     let uniqPtr = scratchAlloc(((sc + 1) as usize) * sizeof(usize)) as usize*;
     let uniqLen = scratchAlloc(((sc + 1) as usize) * 4) as i32*;
     let uniqOff = scratchAlloc(((sc + 1) as usize) * 4) as i32*;
+    let uniqNext = scratchAlloc(((sc + 1) as usize) * 4) as i32*;
+    let strBuckets = 16;
+    while (strBuckets < sc * 2) strBuckets = strBuckets * 2;
+    let strMask = strBuckets - 1;
+    let strHead = scratchAlloc((strBuckets as usize) * 4) as i32*;
+    for (let bi = 0; bi < strBuckets; bi += 1) strHead[bi] = -1;
+    this.strOffMask = strMask;
+    this.strOffBuckets = alloc((strBuckets as usize) * 4) as i32*;
+    this.strOffNext = alloc(((sc + 1) as usize) * 4) as i32*;
+    for (let bi2 = 0; bi2 < strBuckets; bi2 += 1) this.strOffBuckets[bi2] = -1;
     let uniqCount = 0;
     let si = 0;
     sPtr = ctx.firstStr;
     while (sPtr != 0) {
       let se = sPtr as StringLiteralEntry;
+      let h: u32 = 2166136261 as u32;
+      if (se.len > 0 && se.ptr != 0) {
+        let sb = se.ptr as u8*;
+        let hi = 0;
+        while (hi < se.len) {
+          h = (h ^ (sb[hi] as u32)) * (16777619 as u32);
+          hi += 1;
+        }
+      }
+      let slot = (h as i32) & strMask;
       let dup = -1;
-      for (let u = 0; u < uniqCount; u += 1) {
+      let u = strHead[slot];
+      while (u >= 0) {
         if (uniqLen[u] == se.len && (se.len == 0 || bytesSliceEqual(uniqPtr[u], se.len, se.ptr, se.len))) {
           dup = u;
           break;
         }
+        u = uniqNext[u];
       }
       if (dup >= 0) {
         this.strOffsets[si] = se.offset;
@@ -881,12 +1591,17 @@ class HirToMirLowerer {
         uniqPtr[uniqCount] = se.ptr;
         uniqLen[uniqCount] = se.len;
         uniqOff[uniqCount] = se.offset;
+        uniqNext[uniqCount] = strHead[slot];
+        strHead[slot] = uniqCount;
         uniqCount += 1;
         this.strOffsets[si] = se.offset;
         this.strCanonIds[si] = uid;
         this.strCanonOffsets[si] = se.offset;
         if (se.offset + se.len + 1 > mod.dataLen) mod.dataLen = se.offset + se.len + 1;
       }
+      let offSlot = ((((se.offset as u32) * (2654435761 as u32)) >> 16) as i32) & strMask;
+      this.strOffNext[si] = this.strOffBuckets[offSlot];
+      this.strOffBuckets[offSlot] = si;
       si += 1;
       sPtr = se.next;
     } }
@@ -959,26 +1674,53 @@ class HirToMirLowerer {
           }
         }
         let gAddrSpace = AS_GLOBAL;
+        let gLink = LINK_INTERNAL;
+        let gFlags = 0;
+        let gSecPtr: usize = 0;
+        let gSecLen = 0;
+        let gLinkPtr: usize = 0;
+        let gLinkLen = 0;
         if (gn != null && gn.extra != null) {
           let gan: AstNode? = gn.extra;
           while (gan != null) {
-            if (gan.kind == NodeKind.Annotation && gan.hasName(String.fromCString("shared" as usize))) {
-              gAddrSpace = AS_WORKGROUP;
-              let sa = gan.firstChild;
-              if (sa != null && sa.kind == NodeKind.Int && sa.intVal > 0) {
-                initKind = 0;
-                initBits = sa.intVal as i64;
-              } else {
-                initKind = 0;
-                initBits = 256 as i64;
+            if (gan.kind == NodeKind.Annotation) {
+              if (gan.hasName(String.fromCString("shared" as usize))) {
+                gAddrSpace = AS_WORKGROUP;
+                let sa = gan.firstChild;
+                if (sa != null && sa.kind == NodeKind.Int && sa.intVal > 0) {
+                  initKind = 0;
+                  initBits = sa.intVal as i64;
+                } else {
+                  initKind = 0;
+                  initBits = 256 as i64;
+                }
+              } else if (gan.hasName(String.fromCString("threadLocal" as usize))) {
+                gAddrSpace = AS_THREAD_LOCAL;
+              } else if (gan.hasName(String.fromCString("weak" as usize))) {
+                gLink = LINK_WEAK;
+              } else if (gan.hasName(String.fromCString("used" as usize))) {
+                gFlags = gFlags | FN_FLAG_USED;
+              } else if (gan.hasName(String.fromCString("visibility" as usize)) && gan.extLen > 0) {
+                if (bytesSliceEqual(gan.extPtr, gan.extLen as usize, "hidden" as usize, 6)) {
+                  gFlags = gFlags | FN_FLAG_HIDDEN;
+                }
+              } else if (gan.hasName(String.fromCString("section" as usize)) && gan.extLen > 0) {
+                gSecPtr = gan.extPtr;
+                gSecLen = gan.extLen;
+              } else if (gan.hasName(String.fromCString("link_name" as usize)) && gan.extLen > 0) {
+                gLinkPtr = gan.extPtr;
+                gLinkLen = gan.extLen;
               }
-            } else if (gan.kind == NodeKind.Annotation && gan.hasName(String.fromCString("threadLocal" as usize))) {
-              gAddrSpace = AS_THREAD_LOCAL;
             }
             gan = gan.next;
           }
         }
-        mod.addGlobal(gi.namePtr, gi.nameLen, gTy, initKind, initBits, gAddrSpace, LINK_INTERNAL, gi.isConst);
+        let gid = mod.addGlobal(gi.namePtr, gi.nameLen, gTy, initKind, initBits, gAddrSpace, gLink, gi.isConst);
+        mod.globalFlags[gid] = gFlags;
+        mod.globalSectionPtr[gid] = gSecPtr;
+        mod.globalSectionLen[gid] = gSecLen;
+        mod.globalLinkNamePtr[gid] = gLinkPtr;
+        mod.globalLinkNameLen[gid] = gLinkLen;
       } else {
         mod.addGlobal("" as usize, 0, TY_MIR_I32, 0, 0 as i64, AS_GLOBAL, LINK_INTERNAL, 0);
       }
@@ -996,6 +1738,8 @@ class HirToMirLowerer {
       }
       fiPtr = fi.next;
     }
+    this.fnByIdx = fnArr;
+    this.fnByIdxCount = totalFns;
 
     for (let i = 0; i < totalFns; i += 1) {
       if (fnArr[i] == 0) {
@@ -1015,6 +1759,14 @@ class HirToMirLowerer {
         mod.pushTypeExtra(pMir);
       }
       let fnCc = CC_DEFAULT;
+      let fnFlags = 0;
+      if (fi.isVariadic != 0) {
+        fnFlags = fnFlags | FN_FLAG_VARIADIC;
+      }
+      let fnSecPtr: usize = 0;
+      let fnSecLen = 0;
+      let fnLinkPtr: usize = 0;
+      let fnLinkLen = 0;
       let wgX = 0;
       let wgY = 0;
       let wgZ = 0;
@@ -1039,6 +1791,31 @@ class HirToMirLowerer {
               fnIsSecret = true;
             } else if (an.hasName(String.fromCString("const_time" as usize))) {
               fnIsConstTime = true;
+            } else if (an.hasName(String.fromCString("weak" as usize))) {
+              if (link != LINK_IMPORT) link = LINK_WEAK;
+            } else if (an.hasName(String.fromCString("used" as usize))) {
+              fnFlags = fnFlags | FN_FLAG_USED;
+            } else if (an.hasName(String.fromCString("naked" as usize))) {
+              fnFlags = fnFlags | FN_FLAG_NAKED;
+            } else if (an.hasName(String.fromCString("noreturn" as usize))) {
+              fnFlags = fnFlags | FN_FLAG_NORETURN;
+            } else if (an.hasName(String.fromCString("visibility" as usize)) && an.extLen > 0) {
+              if (bytesSliceEqual(an.extPtr, an.extLen as usize, "hidden" as usize, 6)) {
+                fnFlags = fnFlags | FN_FLAG_HIDDEN;
+              }
+            } else if (an.hasName(String.fromCString("section" as usize)) && an.extLen > 0) {
+              fnSecPtr = an.extPtr;
+              fnSecLen = an.extLen;
+            } else if (an.hasName(String.fromCString("link_name" as usize)) && an.extLen > 0) {
+              fnLinkPtr = an.extPtr;
+              fnLinkLen = an.extLen;
+            } else if (an.hasName(String.fromCString("calling_conv" as usize)) && an.extLen > 0) {
+              if (bytesSliceEqual(an.extPtr, an.extLen as usize, "c" as usize, 1)) fnCc = CC_C;
+              else if (bytesSliceEqual(an.extPtr, an.extLen as usize, "sysv" as usize, 4)) fnCc = CC_SYSV;
+              else if (bytesSliceEqual(an.extPtr, an.extLen as usize, "win64" as usize, 5)) fnCc = CC_WIN64;
+              else if (bytesSliceEqual(an.extPtr, an.extLen as usize, "stdcall" as usize, 7)) fnCc = CC_STDCALL;
+              else if (bytesSliceEqual(an.extPtr, an.extLen as usize, "kernel" as usize, 6)) fnCc = CC_KERNEL;
+              else if (bytesSliceEqual(an.extPtr, an.extLen as usize, "interrupt" as usize, 9)) fnCc = CC_INTERRUPT;
             } else if (an.hasName(String.fromCString("workgroup_size" as usize))) {
               fnCc = CC_KERNEL;
               let wa = an.firstChild;
@@ -1062,8 +1839,18 @@ class HirToMirLowerer {
           an = an.next;
         }
       }
-      let sigTy = mod.internFnType(retTy, pStart, fi.paramCount, fnCc, EFF_ALL);
+      let hasHiddenVaParam = fi.isVariadic != 0 && fi.isDeclare == 0;
+      if (hasHiddenVaParam) {
+        mod.pushTypeExtra(TY_MIR_PTR_U8);
+      }
+      let mirParamCount = fi.paramCount + (1 if hasHiddenVaParam else 0);
+      let sigTy = mod.internFnType(retTy, pStart, mirParamCount, fnCc, EFF_ALL);
       let mfn = new MirFunc(i, fi.namePtr, fi.nameLen, sigTy, retTy, link, fnCc, EFF_ALL);
+      mfn.fnFlags = fnFlags;
+      mfn.sectionPtr = fnSecPtr;
+      mfn.sectionLen = fnSecLen;
+      mfn.linkNamePtr = fnLinkPtr;
+      mfn.linkNameLen = fnLinkLen;
       mfn.wgSizeX = wgX;
       mfn.wgSizeY = wgY;
       mfn.wgSizeZ = wgZ;
@@ -1097,17 +1884,27 @@ class HirToMirLowerer {
         mfn.impModPtr = mPtr;
         mfn.impModLen = mLen;
       }
-      if (fi.paramCount > 0) {
-        mfn.ensureValCapExact(fi.paramCount);
+      if (mirParamCount > 0) {
+        mfn.ensureValCapExact(mirParamCount);
         this.bld.resetFor(mfn);
+        let pNodeCur = fi.nodePtr.firstChild if fi.nodePtr != null else null;
         for (let pi = 0; pi < fi.paramCount; pi += 1) {
           let pMir = mod.tyExtra[pStart + pi];
           let pVal = this.bld.addFuncParam(pMir);
+          while (pNodeCur != null && pNodeCur.kind != NodeKind.Param) pNodeCur = pNodeCur.next;
+          if (pNodeCur != null) {
+            if ((pNodeCur.op & PARAM_FLAG_NOALIAS) != 0) mfn.orValFlags(pVal, VF_NOALIAS);
+            if (isReadonlyPtr(pNodeCur.resolvedType)) mfn.orValFlags(pVal, VF_CONST);
+            pNodeCur = pNodeCur.next;
+          }
           if (fnIsSecret) {
             mfn.setValSecLabel(pVal, SEC_SECRET as u8);
           } else if (fnIsConstTime && !mod.isPtrType(pMir)) {
             mfn.setValSecLabel(pVal, SEC_SECRET as u8);
           }
+        }
+        if (hasHiddenVaParam) {
+          this.bld.addFuncParam(TY_MIR_PTR_U8);
         }
       }
       mod.addFunc(mfn);
@@ -1301,6 +2098,9 @@ class HirToMirLowerer {
       this.emitSymGetterFunc("__ms_ann_ptr" as usize, 12, this.annPtrAddr as i64);
       this.emitSymGetterFunc("__ms_ann_count" as usize, 14, this.annCount as i64);
     }
+    this.fnByIdx = 0 as usize*;
+    this.fnByIdxCount = 0;
+    this.orderedStructs = 0 as usize*;
     this.stagingFn.resetPool1Backing();
     scratchResetPool(1, stgPool1Mark);
     scratchReset(declScMark);
@@ -1328,6 +2128,8 @@ class HirToMirLowerer {
     this.loopDepth = 0;
     this.lblCount = 0;
     this.curFnRetValSize = decl.intVal64 as i32;
+    this.curFnRetHirTy = fi.retType;
+    this.curFnVaPtrParamVal = (stg.paramValStart + stg.paramCount - 1) if ((mfn.fnFlags & FN_FLAG_VARIADIC) != 0 && mfn.linkage != LINK_IMPORT && stg.paramCount > 0) else -1;
 
     let rootReg = bld.addRegion(REG_SEQ, -1, EFF_ALL, UNIF_WORKGROUP, 0);
     let entryBlk = bld.addBlock(rootReg);
@@ -1377,7 +2179,10 @@ class HirToMirLowerer {
     // Store entry params into their stack slots.
     for (let pi = 0; pi < fi.paramCount && pi < slotCount; pi += 1) {
       let pv = stg.paramValStart + pi;
-      unsafe { bld.appendInst2(MIR_OP_STACK_STORE, TY_MIR_VOID, 0, 0, 0 as i64, fnLoc, this.localSlotVals[pi], pv); }
+      unsafe {
+        let sv = this.emitCoerce(pv, stg.valTy[pv], this.localMirTys[pi], fnLoc);
+        bld.appendInst2(MIR_OP_STACK_STORE, TY_MIR_VOID, 0, 0, 0 as i64, fnLoc, this.localSlotVals[pi], sv);
+      }
     }
 
     this.lowerStmt(decl.right);
@@ -1498,11 +2303,7 @@ class HirToMirLowerer {
       return false;
     }
     if (ident == null || ident.resolvedIdx < 0 || ident.resolvedIdx > this.maxLocal) return false;
-    // Only match compiler-synthesized switch temporaries `_sw_N` emitted by stmts.ms.
-    if (ident.nameLen < 5) return false;
     unsafe {
-      let np = ident.namePtr as u8*;
-      if (np[0] != 95u8 || np[1] != 115u8 || np[2] != 119u8 || np[3] != 95u8) return false;
       if (swLocalPtr[0] < 0) swLocalPtr[0] = ident.resolvedIdx;
       else if (swLocalPtr[0] != ident.resolvedIdx) return false;
       if (caseCntPtr[0] >= maxCases) return false;
@@ -1520,7 +2321,6 @@ class HirToMirLowerer {
     return true;
   }
 
-  @alloc(ManualScratch)
   private tryLowerSwitchToTermSwitch(stmt: AstNode, locId: i32): bool {
     let bodyBlk = stmt.right;
     if (bodyBlk == null || bodyBlk.kind != NodeKind.Block) return false;
@@ -1537,14 +2337,11 @@ class HirToMirLowerer {
     if (probe.left != null && probe.left.kind == NodeKind.Ident) pIdent = probe.left;
     else if (probe.right != null && probe.right.kind == NodeKind.Ident) pIdent = probe.right;
     if (pIdent == null || pIdent.resolvedIdx < 0 || pIdent.resolvedIdx > this.maxLocal) return false;
-    if (pIdent.nameLen < 5) return false;
     let swLocalIdx = pIdent.resolvedIdx;
     let scrutTy = TY_MIR_VOID;
     let bits = 0;
     let isUnsigned = false;
     unsafe {
-      let np = pIdent.namePtr as u8*;
-      if (np[0] != 95u8 || np[1] != 115u8 || np[2] != 119u8 || np[3] != 95u8) return false;
       scrutTy = this.localMirTys[swLocalIdx];
       if (scrutTy < 0 || scrutTy >= this.mod.tyCount || this.mod.tyKind[scrutTy] != MIR_TY_INT) return false;
       bits = this.mod.tyBits[scrutTy];
@@ -1592,13 +2389,17 @@ class HirToMirLowerer {
       }
 
       let caseCnt = caseCntBuf[0];
-      if (!ok || caseCnt < 4 || armCnt <= 0) {
+      let isThreaded = this.inThreadedSwitch;
+      let minCases = 2 if isThreaded else 4;
+      if (!ok || caseCnt < minCases || armCnt <= 0) {
         scratchReset(scMark);
         return false;
       }
 
       let bld = this.bld;
       let hdrBlk = bld.curBlock;
+      if (isThreaded) this.fn.setBlkThreaded(hdrBlk);
+      this.inThreadedSwitch = false;
       let scrutRaw = bld.appendInst1(MIR_OP_STACK_LOAD, scrutTy, 0, 0, 0 as i64, locId, this.localSlotVals[swLocalIdx]);
       let scrutVal = this.emitCoerce(scrutRaw, scrutTy, TY_MIR_I32, locId) if bits < 32 else scrutRaw;
       let exitBlk = bld.addBlock(this.fn.rootRegion);
@@ -1624,6 +2425,7 @@ class HirToMirLowerer {
         }
       }
       this.popLoop();
+      this.inThreadedSwitch = isThreaded;
 
       // Push cases AFTER lowering all arm/default bodies so nested switches stay contiguous.
       let swStart = this.fn.switchCount;
@@ -1655,11 +2457,14 @@ class HirToMirLowerer {
 
     // Block traverses children so any nested Label inside a Block is still visited.
     if (k == NodeKind.Block) {
+      let prevThreaded = this.inThreadedSwitch;
+      if ((stmt.op & BLOCK_FLAG_THREADED) != 0) this.inThreadedSwitch = true;
       let ch = stmt.firstChild;
       while (ch != null) {
         this.lowerStmt(ch);
         ch = ch.next;
       }
+      this.inThreadedSwitch = prevThreaded;
       return;
     }
 
@@ -1674,7 +2479,8 @@ class HirToMirLowerer {
           if (stmt.right != null) {
             let rv = this.lowerExpr(stmt.right);
             let srcTy = this.exprMirTy(rv);
-            let cv = this.emitCoerce(rv, srcTy, dstTy, locId);
+            let rHir = stmt.right.resolvedType if stmt.right != null else TY_VOID;
+            let cv = this.emitHirCoerce(rv, rHir, stmt.resolvedType, srcTy, dstTy, locId);
             bld.appendInst2(MIR_OP_STACK_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, this.localSlotVals[idx], cv);
           } else if (stmt.intVal > 0) {
             let agg = bld.appendInst0(MIR_OP_STACK_SLOT, TY_MIR_PTR_U8, 0, stmt.intVal, 1 as i64, locId);
@@ -1737,7 +2543,7 @@ class HirToMirLowerer {
               let cv = this.emitCoerce(resPtr, TY_MIR_PTR_U8, this.fn.retTy, locId);
               bld.setTermRet(bld.curBlock, cv);
             } else {
-              let cv = this.emitCoerce(rv, this.exprMirTy(rv), this.fn.retTy, locId);
+              let cv = this.emitHirCoerce(rv, retExpr.resolvedType, this.curFnRetHirTy, this.exprMirTy(rv), this.fn.retTy, locId);
               bld.setTermRet(bld.curBlock, cv);
             }
           }
@@ -1923,6 +2729,82 @@ class HirToMirLowerer {
         }
         return;
       }
+      case NodeKind.InlineAsm: {
+        let asmId = this.mod.addInlineAsm(stmt.extPtr, stmt.extLen);
+        let opCnt = 0;
+        let cntNode = stmt.firstChild;
+        while (cntNode != null) {
+          if (cntNode.kind == NodeKind.AsmOperand) opCnt += 1;
+          cntNode = cntNode.next;
+        }
+        let scMark = scratchMark();
+        unsafe {
+          let cap = opCnt if opCnt > 0 else 1;
+          let asmArgs = scratchAlloc((cap as usize) * 4) as i32*;
+          let outSlots = scratchAlloc((cap as usize) * 4) as i32*;
+          let outNodes = scratchAlloc((cap as usize) * sizeof(usize)) as usize*;
+          let outCount = 0;
+          let argc = 0;
+          let opNode = stmt.firstChild;
+          while (opNode != null) {
+            if (opNode.kind == NodeKind.AsmOperand) {
+              let ok = opNode.op;
+              this.mod.addInlineAsmOp(asmId, opNode.namePtr, opNode.nameLen, ok);
+              if (ok == 1) {
+                let iv = this.lowerExpr(opNode.left);
+                if (bld.blockIsTerminated(bld.curBlock)) { scratchReset(scMark); return; }
+                let cv = this.emitCoerce(iv, this.exprMirTy(iv), TY_MIR_I64, locId);
+                asmArgs[argc] = cv;
+                argc += 1;
+              } else if (ok == 2) {
+                let slot = bld.appendInst0(MIR_OP_STACK_SLOT, TY_MIR_PTR_U8, 0, 8, 1 as i64, locId);
+                asmArgs[argc] = slot;
+                argc += 1;
+                if (opNode.right != null) {
+                  outSlots[outCount] = slot;
+                  outNodes[outCount] = opNode.right as usize;
+                  outCount += 1;
+                }
+              } else if (ok == 3) {
+                let slot = bld.appendInst0(MIR_OP_STACK_SLOT, TY_MIR_PTR_U8, 0, 8, 1 as i64, locId);
+                let iv = this.lowerExpr(opNode.left);
+                if (bld.blockIsTerminated(bld.curBlock)) { scratchReset(scMark); return; }
+                let cv = this.emitCoerce(iv, this.exprMirTy(iv), TY_MIR_I64, locId);
+                bld.appendInst2(MIR_OP_STACK_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, slot, cv);
+                asmArgs[argc] = slot;
+                argc += 1;
+                if (opNode.right != null) {
+                  outSlots[outCount] = slot;
+                  outNodes[outCount] = opNode.right as usize;
+                  outCount += 1;
+                }
+              }
+            }
+            opNode = opNode.next;
+          }
+          bld.appendInstN(MIR_OP_BUILTIN, TY_MIR_VOID, 0, BUILTIN_INLINE_ASM, asmId as i64, locId, asmArgs, argc);
+          for (let oi = 0; oi < outCount; oi += 1) {
+            let slot = outSlots[oi];
+            let target = outNodes[oi] as AstNode;
+            if (target.kind != NodeKind.Ident) continue;
+            let loaded = bld.appendInst1(MIR_OP_STACK_LOAD, TY_MIR_I64, 0, 0, 0 as i64, locId, slot);
+            if (target.resolvedIdx >= 0 && target.resolvedIdx <= this.maxLocal) {
+              let dstTy = this.localMirTys[target.resolvedIdx];
+              let cv = this.emitCoerce(loaded, TY_MIR_I64, dstTy, locId);
+              bld.appendInst2(MIR_OP_STACK_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, this.localSlotVals[target.resolvedIdx], cv);
+            } else if (target.resolvedIdx < 0) {
+              let gIdx = -(target.resolvedIdx + 1);
+              if (gIdx >= 0 && gIdx < this.mod.globalCount) {
+                let gTy = this.mod.globalTy[gIdx];
+                let cv = this.emitCoerce(loaded, TY_MIR_I64, gTy, locId);
+                bld.appendInst1(MIR_OP_GLOBAL_STORE, TY_MIR_VOID, 0, gIdx, 0 as i64, locId, cv);
+              }
+            }
+          }
+        }
+        scratchReset(scMark);
+        return;
+      }
       default:
         return;
     }
@@ -2002,6 +2884,12 @@ class HirToMirLowerer {
 
     switch (k) {
       case NodeKind.Int: {
+        if (isInt128Type(expr.resolvedType)) {
+          let loV = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, expr.intVal64, locId);
+          let hiBits: i64 = (expr.intVal64 >> (63 as i64)) if expr.resolvedType == TY_I128 else (0 as i64);
+          let hiV = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U64, 0, 0, hiBits, locId);
+          return this.pack128(loV, hiV, locId);
+        }
         unsafe { let t = dstTy if (dstTy != TY_MIR_VOID && this.mod.tyKind[dstTy] == MIR_TY_INT) else TY_MIR_I32;
         let iv: i64 = expr.intVal64 if (t == TY_MIR_I64 || t == TY_MIR_U64) else (expr.intVal as i64);
         let v = bld.appendInst0(MIR_OP_CONST_INT, t, 0, 0, iv, locId);
@@ -2039,6 +2927,11 @@ class HirToMirLowerer {
         return this.emitConstZero(dstTy, locId);
       }
       case NodeKind.Float: {
+        let hTy = expr.resolvedType;
+        if (isHalfFloatType(hTy)) {
+          let fv = bld.appendInst0(MIR_OP_CONST_FLOAT, TY_MIR_F32, 0, 0, expr.intVal64, locId);
+          return this.emitF32ToF16(fv, locId) if hTy == TY_F16 else this.emitF32ToBf16(fv, locId);
+        }
         let ft = TY_MIR_F32 if dstTy == TY_MIR_F32 else TY_MIR_F64;
         let bits = expr.intVal64;
         let v = bld.appendInst0(MIR_OP_CONST_FLOAT, ft, 0, 0, bits, locId);
@@ -2076,12 +2969,24 @@ class HirToMirLowerer {
       case NodeKind.Cast: {
         let inner = this.lowerExpr(expr.left);
         if (dstTy == TY_MIR_VOID) return -1;
-        return this.emitCoerce(inner, this.exprMirTy(inner), dstTy, locId);
+        let sHir = expr.left.resolvedType if expr.left != null else TY_VOID;
+        return this.emitHirCoerce(inner, sHir, expr.resolvedType, this.exprMirTy(inner), dstTy, locId);
       }
       case NodeKind.Unary: {
         let lv = this.lowerExpr(expr.left);
         let lTy = this.exprMirTy(lv);
         if (expr.op == TK_MINUS) {
+          if (isInt128Type(expr.resolvedType)) {
+            let sHir = expr.left.resolvedType if expr.left != null else expr.resolvedType;
+            let cv = this.emitHirCoerce(lv, sHir, expr.resolvedType, lTy, TY_MIR_I64X2, locId);
+            return this.emit128Neg(cv, locId);
+          }
+          if (isHalfFloatType(expr.resolvedType)) {
+            let sHir = expr.left.resolvedType if expr.left != null else expr.resolvedType;
+            let hv = this.emitHirCoerce(lv, sHir, expr.resolvedType, lTy, TY_MIR_U16, locId);
+            let signMask = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_U16, 0, 0, 0x8000 as i64, locId);
+            return bld.appendInst2(MIR_OP_XOR, TY_MIR_U16, 0, 0, 0 as i64, locId, hv, signMask);
+          }
           if (dstTy == TY_MIR_F32 || dstTy == TY_MIR_F64) {
             let cv = this.emitCoerce(lv, lTy, dstTy, locId);
             return bld.appendInst1(MIR_OP_FNEG, dstTy, 0, 0, 0 as i64, locId, cv);
@@ -2094,6 +2999,11 @@ class HirToMirLowerer {
           let r = bld.appendInst1(MIR_OP_LNOT, TY_MIR_BOOL, 0, 0, 0 as i64, locId, bv);
           return this.emitCoerce(r, TY_MIR_BOOL, dstTy, locId) if dstTy != TY_MIR_BOOL && dstTy != TY_MIR_VOID else r;
         } else if (expr.op == TK_TILDE) {
+          if (isInt128Type(expr.resolvedType)) {
+            let sHir = expr.left.resolvedType if expr.left != null else expr.resolvedType;
+            let cv = this.emitHirCoerce(lv, sHir, expr.resolvedType, lTy, TY_MIR_I64X2, locId);
+            return this.emit128BitNot(cv, locId);
+          }
           unsafe { let t = dstTy if (dstTy != TY_MIR_VOID && this.mod.tyKind[dstTy] == MIR_TY_INT) else TY_MIR_I32;
           let cv = this.emitCoerce(lv, lTy, t, locId);
           return bld.appendInst1(MIR_OP_BITNOT, t, 0, 0, 0 as i64, locId, cv); }
@@ -2149,6 +3059,14 @@ class HirToMirLowerer {
       case NodeKind.Member: {
         let baseV = this.lowerExpr(expr.left);
         if (bld.blockIsTerminated(bld.curBlock)) return -1;
+        if (
+          this.isZstHirType(expr.resolvedType) ||
+          (expr.left != null && this.isZstHirType(expr.left.resolvedType))
+        ) {
+          // Elide loads of zero-sized struct fields (or fields of zero-sized structs).
+          if (dstTy == TY_MIR_PTR_U8 || dstTy == TY_MIR_VOID) return baseV;
+          return this.emitCoerce(baseV, this.exprMirTy(baseV), dstTy, locId);
+        }
         let baseTy = this.exprMirTy(baseV);
         unsafe { if (baseTy >= 0 && baseTy < this.mod.tyCount && this.mod.tyKind[baseTy] == MIR_TY_GCREF) {
           let sIdx = this.mod.tyExtraStart[baseTy];
@@ -2160,7 +3078,7 @@ class HirToMirLowerer {
           }
         } }
         let addrV = bld.appendInst1(MIR_OP_FIELD_ADDR, TY_MIR_PTR_U8, 0, expr.resolvedIdx, 0 as i64, locId, baseV);
-        if (expr.intVal > 0) {
+        if (expr.intVal > 0 || isFamType(expr.resolvedType)) {
           return this.emitCoerce(addrV, TY_MIR_PTR_U8, dstTy, locId) if dstTy != TY_MIR_PTR_U8 && dstTy != TY_MIR_VOID else addrV;
         }
         let loadTy = dstTy if dstTy != TY_MIR_VOID else TY_MIR_I32;
@@ -2195,6 +3113,11 @@ class HirToMirLowerer {
             if (prop.kind == NodeKind.Prop && prop.right != null) {
               let pv = this.lowerExpr(prop.right);
               if (bld.blockIsTerminated(bld.curBlock)) return -1;
+              if (this.isZstHirType(prop.resolvedType)) {
+                // Elide stores of zero-sized struct fields after evaluating initializer for side effects.
+                prop = prop.next;
+                continue;
+              }
               let fa = bld.appendInst1(MIR_OP_FIELD_ADDR, TY_MIR_PTR_U8, 0, prop.resolvedIdx, 0 as i64, locId, slotPtr);
               if (prop.intVal > 0) {
                 let szV = bld.appendInst0(MIR_OP_CONST_INT, TY_MIR_I32, 0, 0, prop.intVal as i64, locId);
@@ -2203,7 +3126,8 @@ class HirToMirLowerer {
               } else {
                 let pTy = this.mapHirType(prop.resolvedType);
                 if (pTy == TY_MIR_VOID) pTy = this.exprMirTy(pv);
-                let pvc = this.emitCoerce(pv, this.exprMirTy(pv), pTy, locId);
+                let prHir = prop.right.resolvedType if prop.right != null else TY_VOID;
+                let pvc = this.emitHirCoerce(pv, prHir, prop.resolvedType, this.exprMirTy(pv), pTy, locId);
                 bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, fa, pvc);
               }
             }
@@ -2233,7 +3157,7 @@ class HirToMirLowerer {
             } else {
               let storeTy = targetElemMir if targetElemMir != TY_MIR_VOID else eTy;
               if (storeTy != TY_MIR_VOID) {
-                let svc = this.emitCoerce(ev, eTy, storeTy, locId);
+                let svc = this.emitHirCoerce(ev, elem.resolvedType, targetElemHir, eTy, storeTy, locId);
                 bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, fa, svc);
               }
               unsafe { let step = 1 if storeTy == TY_MIR_BOOL else ((this.mod.tyBits[storeTy] + 7) >> 3 if storeTy >= 0 && storeTy < this.mod.tyCount else 4);
@@ -2320,9 +3244,20 @@ class HirToMirLowerer {
     let lTy = this.exprMirTy(lv);
     let rTy = this.exprMirTy(rv);
     let isUns = this.isUnsignedHirType(lHir) || this.isUnsignedHirType(rHir);
-    let isFlt = lTy == TY_MIR_F64 || rTy == TY_MIR_F64 || lTy == TY_MIR_F32 || rTy == TY_MIR_F32;
+    let lIsHalf = isHalfFloatType(lHir);
+    let rIsHalf = isHalfFloatType(rHir);
+    let lIs128 = isInt128Type(lHir);
+    let rIs128 = isInt128Type(rHir);
+    let isFlt = lTy == TY_MIR_F64 || rTy == TY_MIR_F64 || lTy == TY_MIR_F32 || rTy == TY_MIR_F32 || lIsHalf || rIsHalf;
 
     if (op == TK_EQEQ || op == TK_NEQ || op == TK_LT || op == TK_LTE || op == TK_GT || op == TK_GTE) {
+      if (lIs128 || rIs128) {
+        let opHir = TY_U128 if (lHir == TY_U128 || rHir == TY_U128) else TY_I128;
+        let lc = this.emitHirCoerce(lv, lHir, opHir, lTy, TY_MIR_I64X2, locId);
+        let rc = this.emitHirCoerce(rv, rHir, opHir, rTy, TY_MIR_I64X2, locId);
+        let res = this.emit128Cmp(op, lc, rc, opHir == TY_I128, locId);
+        return this.emitCoerce(res, TY_MIR_BOOL, dstTy, locId) if dstTy != TY_MIR_BOOL && dstTy != TY_MIR_VOID else res;
+      }
       unsafe { let lIsGc = lTy >= 0 && lTy < this.mod.tyCount && this.mod.tyKind[lTy] == MIR_TY_GCREF;
       let rIsGc = rTy >= 0 && rTy < this.mod.tyCount && this.mod.tyKind[rTy] == MIR_TY_GCREF;
       if ((op == TK_EQEQ || op == TK_NEQ) && (lIsGc || rIsGc)) {
@@ -2346,8 +3281,16 @@ class HirToMirLowerer {
         else if (this.mod.tyKind[lTy] == MIR_TY_PTR && this.mod.tyKind[rTy] == MIR_TY_PTR) opTy = lTy;
         else opTy = TY_MIR_I32; }
       }
-      let lc = this.emitCoerce(lv, lTy, opTy, locId);
-      let rc = this.emitCoerce(rv, rTy, opTy, locId);
+      let lc = lv;
+      let rc = rv;
+      if (lIsHalf || rIsHalf) {
+        let opHir = TY_F64 if opTy == TY_MIR_F64 else TY_F32;
+        lc = this.emitHirCoerce(lv, lHir, opHir, lTy, opTy, locId);
+        rc = this.emitHirCoerce(rv, rHir, opHir, rTy, opTy, locId);
+      } else {
+        lc = this.emitCoerce(lv, lTy, opTy, locId);
+        rc = this.emitCoerce(rv, rTy, opTy, locId);
+      }
       let cc = MIR_CC_EQ;
       if (op == TK_NEQ) cc = MIR_CC_NE;
       else if (op == TK_LT) cc = MIR_CC_ULT if (isUns && !isFlt) else MIR_CC_SLT;
@@ -2357,6 +3300,55 @@ class HirToMirLowerer {
       let cmpOp = MIR_OP_FCMP if isFlt else MIR_OP_ICMP;
       let res = bld.appendInst2(cmpOp, TY_MIR_BOOL, 0, cc, 0 as i64, locId, lc, rc);
       return this.emitCoerce(res, TY_MIR_BOOL, dstTy, locId) if dstTy != TY_MIR_BOOL && dstTy != TY_MIR_VOID else res;
+    }
+
+    if (lIsHalf || rIsHalf) {
+      let calcMir = TY_MIR_F64 if (lTy == TY_MIR_F64 || rTy == TY_MIR_F64) else TY_MIR_F32;
+      let calcHir = TY_F64 if calcMir == TY_MIR_F64 else TY_F32;
+      let lc = this.emitHirCoerce(lv, lHir, calcHir, lTy, calcMir, locId);
+      let rc = this.emitHirCoerce(rv, rHir, calcHir, rTy, calcMir, locId);
+      let mop = MIR_OP_FADD;
+      switch (op) {
+        case TK_PLUS: mop = MIR_OP_FADD; break;
+        case TK_MINUS: mop = MIR_OP_FSUB; break;
+        case TK_STAR: mop = MIR_OP_FMUL; break;
+        case TK_SLASH: mop = MIR_OP_FDIV; break;
+        case TK_PERCENT: mop = MIR_OP_FREM; break;
+        default: break;
+      }
+      let res = bld.appendInst2(mop, calcMir, 0, 0, 0 as i64, locId, lc, rc);
+      let outMir = dstTy if dstTy != TY_MIR_VOID else calcMir;
+      return this.emitHirCoerce(res, calcHir, expr.resolvedType, calcMir, outMir, locId);
+    }
+
+    if (lIs128 || rIs128) {
+      let calcHir = TY_U128 if (lHir == TY_U128 || rHir == TY_U128) else TY_I128;
+      let res128 = -1;
+      if (op == TK_SHL) {
+        let lc = this.emitHirCoerce(lv, lHir, lHir if lIs128 else calcHir, lTy, TY_MIR_I64X2, locId);
+        res128 = this.emit128Shl(lc, rv, locId);
+      } else if (op == TK_SHR) {
+        let lc = this.emitHirCoerce(lv, lHir, lHir if lIs128 else calcHir, lTy, TY_MIR_I64X2, locId);
+        res128 = this.emit128Shr(lc, rv, !this.isUnsignedHirType(lHir), locId);
+      } else {
+        let lc = this.emitHirCoerce(lv, lHir, calcHir, lTy, TY_MIR_I64X2, locId);
+        let rc = this.emitHirCoerce(rv, rHir, calcHir, rTy, TY_MIR_I64X2, locId);
+        switch (op) {
+          case TK_PLUS: res128 = this.emit128Add(lc, rc, locId); break;
+          case TK_MINUS: res128 = this.emit128Sub(lc, rc, locId); break;
+          case TK_STAR: res128 = this.emit128Mul(lc, rc, locId); break;
+          case TK_SLASH: res128 = this.emit128DivRem(lc, rc, calcHir == TY_I128, false, locId); break;
+          case TK_PERCENT: res128 = this.emit128DivRem(lc, rc, calcHir == TY_I128, true, locId); break;
+          case TK_AMP: res128 = this.emit128Bitwise(MIR_OP_AND, lc, rc, locId); break;
+          case TK_PIPE: res128 = this.emit128Bitwise(MIR_OP_OR, lc, rc, locId); break;
+          case TK_CARET: res128 = this.emit128Bitwise(MIR_OP_XOR, lc, rc, locId); break;
+          default: res128 = lc; break;
+        }
+      }
+      if (dstTy != TY_MIR_VOID && dstTy != TY_MIR_I64X2) {
+        return this.emitHirCoerce(res128, calcHir, expr.resolvedType, TY_MIR_I64X2, dstTy, locId);
+      }
+      return res128;
     }
 
     let opTy = dstTy if dstTy != TY_MIR_VOID else lTy;
@@ -2401,11 +3393,12 @@ class HirToMirLowerer {
     let rhsV = this.lowerExpr(expr.right);
     if (bld.blockIsTerminated(bld.curBlock)) return -1;
     let rTy = this.exprMirTy(rhsV);
+    let rHir = expr.right.resolvedType if expr.right != null else TY_VOID;
 
     if (lhs.kind == NodeKind.Ident) {
       if (lhs.resolvedIdx >= 0 && lhs.resolvedIdx <= this.maxLocal) {
         unsafe { let lTy = this.localMirTys[lhs.resolvedIdx];
-        let storeV = this.emitCoerce(rhsV, rTy, lTy, locId);
+        let storeV = this.emitHirCoerce(rhsV, rHir, lhs.resolvedType, rTy, lTy, locId);
         if (lhs.intVal > 0 && op == TK_EQ) {
           let curPtr = bld.appendInst1(MIR_OP_STACK_LOAD, lTy, 0, 0, 0 as i64, locId, this.localSlotVals[lhs.resolvedIdx]);
           let curRaw = this.emitCoerce(curPtr, lTy, TY_MIR_PTR_U8, locId);
@@ -2434,7 +3427,7 @@ class HirToMirLowerer {
         }
         if (op != TK_EQ) {
           let curV = bld.appendInst1(MIR_OP_STACK_LOAD, lTy, 0, 0, 0 as i64, locId, this.localSlotVals[lhs.resolvedIdx]);
-          storeV = this.applyCompoundOp(op, curV, storeV, lTy, this.isUnsignedHirType(lhs.resolvedType), locId);
+          storeV = this.applyCompoundOpHir(op, curV, storeV, lhs.resolvedType, lTy, this.isUnsignedHirType(lhs.resolvedType), locId);
         }
         bld.appendInst2(MIR_OP_STACK_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, this.localSlotVals[lhs.resolvedIdx], storeV);
         return this.emitCoerce(storeV, lTy, dstTy, locId) if dstTy != TY_MIR_VOID else -1; }
@@ -2474,10 +3467,10 @@ class HirToMirLowerer {
               return this.emitCoerce(dstPtr, TY_MIR_PTR_U8, dstTy, locId) if dstTy != TY_MIR_VOID else -1;
             }
           }
-          let storeV = this.emitCoerce(rhsV, rTy, gTy, locId);
+          let storeV = this.emitHirCoerce(rhsV, rHir, lhs.resolvedType, rTy, gTy, locId);
           if (op != TK_EQ) {
             let curV = bld.appendInst0(MIR_OP_GLOBAL_LOAD, gTy, 0, gIdx, 0 as i64, locId);
-            storeV = this.applyCompoundOp(op, curV, storeV, gTy, this.isUnsignedHirType(lhs.resolvedType), locId);
+            storeV = this.applyCompoundOpHir(op, curV, storeV, lhs.resolvedType, gTy, this.isUnsignedHirType(lhs.resolvedType), locId);
           }
           bld.appendInst1(MIR_OP_GLOBAL_STORE, TY_MIR_VOID, 0, gIdx, 0 as i64, locId, storeV);
           return this.emitCoerce(storeV, gTy, dstTy, locId) if dstTy != TY_MIR_VOID else -1; }
@@ -2489,6 +3482,14 @@ class HirToMirLowerer {
     if (lhs.kind == NodeKind.Member) {
       let baseV = this.lowerExpr(lhs.left);
       if (bld.blockIsTerminated(bld.curBlock)) return -1;
+      if (
+        op == TK_EQ &&
+        (this.isZstHirType(lhs.resolvedType) ||
+          (lhs.left != null && this.isZstHirType(lhs.left.resolvedType)))
+      ) {
+        // Elide stores of zero-sized struct fields (LHS/RHS already evaluated for side effects).
+        return this.emitCoerce(rhsV, rTy, dstTy, locId) if dstTy != TY_MIR_VOID else -1;
+      }
       let baseTy = this.exprMirTy(baseV);
       unsafe { if (baseTy >= 0 && baseTy < this.mod.tyCount && this.mod.tyKind[baseTy] == MIR_TY_GCREF) {
         let sIdx = this.mod.tyExtraStart[baseTy];
@@ -2518,10 +3519,10 @@ class HirToMirLowerer {
       }
       let lTy = this.mapHirType(lhs.resolvedType);
       if (lTy == TY_MIR_VOID) lTy = rTy;
-      let storeV = this.emitCoerce(rhsV, rTy, lTy, locId);
+      let storeV = this.emitHirCoerce(rhsV, rHir, lhs.resolvedType, rTy, lTy, locId);
       if (op != TK_EQ) {
         let curV = bld.appendInst1(MIR_OP_LOAD, lTy, 0, 0, 0 as i64, locId, addrV);
-        storeV = this.applyCompoundOp(op, curV, storeV, lTy, this.isUnsignedHirType(lhs.resolvedType), locId);
+        storeV = this.applyCompoundOpHir(op, curV, storeV, lhs.resolvedType, lTy, this.isUnsignedHirType(lhs.resolvedType), locId);
       }
       bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, addrV, storeV);
       return this.emitCoerce(storeV, lTy, dstTy, locId) if dstTy != TY_MIR_VOID else -1;
@@ -2538,10 +3539,10 @@ class HirToMirLowerer {
       }
       let lTy = this.mapHirType(lhs.resolvedType);
       if (lTy == TY_MIR_VOID) lTy = rTy;
-      let storeV = this.emitCoerce(rhsV, rTy, lTy, locId);
+      let storeV = this.emitHirCoerce(rhsV, rHir, lhs.resolvedType, rTy, lTy, locId);
       if (op != TK_EQ) {
         let curV = bld.appendInst1(MIR_OP_LOAD, lTy, 0, 0, 0 as i64, locId, addrV);
-        storeV = this.applyCompoundOp(op, curV, storeV, lTy, this.isUnsignedHirType(lhs.resolvedType), locId);
+        storeV = this.applyCompoundOpHir(op, curV, storeV, lhs.resolvedType, lTy, this.isUnsignedHirType(lhs.resolvedType), locId);
       }
       bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, addrV, storeV);
       return this.emitCoerce(storeV, lTy, dstTy, locId) if dstTy != TY_MIR_VOID else -1;
@@ -2558,16 +3559,39 @@ class HirToMirLowerer {
       }
       let lTy = this.mapHirType(lhs.resolvedType);
       if (lTy == TY_MIR_VOID) lTy = rTy;
-      let storeV = this.emitCoerce(rhsV, rTy, lTy, locId);
+      let storeV = this.emitHirCoerce(rhsV, rHir, lhs.resolvedType, rTy, lTy, locId);
       if (op != TK_EQ) {
         let curV = bld.appendInst1(MIR_OP_LOAD, lTy, 0, 0, 0 as i64, locId, ptrV);
-        storeV = this.applyCompoundOp(op, curV, storeV, lTy, this.isUnsignedHirType(lhs.resolvedType), locId);
+        storeV = this.applyCompoundOpHir(op, curV, storeV, lhs.resolvedType, lTy, this.isUnsignedHirType(lhs.resolvedType), locId);
       }
       bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, ptrV, storeV);
       return this.emitCoerce(storeV, lTy, dstTy, locId) if dstTy != TY_MIR_VOID else -1;
     }
 
     return -1;
+  }
+
+  private applyCompoundOpHir(op: i32, lhsV: i32, rhsV: i32, lhsHir: i32, ty: i32, isUns: bool, locId: i32): i32 {
+    if (isInt128Type(lhsHir)) {
+      if (op == TK_PLUSEQ) return this.emit128Add(lhsV, rhsV, locId);
+      if (op == TK_MINUSEQ) return this.emit128Sub(lhsV, rhsV, locId);
+      if (op == TK_STAREQ) return this.emit128Mul(lhsV, rhsV, locId);
+      if (op == TK_SLASHEQ) return this.emit128DivRem(lhsV, rhsV, !isUns, false, locId);
+      if (op == TK_PERCENTEQ) return this.emit128DivRem(lhsV, rhsV, !isUns, true, locId);
+      if (op == TK_AMPEQ) return this.emit128Bitwise(MIR_OP_AND, lhsV, rhsV, locId);
+      if (op == TK_PIPEEQ) return this.emit128Bitwise(MIR_OP_OR, lhsV, rhsV, locId);
+      if (op == TK_CARETEQ) return this.emit128Bitwise(MIR_OP_XOR, lhsV, rhsV, locId);
+      if (op == TK_SHLEQ) return this.emit128Shl(lhsV, rhsV, locId);
+      if (op == TK_SHREQ) return this.emit128Shr(lhsV, rhsV, !isUns, locId);
+      return lhsV;
+    }
+    if (isHalfFloatType(lhsHir)) {
+      let lf = this.emitF16ToF32(lhsV, locId) if lhsHir == TY_F16 else this.emitBf16ToF32(lhsV, locId);
+      let rf = this.emitF16ToF32(rhsV, locId) if lhsHir == TY_F16 else this.emitBf16ToF32(rhsV, locId);
+      let resF = this.applyCompoundOp(op, lf, rf, TY_MIR_F32, false, locId);
+      return this.emitF32ToF16(resF, locId) if lhsHir == TY_F16 else this.emitF32ToBf16(resF, locId);
+    }
+    return this.applyCompoundOp(op, lhsV, rhsV, ty, isUns, locId);
   }
 
   private applyCompoundOp(op: i32, lhsV: i32, rhsV: i32, ty: i32, isUns: bool, locId: i32): i32 {
@@ -2595,7 +3619,6 @@ class HirToMirLowerer {
     return this.bld.appendInst2(mop, ty, iFlags, 0, 0 as i64, locId, lhsV, rhsV);
   }
 
-  @alloc(ManualScratch)
   private lowerGcRecordLit(expr: AstNode, dstTy: i32, locId: i32): i32 {
     let bld = this.bld;
     unsafe { let sIdx = this.mod.tyExtraStart[dstTy];
@@ -2643,7 +3666,6 @@ class HirToMirLowerer {
     return res; }
   }
 
-  @alloc(ManualScratch)
   private lowerCall(expr: AstNode, dstTy: i32, locId: i32): i32 {
     let argc = 0;
     let a = expr.firstChild;
@@ -2662,6 +3684,36 @@ class HirToMirLowerer {
     let bld = this.bld;
     let mod = this.mod;
     let calleeIdx = expr.resolvedIdx;
+    if (calleeIdx == BUILTIN_VA_START) {
+      if (this.curFnVaPtrParamVal >= 0) return this.curFnVaPtrParamVal;
+      return bld.appendInst0(MIR_OP_CONST_NULL, TY_MIR_PTR_U8, 0, 0, 0 as i64, locId);
+    }
+    if (calleeIdx == BUILTIN_VA_END) {
+      return -1;
+    }
+    if (calleeIdx == BUILTIN_VA_ARG) {
+      let a0 = expr.firstChild;
+      if (a0 == null) return this.emitConstZero(dstTy, locId);
+      let tHir = expr.intVal;
+      let tMir = this.mapHirType(tHir);
+      let loadTy = tMir if tMir != TY_MIR_VOID else TY_MIR_I32;
+      let curPtr = -1;
+      let apLocal = -1;
+      if (a0.kind == NodeKind.Ident && a0.resolvedIdx >= 0 && a0.resolvedIdx <= this.maxLocal) {
+        apLocal = a0.resolvedIdx;
+        unsafe { curPtr = bld.appendInst1(MIR_OP_STACK_LOAD, TY_MIR_PTR_U8, 0, 0, 0 as i64, locId, this.localSlotVals[apLocal]); }
+      } else {
+        curPtr = this.lowerExpr(a0);
+      }
+      let isVec128 = loadTy == TY_MIR_I64X2 || loadTy == TY_MIR_V128;
+      let res = bld.appendInst1(MIR_OP_VEC_OP, loadTy, 0, VEC_LOAD_128, 0 as i64, locId, curPtr) if isVec128 else bld.appendInst1(MIR_OP_LOAD, loadTy, 0, 0, 0 as i64, locId, curPtr);
+      let step = 16 if isVec128 else 8;
+      let nextPtr = bld.appendInst1(MIR_OP_FIELD_ADDR, TY_MIR_PTR_U8, 0, step, 0 as i64, locId, curPtr);
+      if (apLocal >= 0) {
+        unsafe { bld.appendInst2(MIR_OP_STACK_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, this.localSlotVals[apLocal], nextPtr); }
+      }
+      return this.emitCoerce(res, loadTy, dstTy, locId) if (dstTy != TY_MIR_VOID && dstTy != loadTy) else res;
+    }
     let ai = 0;
     let a = expr.firstChild;
     while (a != null) {
@@ -2698,15 +3750,123 @@ class HirToMirLowerer {
         }
         return this.emitCoerce(vtBuf, TY_MIR_PTR_U8, dstTy, locId) if dstTy != TY_MIR_VOID else -1;
       }
+      let isVariadicCall = (callee.fnFlags & FN_FLAG_VARIADIC) != 0;
+      let calleeFiPtr = this.findFnInfoByIdx(calleeIdx);
       let passCnt = callee.paramCount;
-      this.ensureCallArgCap(passCnt);
-      for (let i = 0; i < passCnt; i += 1) {
-        unsafe { let pTy = callee.valTy[callee.paramValStart + i];
-        if (i < argc) {
-          this.callArgBuf[i] = this.emitCoerce(args[i], this.exprMirTy(args[i]), pTy, locId);
+      if (isVariadicCall && callee.linkage == LINK_IMPORT) {
+        let fixedCnt = callee.paramCount;
+        passCnt = argc if argc > fixedCnt else fixedCnt;
+        this.ensureCallArgCap(passCnt);
+        for (let i = 0; i < passCnt; i += 1) {
+          if (i < fixedCnt) {
+            unsafe { let pTy = callee.valTy[callee.paramValStart + i];
+            if (i < argc) {
+              let argNode = nthArgNode(expr.firstChild, i);
+              let aHir = argNode.resolvedType if argNode != null else TY_VOID;
+              let pHir = TY_VOID;
+              if (calleeFiPtr != 0) {
+                let cfi = calleeFiPtr as FunctionInfo;
+                if (cfi.paramTypesPtr != 0 && i < cfi.paramCount) {
+                  pHir = (cfi.paramTypesPtr as i32*)[i];
+                }
+              }
+              if (isHalfFloatType(aHir) || isHalfFloatType(pHir) || isInt128Type(aHir) || isInt128Type(pHir)) {
+                this.callArgBuf[i] = this.emitHirCoerce(args[i], aHir, pHir, this.exprMirTy(args[i]), pTy, locId);
+              } else {
+                this.callArgBuf[i] = this.emitCoerce(args[i], this.exprMirTy(args[i]), pTy, locId);
+              }
+            } else {
+              this.callArgBuf[i] = this.emitConstZero(pTy, locId);
+            } }
+          } else {
+            // C default argument promotions for trailing variadic arguments.
+            unsafe { let argNode = nthArgNode(expr.firstChild, i);
+            let aHir = argNode.resolvedType if argNode != null else TY_VOID;
+            let aMir = this.exprMirTy(args[i]);
+            if (isHalfFloatType(aHir)) {
+              this.callArgBuf[i] = this.emitHirCoerce(args[i], aHir, TY_F64, aMir, TY_MIR_F64, locId);
+            } else if (aMir == TY_MIR_F32) {
+              this.callArgBuf[i] = this.emitCoerce(args[i], aMir, TY_MIR_F64, locId);
+            } else if (aMir == TY_MIR_BOOL || aMir == TY_MIR_I8 || aMir == TY_MIR_U8 || aMir == TY_MIR_I16 || aMir == TY_MIR_U16) {
+              this.callArgBuf[i] = this.emitCoerce(args[i], aMir, TY_MIR_I32, locId);
+            } else {
+              this.callArgBuf[i] = args[i];
+            } }
+          }
+        }
+      } else if (isVariadicCall && callee.linkage != LINK_IMPORT) {
+        let fixedCnt = callee.paramCount - 1;
+        passCnt = callee.paramCount;
+        this.ensureCallArgCap(passCnt);
+        for (let i = 0; i < fixedCnt; i += 1) {
+          unsafe { let pTy = callee.valTy[callee.paramValStart + i];
+          if (i < argc) {
+            let argNode = nthArgNode(expr.firstChild, i);
+            let aHir = argNode.resolvedType if argNode != null else TY_VOID;
+            let pHir = TY_VOID;
+            if (calleeFiPtr != 0) {
+              let cfi = calleeFiPtr as FunctionInfo;
+              if (cfi.paramTypesPtr != 0 && i < cfi.paramCount) {
+                pHir = (cfi.paramTypesPtr as i32*)[i];
+              }
+            }
+            if (isHalfFloatType(aHir) || isHalfFloatType(pHir) || isInt128Type(aHir) || isInt128Type(pHir)) {
+              this.callArgBuf[i] = this.emitHirCoerce(args[i], aHir, pHir, this.exprMirTy(args[i]), pTy, locId);
+            } else {
+              this.callArgBuf[i] = this.emitCoerce(args[i], this.exprMirTy(args[i]), pTy, locId);
+            }
+          } else {
+            this.callArgBuf[i] = this.emitConstZero(pTy, locId);
+          } }
+        }
+        let extraCnt = argc - fixedCnt;
+        if (extraCnt > 0) {
+          let vaBytes = 0;
+          for (let k = fixedCnt; k < argc; k += 1) {
+            unsafe { let aMir = this.exprMirTy(args[k]);
+            vaBytes += 16 if (aMir == TY_MIR_I64X2 || aMir == TY_MIR_V128) else 8; }
+          }
+          let vaSlot = bld.appendInst0(MIR_OP_STACK_SLOT, TY_MIR_PTR_U8, 0, vaBytes, 1 as i64, locId);
+          let off = 0;
+          for (let k = fixedCnt; k < argc; k += 1) {
+            unsafe { let av = args[k];
+            let aMir = this.exprMirTy(av);
+            let fa = bld.appendInst1(MIR_OP_FIELD_ADDR, TY_MIR_PTR_U8, 0, off, 0 as i64, locId, vaSlot);
+            if (aMir == TY_MIR_I64X2 || aMir == TY_MIR_V128) {
+              bld.appendInst2(MIR_OP_VEC_OP, TY_MIR_VOID, 0, VEC_STORE_128, 0 as i64, locId, fa, av);
+              off += 16;
+            } else {
+              bld.appendInst2(MIR_OP_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, fa, av);
+              off += 8;
+            } }
+          }
+          unsafe { this.callArgBuf[fixedCnt] = vaSlot; }
         } else {
-          this.callArgBuf[i] = this.emitConstZero(pTy, locId);
-        } }
+          unsafe { this.callArgBuf[fixedCnt] = bld.appendInst0(MIR_OP_CONST_NULL, TY_MIR_PTR_U8, 0, 0, 0 as i64, locId); }
+        }
+      } else {
+        this.ensureCallArgCap(passCnt);
+        for (let i = 0; i < passCnt; i += 1) {
+          unsafe { let pTy = callee.valTy[callee.paramValStart + i];
+          if (i < argc) {
+            let argNode = nthArgNode(expr.firstChild, i);
+            let aHir = argNode.resolvedType if argNode != null else TY_VOID;
+            let pHir = TY_VOID;
+            if (calleeFiPtr != 0) {
+              let cfi = calleeFiPtr as FunctionInfo;
+              if (cfi.paramTypesPtr != 0 && i < cfi.paramCount) {
+                pHir = (cfi.paramTypesPtr as i32*)[i];
+              }
+            }
+            if (isHalfFloatType(aHir) || isHalfFloatType(pHir) || isInt128Type(aHir) || isInt128Type(pHir)) {
+              this.callArgBuf[i] = this.emitHirCoerce(args[i], aHir, pHir, this.exprMirTy(args[i]), pTy, locId);
+            } else {
+              this.callArgBuf[i] = this.emitCoerce(args[i], this.exprMirTy(args[i]), pTy, locId);
+            }
+          } else {
+            this.callArgBuf[i] = this.emitConstZero(pTy, locId);
+          } }
+        }
       }
       let res = bld.appendInstN(MIR_OP_CALL, callee.retTy, 0, calleeIdx, 0 as i64, locId, this.callArgBuf, passCnt);
       if (dstTy == TY_MIR_VOID) return -1;
@@ -2754,25 +3914,46 @@ class HirToMirLowerer {
     }
     if (calleeIdx == BUILTIN_ATOMIC_LOAD && argc >= 1) {
       let a0 = expr.firstChild;
+      let ordNode = nthArgNode(a0, 1);
+      let flags = hirAtomicOrderToMirFlags(ordNode, false);
       let elemMirTy = this.mapHirType(ptrElemType(a0.resolvedType)) if (a0 != null && isPtrType(a0.resolvedType)) else TY_MIR_VOID;
       let lt = elemMirTy if elemMirTy != TY_MIR_VOID else (dstTy if dstTy != TY_MIR_VOID else TY_MIR_I32);
-      unsafe { let res = bld.appendInst1(MIR_OP_ATOMIC_LOAD, lt, 0, 0, 0 as i64, locId, args[0]);
+      unsafe { let res = bld.appendInst1(MIR_OP_ATOMIC_LOAD, lt, flags, 0, 0 as i64, locId, args[0]);
       return this.emitCoerce(res, lt, dstTy, locId) if (dstTy != TY_MIR_VOID && dstTy != lt) else res; }
     }
     if (calleeIdx == BUILTIN_ATOMIC_STORE && argc >= 2) {
       let a0 = expr.firstChild;
+      let ordNode = nthArgNode(a0, 2);
+      let flags = hirAtomicOrderToMirFlags(ordNode, false);
       let elemMirTy = this.mapHirType(ptrElemType(a0.resolvedType)) if (a0 != null && isPtrType(a0.resolvedType)) else TY_MIR_VOID;
       unsafe { let sv = this.emitCoerce(args[1], this.exprMirTy(args[1]), elemMirTy, locId) if elemMirTy != TY_MIR_VOID else args[1];
-      bld.appendInst2(MIR_OP_ATOMIC_STORE, TY_MIR_VOID, 0, 0, 0 as i64, locId, args[0], sv); }
+      bld.appendInst2(MIR_OP_ATOMIC_STORE, TY_MIR_VOID, flags, 0, 0 as i64, locId, args[0], sv); }
       return -1;
     }
-    if (calleeIdx == BUILTIN_ATOMIC_CAS && argc >= 3) {
+    if (calleeIdx == BUILTIN_SETJMP && argc >= 1) {
+      unsafe { let bufPtr = this.emitCoerce(args[0], this.exprMirTy(args[0]), TY_MIR_PTR_U8, locId);
+      let res = bld.appendInst1(MIR_OP_BUILTIN, TY_MIR_I32, 0, BUILTIN_SETJMP, 0 as i64, locId, bufPtr);
+      return this.emitCoerce(res, TY_MIR_I32, dstTy, locId) if (dstTy != TY_MIR_VOID && dstTy != TY_MIR_I32) else res; }
+    }
+    if (calleeIdx == BUILTIN_LONGJMP && argc >= 2) {
+      unsafe { let bufPtr = this.emitCoerce(args[0], this.exprMirTy(args[0]), TY_MIR_PTR_U8, locId);
+      let valI = this.emitCoerce(args[1], this.exprMirTy(args[1]), TY_MIR_I32, locId);
+      bld.appendInst2(MIR_OP_BUILTIN, TY_MIR_VOID, 0, BUILTIN_LONGJMP, 0 as i64, locId, bufPtr, valI);
+      bld.setTermUnreachable(bld.curBlock); }
+      return -1;
+    }
+    if ((calleeIdx == BUILTIN_ATOMIC_CAS || calleeIdx == BUILTIN_ATOMIC_CAS_WEAK) && argc >= 3) {
       let a0 = expr.firstChild;
+      let isWeak = calleeIdx == BUILTIN_ATOMIC_CAS_WEAK;
+      let succNode = nthArgNode(a0, 3);
+      let failNode = nthArgNode(a0, 4);
+      let flags = hirAtomicOrderToMirFlags(succNode, isWeak);
+      let failExtra = (1 + hirAtomicOrderToMirMo(failNode)) if failNode != null else 0;
       let elemMirTy = this.mapHirType(ptrElemType(a0.resolvedType)) if (a0 != null && isPtrType(a0.resolvedType)) else TY_MIR_VOID;
       let lt = elemMirTy if elemMirTy != TY_MIR_VOID else (dstTy if dstTy != TY_MIR_VOID else TY_MIR_I32);
       unsafe { let expV = this.emitCoerce(args[1], this.exprMirTy(args[1]), lt, locId);
       let desV = this.emitCoerce(args[2], this.exprMirTy(args[2]), lt, locId);
-      let res = bld.appendInst3(MIR_OP_ATOMIC_CAS, lt, 0, 0, 0 as i64, locId, args[0], expV, desV);
+      let res = bld.appendInst3(MIR_OP_ATOMIC_CAS, lt, flags, failExtra, 0 as i64, locId, args[0], expV, desV);
       return this.emitCoerce(res, lt, dstTy, locId) if (dstTy != TY_MIR_VOID && dstTy != lt) else res; }
     }
     if (
@@ -2783,17 +3964,21 @@ class HirToMirLowerer {
       argc >= 2
     ) {
       let a0 = expr.firstChild;
+      let ordNode = nthArgNode(a0, 2);
+      let flags = hirAtomicOrderToMirFlags(ordNode, false);
       let elemMirTy = this.mapHirType(ptrElemType(a0.resolvedType)) if (a0 != null && isPtrType(a0.resolvedType)) else TY_MIR_VOID;
       let lt = elemMirTy if elemMirTy != TY_MIR_VOID else (dstTy if dstTy != TY_MIR_VOID else TY_MIR_I32);
       unsafe { let dv = this.emitCoerce(args[1], this.exprMirTy(args[1]), lt, locId);
-      let res = bld.appendInst2(MIR_OP_ATOMIC_RMW, lt, 0, calleeIdx, 0 as i64, locId, args[0], dv);
+      let res = bld.appendInst2(MIR_OP_ATOMIC_RMW, lt, flags, calleeIdx, 0 as i64, locId, args[0], dv);
       return this.emitCoerce(res, lt, dstTy, locId) if (dstTy != TY_MIR_VOID && dstTy != lt) else res; }
     }
     if (calleeIdx == BUILTIN_ATOMIC_WAIT || calleeIdx == BUILTIN_ATOMIC_WAIT64) {
       return bld.appendInstN(MIR_OP_BUILTIN, dstTy, 0, calleeIdx, 0 as i64, locId, args, argc);
     }
     if (calleeIdx == BUILTIN_FENCE) {
-      bld.appendInstN(MIR_OP_FENCE, TY_MIR_VOID, 0, 0, 0 as i64, locId, args, argc);
+      let ordNode = nthArgNode(expr.firstChild, 0);
+      let flags = hirAtomicOrderToMirFlags(ordNode, false);
+      bld.appendInstN(MIR_OP_FENCE, TY_MIR_VOID, flags, 0, 0 as i64, locId, args, argc);
       return -1;
     }
     if (calleeIdx == BUILTIN_WORKGROUP_BARRIER) {
@@ -2911,12 +4096,46 @@ function hasCallToAnyMask(fn: MirFunc, mask: u8*, maskCount: i32): bool {
   return false;
 }
 
+function nthArgNode(first: AstNode?, idx: i32): AstNode? {
+  let cur = first;
+  let i = 0;
+  while (cur != null) {
+    if (i == idx) return cur;
+    cur = cur.next;
+    i += 1;
+  }
+  return null;
+}
+
+// Map user `MemoryOrder` (SeqCst=0, Relaxed=1, Acquire=2, Release=3, AcqRel=4) to MIR `MO_*`.
+function hirAtomicOrderToMirMo(ordNode: AstNode?): i32 {
+  if (ordNode == null) return MO_SEQ_CST;
+  let raw = evalConstI32(ordNode, 0);
+  if (raw == 1) return MO_RELAXED;
+  if (raw == 2) return MO_ACQ;
+  if (raw == 3) return MO_REL;
+  if (raw == 4) return MO_ACQ_REL;
+  return MO_SEQ_CST;
+}
+
+function hirAtomicOrderToMirFlags(ordNode: AstNode?, isWeak: bool): i32 {
+  let mo = hirAtomicOrderToMirMo(ordNode);
+  let f = IF_MO_ACQ_REL if mo == MO_ACQ_REL else ((mo & 3) << 8);
+  if (isWeak) f = f | IF_ATOMIC_WEAK;
+  return f;
+}
+
 function mirFuncSigMatchesPrev(curFn: MirFunc, oldFn: MirFunc): bool {
   return (
     curFn.sigTy == oldFn.sigTy &&
     curFn.retTy == oldFn.retTy &&
     curFn.linkage == oldFn.linkage &&
     curFn.cc == oldFn.cc &&
+    curFn.fnFlags == oldFn.fnFlags &&
+    curFn.sectionLen == oldFn.sectionLen &&
+    (curFn.sectionLen == 0 || bytesSliceEqual(curFn.sectionPtr, curFn.sectionLen as usize, oldFn.sectionPtr, oldFn.sectionLen as usize)) &&
+    curFn.linkNameLen == oldFn.linkNameLen &&
+    (curFn.linkNameLen == 0 || bytesSliceEqual(curFn.linkNamePtr, curFn.linkNameLen as usize, oldFn.linkNamePtr, oldFn.linkNameLen as usize)) &&
     curFn.paramCount == oldFn.paramCount &&
     curFn.nameLen == oldFn.nameLen &&
     (curFn.nameLen == 0 || bytesSliceEqual(curFn.namePtr, curFn.nameLen, oldFn.namePtr, oldFn.nameLen))

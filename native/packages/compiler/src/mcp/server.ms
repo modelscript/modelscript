@@ -97,7 +97,6 @@ import {
 } from "../lsp/providers";
 
 @external("env", "ms_posix_spawn_io")
-@alloc(NoRetain)
 declare function msPosixSpawnIo(
   pathPtr: usize,
   pathLen: i32,
@@ -112,11 +111,9 @@ declare function msPosixSpawnIo(
 ): i32;
 
 @external("env", "ms_posix_waitpid")
-@alloc(NoRetain)
 declare function msPosixWaitpid(pid: i32, outStatusPtr: usize): i32;
 
 @external("env", "ms_posix_self_exe")
-@alloc(NoRetain)
 declare function msPosixSelfExe(outPtr: usize, outCap: i32): i32;
 
 const NEG_EINTR: i32 = -27;

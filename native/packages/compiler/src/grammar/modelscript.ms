@@ -21,6 +21,7 @@ language modelscript {
         enum_decl,
         comptime_if_stmt,
         struct_decl,
+        union_decl,
         class_decl,
         interface_decl,
         extend_decl,
@@ -35,18 +36,19 @@ language modelscript {
         while_stmt,
         for_stmt,
         switch_stmt,
-        with_stmt,
+        sync_stmt,
         unsafe_stmt,
         return_stmt,
         throw_stmt,
-        delete_stmt,
         seq(stmt_expr, ";")
       )
     );
 
     type_bound = seq(type_ref, repeat(seq("+", type_ref)));
     type_param = choice(
+      seq("...", field("name", ident)),
       seq(semanticToken("keyword", "const"), field("name", ident), ":", field("type", type_ref)),
+      field("value", int_lit),
       seq(field("name", ident), optional(seq(":", field("bound", type_bound))))
     );
     type_params = seq("<", type_param, repeat(seq(",", type_param)), ">");
@@ -185,6 +187,15 @@ language modelscript {
       "}"
     );
 
+    union_decl = seq(
+      optional(field("modifiers", modifiers)),
+      contextual("union"),
+      field("name", ident),
+      "{",
+      repeat(choice(method_decl, field_decl)),
+      "}"
+    );
+
     class_decl = seq(
       optional(field("modifiers", modifiers)),
       semanticToken("keyword", "class"),
@@ -320,15 +331,6 @@ language modelscript {
     decreases_stmt = seq(
       contextual("decreases"),
       field("expr", expr),
-      ";"
-    );
-
-    using_stmt = seq(
-      contextual("using"),
-      field("name", ident),
-      optional(seq(":", field("type", type_ref))),
-      "=",
-      field("value", expr),
       ";"
     );
 
@@ -474,19 +476,23 @@ language modelscript {
       optional(field("modifiers", modifiers)),
       field("name", choice(ident, "meta", "type")),
       choice(
-        seq(":", field("type", type_ref), optional(seq("=", field("value", expr)))),
-        seq("=", field("value", expr))
-      ),
-      ";"
+        seq(":", field("type", type_ref), "{", repeat(mmio_field_decl), "}", optional(";")),
+        seq(":", field("type", type_ref), optional(seq("=", field("value", expr))), ";"),
+        seq("=", field("value", expr), ";")
+      )
     );
 
     param_list = seq(param, repeat(seq(",", param)), optional(","));
-    param = seq(
-      field("name", ident),
-      ":",
-      field("type", type_ref),
-      optional(seq(semanticToken("keyword", "where"), field("predicate", cond_expr))),
-      optional(seq("=", field("default", expr)))
+    param = choice(
+      "...",
+      seq("...", field("name", ident), optional(seq(":", field("type", type_ref)))),
+      seq(
+        repeat(annotation),
+        field("name", ident),
+        optional(seq(":", field("type", type_ref))),
+        optional(seq(semanticToken("keyword", "where"), field("predicate", cond_expr))),
+        optional(seq("=", field("default", expr)))
+      )
     );
     ident_list = seq(ident, repeat(seq(",", ident)), optional(","));
 
@@ -501,9 +507,16 @@ language modelscript {
     );
 
     type_list = seq(type_ref, repeat(seq(",", type_ref)), optional(","));
-    fn_type_param = choice(seq(ident, ":", type_ref), type_ref);
+    fn_type_param = choice(
+      seq("...", ident, optional(seq(":", type_ref))),
+      seq(ident, ":", type_ref),
+      type_ref
+    );
     fn_type_params = seq(fn_type_param, repeat(seq(",", fn_type_param)), optional(","));
-    fn_type = prec(1, seq("(", optional(fn_type_params), ")", "=>", type_ref));
+    fn_type = choice(
+      prec(3, seq("(", optional(fn_type_params), ")", "=>", type_primary, semanticToken("keyword", "throws"), field("error_type", type_base))),
+      prec(1, seq("(", optional(fn_type_params), ")", "=>", type_ref))
+    );
     tuple_type = seq("(", type_ref, ",", optional(type_list), ")");
     unit_exp = seq(optional("-"), int_lit);
     unit_atom = choice(ident, seq("(", unit_type_expr, ")"));
@@ -515,7 +528,13 @@ language modelscript {
       seq(type_primary, unit_factor, repeat(choice(seq("*", unit_factor), seq("/", unit_factor)))),
       seq("(", unit_type_expr, ")", optional(seq("^", unit_exp)), repeat(choice(seq("*", unit_factor), seq("/", unit_factor))))
     );
-    type_arg = choice(type_ref, unit_type_expr, int_lit);
+    type_arg = choice(
+      seq("...", type_ref),
+      prec(3, seq(field("name", ident), "(", optional(field("args", arg_list)), ")")),
+      type_ref,
+      unit_type_expr,
+      int_lit
+    );
     type_base = choice(prec(1, fn_type), prec(1, tuple_type), seq("(", type_ref, ")"), prec(2, qname), prec(2, ident));
     type_primary = choice(
       prec(3, seq(
@@ -525,10 +544,12 @@ language modelscript {
         repeat(seq(",", type_arg)),
         ">"
       )),
+      prec(4, seq(semanticToken("keyword", "readonly"), type_primary, "*")),
       prec(3, seq(type_primary, "*")),
       prec(3, seq(type_primary, "**")),
       prec(3, seq(type_primary, "?")),
       prec(3, seq(type_primary, "[", "]")),
+      prec(3, seq(type_primary, "[", "...", "]")),
       prec(3, seq(type_primary, "[", choice(int_lit, ident), "]")),
       prec(1, type_base)
     );
@@ -559,7 +580,6 @@ language modelscript {
     stmt = choice(
       block,
       let_stmt,
-      using_stmt,
       require_stmt,
       ensure_stmt,
       invariant_stmt,
@@ -571,7 +591,6 @@ language modelscript {
       yield_stmt,
       throw_stmt,
       try_block_stmt,
-      delete_stmt,
       prefix_decl,
       comptime_if_stmt,
       if_stmt,
@@ -579,9 +598,11 @@ language modelscript {
       while_stmt,
       for_stmt,
       switch_stmt,
-      with_stmt,
-      critical_stmt,
+      annotated_switch_stmt,
+      sync_stmt,
       unsafe_stmt,
+      asm_stmt,
+      quote_splice_stmt,
       break_stmt,
       continue_stmt,
       jump_stmt,
@@ -606,12 +627,6 @@ language modelscript {
           field("finally_body", block)
         )
       )
-    );
-    delete_stmt = seq(
-      semanticToken("keyword", "delete"),
-      optional(seq("<", field("allocator", type_ref), ">")),
-      field("value", expr),
-      ";"
     );
 
     comptime_if_stmt = choice(
@@ -665,16 +680,11 @@ language modelscript {
       optional(",")
     );
 
-    with_stmt = seq(
-      "with",
+    sync_stmt = seq(
+      contextual("synchronized"),
       "(",
-      field("resource", expr),
+      field("targets", arg_list),
       ")",
-      field("body", block)
-    );
-
-    critical_stmt = seq(
-      contextual("critical"),
       field("body", block)
     );
 
@@ -803,6 +813,31 @@ language modelscript {
       field("body", stmt)
     );
 
+    asm_operand = seq(
+      field("reg", ident),
+      choice(
+        seq("=", field("in_expr", expr), "->", field("out_var", ident)),
+        seq("=", field("in_expr", expr)),
+        seq("->", field("out_var", ident))
+      ),
+      ";"
+    );
+    asm_stmt = seq(
+      contextual("asm"),
+      "(",
+      field("template", str_lit),
+      ")",
+      choice(
+        seq("{", repeat(asm_operand), "}"),
+        ";"
+      )
+    );
+
+    annotated_switch_stmt = seq(
+      repeat1(annotation),
+      switch_stmt
+    );
+
     switch_stmt = seq(
       semanticToken("keyword", "switch"),
       "(",
@@ -851,7 +886,7 @@ language modelscript {
     // Expressions (non-left-recursive precedence ladder)
     expr = assign_expr;
 
-    assign_op = choice("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", seq(">", ">="), "&&=", "||=", "??=");
+    assign_op = choice("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", seq(">", ">="), "&&=", "||=", "??=", ".=", ".+=", ".-=", ".*=", "./=");
     assign_expr = choice(
       lambda_expr,
       cond_expr,
@@ -886,7 +921,8 @@ language modelscript {
       prec_left(15, seq(field("lhs", arith_expr), field("op", "/"), field("rhs", arith_expr))),
       prec_left(15, seq(field("lhs", arith_expr), field("op", "%"), field("rhs", arith_expr))),
       prec_left(15, seq(field("lhs", arith_expr), field("op", ".*"), field("rhs", arith_expr))),
-      prec_left(15, seq(field("lhs", arith_expr), field("op", "./"), field("rhs", arith_expr)))
+      prec_left(15, seq(field("lhs", arith_expr), field("op", "./"), field("rhs", arith_expr))),
+      prec_left(15, seq(field("lhs", arith_expr), field("op", "\\"), field("rhs", arith_expr)))
     ));
 
     bin_expr = passthrough(choice(
@@ -979,7 +1015,8 @@ language modelscript {
         seq(semanticToken("keyword", "as"), optional("?"), cast_type_ref),
         "++",
         "--",
-        "!"
+        "!",
+        "'"
       ))
     ));
 
@@ -995,15 +1032,19 @@ language modelscript {
       "default"
     );
 
-    msx_attr = seq(
-      field("name", msx_attr_name),
-      optional(seq("=", choice(str_lit, seq("{", expr, "}"))))
+    msx_attr = choice(
+      seq("{", "...", expr, "}"),
+      seq(
+        field("name", msx_attr_name),
+        optional(seq("=", choice(str_lit, seq("{", expr, "}"))))
+      )
     );
 
     msx_child = choice(
       msx_elem,
       seq("{", expr, "}"),
-      str_lit
+      str_lit,
+      ident
     );
 
     msx_elem = choice(
@@ -1021,10 +1062,14 @@ language modelscript {
     ));
 
     quote_expr = seq("quote", block);
+    quote_splice_stmt = seq("$", "...", field("expr", expr), ";");
+    quote_splice_expr = prec(3, choice(
+      seq("$", "{", field("expr", expr), "}"),
+      seq("$", field("name", ident))
+    ));
 
     new_expr = seq(
       semanticToken("keyword", "new"),
-      optional(seq("<", field("allocator", type_ref), ">")),
       field("type", type_ref),
       choice(
         seq("(", optional(arg_list), ")"),
@@ -1076,6 +1121,7 @@ language modelscript {
       do_expr,
       macro_call_expr,
       quote_expr,
+      quote_splice_expr,
       seq("(", expr, optional(seq(",", optional(seq(expr, repeat(seq(",", expr)), optional(","))))), ")"),
       array_lit,
       record_lit,
@@ -1083,10 +1129,15 @@ language modelscript {
       prec(1, ident)
     );
 
-    arg = choice(seq(field("name", ident), ":", field("value", expr)), field("value", expr));
+    arg = choice(
+      seq("...", field("value", expr)),
+      seq(field("name", ident), ":", field("value", expr)),
+      field("value", expr)
+    );
     arg_list = seq(arg, repeat(seq(",", arg)), optional(","));
     array_elem = choice(seq("...", field("value", expr)), field("value", expr));
-    array_lit = seq("[", optional(choice(comp_clause, seq(array_elem, repeat(seq(",", array_elem)), optional(",")))), "]");
+    matrix_row = seq(array_elem, repeat(seq(",", array_elem)), optional(","));
+    array_lit = seq("[", optional(choice(comp_clause, seq(matrix_row, repeat(seq(";", matrix_row)), optional(";")))), "]");
     record_item = choice(
       seq("...", field("value", expr)),
       seq(field("name", choice(ident, str_lit)), ":", field("value", expr)),
@@ -1198,6 +1249,10 @@ language modelscript {
     primitiveType("u16");
     primitiveType("u32");
     primitiveType("u64");
+    primitiveType("i128");
+    primitiveType("u128");
+    primitiveType("f16");
+    primitiveType("bf16");
     primitiveType("f32");
     primitiveType("f64");
     primitiveType("bool");

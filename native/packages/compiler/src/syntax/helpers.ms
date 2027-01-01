@@ -12,7 +12,6 @@ export class CstNodeList {
   items: i32*;
   _pad0: i32;
 
-  @alloc(ManualScratch)
   push(id: i32): void {
     if (this.count >= this.cap) {
       let nc = this.cap * 2;
@@ -46,6 +45,9 @@ export class CstLoweringContext {
   _pad6: i32;
   fileId: i32;
   absStartsPtr: i32*;
+  lineAscii: u8*;
+  lastLineIdx: i32;
+  lineMaxOff: i32;
 
   node(id: i32): CstNode {
     unsafe { return this.arena.nodePtr(id) as CstNode; }
@@ -60,10 +62,14 @@ export class CstLoweringContext {
 
   nodeEnd(id: i32): i32 {
     if (id < 0 || id >= this.arena.nodeCount) return -1;
-    let n = this.node(id);
-    if (n.byteLen < 0) return -1;
+    let bl = -1;
+    unsafe {
+      let p = this.arena.nodePtr(id);
+      bl = (p as i32*)[2];
+    }
+    if (bl < 0) return -1;
     let s = this.nodeStart(id);
-    return (s + n.byteLen) if s >= 0 else -1;
+    return (s + bl) if s >= 0 else -1;
   }
 
   textPtr(id: i32): usize {
@@ -71,14 +77,21 @@ export class CstLoweringContext {
   }
 
   textLen(id: i32): i32 {
-    let bl = this.node(id).byteLen;
+    if (id < 0 || id >= this.arena.nodeCount) return 0;
+    let bl = -1;
+    unsafe {
+      let p = this.arena.nodePtr(id);
+      bl = (p as i32*)[2];
+    }
     return bl if bl >= 0 else 0;
   }
 
   tokIs(id: i32, tokKind: i32): bool {
-    if (id < 0) return false;
-    let n = this.node(id);
-    return n.firstChild < 0 && n.kind == tokKind;
+    if (id < 0 || id >= this.arena.nodeCount) return false;
+    unsafe {
+      let p = this.arena.nodePtr(id);
+      return (p as i32*)[3] < 0 && ((p as i16*)[0] as i32) == tokKind;
+    }
   }
 
   fieldOf(childId: i32): i32 {
@@ -91,29 +104,43 @@ export class CstLoweringContext {
 
   nextChildByField(nodeId: i32, prevChild: i32, fid: i32): i32 {
     if (nodeId < 0 || fid <= 0) return -1;
-    let ch = this.node(nodeId).firstChild;
-    let foundPrev = prevChild < 0;
-    while (ch >= 0) {
-      let cn = this.node(ch);
-      if (!foundPrev) {
-        if (ch == prevChild) foundPrev = true;
-      } else if (cn.kind != CST_ERROR && this.arena.fieldOf(ch) == fid) {
-        return ch;
+    unsafe {
+      let p0 = this.arena.nodePtr(nodeId);
+      let ch = (p0 as i32*)[3];
+      let foundPrev = prevChild < 0;
+      while (ch >= 0) {
+        let cp = this.arena.nodePtr(ch);
+        let cKind = (cp as i16*)[0] as i32;
+        if (!foundPrev) {
+          if (ch == prevChild) foundPrev = true;
+        } else if (cKind != CST_ERROR) {
+          let rawF = ((cp as u16*)[1] as i32) & 0x3ff;
+          let cf = -1 if rawF == 1023 else rawF;
+          if (cf == fid) return ch;
+        }
+        ch = (cp as i32*)[4];
       }
-      ch = cn.nextSibling;
     }
     return -1;
   }
 
   litEq(id: i32, lit: usize): bool {
     if (id < 0) return false;
-    let n = this.node(id);
-    unsafe { if (n.firstChild < 0 && (lit as u8*)[0] != 0 && (lit as u8*)[1] == 0) {
-      let ch = (lit as u8*)[0] as i32;
-      if (n.kind == 1000 + ch) return true;
-    } }
+    let nKind = 0;
+    let nFirst = 0;
+    let nByteLen = 0;
+    unsafe {
+      let p = this.arena.nodePtr(id);
+      nKind = (p as i16*)[0] as i32;
+      nFirst = (p as i32*)[3];
+      nByteLen = (p as i32*)[2];
+      if (nFirst < 0 && (lit as u8*)[0] != 0 && (lit as u8*)[1] == 0) {
+        let ch = (lit as u8*)[0] as i32;
+        if (nKind == 1000 + ch) return true;
+      }
+    }
     let s = this.nodeStart(id);
-    let len = n.byteLen if n.byteLen >= 0 else 0;
+    let len = nByteLen if nByteLen >= 0 else 0;
     let i = 0;
     while (i < len) {
       unsafe { let lc = (lit as u8*)[i];
@@ -126,19 +153,25 @@ export class CstLoweringContext {
 
   collectHelper(nodeId: i32, v: CstNodeList, depth: i32): void {
     if (nodeId < 0 || depth > 512) return;
-    let ch = this.node(nodeId).firstChild;
-    while (ch >= 0) {
-      let cn = this.node(ch);
-      if (cn.kind != CST_ERROR) {
-        if (cn.firstChild < 0 || cstIsNamedRule(cn.kind)) {
-          if (cn.firstChild >= 0 || cn.byteLen > 0) {
-            v.push(ch);
+    unsafe {
+      let p0 = this.arena.nodePtr(nodeId);
+      let ch = (p0 as i32*)[3];
+      while (ch >= 0) {
+        let cp = this.arena.nodePtr(ch);
+        let cKind = (cp as i16*)[0] as i32;
+        let cFirst = (cp as i32*)[3];
+        let cNext = (cp as i32*)[4];
+        if (cKind != CST_ERROR) {
+          if (cFirst < 0 || cstIsNamedRule(cKind)) {
+            if (cFirst >= 0 || (cp as i32*)[2] > 0) {
+              v.push(ch);
+            }
+          } else {
+            this.collectHelper(ch, v, depth + 1);
           }
-        } else {
-          this.collectHelper(ch, v, depth + 1);
         }
+        ch = cNext;
       }
-      ch = cn.nextSibling;
     }
   }
 
@@ -148,43 +181,83 @@ export class CstLoweringContext {
     return v;
   }
 
-  @alloc(ManualScratch)
   buildLineStarts(maxOffset: i32): void {
     let lines = 1;
     if (this.srcPtr != 0) {
-      for (let i = 0; i < maxOffset; i++) {
-        unsafe { if (((this.srcPtr as u8*)[i] as i32) == '\n') lines += 1; }
-      }
-    }
-    unsafe { let ls = scratchAlloc(lines * 4) as i32*;
-    ls[0] = 0;
-    let idx = 1;
-    if (this.srcPtr != 0) {
-      for (let i = 0; i < maxOffset; i++) {
-        if (((this.srcPtr as u8*)[i] as i32) == '\n') {
-          ls[idx] = i + 1;
-          idx += 1;
+      unsafe {
+        let sp = this.srcPtr as u8*;
+        for (let i = 0; i < maxOffset; i++) {
+          if ((sp[i] as i32) == '\n') lines += 1;
         }
       }
     }
-    this.lineStarts = ls; }
+    unsafe {
+      let ls = scratchAlloc(lines * 4) as i32*;
+      let la = scratchAlloc(lines) as u8*;
+      ls[0] = 0;
+      let idx = 1;
+      let lineMask = 0;
+      if (this.srcPtr != 0) {
+        let sp2 = this.srcPtr as u8*;
+        for (let i = 0; i < maxOffset; i++) {
+          let b = sp2[i] as i32;
+          if (b == '\n') {
+            la[idx - 1] = 1u8 if (lineMask & 0x80) == 0 else 0u8;
+            lineMask = 0;
+            ls[idx] = i + 1;
+            idx += 1;
+          } else {
+            lineMask = lineMask | b;
+          }
+        }
+      }
+      la[idx - 1] = 1u8 if (lineMask & 0x80) == 0 else 0u8;
+      this.lineStarts = ls;
+      this.lineAscii = la;
+    }
     this.lineCount = lines;
+    this.lastLineIdx = 0;
+    this.lineMaxOff = maxOffset;
   }
 
   lineColAt(offset: i32, outLine: i32*, outCol: i32*): void {
+    let lc = this.lineCount;
     let lo = 0;
-    let hi = this.lineCount - 1;
-    while (lo < hi) {
-      let mid = lo + ((hi - lo + 1) >> 1);
-      unsafe { if (this.lineStarts[mid] <= offset) lo = mid;
-      else hi = mid - 1; }
-    }
-    unsafe { outLine[0] = lo + 1;
-    let i = this.lineStarts[lo];
-    let col1 = 1;
-    if (this.srcPtr != 0) {
+    unsafe {
+      let ls = this.lineStarts;
+      let last = this.lastLineIdx;
+      if (last >= 0 && last < lc && ls[last] <= offset && (last + 1 >= lc || offset < ls[last + 1])) {
+        lo = last;
+      } else if (last + 1 >= 0 && last + 1 < lc && ls[last + 1] <= offset && (last + 2 >= lc || offset < ls[last + 2])) {
+        lo = last + 1;
+      } else {
+        let hi = lc - 1;
+        while (lo < hi) {
+          let mid = lo + ((hi - lo + 1) >> 1);
+          if (ls[mid] <= offset) lo = mid;
+          else hi = mid - 1;
+        }
+      }
+      this.lastLineIdx = lo;
+      outLine[0] = lo + 1;
+      let lineStart = ls[lo];
+      if (this.srcPtr == 0) {
+        outCol[0] = offset - lineStart + 1;
+        return;
+      }
+      if (offset <= lineStart) {
+        outCol[0] = 1;
+        return;
+      }
+      if (offset <= this.lineMaxOff && this.lineAscii[lo] != 0u8) {
+        outCol[0] = offset - lineStart + 1;
+        return;
+      }
+      let i = lineStart;
+      let col1 = 1;
+      let sp = this.srcPtr as u8*;
       while (i < offset) {
-        let b = (this.srcPtr as u8*)[i] as i32;
+        let b = sp[i] as i32;
         if (b < 0x80) {
           col1 += 1;
           i += 1;
@@ -202,10 +275,8 @@ export class CstLoweringContext {
           i += 1;
         }
       }
-    } else {
-      col1 = offset - this.lineStarts[lo] + 1;
+      outCol[0] = col1;
     }
-    outCol[0] = col1; }
   }
 
   setNodeSpan(ast: AstNode?, cstId: i32): void {
@@ -330,7 +401,6 @@ export class CstLoweringContext {
     return v;
   }
 
-  @alloc(ManualScratch)
   parseFloat(id: i32): f64 {
     let s = this.nodeStart(id);
     let e = this.nodeEnd(id);
@@ -402,9 +472,13 @@ export class CstLoweringContext {
   }
 
   unquote(id: i32, outLenPtr: i32*): usize {
-    let n = this.node(id);
     let s = this.nodeStart(id);
-    let len = n.byteLen if n.byteLen >= 0 else 0;
+    let nByteLen = 0;
+    unsafe {
+      let p = this.arena.nodePtr(id);
+      nByteLen = (p as i32*)[2];
+    }
+    let len = nByteLen if nByteLen >= 0 else 0;
     let ptr = this.srcPtr + (s as usize);
     unsafe { if (len >= 2 && ((ptr as u8*)[0] as i32) == '"') {
       return decodeEscapes(ptr + 1, len - 2, outLenPtr);
@@ -440,7 +514,6 @@ export function glrLowerErrorCount(): i32 {
   return getLowerState().errorCount;
 }
 
-@alloc(ManualScratch)
 export function cstNodeListNew(initCap: i32): CstNodeList {
   unsafe { let v = (scratchAlloc(sizeof(CstNodeList))) as CstNodeList;
   v.count = 0;
@@ -715,7 +788,6 @@ function fpBuildDecimal(num: u32*, digits: u8*, count: i32): i32 {
   return len;
 }
 
-@alloc(ManualScratch)
 function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrunc: bool): f64 {
   let sigDigits = sigDigitsIn;
   let decExp = decExpIn;

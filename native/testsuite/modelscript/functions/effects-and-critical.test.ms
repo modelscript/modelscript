@@ -1,25 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Tests @effects(...), @profile(...), @interrupt(...), @task(...), shorthand effect annotations,
-// and contextual `critical { ... }` blocks (while keeping `let critical = ...` working).
+// Tests @interrupt(...), @task(...), and contextual `synchronized (target) { ... }` blocks
+// (while keeping `let critical = ...` working).
 
 let counter: i32 = 0;
 
-@effects(no_alloc, no_throws)
 function pureHelper(a: i32, b: i32): i32 {
   return a * 3 + b;
 }
 
-@effects(no_alloc, no_throws)
 function callerHelper(x: i32): i32 {
   return pureHelper(x, 7);
 }
 
-@effects(no_alloc, no_block, no_throws)
 function rtKernelStep(v: i32): i32 {
   return v + 10;
 }
 
-@profile(realtime)
 function rtControlLoop(n: i32): i32 {
   let acc = 0;
   for (let i = 0; i < n; i += 1) {
@@ -30,7 +26,7 @@ function rtControlLoop(n: i32): i32 {
 
 @interrupt(irq: 4, priority: 2)
 function timerIsr(): void {
-  critical {
+  synchronized (counter) {
     counter += 1;
   }
 }
@@ -38,15 +34,14 @@ function timerIsr(): void {
 @task(priority: 1, no_alloc)
 function sensorTask(v: i32): i32 {
   let out = 0;
-  critical {
+  synchronized (counter) {
     out = pureHelper(v, counter);
   }
   return out;
 }
 
-@pure
 function pureAdd(a: i32, b: i32): i32 {
-  let counter = a + b; // shadowing global is allowed in @pure
+  let counter = a + b;
   counter += 1;
   return counter;
 }

@@ -75,9 +75,22 @@ export function cstNodeKind(n: CstNode): i32 {
 }
 
 @inline
+export function cstPtrKind(p: usize): i32 {
+  unsafe { return (p as i16*)[0] as i32; }
+}
+
+@inline
 export function cstNodeFieldId(n: CstNode): i32 {
   let f = (n.fieldFlags as i32) & CST_FIELD_MASK;
   return -1 if f == CST_FIELD_NONE else f;
+}
+
+@inline
+export function cstPtrFieldId(p: usize): i32 {
+  unsafe {
+    let f = ((p as u16*)[1] as i32) & CST_FIELD_MASK;
+    return -1 if f == CST_FIELD_NONE else f;
+  }
 }
 
 @inline
@@ -126,6 +139,16 @@ export function cstNodeClearFlags(p: usize, flags: i32): void {
 @inline
 export function cstNodeHasError(n: CstNode): bool {
   return ((n.fieldFlags as i32) & CST_FF_HAS_ERROR) != 0;
+}
+
+@inline
+export function cstPtrHasError(p: usize): bool {
+  unsafe { return (((p as u16*)[1] as i32) & CST_FF_HAS_ERROR) != 0; }
+}
+
+@inline
+export function cstPtrIsDirty(p: usize): bool {
+  unsafe { return (((p as u16*)[1] as i32) & CST_FF_DIRTY) != 0; }
 }
 
 @inline
@@ -315,7 +338,6 @@ export class CstArena {
     this.nodeCap = cap;
   }
 
-  @alloc(ManualScratch)
   static createPool1(srcPtr: usize, srcLen: i32, initCap: i32): CstArena {
     let a = new CstArena(srcPtr, srcLen, 0);
     let cap = initCap if initCap > 16 else 64;
@@ -334,7 +356,6 @@ export class CstArena {
 
   // Opt-in 64-bit Merkle + 32-bit LR metadata side arrays for LSP/incremental mode.
   // Batch/Pool-1 arenas never call this (0 B overhead).
-  @alloc(ManualScratch)
   enableIncrementalMeta(): void {
     if (this.merklePtr != 0) return;
     let cap = this.nodeCap if this.nodeCap > 16 else 64;
@@ -359,7 +380,6 @@ export class CstArena {
     return this.merklePtr != 0;
   }
 
-  @alloc(ManualScratch)
   ensureMetaCap(minCap: i32): void {
     if (this.merklePtr == 0 || minCap <= this.metaCap) return;
     let newCap = this.metaCap if this.metaCap > 0 else 64;
@@ -477,7 +497,6 @@ export class CstArena {
   }
 
   // Recursively populate Merkle hashes bottom-up for an entire subtree (useful for tests or post-hoc enable).
-  @alloc(ManualScratch)
   computeSubtreeMerkles(rootId: i32): u64 {
     if (this.merklePtr == 0 || rootId < 0 || rootId >= this.nodeCount) return 0 as u64;
     this.ensureMetaCap(this.nodeCount);
@@ -543,7 +562,6 @@ export class CstArena {
     } }
   }
 
-  @alloc(ManualScratch)
   recordErrorMeta(
     errNodeId: i32,
     errStart: i32,
@@ -643,7 +661,6 @@ export class CstArena {
     return this.nodesPtr + ((id * CST_NODE_SIZE) as usize);
   }
 
-  @alloc(ManualScratch)
   growNodes(): void {
     let newCap = (this.nodeCap * 2) if this.nodeCap > 0 else 64;
     let newBuf = scratchAllocPool(1, (newCap * CST_NODE_SIZE) as usize) if this.usePool1 else alloc((newCap * CST_NODE_SIZE) as usize);
@@ -706,56 +723,54 @@ export class CstArena {
 
   // Iterative top-down pass filling `outPtr[id]` with exact absolute start offsets for all
   // reachable nodes under `rootId`. Zero recursion; uses only Pool-0 scratch for DFS stack.
-  @alloc(ManualScratch)
   fillAbsStarts(rootId: i32, outPtr: i32*): void {
     let cnt = this.nodeCount;
     if (rootId < 0 || rootId >= cnt || cnt <= 0) return;
     let _scGuard = new ScratchGuard(0);
     let cap = cnt if cnt > 64 else 64;
+    let base = this.nodesPtr;
     unsafe { let stack = scratchAlloc((cap as usize) * 4usize) as i32*;
     let sp = 0;
-    unsafe {
-      for (let i = 0; i < cnt; i += 1) {
-        outPtr[i] = -1;
-      }
-      let rootNode = this.nodePtr(rootId) as CstNode;
-      outPtr[rootId] = rootNode.padLen if rootNode.byteLen >= 0 else -1;
-      stack[sp] = rootId;
-      sp += 1;
-      while (sp > 0) {
-        sp -= 1;
-        let id = stack[sp];
-        let pn = this.nodePtr(id) as CstNode;
-        let cur = outPtr[id] if outPtr[id] >= 0 else 0;
-        let c = pn.firstChild;
-        while (c >= 0 && c < cnt) {
-          let cn = this.nodePtr(c) as CstNode;
-          if (cn.byteLen >= 0) {
-            let cs = cur + cn.padLen;
-            outPtr[c] = cs;
-            cur = cs + cn.byteLen;
-          } else {
-            outPtr[c] = -1;
-          }
-          if (cn.firstChild >= 0) {
-            if (sp >= cap) {
-              let nc = cap * 2;
-              let ns = scratchAlloc((nc as usize) * 4usize) as i32*;
-              copyBytes(ns as usize, stack as usize, (sp * 4) as usize);
-              stack = ns;
-              cap = nc;
-            }
-            stack[sp] = c;
-            sp += 1;
-          }
-          c = cn.nextSibling;
+    for (let i = 0; i < cnt; i += 1) {
+      outPtr[i] = -1;
+    }
+    let rootWords = (base + ((rootId * CST_NODE_SIZE) as usize)) as i32*;
+    outPtr[rootId] = rootWords[1] if rootWords[2] >= 0 else -1;
+    stack[sp] = rootId;
+    sp += 1;
+    while (sp > 0) {
+      sp -= 1;
+      let id = stack[sp];
+      let pnWords = (base + ((id * CST_NODE_SIZE) as usize)) as i32*;
+      let cur = outPtr[id] if outPtr[id] >= 0 else 0;
+      let c = pnWords[3];
+      while (c >= 0 && c < cnt) {
+        let cnWords = (base + ((c * CST_NODE_SIZE) as usize)) as i32*;
+        let cByteLen = cnWords[2];
+        if (cByteLen >= 0) {
+          let cs = cur + cnWords[1];
+          outPtr[c] = cs;
+          cur = cs + cByteLen;
+        } else {
+          outPtr[c] = -1;
         }
+        if (cnWords[3] >= 0) {
+          if (sp >= cap) {
+            let nc = cap * 2;
+            let ns = scratchAlloc((nc as usize) * 4usize) as i32*;
+            copyBytes(ns as usize, stack as usize, (sp * 4) as usize);
+            stack = ns;
+            cap = nc;
+          }
+          stack[sp] = c;
+          sp += 1;
+        }
+        c = cnWords[4];
       }
     } }
   }
 
   // Compute absolute `[start, end]` of a single `targetId` reachable from `rootId`.
-  @alloc(ManualScratch)
   computeNodeAbsSpan(rootId: i32, targetId: i32, outStart: i32*, outEnd: i32*): bool {
     let cnt = this.nodeCount;
     if (rootId < 0 || rootId >= cnt || targetId < 0 || targetId >= cnt) return false;
@@ -1054,22 +1069,22 @@ export class CstArena {
   }
 
   kind(id: i32): i32 {
-    unsafe { return (this.nodePtr(id) as CstNode).kind as i32; }
+    return cstPtrKind(this.nodePtr(id));
   }
 
   hasError(id: i32): bool {
     if (id < 0 || id >= this.nodeCount) return true;
-    unsafe { return cstNodeHasError(this.nodePtr(id) as CstNode); }
+    return cstPtrHasError(this.nodePtr(id));
   }
 
   isDirty(id: i32): bool {
     if (id < 0 || id >= this.nodeCount) return false;
-    unsafe { return cstNodeIsDirty(this.nodePtr(id) as CstNode); }
+    return cstPtrIsDirty(this.nodePtr(id));
   }
 
   fieldOf(id: i32): i32 {
     if (id < 0 || id >= this.nodeCount) return -1;
-    unsafe { return cstNodeFieldId(this.nodePtr(id) as CstNode); }
+    return cstPtrFieldId(this.nodePtr(id));
   }
 
   markDirty(id: i32): void {
@@ -1186,7 +1201,6 @@ export class CstArena {
 
   // Ping-pong double-buffer DFS pre-order compaction.
   // Swaps `nodesPtr <-> altNodesPtr` so repeated compactions allocate ZERO heap memory after warmup.
-  @alloc(ManualScratch)
   compact(rootId: i32): i32 {
     let cnt = this.nodeCount;
     if (rootId < 0 || rootId >= cnt || cnt <= 0 || this.nodesPtr == 0) {

@@ -516,7 +516,6 @@ function isValLoopInvForDep(fn: MirFunc, val: i32, info: MirLoopDepInfo): bool {
 
 // Extracts affine form `idx = coeff * ivVal + off + (inv[0] + inv[1] - inv[2] - inv[3])`
 // into outCoeff[0], outOff[0], and outInv[0..3].
-@alloc(ManualScratch)
 function extractAffineIdx(
   fn: MirFunc,
   idxVal: i32,
@@ -627,7 +626,6 @@ function extractAffineIdx(
 }
 
 // Extracts scaled byte offset `bytes = (coeff * iv + off + inv) * elemSz` for `ADD(base, bytes)`.
-@alloc(ManualScratch)
 function extractScaledOffset(
   fn: MirFunc,
   offByteVal: i32,
@@ -700,7 +698,6 @@ function extractScaledOffset(
 }
 
 // Extracts affine pointer `ptr = base + (coeff * iv + off + inv) * elemSize`.
-@alloc(ManualScratch)
 function extractAffinePtr(
   fn: MirFunc,
   ptrVal: i32,
@@ -857,7 +854,6 @@ function resolveFieldAddrRoot(
   return sawField;
 }
 
-@alloc(ManualScratch)
 export function areDistinctMirBases(
   mod: MirModule,
   fn: MirFunc,
@@ -927,7 +923,6 @@ export function areDistinctBases(fn: MirFunc, b1: i32, b2: i32): bool {
   return false;
 }
 
-@alloc(ManualScratch)
 export function analyzeMirLoopDependenceInto(mod: MirModule, fn: MirFunc, hdrBlk: i32, info: MirLoopDepInfo): void {
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
   info.reset(hdrBlk);
@@ -1305,7 +1300,6 @@ export function analyzeMirLoopDependenceInto(mod: MirModule, fn: MirFunc, hdrBlk
   scratchReset(scMark); }
 }
 
-@alloc(ManualScratch)
 export function analyzeMirLoopDependence(mod: MirModule, fn: MirFunc, hdrBlk: i32): MirLoopDepInfo {
   let info = new MirLoopDepInfo(hdrBlk);
   analyzeMirLoopDependenceInto(mod, fn, hdrBlk, info);

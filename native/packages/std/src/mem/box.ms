@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Owned heap pointer (`Box<T>`) backed by `HeapAllocator`.
 // For reference-counted pointers, use `@modelscript/std/mem/rc` (`Weak<T>`, `rcAlloc`, `rcRetain`, `rcRelease`).
+import { Closeable } from "@modelscript/std/core/closeable";
 import { panic } from "@modelscript/std/core/panic";
 import { HeapAllocator } from "@modelscript/std/mem/heap";
 
-// Single-owner heap-allocated value `T` with RAII `@closes drop()`.
-@resource
-export class Box<T> {
+// Single-owner heap-allocated value `T` with RAII `close()` / `drop()`.
+export class Box<T> implements Closeable {
   private heap: HeapAllocator;
   private ptr: T*;
 
@@ -33,11 +33,14 @@ export class Box<T> {
     }
   }
 
-  @closes
   drop(): void {
     if ((this.ptr as usize) != 0) {
       this.heap.free(this.ptr as usize);
       this.ptr = 0 as T*;
     }
+  }
+
+  close(): void {
+    this.drop();
   }
 }

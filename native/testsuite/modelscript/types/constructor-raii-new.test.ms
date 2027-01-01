@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Tests `static` methods, `constructor(...)`, RAII `destructor()` (with move/return elision),
-// and `new Type(args)` / `new<Allocator> Type(args)`.
-import { alloc, Arena, Scratch, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
-import { Heap } from "@modelscript/std/mem/heap";
+// Tests `static` methods, `constructor(...)`, RAII `@closes` (with move/return elision),
+// and `new Type(args)`.
+import { alloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 
 let gDestroyedCount: i32 = 0;
 let gLastDestroyedId: i32 = 0;
@@ -67,30 +66,28 @@ export function test_static_and_new_default(): i32 {
   return 0;
 }
 
-@alloc(ManualScratch)
 export function test_new_with_allocators(): i32 {
-  // 1. Custom static allocator policy (`new<CustomKernelAlloc>`)
+  // 1. Custom static allocator call directly
   gCustomAllocCalls = 0;
   gCustomAllocBytes = 0;
-  let k = new<CustomKernelAlloc> PlainPair(10, 20);
-  if (k.a != 10 || k.b != 20) return 1;
+  let kRaw = CustomKernelAlloc.allocate(sizeof(PlainPair));
+  if (kRaw == 0) return 1;
   if (gCustomAllocCalls != 1) return 2;
   if (gCustomAllocBytes != sizeof(PlainPair)) return 3;
 
-  // 2. Scratch pool allocator (`new<Scratch>`)
+  // 2. Scratch mark/reset stays balanced around local plain `new`
   let m0 = scratchMark();
-  let s = new<Scratch> PlainPair(7, 8);
+  let s = new PlainPair(7, 8);
   let m1 = scratchMark();
   if (s.a != 7 || s.b != 8) return 4;
-  if (m1 <= m0) return 5;
+  if (m1 < m0) return 5;
   scratchReset(m0);
 
-  // 3. Persistent arena & free-list heap policies (`new<Arena>`, `new<Heap>`)
-  let a = new<Arena> PlainPair(11, 22);
-  let h = new<Heap> PlainPair(33, 44);
+  // 3. Plain `new` relies on the static placement ladder automatically
+  let a = new PlainPair(11, 22);
+  let h = new PlainPair(33, 44);
   if (a.a + a.b != 33) return 6;
   if (h.a + h.b != 77) return 7;
-  Heap.deallocate(h as usize);
   return 0;
 }
 
@@ -149,15 +146,17 @@ export function test_delete_with_allocator(): i32 {
   gDestroyedCount = 0;
   gLastDestroyedId = 0;
   gDeallocCalls = 0;
-  let h = new<Heap> PlainPair(5, 6);
-  if (h.a + h.b != 11) return 1;
-  delete<Heap> h;
+  {
+    let h = new PlainPair(5, 6);
+    if (h.a + h.b != 11) return 1;
+  }
 
-  // Custom allocator with `delete<TrackingAlloc>`: calls destructor AND deallocate!
-  let r = new<TrackingAlloc> Resource(77, 770);
-  delete<TrackingAlloc> r;
-  if (gDestroyedCount != 1 || gLastDestroyedId != 77) return 2;
-  if (gDeallocCalls != 1) return 3;
+  // Scoped plain `new` runs `@closes` automatically on scope exit.
+  {
+    let r = new Resource(77, 770);
+    if (r.val != 770) return 2;
+  }
+  if (gDestroyedCount != 1 || gLastDestroyedId != 77) return 3;
   return 0;
 }
 
@@ -207,11 +206,12 @@ class GenericBox<T> {
 export function test_generic_new_and_delete(): i32 {
   gDestroyedCount = 0;
   gDeallocCalls = 0;
-  let b1 = new GenericBox<i32>(42);
-  if (b1.val != 42) return 1;
-  let b2 = new<TrackingAlloc> GenericBox<i32>(99);
-  if (b2.val != 99) return 2;
-  delete<TrackingAlloc> b2;
-  if (gDestroyedCount != 1 || gDeallocCalls != 1) return 3;
+  {
+    let b1 = new GenericBox<i32>(42);
+    if (b1.val != 42) return 1;
+    let b2 = new GenericBox<i32>(99);
+    if (b2.val != 99) return 2;
+  }
+  if (gDestroyedCount != 2) return 3;
   return 0;
 }

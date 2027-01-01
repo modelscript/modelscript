@@ -163,6 +163,8 @@ function hasAccessorMethodPrefix(name: String): bool {
 }
 
 function typeDeclHasField(prog: AstNode, typeName: String, fieldName: String): bool {
+  let fPtr = fieldName.data as usize;
+  let fLen = fieldName.len as i32;
   let curName = typeName;
   let steps = 0;
   while (curName.len > 0 && steps < 32) {
@@ -170,7 +172,7 @@ function typeDeclHasField(prog: AstNode, typeName: String, fieldName: String): b
     if (decl == null) break;
     let ch = decl.firstChild;
     while (ch != null) {
-      if ((ch.kind == NodeKind.Field || ch.kind == NodeKind.Prop) && ch.hasName(fieldName)) {
+      if ((ch.kind == NodeKind.Field || ch.kind == NodeKind.Prop) && ch.nameLen == fLen && bytesSliceEqual(ch.namePtr, fLen, fPtr, fLen)) {
         return true;
       }
       ch = ch.next;
@@ -786,6 +788,39 @@ function coerceStrToStringViewElab(strNode: AstNode): void {
   strNode.firstChild = null;
   appendChild(strNode, pData);
   appendChild(strNode, pLen);
+}
+
+function coerceStrOrTernaryToStringViewElab(node: AstNode?, depth: i32): void {
+  if (node == null || depth > 16) return;
+  if (node.kind == NodeKind.Str) {
+    coerceStrToStringViewElab(node);
+    return;
+  }
+  if (node.kind == NodeKind.Ternary) {
+    coerceStrOrTernaryToStringViewElab(node.right, depth + 1);
+    coerceStrOrTernaryToStringViewElab(node.extra, depth + 1);
+  }
+}
+
+function matchElabTypeParamFromArg(paramTy: AstNode?, argTy: AstNode?, tpName: String, depth: i32): AstNode? {
+  if (paramTy == null || argTy == null || depth > 12) return null;
+  if (paramTy.kind == NodeKind.TypeNamed && paramTy.firstChild == null && paramTy.hasName(tpName)) {
+    return cloneAstSubstIdent(argTy, 0, 0, 0, 0);
+  }
+  if (paramTy.kind == NodeKind.TypeNamed && argTy.kind == NodeKind.TypeNamed && paramTy.hasName(argTy.nameView())) {
+    let pc = paramTy.firstChild;
+    let ac = argTy.firstChild;
+    while (pc != null && ac != null) {
+      let m = matchElabTypeParamFromArg(pc, ac, tpName, depth + 1);
+      if (m != null) return m;
+      pc = pc.next;
+      ac = ac.next;
+    }
+    if (paramTy.right != null && argTy.right != null) {
+      return matchElabTypeParamFromArg(paramTy.right, argTy.right, tpName, depth + 1);
+    }
+  }
+  return null;
 }
 
 function typeImplementsDisplay(prog: AstNode, typeName: String): bool {
@@ -1801,10 +1836,12 @@ export extend Elaborator {
       f = f.next;
     }
 
-    // Build `PropsTy { k1: v1, k2: v2, ... }` RecordLit.
+    // Build `PropsTy { k1: v1, k2: v2, ... }` RecordLit (expanding `msxProp("...", expr, ...)` into `NodeKind.Spread`).
     let rec = newNode(NodeKind.RecordLit, n.line, n.col);
     rec.left = makeIdentView(rawPropsName, n.line, n.col);
     let passedChildrenProp = false;
+    let hasSpread = false;
+    let spreadKeyName = String.fromCString("..." as usize);
     cur = arg1;
     while (cur != null && cur.kind == NodeKind.Call) {
       let ka = cur.firstChild;
@@ -1812,18 +1849,26 @@ export extend Elaborator {
       let va = ka.next;
       if (va == null) break;
       let na = va.next;
-      let prop = newNode(NodeKind.Prop, ka.line, ka.col);
-      prop.namePtr = ka.namePtr;
-      prop.nameLen = ka.nameLen;
-      if (prop.hasName(childrenName)) passedChildrenProp = true;
-      va.next = null;
-      prop.right = va;
-      appendChild(rec, prop);
+      if (ka.hasName(spreadKeyName)) {
+        let sp = newNode(NodeKind.Spread, ka.line, ka.col);
+        va.next = null;
+        sp.left = va;
+        appendChild(rec, sp);
+        hasSpread = true;
+      } else {
+        let prop = newNode(NodeKind.Prop, ka.line, ka.col);
+        prop.namePtr = ka.namePtr;
+        prop.nameLen = ka.nameLen;
+        if (prop.hasName(childrenName)) passedChildrenProp = true;
+        va.next = null;
+        prop.right = va;
+        appendChild(rec, prop);
+      }
       cur = na;
     }
 
     // Inject `children: arg2` when PropsTy declares `children` and no explicit prop was passed.
-    if (hasChildrenField && !passedChildrenProp && (arg2.kind != NodeKind.Null || childrenFieldIsOpt)) {
+    if (hasChildrenField && !passedChildrenProp && (arg2.kind != NodeKind.Null || (!hasSpread && childrenFieldIsOpt))) {
       let cProp = newNode(NodeKind.Prop, arg2.line, arg2.col);
       cProp.namePtr = childrenName.data as usize;
       cProp.nameLen = childrenName.len as i32;
@@ -2530,6 +2575,9 @@ export extend Elaborator {
       (paramHead != null && argHead == null && typeContainsUnresolvedParam(effTy, paramHead, 0));
     if (!skipEmpty) {
       this.prepareEmptyCollectionNode(argNode, effTy);
+      if (argNode.kind == NodeKind.Ternary && effTy != null && isStringViewTypeNodeElab(unwrapElabOptTypeNode(effTy)) && hasStringViewDecl(this.prog)) {
+        coerceStrOrTernaryToStringViewElab(argNode, 0);
+      }
     }
     if (!isElabFnTypeNode(unwrapElabOptTypeNode(effTy))) return;
     if (argNode.kind == NodeKind.Ident) {
@@ -3048,9 +3096,131 @@ export extend Elaborator {
     return false;
   }
 
+  inferElabGenericCallArgs(call: AstNode, cf: AstNode, skipRecv: bool): AstNode? {
+    let tpHead = cf.left;
+    if (tpHead == null) return null;
+    let argHead: AstNode? = null;
+    let argTail: AstNode? = null;
+    let tp: AstNode? = tpHead;
+    while (tp != null) {
+      let tpName = tp.nameView();
+      let matched: AstNode? = null;
+      let pCur = cf.firstChild;
+      if (skipRecv && pCur != null && (pCur.hasName(String.fromCString("this" as usize)) || pCur.hasName(String.fromCString("self" as usize)))) {
+        pCur = pCur.next;
+      }
+      let aCur = call.firstChild;
+      while (pCur != null && aCur != null) {
+        while (pCur != null && pCur.kind != NodeKind.Param) pCur = pCur.next;
+        if (pCur == null) break;
+        if (pCur.typeNode != null) {
+          let argTy = this.inferTypeNodeFromExpr(aCur);
+          if (argTy != null) {
+            matched = matchElabTypeParamFromArg(pCur.typeNode, argTy, tpName, 0);
+            if (matched != null) break;
+          }
+        }
+        pCur = pCur.next;
+        aCur = aCur.next;
+      }
+      if (matched == null) return null;
+      matched.next = null;
+      if (argTail == null) {
+        argHead = matched;
+        argTail = matched;
+      } else {
+        argTail.next = matched;
+        argTail = matched;
+      }
+      tp = tp.next;
+    }
+    return argHead;
+  }
+
+  refineGenericCallRetType(call: AstNode): AstNode? {
+    if (call.kind != NodeKind.Call) return null;
+    let cal = call.left;
+    if (cal == null) return null;
+    if (cal.kind == NodeKind.Ident) {
+      let cf = findFnByName(this.prog, cal.nameView());
+      if (cf == null || cf.left == null || cf.extra == null) return null;
+      let typeArgs = call.extra;
+      if (typeArgs == null) {
+        typeArgs = this.inferElabGenericCallArgs(call, cf, false);
+      }
+      if (typeArgs == null) return null;
+      let sub = substElabTypeParams(cf.extra, cf.left, typeArgs, 0);
+      if (sub != null && !typeContainsUnresolvedParam(sub, cf.left, 0)) return sub;
+      return null;
+    }
+    if (cal.kind == NodeKind.Member || cal.kind == NodeKind.OptMember) {
+      let cll = cal.left;
+      if (cll == null) return null;
+      let recvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExprRef(cll));
+      if (recvTy != null && recvTy.kind == NodeKind.TypeNamed) {
+        let cf = findMethodFnByName(this.prog, recvTy.nameView(), cal.nameView());
+        if (cf == null || cf.extra == null) return null;
+        let retTy: AstNode? = cf.extra;
+        let clsDecl = findTypeDeclByName(this.prog, recvTy.nameView());
+        if (clsDecl != null && clsDecl.left != null && recvTy.firstChild != null) {
+          retTy = substElabTypeParams(retTy, clsDecl.left, recvTy.firstChild, 0);
+        }
+        if (cf.left != null && retTy != null) {
+          let typeArgs = call.extra;
+          if (typeArgs == null) {
+            typeArgs = this.inferElabGenericCallArgs(call, cf, true);
+          }
+          if (typeArgs != null) {
+            retTy = substElabTypeParams(retTy, cf.left, typeArgs, 0);
+          }
+        }
+        if (retTy != null) {
+          if (clsDecl != null && clsDecl.left != null && typeContainsUnresolvedParam(retTy, clsDecl.left, 0)) return null;
+          if (cf.left != null && typeContainsUnresolvedParam(retTy, cf.left, 0)) return null;
+          if (retTy != cf.extra) return retTy;
+        }
+      } else if (cll.kind == NodeKind.Ident) {
+        let cf = findMethodFnByName(this.prog, cll.nameView(), cal.nameView());
+        if (cf == null || cf.left == null || cf.extra == null) return null;
+        let typeArgs = call.extra;
+        if (typeArgs == null) {
+          typeArgs = this.inferElabGenericCallArgs(call, cf, false);
+        }
+        if (typeArgs == null) return null;
+        let sub = substElabTypeParams(cf.extra, cf.left, typeArgs, 0);
+        if (sub != null && !typeContainsUnresolvedParam(sub, cf.left, 0)) return sub;
+      }
+    }
+    return null;
+  }
+
+  refineLocalFromGenericCall(name: String, initExpr: AstNode?): void {
+    if (initExpr == null || initExpr.kind != NodeKind.Call) return;
+    let loc = this.findElabLocal(name);
+    if (loc == null) return;
+    let refined = this.refineGenericCallRetType(initExpr);
+    if (refined != null) {
+      loc.typeNode = refined;
+      return;
+    }
+    let cal = initExpr.left;
+    if (cal != null && cal.kind == NodeKind.Ident) {
+      let cf = findFnByName(this.prog, cal.nameView());
+      if (cf != null && cf.left != null && typeContainsUnresolvedParam(loc.typeNode, cf.left, 0)) {
+        loc.typeNode = null;
+      }
+    }
+  }
+
   inferLambdaReturnTypeNode(node: AstNode?): AstNode? {
     if (node == null) return null;
-    if (node.kind != NodeKind.Block) return this.inferTypeNodeFromExpr(node);
+    if (node.kind != NodeKind.Block) {
+      if (node.kind == NodeKind.Call) {
+        let refTy = this.refineGenericCallRetType(node);
+        if (refTy != null) return refTy;
+      }
+      return this.inferTypeNodeFromExpr(node);
+    }
     let savedLoc = this.localHead;
     let found: AstNode? = null;
     let ch = node.firstChild;
@@ -3058,8 +3228,14 @@ export extend Elaborator {
       let cl = ch.left;
       if (ch.kind == NodeKind.Let && ch.op == 0) {
         this.recordElabLocal(ch.nameView(), ch.typeNode, ch.right);
+        if (ch.typeNode == null) {
+          this.refineLocalFromGenericCall(ch.nameView(), ch.right);
+        }
       } else if (ch.kind == NodeKind.Return && cl != null) {
-        found = this.inferTypeNodeFromExpr(cl);
+        if (cl.kind == NodeKind.Call) {
+          found = this.refineGenericCallRetType(cl);
+        }
+        if (found == null) found = this.inferTypeNodeFromExpr(cl);
       } else if (ch.kind == NodeKind.Block) {
         found = this.inferLambdaReturnTypeNode(ch);
       } else if (ch.kind == NodeKind.If) {
@@ -4278,6 +4454,17 @@ export extend Elaborator {
           this.releaseHoistBlock(elseHoist);
         }
       }
+      if (nr != null && ne != null && hasStringViewDecl(this.prog)) {
+        if (nr.kind == NodeKind.Str && ne.kind != NodeKind.Str) {
+          if (isStringViewTypeNodeElab(this.inferTypeNodeFromExprRef(ne))) {
+            coerceStrToStringViewElab(nr);
+          }
+        } else if (ne.kind == NodeKind.Str && nr.kind != NodeKind.Str) {
+          if (isStringViewTypeNodeElab(this.inferTypeNodeFromExprRef(nr))) {
+            coerceStrToStringViewElab(ne);
+          }
+        }
+      }
       return;
     }
 
@@ -4736,6 +4923,9 @@ export extend Elaborator {
     let cr = cNode.right;
     if (ck == NodeKind.Let) {
       this.recordElabLocal(cNode.nameView(), cNode.typeNode, cr);
+      if (cNode.typeNode == null && cr != null && cr.kind == NodeKind.Call) {
+        this.refineLocalFromGenericCall(cNode.nameView(), cr);
+      }
       if (cr != null && cNode.typeNode == null && cr.kind == NodeKind.ArrayLit && cr.op == 0) {
         let locA = this.findElabLocal(cNode.nameView());
         let ekA = bcArrayLitElemKind(cr);

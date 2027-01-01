@@ -204,7 +204,6 @@ function diagSvgComputeDepth(sc: DiagramScene, n: i32, idx: i32): i32 {
   return d;
 }
 
-@alloc(ManualScratch)
 export function diagRenderSvg(sc: DiagramScene, out: ByteBuffer): i32 {
   if ((sc as usize) == 0 || (out as usize) == 0) return -1;
 

@@ -27,25 +27,33 @@ export {
   setScratchPoisonOnReset,
 } from "./arena";
 export { Heap, HeapAllocator } from "./heap";
-export { SlabAllocator } from "./slab";
+export { Slab, SlabAllocator } from "./slab";
+export { DmaPool } from "./dma-pool";
 export { ScratchPlanner } from "./scratch-plan";
 export { Box } from "./box";
 export { FrozenRegion } from "./frozen-region";
 export { SharedMemRegion } from "./shm";
 export {
   RC_FLAG_HAS_DTOR,
+  RC_FLAG_LOCAL,
   RC_FLAG_RAW_DTOR,
   Rc,
   Weak,
   rcAlloc,
   rcAllocDtor,
+  rcAllocLocal,
+  rcAllocLocalDtor,
   rcCollectCycles,
   rcCollectCyclesBudget,
+  rcCycleTrackedCount,
   rcCycleVisitChild,
   rcHasDtor,
+  rcPurpleCount,
   rcRelease,
+  rcReleaseLocal,
   rcResetReuseCount,
   rcRetain,
+  rcRetainLocal,
   rcReuseCount,
   rcReuseOrAlloc,
   rcSetCycleTracer,

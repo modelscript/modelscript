@@ -17,7 +17,6 @@ import { String } from "@modelscript/std/text/string";
 import { getPkgNativeDepCount, getPkgNativeDepLinkFlagAt, loadPackageDefaultsFromDir } from "./module/package";
 
 @external("env", "ms_posix_spawn_io")
-@alloc(NoRetain)
 declare function msPosixSpawnIo(
   pathPtr: usize,
   pathLen: i32,
@@ -32,19 +31,15 @@ declare function msPosixSpawnIo(
 ): i32;
 
 @external("env", "ms_posix_waitpid")
-@alloc(NoRetain)
 declare function msPosixWaitpid(pid: i32, outStatusPtr: usize): i32;
 
 @external("env", "ms_posix_self_exe")
-@alloc(NoRetain)
 declare function msPosixSelfExe(outPtr: usize, outCap: i32): i32;
 
 @external("env", "ms_posix_cpu_count")
-@alloc(NoRetain)
 declare function msPosixCpuCount(): i32;
 
 @external("wasi_snapshot_preview1", "clock_time_get")
-@alloc(NoRetain)
 declare function wasiClockTimeGet(id: i32, precision: i64, outPtr: usize): i32;
 
 const STAGE_DONE: i32 = 0;

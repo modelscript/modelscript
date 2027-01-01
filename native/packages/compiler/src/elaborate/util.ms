@@ -1090,6 +1090,12 @@ export function emitElabPackPtrCaptureSlot(
 
 export extend Elaborator {
   rewriteClosureCallExpr(n: AstNode, hoistBlk: AstNode?): void {
+    // Defer closure calls containing pack spreads (`f(...args)`) until monomorph expands the pack.
+    let spChk = n.firstChild;
+    while (spChk != null) {
+      if (spChk.kind == NodeKind.Spread) return;
+      spChk = spChk.next;
+    }
     let origCalleeTy = unwrapElabOptTypeNode(this.inferTypeNodeFromExprRef(n.left));
     this.lowerExprInStmt(n.left, hoistBlk);
     if (!isElabFnTypeNode(origCalleeTy)) {

@@ -194,7 +194,6 @@ export struct Ipv6Address implements Eq<Ipv6Address>, Ord<Ipv6Address> {
   }
 
   // Parses standard IPv6 literal text (including `::` zero compression, e.g. `::1`, `2001:db8::1`).
-  @alloc(ManualScratch)
   static parse(text: String): Ipv6Address throws Error {
     if (text.isEmpty()) throw Error.new(ErrorKind.InvalidInput, 0);
     let dblColon = String.fromCString("::" as usize);

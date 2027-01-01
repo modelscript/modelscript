@@ -1,6 +1,6 @@
 # ModelScript Native (`msc`) — AI Agent Guide
 
-ModelScript is a statically typed, zero-GC systems & engineering language targeting WASM, native ELF/x64/AArch64/RISC-V, C23, GPU (WGSL/SPIR-V), and Lean 4.
+ModelScript is a statically typed, zero-annotation systems & engineering language targeting WASM, native ELF/x64/AArch64/RISC-V, C23, GPU (WGSL/SPIR-V), and Lean 4.
 
 ## 1. Modern User Idioms (Layer 1 — USE THESE)
 
@@ -11,11 +11,25 @@ Write clean, zero-ceremony code in user apps, libraries, examples, and tests:
 - **Safe strings:** `"hello"` is `String` (UTF-8 slice: `==`, `!=`, `+`, `.len`, `.slice(a, b)`, `.contains`, `.trim`). Use `c"hello"` (`u8*`) ONLY for C FFI.
 - **Collection literals:** `let xs: Vector<i32> = [1, 2, 3];` and `let m: HashMap<String, i32> = { "a": 1, "b": 2 };` (`[]`, `{}` for empty).
 - **Loops & ternary:** `for (x in xs)`, `for (i in 0..n)`, or C-style `for (let i: isize = 0; i < n; i += 1)`. Ternary is Python-style: `a if cond else b`.
-- **Types:** `struct` (value, inline), `class` (ref, inheritance, `implements`, `virtual`/`override`, invariants), `enum` (tagged union + exhaustive `switch`), `T?` (`null`, `if (x != null)`, `??`, `!`).
+- **Types:** `struct` (inline value type for kernel/DMA/MMIO/device drivers), `class` (reference type, inheritance, `implements`, `virtual`/`override`, invariants), `enum` (tagged union + exhaustive `switch`), `T?` (`null`, `if (x != null)`, `??`, `!`). No `@value`/`@reference`/`@managed`/`@unmanaged`/`@no_gc`.
+- **Cleanup:** Bare-metal-safe `Closeable` (`close(): void`) and `MustClose extends Closeable` (auto-move-only, auto-pinned in-place construction, static inline `Type_close(&x)` lowering across normal/early-return/`throw` paths, zero vtable/heap overhead) + `try ... finally`. Empty and recursively empty non-`@repr("C")` structs are auto-ZSTs. No `using`/`with`.
+- **Generics, `const` eval & reflection:** Variadic type packs (`<...Ts>`) with call-arg expansion (`...args`) and `(...Cs) => R` function types; concrete generic specialization (`struct Matrix<f32, 4, 4>` overriding `Matrix<T, const R: usize, const C: usize>`); purity-based compile-time `const` initializer evaluation (no `comptime`/`constexpr` keywords); compile-time struct reflection via unrolled `for (f in fieldsOf<T>())` (`f.name`, `f.get(obj)`, `f.set(ptr, val)`).
+- **6-Rung Unified Auto-Memory Ladder:** No manual `--memory=auto|rc|gc|static` modes required.
+  1. SROA / registers
+  2. Stack & scoped fn/loop/task arenas (`Arena` remains as an owned `Closeable` domain object)
+  3. Unique-owner heap + deterministic last-use free + Perceus in-place reuse (0 RC header)
+  4. TLS acyclic non-atomic RC (`CYCLIC = 0`, borrow-call RC elision)
+  5. Budgeted ORC (growable per-thread purple buffers)
+  6. Automatic GC (WasmGC on `web`; TLAB nursery + Immix + `.ms_stackmap` on `native` only for hosted multi-threaded cyclic/contended apps with no realtime/ISR paths)
+  `kernel`/`embedded`/`@interrupt`/`realtime` reject unbounded Rung 5+ spills at compile time.
+- **Fallible kernel pools:** `Slab<T>` (including `Slab.emplace`/`emplacePtr`), `DmaPool<T>`, and `Arena` return `T?` / `0` on exhaustion (with pool provenance tracking; no `new<Allocator>` or `delete`).
+- **Async & coroutines:** Tail-position `return await expr;` lowers to symmetric tail-transfer (O(1) stack/frame chaining) with `Executor.spawnIn(allocator, ...)` for pool-backed coroutine frames.
+- **Concurrency:** Context-synthesized `synchronized (target1, ...) { ... }` selects among 6 modes (elided / MCU IRQ save+mask / SMP `spin_lock_irqsave` / kernel `SpinLock` / hosted futex `Mutex` / `AsyncMutex` for `await`) with address-sorted multi-lock acquisition and side-table locks for `@repr`/`packed`/`Mmio`. Zero-annotation safety via alias-island unique-owner moves, Post-Init Freeze (`TS_FROZEN`), and Octagon `parFor` disjointness proofs.
+- **Plugins, fusion & C++ interop:** Open-world `export interface` binary ABI (2-word `ms_dyn_fatptr_t` + exported `__ms_ovtab_*` vtables with `close` at slot 0), shared library emission (`--emit=shared` / `c23-shared`), and portable `DynamicLib` (`@modelscript/std/sys/dynlib`). MIR automatically fuses adjacent elementwise producer-consumer loops (`mir-fusion.ms`). Scoped C++ header imports use `import { ... } from cpp:"./header.hpp"` backed by `node tools/cpp-bridge/bridge.mjs --header <header>`.
 - **Errors:** Checked `throws Error`, `try { ... } catch (e) { ... }`, inline `expr catch fallback`.
 - **Tests:** `test "name" { if (bad) return 1; }` (implicit `return 0`, auto-catches throws).
 - **Layer 3:** SI units (`f64<m>`, `f64<m/s>`, `f64<kg>`, `f64<J>`) + in-body `require`/`ensure` contracts.
-- **Safety & headers:** Raw pointers require `unsafe { ... }`. Start every `.ms` file with `// SPDX-License-Identifier: ...` and use kebab-case filenames.
+- **Attributes & safety:** Keep hardware/ABI attributes (`@external`, `@repr`, `@interrupt`, `@kernel`, `@workgroup_size`). Raw pointers require `unsafe { ... }`. Start every `.ms` file with `// SPDX-License-Identifier: ...` and use kebab-case filenames.
 
 ## 2. Stage-0 Compiler Rules (DO NOT COPY)
 
@@ -34,7 +48,7 @@ Write clean, zero-ceremony code in user apps, libraries, examples, and tests:
 | Module | Exports |
 | --- | --- |
 | `coll` | `Vector`, `HashMap`, `HashSet`, `BTreeMap`, `Deque`, `BinaryHeap`, `Graph`, `SoA` |
-| `core` | `Error`, `ErrorKind`, `Display`, `Iterable`, `BigInt`, `Decimal`, `panic`, `hash` |
+| `core` | `Error`, `ErrorKind`, `Closeable`, `MustClose`, `Display`, `Iterable`, `BigInt`, `Decimal`, `panic`, `hash` |
 | `dae` | SoA DAE model, `ConnectGraph`, Pantelides, BLT/tearing, FMU 2/3, adjoint |
 | `data` | `csv`, `yaml`, `toml`, `xml`, `ini`, `cbor`, `Table` |
 | `diagram` | Schematic IR, auto-layout, routing, SVG emission |
@@ -47,7 +61,7 @@ Write clean, zero-ceremony code in user apps, libraries, examples, and tests:
 | `json` | `Json`, `JsonValue`, `parseJson`, `stringifyJson`, `JsonPath` |
 | `knowledge` | Knowledge graphs, rules, semantic queries |
 | `math` | Trig, complex, FFT, filters, stats, PRNG, dense/sparse linalg |
-| `mem` | `arenaInit`, `alloc`, `Heap`, `Allocator`, `Rc`, byte ops |
+| `mem` | `arenaInit`, `alloc`, `Arena`, `Slab`, `DmaPool`, `Heap`, `Allocator`, `Rc`, byte ops |
 | `ml` | Regression, trees, clustering, evaluation |
 | `nn` | Layers, activations, optimizers, autograd |
 | `regex` | `compileRegex`, matching, captures |

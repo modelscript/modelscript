@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // High-level safe SQLite3 wrapper (`@modelscript/std/db/sqlite`).
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { Vector } from "@modelscript/std/coll/vector";
 import { allocUninit } from "@modelscript/std/mem/arena";
@@ -39,6 +40,7 @@ import {
   sqliteReset,
   sqliteStep,
 } from "./sqlite-ffi";
+import { DbExecutor, DbRow, DbValue, SqlDialect, dbValueFromSqlite, dbValueToSqlite } from "./value";
 
 // Dynamic SQLite cell value.
 export enum SqliteValue {
@@ -106,8 +108,7 @@ function sqliteErrorFromHandle(dbHandle: usize, rc: i32, fallback: u8*): Error {
   return Error.withMessage(ErrorKind.Other, rc, String.fromCString(fallback as usize));
 }
 
-@resource
-export class SqliteStatement {
+export class SqliteStatement implements Closeable {
   private dbHandle: usize;
   private stmtHandle: usize;
   private closed: bool;
@@ -118,7 +119,10 @@ export class SqliteStatement {
     this.closed = stmtHandle == (0 as usize);
   }
 
-  @closes("default")
+  close(): void {
+    this.dispose();
+  }
+
   dispose(): void {
     if (!this.closed && this.stmtHandle != (0 as usize)) {
       let _rc = sqliteFinalize(this.stmtHandle);
@@ -236,8 +240,7 @@ export class SqliteStatement {
   }
 }
 
-@resource
-export class SqliteDatabase {
+export class SqliteDatabase implements Closeable {
   private handle: usize;
   private ffi: SqliteFfi;
   private closed: bool;
@@ -248,7 +251,10 @@ export class SqliteDatabase {
     this.closed = handle == (0 as usize);
   }
 
-  @closes("default")
+  close(): void {
+    this.dispose();
+  }
+
   dispose(): void {
     if (!this.closed && this.handle != (0 as usize)) {
       let _rc = sqliteCloseV2(this.handle);
@@ -421,4 +427,90 @@ export class SqliteDatabase {
     }
     return applied;
   }
+}
+
+export function sqliteRowToDbRow(colNames: Vector<String>, row: SqliteRow): DbRow {
+  let vals = new Vector<DbValue>(row.columns.len if row.columns.len > 0 else 4);
+  for (let i: isize = 0; i < row.columns.len; i += 1) {
+    vals.push(dbValueFromSqlite(row.columns.get(i)));
+  }
+  return new DbRow(colNames, vals);
+}
+
+export class SqliteDbExecutor extends DbExecutor implements Closeable {
+  private db: SqliteDatabase;
+
+  constructor(db: SqliteDatabase) {
+    this.db = db;
+  }
+
+  override dialect(): SqlDialect {
+    return SqlDialect.Sqlite;
+  }
+
+  override execSql(sql: String, params: Vector<DbValue>): i32 throws Error {
+    if (params.len <= 0) {
+      this.db.exec(sql);
+      return this.db.changes();
+    }
+    let stmt = this.db.prepare(sql);
+    let sqParams = new Vector<SqliteValue>(params.len);
+    for (let i: isize = 0; i < params.len; i += 1) {
+      sqParams.push(dbValueToSqlite(params.get(i)));
+    }
+    stmt.bindAll(sqParams) catch (e) {
+      stmt.dispose();
+      throw e;
+    };
+    while (true) {
+      let hasRow = stmt.step() catch (e) {
+        stmt.dispose();
+        throw e;
+      };
+      if (!hasRow) break;
+    }
+    stmt.dispose();
+    return this.db.changes();
+  }
+
+  override querySql(sql: String, params: Vector<DbValue>): Vector<DbRow> throws Error {
+    let stmt = this.db.prepare(sql);
+    let sqParams = new Vector<SqliteValue>(params.len);
+    for (let i: isize = 0; i < params.len; i += 1) {
+      sqParams.push(dbValueToSqlite(params.get(i)));
+    }
+    stmt.bindAll(sqParams) catch (e) {
+      stmt.dispose();
+      throw e;
+    };
+    let rawRows = stmt.queryAll() catch (e) {
+      stmt.dispose();
+      throw e;
+    };
+    stmt.dispose();
+    let out = new Vector<DbRow>(rawRows.len if rawRows.len > 0 else 4);
+    for (let i: isize = 0; i < rawRows.len; i += 1) {
+      out.push(sqliteRowToDbRow(new Vector<String>(0), rawRows.get(i)));
+    }
+    return out;
+  }
+
+  override beginTx(): void throws Error {
+    this.db.beginTransaction();
+  }
+
+  override commitTx(): void throws Error {
+    this.db.commit();
+  }
+
+  override rollbackTx(): void throws Error {
+    this.db.rollback();
+  }
+
+  // `SqliteDbExecutor` borrows `db`; callers still own `db.dispose()`.
+  close(): void {
+    this.release();
+  }
+
+  release(): void {}
 }

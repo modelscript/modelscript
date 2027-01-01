@@ -142,7 +142,6 @@ function rewriteToConstFloat(fn: MirFunc, ii: i32, bits: i64): void {
   fn.instImm64[ii] = bits; }
 }
 
-@alloc(ManualScratch)
 export function mirRunSccp(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0 || fn.valCount <= 0) return 0;
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);

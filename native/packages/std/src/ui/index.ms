@@ -18,6 +18,7 @@ export {
   msxProp,
   msxChild,
   msxText,
+  msxDynamicText,
   msxFragment,
   msxPortal,
   msx,
@@ -105,3 +106,36 @@ export {
   ErrorBoundaryBody,
   renderErrorBoundary,
 } from "./resource";
+
+export {
+  msxSignalText,
+  msxSignalInt,
+  msxMemoText,
+  msxMemoInt,
+  msxShow,
+  msxFor,
+  ReactiveDomRoot,
+} from "./reactive-dom";
+
+export {
+  WebFetchResponse,
+  WebStorageEntry,
+  WebTimerEntry,
+  WebHostBridge,
+  defaultWebHost,
+  webStorageSet,
+  webStorageGet,
+  webStorageRemove,
+  webStorageClear,
+  webSetTimeout,
+  webClearTimeout,
+  webFlushTimers,
+  useTimeout,
+  webRegisterMockFetch,
+  webFetch,
+  webFetchIntoResource,
+  webClipboardWrite,
+  webClipboardLast,
+  webDownloadBlob,
+  webLastDownloadName,
+} from "./web";

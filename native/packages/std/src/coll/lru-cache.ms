@@ -4,6 +4,7 @@
 // recency list and recycled slot free-stack so `get`, `peek`, `put`, `remove`, and eviction
 // are all strictly O(1). Supports both arena (`new LruCache<K, V>(cap)`) and TLSF heap
 // (`LruCache<K, V>.withHeap(cap)`) backing with zero leaks via `destructor()`.
+import { Closeable } from "@modelscript/std/core/closeable";
 import { alloc } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
 import { zeroBytes } from "@modelscript/std/mem/bytes";
@@ -50,7 +51,7 @@ function initLruCacheHeap<K, V>(c: LruCache<K, V>, cap: isize): LruCache<K, V> {
   return c;
 }
 
-export class LruCache<K, V> {
+export class LruCache<K, V> implements Closeable {
   map: HashMap<K, isize>;
   keys: K*;
   vals: V*;
@@ -124,10 +125,15 @@ export class LruCache<K, V> {
   // (0 arena bytes). `destructor()` reclaims every allocation back to TLSF free lists.
   static withHeap(capacity: isize): LruCache<K, V> {
     let c: isize = capacity if capacity > 0 else 0;
-    return initLruCacheHeap<K, V>(new<Heap> LruCache<K, V>(-1), c);
+    unsafe {
+      return initLruCacheHeap<K, V>(Heap.allocate(sizeof(LruCache<K, V>)) as LruCache<K, V>, c);
+    }
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (this.destroyed) return;
     this.destroyed = true;

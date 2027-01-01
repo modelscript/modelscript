@@ -16,7 +16,6 @@ class LabelFactory {
   }
 }
 
-@alloc(NoRetain)
 function firstByte(v: String): i32 {
   let out: i32 = 0;
   unsafe { out = (v.data[0] as i32) if v.len > 0 else 0; }

@@ -7,6 +7,7 @@ import { Heap } from "@modelscript/std/mem/heap";
 import { rcHasDtor, rcRetain, rcRelease, rcStrongCount } from "@modelscript/std/mem/rc";
 import { copyBytes, moveBytes } from "@modelscript/std/mem/bytes";
 import { growCapacity } from "@modelscript/std/core/num";
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Iterable, Iterator } from "@modelscript/std/core/iter";
 import { panic } from "@modelscript/std/core/panic";
 import { ElemOwner } from "@modelscript/std/coll/hash-map";
@@ -36,7 +37,7 @@ function initVectorHeap<T>(v: Vector<T>, cap: isize): Vector<T> {
   return v;
 }
 
-export class Vector<T> implements Iterable<T, VectorIter<T>> {
+export class Vector<T> implements Iterable<T, VectorIter<T>>, Closeable {
   data: T*;
   len: isize;
   cap: isize;
@@ -75,7 +76,9 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   static withHeap(initCap: isize): Vector<T> {
     let cap = initCap;
     if (cap < 8) cap = 8;
-    return initVectorHeap<T>(new<Heap> Vector<T>(-1), cap);
+    unsafe {
+      return initVectorHeap<T>(Heap.allocate(sizeof(Vector<T>)) as Vector<T>, cap);
+    }
   }
 
   // Construct a vector whose backing buffer is allocated and freed via `allocator`.
@@ -174,7 +177,10 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
     this.releasePtr(this.readElemPtr(i));
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     if (comptimeIsRefType<T>()) {
       if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
@@ -575,7 +581,6 @@ export function foldVector<T, U>(src: Vector<T>, init: U, f: (U, T) => U): U ret
 
 // Stable merge sort in ascending order using `<` (for ordered primitives).
 // Free function rather than a method so `Vector<T>` can hold non-ordered types like structs and classes.
-@alloc(ManualScratch)
 export function sortVector<T>(v: Vector<T>): void {
   if (v.len < 2) return;
   let esz: usize = (sizeof(usize) as usize) if comptimeIsRefType<T>() else (sizeof(T) as usize);
@@ -603,7 +608,6 @@ export function binarySearchVector<T>(v: Vector<T>, val: T): isize {
 }
 
 // Sorts `data[lo, hi)` ascending; `scratch` must hold at least `hi` elements.
-@alloc(NoRetain)
 function mergeSortRange<T>(data: T*, scratch: T*, lo: isize, hi: isize): void {
   if (hi - lo < 2) return;
   let mid = lo + (hi - lo) / 2;

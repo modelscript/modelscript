@@ -2,7 +2,7 @@
 // Wave 21 regression test: synthesized field destructors for classes holding
 // arena-allocated `Vector`/`HashMap` fields must not call `rcRelease` (which reads
 // `[ptr - 24]` and can invoke `Heap.deallocate` on Arena memory) when the container
-// class is mixed-tier (has explicit `new<Arena>` sites alongside RC sites).
+// class is mixed-tier (has Arena-allocated fields alongside RC sites).
 import { Vector } from "@modelscript/std/coll/vector";
 import { HashMap } from "@modelscript/std/coll/hash-map";
 import { String } from "@modelscript/std/text/string";
@@ -22,13 +22,13 @@ class ArenaDoc {
         (pad as i32*)[i] = 1;
       }
     }
-    this.items = new<Arena> Vector<String>(4);
-    this.meta = new<Arena> HashMap<String, i32>(8);
+    this.items = new Vector<String>(4);
+    this.meta = new HashMap<String, i32>(8);
   }
 }
 
 function makeArenaDoc(): ArenaDoc {
-  return new<Arena> ArenaDoc();
+  return new ArenaDoc();
 }
 
 export function test_raii_arena_fields_no_rc_release(): i32 {
@@ -53,7 +53,7 @@ export function test_raii_arena_fields_no_rc_release(): i32 {
 
 export function test_raii_arena_fields_local_new(): i32 {
   arenaInit(4);
-  let d = new<Arena> ArenaDoc();
+  let d = new ArenaDoc();
   d.items.push(String.fromCString("a" as usize));
   d.items.push(String.fromCString("b" as usize));
   d.meta.put(String.fromCString("x" as usize), 7);

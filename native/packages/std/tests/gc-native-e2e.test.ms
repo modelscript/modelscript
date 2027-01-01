@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --memory=gc
-// End-to-end native `--memory=gc` test for GC-managed classes:
+// msc-flags: --test-force-rung6
+// End-to-end native Rung 6 GC (`--test-force-rung6`, replaces removed `--memory=gc`) test for GC-managed classes:
 //   - multi-field class allocation (`MIR_OP_GC_NEW` -> `__ms_gc_alloc(size, typeId)`)
 //   - field reads/writes (`MIR_OP_GC_GET` / `MIR_OP_GC_SET`) and write barriers
 //   - nested object graphs, cyclic references, pointer equality (`==` / `!=` null & identity)

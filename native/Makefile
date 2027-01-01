@@ -13,6 +13,7 @@ ARGS ?=
         test-mir test-mir-opt test-mir-backends test-certs test-gpu test-phase6 \
         test-phase7 test-track1 test-posix test-lsp test-dap test-mcp \
         test-cli-dx test-outline-api test-msc-test-json test-lint-fix test-x64 \
+        test-inspect test-repl-persist \
         test-multi-target test-fuzz test-all bench-native bench-x64-vs-c23 bench-patho bench-incr clean-tmp
 
 help:
@@ -30,7 +31,7 @@ help:
 	@echo "  make test               Parallel WASM test suite (JOBS=N)"
 	@echo "  make test-native        Self-hosted native C23 test runner (zero Node, JOBS=N)"
 	@echo "  make test-bootstrap     Stage-0 bootstrap tests"
-	@echo "  make test-gc            Parallel --memory=gc suite (JOBS=N)"
+	@echo "  make test-gc            Parallel --test-force-rung6 suite (Rung 6 GC, JOBS=N)"
 	@echo "  make test-c23           Parallel C23 backend suite (JOBS=N)"
 	@echo "  make test-c23-release   Parallel C23 release suite (JOBS=N)"
 	@echo "  make test-mir           Parallel --verify-mir-roundtrip (JOBS=N)"
@@ -107,7 +108,7 @@ test-bootstrap:
 	$(NODE) tools/host/test-runner.mjs --stage0 $(JOB_FLAG) tools/bootstrap/tests
 
 test-gc:
-	$(NODE) tools/host/test-runner.mjs $(JOB_FLAG) --msc-flag=--memory=gc testsuite/modelscript/contracts testsuite/modelscript/control-flow testsuite/modelscript/functions testsuite/modelscript/operators testsuite/modelscript/syntax
+	$(NODE) tools/host/test-runner.mjs $(JOB_FLAG) --msc-flag=--test-force-rung6 testsuite/modelscript/contracts testsuite/modelscript/control-flow testsuite/modelscript/functions testsuite/modelscript/operators testsuite/modelscript/syntax
 
 test-c23:
 	$(NODE) tools/host/test-native-c23.mjs $(JOB_FLAG)
@@ -171,10 +172,16 @@ test-lint-fix:
 test-fuzz:
 	$(NODE) tools/host/fuzz-soundness.mjs
 
+test-inspect:
+	$(NODE) tools/host/test-inspect.mjs
+
+test-repl-persist:
+	$(NODE) tools/host/test-repl-persist.mjs
+
 test-multi-target:
 	$(NODE) tools/host/test-multi-target.mjs
 
-test-all: test test-gc test-c23 test-mir-backends test-certs test-gpu test-phase6 test-phase7 test-track1 test-posix test-lsp test-dap test-mcp test-cli-dx test-outline-api test-msc-test-json test-lint-fix test-x64 test-multi-target
+test-all: test test-gc test-c23 test-mir-backends test-certs test-gpu test-phase6 test-phase7 test-track1 test-posix test-lsp test-dap test-mcp test-cli-dx test-outline-api test-msc-test-json test-lint-fix test-x64 test-inspect test-repl-persist test-multi-target
 
 bench-native:
 	$(NODE) tools/host/bench-wasm-vs-c23.mjs

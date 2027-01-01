@@ -51,7 +51,7 @@ export function test_namespace_barrels(): i32 {
   if (assertFalse(isAsciiDigit(ASCII_SLASH)) != 0) return 4;
   if (assertTrue(isAsciiSpace(32u8)) != 0) return 5;
 
-  let b = new<Arena> ByteBuffer(16);
+  let b = new ByteBuffer(16);
   b.writeString("hi" as u8*);
   if (assertTrue(b.toView().equals(String.fromCString("hi" as usize))) != 0) return 6;
 

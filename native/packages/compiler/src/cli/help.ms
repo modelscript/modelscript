@@ -13,6 +13,7 @@ export function printGroupedHelp(): void {
 
   b.writeString("Core Commands:\n" as u8*);
   b.writeString("    build <file.ms> [-o <out>]   Compile a source file (default command)\n" as u8*);
+  b.writeString("    web build|dev <app.msx>      Bundle .msx app to web or run live-reload dev server\n" as u8*);
   b.writeString("    check <file.ms>              Parse, elaborate, and typecheck without codegen\n" as u8*);
   b.writeString("    run <file.ms> [-- args...]   Compile to native ELF and execute, forwarding args\n" as u8*);
   b.writeString("    test [paths...]              Discover and run *.test.ms test suites\n" as u8*);
@@ -20,7 +21,10 @@ export function printGroupedHelp(): void {
   b.writeString("    lint [--fix] <file.ms>       Run linter checks and optional auto-fixes\n" as u8*);
   b.writeString("    init <template> [dir]        Scaffold a project (app | lib | sim | dsl)\n" as u8*);
   b.writeString("    doc <file.ms> [-o <out.md>]  Generate Markdown docs from /// comments & contracts\n" as u8*);
+  b.writeString("    bindgen <header.h> [-o <out.ms>]\n" as u8*);
+  b.writeString("                                 Generate ModelScript FFI bindings from a C header\n" as u8*);
   b.writeString("    repl                         Start an interactive compile-and-run REPL\n" as u8*);
+  b.writeString("    inspect <file.ms> [flags]    Inspect memory rungs, SIMD, units & proofs\n" as u8*);
   b.writeString("    clean [--cache-dir=<path>]   Remove incremental compiler cache directory\n\n" as u8*);
 
   b.writeString("Verification & Safety:\n" as u8*);
@@ -44,25 +48,24 @@ export function printGroupedHelp(): void {
   b.writeString("    --sanitize=overflow|bounds|all\n" as u8*);
   b.writeString("                                 Enable runtime overflow and/or bounds checks\n" as u8*);
   b.writeString("    --check-bounds               Enable bounds checks (default on)\n" as u8*);
-  b.writeString("    --no-bounds-check            Disable runtime bounds checks\n" as u8*);
-  b.writeString("    --check-threads              Enable thread-safety static checks\n\n" as u8*);
+  b.writeString("    --no-bounds-check            Disable runtime bounds checks\n\n" as u8*);
 
   b.writeString("Backends:\n" as u8*);
   b.writeString("    --emit=<target>              wasm | wasm-mir | c23 | c23-mir | c23-split |\n" as u8*);
-  b.writeString("                                 lean | mir | wgsl-mir | spirv-mir | elf-x64 |\n" as u8*);
-  b.writeString("                                 x64-obj | aarch64 | riscv | thumb | pe64 |\n" as u8*);
-  b.writeString("                                 amdgpu | intel-xe\n" as u8*);
+  b.writeString("                                 shared | c23-shared | lean | mir | wgsl-mir |\n" as u8*);
+  b.writeString("                                 spirv-mir | elf-x64 | x64-obj | aarch64 |\n" as u8*);
+  b.writeString("                                 riscv | thumb | pe64 | amdgpu | intel-xe\n" as u8*);
   b.writeString("    --mir                        Use the MIR compilation pipeline\n" as u8*);
   b.writeString("    --opt-mir[=0|1|2]            Set MIR optimization level\n" as u8*);
   b.writeString("    --fast-math                  Allow reassociating floating-point optimizations\n" as u8*);
   b.writeString("    --simd-width=128|256         Select target SIMD vector width\n" as u8*);
   b.writeString("    --cpu=baseline|v2|v3|native  Select x86-64 target CPU feature level\n" as u8*);
+  b.writeString("    --addr-model=linear32|flat64 Select pointer address model (default: linear32)\n" as u8*);
   b.writeString("    --egraph-opt / --no-egraph-opt\n" as u8*);
   b.writeString("                                 Toggle e-graph equality saturation pass\n" as u8*);
   b.writeString("    --emit-header[=<path.h>]     Emit accompanying C23 header file\n" as u8*);
   b.writeString("    --static-mem-pages=<N>       Set static C23 linear memory size in 64KiB pages\n" as u8*);
   b.writeString("    --target=<triple>            Set package target triple\n" as u8*);
-  b.writeString("    --memory=auto|rc|gc|static      Select memory management strategy\n" as u8*);
   b.writeString("    --wasm-gc                    Enable native WasmGC structs\n" as u8*);
   b.writeString("    --shared-memory              Emit shared WebAssembly linear memory\n" as u8*);
   b.writeString("    --wasm-tail-call             Enable WASM tail-call instructions\n" as u8*);

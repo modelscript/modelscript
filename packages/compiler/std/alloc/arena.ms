@@ -9,6 +9,7 @@ import {
   arenaPeakBytes,
   arenaReset,
   host_eprint,
+  host_exec,
   host_print,
   host_read_file,
   host_write_file,
@@ -81,4 +82,8 @@ export function stdHostReadFile(pathPtr: usize, pathLen: i32, outPtr: usize, max
 
 export function stdHostWriteFile(pathPtr: usize, pathLen: i32, dataPtr: usize, dataLen: i32): i32 {
   return host_write_file(pathPtr, pathLen, dataPtr, dataLen);
+}
+
+export function stdHostExec(cmdPtr: usize, cmdLen: i32, outPtr: usize, maxLen: i32): i32 {
+  return host_exec(cmdPtr, cmdLen, outPtr, maxLen);
 }

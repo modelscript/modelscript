@@ -84,7 +84,6 @@ export function test_allocator_btreemap_zero_leak(): i32 {
   return 0;
 }
 
-@alloc(ManualScratch)
 export function test_scratch_allocator(): i32 {
   arenaInit(16);
   let mark = scratchMark();

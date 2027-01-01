@@ -112,12 +112,10 @@ export function test_legacy_u8_ptr_compat(): i32 {
   return 0;
 }
 
-@effects(no_unsafe)
 function safe_c_str_helper(): u8* {
   return c"hello";
 }
 
-@effects(no_unsafe)
 function safe_b_str_len(): isize {
   let bytes: u8[] = b"hello";
   return bytes.len;

@@ -1218,6 +1218,10 @@ export class X64Encoder {
   ud2(): void { this.b2(0x0f, 0x0b); }
   syscall(): void { this.b2(0x0f, 0x05); }
   mfence(): void { this.b3(0x0f, 0xae, 0xf0); }
+  lfence(): void { this.b3(0x0f, 0xae, 0xe8); }
+  sfence(): void { this.b3(0x0f, 0xae, 0xf8); }
+  cpuid(): void { this.b2(0x0f, 0xa2); }
+  rdtsc(): void { this.b2(0x0f, 0x31); }
   cld(): void { this.b1(0xfc); }
   std(): void { this.b1(0xfd); }
   repMovsb(): void { this.b2(0xf3, 0xa4); }

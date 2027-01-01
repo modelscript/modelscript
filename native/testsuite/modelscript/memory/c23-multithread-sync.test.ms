@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --check-threads --shared-memory
+// msc-flags: --shared-memory
 // Dual-target real multithreading verification (WASM node:worker_threads + C23 pthreads).
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";

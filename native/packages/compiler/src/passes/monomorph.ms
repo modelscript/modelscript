@@ -6,19 +6,32 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { String } from "@modelscript/std/text/string";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { diagErrorAtFileIdSpan } from "../diag";
-import { TK_ANDAND, TK_EQEQ, TK_GT, TK_GTE, TK_LT, TK_LTE, TK_MINUS, TK_NEQ, TK_OROR, TK_PLUS, TK_SLASH, TK_STAR } from "../parse/tokens";
-import { AstNode, DECL_FLAG_RETHROWS, NodeKind, appendChild, makeIdentView, makeInt, makeTypeView, newNode } from "../ir/ast";
+import { TK_ANDAND, TK_EQ, TK_EQEQ, TK_GT, TK_GTE, TK_LT, TK_LTE, TK_MINUS, TK_NEQ, TK_OROR, TK_PLUS, TK_SLASH, TK_STAR } from "../parse/tokens";
+import { AstNode, DECL_FLAG_GETTER, DECL_FLAG_RETHROWS, DECL_FLAG_SETTER, NodeKind, PARAM_FLAG_PACK, TYPE_ARG_FLAG_PACK, TYPE_PARAM_FLAG_CONST, TYPE_PARAM_FLAG_PACK, appendChild, getAstBindEpoch, getAstBindLog, getAstBindLogCount, getAstBindingGen, invalidateAppendChildCache, makeIdentView, makeInt, makeTypeView, newNode } from "../ir/ast";
 import { cloneAstChain, cloneAstTree, copyAstNodeScalars } from "../ir/clone";
 import { joinImplMethodName, joinTypeMethodName } from "../ir/names";
-import { astContainsNode, canonicalAstTypeKey, canonicalizeUnionTypeInPlace, isAstUnionType } from "../ir/visit";
-import { getElabEnumVars, hoistMethods } from "../elaborate/decls";
+import { AST_SLOT_COUNT, astContainsNode, astSlotIsChain, canonicalAstTypeKey, canonicalizeUnionTypeInPlace, getAstSlot, isAstUnionType, nodeHasExtraChild, nodeHasFirstChildList, nodeHasLeftChild, nodeHasRightChild, nodeHasTypeNode, nodeVisitsSlot } from "../ir/visit";
+import { beginElabDeclIndex, endElabDeclIndex, getElabEnumVars, hoistMethods, isDeferredImplDecl, lowerImplDecl, rebuildElabDeclIndex } from "../elaborate/decls";
 import { Elaborator } from "../elaborate/util";
 import {} from "../elaborate/index";
+import { evalConstExprNode } from "./comptime-eval";
 
 class TypeBinding {
   paramName: String;
   typeNode: AstNode?;
+  isPack: bool;
   next: TypeBinding?;
+}
+
+class PackArgName {
+  name: String;
+  next: PackArgName?;
+}
+
+class PackValBinding {
+  paramName: String;
+  args: PackArgName?;
+  next: PackValBinding?;
 }
 
 class ConstShadow {
@@ -41,6 +54,34 @@ class ReportedMismatchSite {
   node: AstNode;
   next: ReportedMismatchSite?;
 }
+
+class ImplScore {
+  concrete: i32;
+  bound: i32;
+  constructor() {
+    this.concrete = 0;
+    this.bound = 0;
+  }
+}
+
+class ImplMethodCandidate {
+  implDecl: AstNode;
+  fnNode: AstNode;
+  bindings: TypeBinding?;
+  traitRef: AstNode?;
+  key: String;
+  score: i32;
+  tieCount: i32;
+  next: ImplMethodCandidate?;
+}
+
+class EmittedImplEntry {
+  implDecl: AstNode;
+  specName: String;
+  next: EmittedImplEntry?;
+}
+
+let gFoldingConstArgs: bool = false;
 
 function isDigitBytes(ptr: usize, len: i32): bool {
   if (len <= 0) return false;
@@ -187,7 +228,53 @@ function isConstParamBound(prog: AstNode?, ty: AstNode?): bool {
 }
 
 function isConstParamDecl(prog: AstNode?, tp: AstNode): bool {
-  return tp.op == 1 || isConstParamBound(prog, tp.typeNode);
+  if ((tp.op & TYPE_PARAM_FLAG_PACK) != 0) return false;
+  return (tp.op & TYPE_PARAM_FLAG_CONST) != 0 || isConstParamBound(prog, tp.typeNode);
+}
+
+function isTypeParamPack(tp: AstNode): bool {
+  return tp.kind == NodeKind.Param && (tp.op & TYPE_PARAM_FLAG_PACK) != 0;
+}
+
+function isTypeParamPackByName(tpHead: AstNode?, name: String): bool {
+  let tp = tpHead;
+  while (tp != null) {
+    if (isTypeParamPack(tp) && tp.hasName(name)) return true;
+    tp = tp.next;
+  }
+  return false;
+}
+
+function countAstNodes(head: AstNode?): i32 {
+  let count = 0;
+  let cur = head;
+  while (cur != null) {
+    count += 1;
+    cur = cur.next;
+  }
+  return count;
+}
+
+function makePackElemName(baseName: String, idx: i32): String {
+  let bLen = baseName.len as i32;
+  let dLen = decimalI64IdentLen(idx as i64);
+  let total = bLen + 7 + dLen; // "__pack_" = 7
+  unsafe {
+    let buf = alloc(total + 1) as u8*;
+    let pos = 0;
+    for (let i = 0; i < bLen; i += 1) {
+      buf[pos] = baseName.data[i];
+      pos += 1;
+    }
+    let tag = "__pack_" as u8*;
+    for (let j = 0; j < 7; j += 1) {
+      buf[pos] = tag[j];
+      pos += 1;
+    }
+    pos = writeDecimalI64Ident(idx as i64, buf as usize, pos);
+    buf[pos] = 0 as u8;
+    return String.fromBytes(buf, pos);
+  }
 }
 
 function isConstParamByName(prog: AstNode?, tpHead: AstNode?, name: String): bool {
@@ -219,6 +306,55 @@ function tryFoldConstIntExpr(node: AstNode?): AstNode? {
     if (node.op == TK_SLASH && b != 0) return makeConstIntNodeFromValue(a / b, node.line, node.col);
   }
   return null;
+}
+
+function tryEvalConstArgExpr(prog: AstNode?, node: AstNode?): AstNode? {
+  if (prog == null || node == null) return null;
+  if (isConstIntNode(node)) return makeConstIntNode(node, node.line, node.col);
+  let k = node.kind;
+  if (k != NodeKind.Call && k != NodeKind.Binary && k != NodeKind.Unary && k != NodeKind.Ternary) {
+    return null;
+  }
+  let arith = tryFoldConstIntExpr(node);
+  if (arith != null) return arith;
+  if (gFoldingConstArgs) return null;
+  gFoldingConstArgs = true;
+  let evaluated = evalConstExprNode(prog, node);
+  gFoldingConstArgs = false;
+  if (evaluated != null && evaluated.kind == NodeKind.Int) {
+    return evaluated;
+  }
+  return null;
+}
+
+function foldConstTypeArgsInPlaceDepth(prog: AstNode?, argHead: AstNode?, depth: i32): void {
+  if (prog == null || argHead == null || depth > 16) return;
+  let cur: AstNode? = argHead;
+  let steps = 0;
+  while (cur != null && steps < 64) {
+    let ck = cur.kind;
+    if (ck == NodeKind.TypeNamed && cur.firstChild != null) {
+      foldConstTypeArgsInPlaceDepth(prog, cur.firstChild, depth + 1);
+    } else if (ck == NodeKind.Call || ck == NodeKind.Binary || ck == NodeKind.Unary || ck == NodeKind.Ternary) {
+      let folded = tryEvalConstArgExpr(prog, cur);
+      if (folded != null) {
+        let nxt = cur.next;
+        cur.kind = folded.kind;
+        copyAstNodeScalars(cur, folded);
+        cur.left = null;
+        cur.right = null;
+        cur.extra = null;
+        cur.firstChild = null;
+        cur.next = nxt;
+      }
+    }
+    cur = cur.next;
+    steps += 1;
+  }
+}
+
+function foldConstTypeArgsInPlace(prog: AstNode?, argHead: AstNode?): void {
+  foldConstTypeArgsInPlaceDepth(prog, argHead, 0);
 }
 
 function unwrapPtrOrOptType(ty: AstNode): AstNode {
@@ -327,10 +463,25 @@ function mangleSpecName(base: String, typeArgs: AstNode?): String {
   return String.fromBytes(buf, pos); }
 }
 
-function findTypeBinding(bindings: TypeBinding?, name: String): AstNode? {
+function findTypeBindingEntry(bindings: TypeBinding?, name: String): TypeBinding? {
   let cur = bindings;
   while (cur != null) {
-    if (cur.paramName.equals(name)) return cur.typeNode;
+    if (cur.paramName.equals(name)) return cur;
+    cur = cur.next;
+  }
+  return null;
+}
+
+function findTypeBinding(bindings: TypeBinding?, name: String): AstNode? {
+  let entry = findTypeBindingEntry(bindings, name);
+  if (entry == null || entry.isPack) return null;
+  return entry.typeNode;
+}
+
+function findPackValBinding(packVals: PackValBinding?, name: String): PackValBinding? {
+  let cur = packVals;
+  while (cur != null) {
+    if (cur.paramName.equals(name)) return cur;
     cur = cur.next;
   }
   return null;
@@ -350,28 +501,56 @@ function pushConstShadow(shadows: ConstShadow?, name: String): ConstShadow? {
   return ConstShadow { name: name, next: shadows };
 }
 
-function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: ConstShadow?, depth: i32): AstNode? {
+function cloneAstSubstWithPacks(
+  node: AstNode?,
+  bindings: TypeBinding?,
+  shadows: ConstShadow?,
+  packVals: PackValBinding?,
+  depth: i32
+): AstNode? {
   if (node == null || depth > 96) return null;
   let src = node;
   if (src.kind == NodeKind.TypeNamed) {
-    let boundTy = findTypeBinding(bindings, src.nameView());
-    if (boundTy != null && src.firstChild == null) {
-      if (isConstIntNode(boundTy)) {
-        return makeConstIntNode(boundTy, src.line, src.col);
+    let boundEntry = findTypeBindingEntry(bindings, src.nameView());
+    if (boundEntry != null && !boundEntry.isPack && src.firstChild == null) {
+      let boundTy = boundEntry.typeNode;
+      if (boundTy != null) {
+        if (isConstIntNode(boundTy)) {
+          return makeConstIntNode(boundTy, src.line, src.col);
+        }
+        return cloneAstSubstWithPacks(boundTy, null, null, null, depth + 1);
       }
-      return cloneAstSubstScoped(boundTy, null, null, depth + 1);
     }
     let dstTy = newNode(src.kind, src.line, src.col);
     copyAstNodeScalars(dstTy, src);
     let isFixedArr = src.hasName(String.fromCString("__array" as usize));
-    dstTy.right = cloneAstSubstScoped(src.right, bindings, null, depth + 1);
+    dstTy.right = cloneAstSubstWithPacks(src.right, bindings, null, null, depth + 1);
     if (isFixedArr && dstTy.right != null && dstTy.right.kind == NodeKind.Binary) {
       let folded = tryFoldConstIntExpr(dstTy.right);
       if (folded != null) dstTy.right = folded;
     }
     let chTy = src.firstChild;
     while (chTy != null) {
-      appendChild(dstTy, cloneAstSubstScoped(chTy, bindings, null, depth + 1));
+      if (chTy.kind == NodeKind.TypeNamed && chTy.firstChild == null) {
+        let chEntry = findTypeBindingEntry(bindings, chTy.nameView());
+        if (chEntry != null && chEntry.isPack) {
+          let pe = chEntry.typeNode;
+          while (pe != null) {
+            let peClone = cloneAstSubstWithPacks(pe, null, null, null, depth + 1);
+            if (peClone != null) {
+              peClone.next = null;
+              if (peClone.kind == NodeKind.TypeNamed) {
+                peClone.op = peClone.op & (~TYPE_ARG_FLAG_PACK);
+              }
+              appendChild(dstTy, peClone);
+            }
+            pe = pe.next;
+          }
+          chTy = chTy.next;
+          continue;
+        }
+      }
+      appendChild(dstTy, cloneAstSubstWithPacks(chTy, bindings, null, null, depth + 1));
       chTy = chTy.next;
     }
     if (isAstUnionType(dstTy)) {
@@ -391,10 +570,11 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
     let dstFn = newNode(src.kind, src.line, src.col);
     copyAstNodeScalars(dstFn, src);
     let fnShadows = shadows;
+    let fnPackVals = packVals;
     let tpTail: AstNode? = null;
     let tpCur = src.left;
     while (tpCur != null) {
-      let tpClone = cloneAstSubstScoped(tpCur, null, null, depth + 1);
+      let tpClone = cloneAstSubstWithPacks(tpCur, null, null, null, depth + 1);
       if (tpClone != null) {
         tpClone.next = null;
         if (tpTail == null) dstFn.left = tpClone;
@@ -406,11 +586,42 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
       }
       tpCur = tpCur.next;
     }
-    dstFn.extra = cloneAstSubstScoped(src.extra, bindings, null, depth + 1);
-    dstFn.throwsType = cloneAstSubstScoped(src.throwsType, bindings, null, depth + 1);
+    dstFn.extra = cloneAstSubstWithPacks(src.extra, bindings, null, null, depth + 1);
+    dstFn.throwsType = cloneAstSubstWithPacks(src.throwsType, bindings, null, null, depth + 1);
     let pCur = src.firstChild;
     while (pCur != null) {
-      appendChild(dstFn, cloneAstSubstScoped(pCur, bindings, shadows, depth + 1));
+      if (pCur.kind == NodeKind.Param && (pCur.op & PARAM_FLAG_PACK) != 0) {
+        let pTy = pCur.typeNode;
+        let packTyName = pTy.nameView() if (pTy != null && pTy.kind == NodeKind.TypeNamed && pTy.nameLen > 0) else pCur.nameView();
+        let packEntry = findTypeBindingEntry(bindings, packTyName);
+        if (packEntry != null && packEntry.isPack) {
+          let baseName = pCur.nameView();
+          let namesHead: PackArgName? = null;
+          let namesTail: PackArgName? = null;
+          let elemTy = packEntry.typeNode;
+          let pi = 0;
+          while (elemTy != null) {
+            let elemName = makePackElemName(baseName, pi);
+            let expParam = newNode(NodeKind.Param, pCur.line, pCur.col);
+            copyAstNodeScalars(expParam, pCur);
+            expParam.op = pCur.op & (~PARAM_FLAG_PACK);
+            expParam.setNameView(elemName);
+            expParam.typeNode = cloneAstSubstWithPacks(elemTy, null, null, null, depth + 1);
+            appendChild(dstFn, expParam);
+            let nameNode = PackArgName { name: elemName, next: null };
+            if (namesTail == null) namesHead = nameNode;
+            else namesTail.next = nameNode;
+            namesTail = nameNode;
+            fnShadows = pushConstShadow(fnShadows, elemName);
+            elemTy = elemTy.next;
+            pi += 1;
+          }
+          fnPackVals = PackValBinding { paramName: baseName, args: namesHead, next: fnPackVals };
+          pCur = pCur.next;
+          continue;
+        }
+      }
+      appendChild(dstFn, cloneAstSubstWithPacks(pCur, bindings, shadows, packVals, depth + 1));
       if (pCur.kind == NodeKind.Param && pCur.nameLen > 0) {
         fnShadows = pushConstShadow(fnShadows, pCur.nameView());
       }
@@ -419,7 +630,7 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
     let tnTail: AstNode? = null;
     let tnCur = src.typeNode;
     while (tnCur != null) {
-      let tnClone = cloneAstSubstScoped(tnCur, bindings, fnShadows, depth + 1);
+      let tnClone = cloneAstSubstWithPacks(tnCur, bindings, fnShadows, fnPackVals, depth + 1);
       if (tnClone != null) {
         tnClone.next = null;
         if (tnTail == null) dstFn.typeNode = tnClone;
@@ -428,23 +639,23 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
       }
       tnCur = tnCur.next;
     }
-    dstFn.right = cloneAstSubstScoped(src.right, bindings, fnShadows, depth + 1);
+    dstFn.right = cloneAstSubstWithPacks(src.right, bindings, fnShadows, fnPackVals, depth + 1);
     return dstFn;
   }
   if (src.kind == NodeKind.Lambda) {
     let dstLam = newNode(src.kind, src.line, src.col);
     copyAstNodeScalars(dstLam, src);
-    dstLam.extra = cloneAstSubstScoped(src.extra, bindings, null, depth + 1);
+    dstLam.extra = cloneAstSubstWithPacks(src.extra, bindings, null, null, depth + 1);
     let lamShadows = shadows;
     let pCur = src.firstChild;
     while (pCur != null) {
-      appendChild(dstLam, cloneAstSubstScoped(pCur, bindings, shadows, depth + 1));
+      appendChild(dstLam, cloneAstSubstWithPacks(pCur, bindings, shadows, packVals, depth + 1));
       if (pCur.kind == NodeKind.Param && pCur.nameLen > 0) {
         lamShadows = pushConstShadow(lamShadows, pCur.nameView());
       }
       pCur = pCur.next;
     }
-    dstLam.right = cloneAstSubstScoped(src.right, bindings, lamShadows, depth + 1);
+    dstLam.right = cloneAstSubstWithPacks(src.right, bindings, lamShadows, packVals, depth + 1);
     return dstLam;
   }
   if (src.kind == NodeKind.Block) {
@@ -453,7 +664,7 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
     let blkShadows = shadows;
     let ch = src.firstChild;
     while (ch != null) {
-      appendChild(dstBlk, cloneAstSubstScoped(ch, bindings, blkShadows, depth + 1));
+      appendChild(dstBlk, cloneAstSubstWithPacks(ch, bindings, blkShadows, packVals, depth + 1));
       if ((ch.kind == NodeKind.Let || ch.kind == NodeKind.Signal || ch.kind == NodeKind.Derived) && ch.nameLen > 0) {
         blkShadows = pushConstShadow(blkShadows, ch.nameView());
       }
@@ -467,16 +678,16 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
     let forShadows = shadows;
     let initSrc = src.extra;
     if (initSrc != null) {
-      dstFor.extra = cloneAstSubstScoped(initSrc, bindings, forShadows, depth + 1);
+      dstFor.extra = cloneAstSubstWithPacks(initSrc, bindings, forShadows, packVals, depth + 1);
       if (initSrc.kind == NodeKind.Let && initSrc.nameLen > 0) {
         forShadows = pushConstShadow(forShadows, initSrc.nameView());
       }
     }
-    dstFor.left = cloneAstSubstScoped(src.left, bindings, forShadows, depth + 1);
-    dstFor.right = cloneAstSubstScoped(src.right, bindings, forShadows, depth + 1);
+    dstFor.left = cloneAstSubstWithPacks(src.left, bindings, forShadows, packVals, depth + 1);
+    dstFor.right = cloneAstSubstWithPacks(src.right, bindings, forShadows, packVals, depth + 1);
     let ch = src.firstChild;
     while (ch != null) {
-      appendChild(dstFor, cloneAstSubstScoped(ch, bindings, forShadows, depth + 1));
+      appendChild(dstFor, cloneAstSubstWithPacks(ch, bindings, forShadows, packVals, depth + 1));
       ch = ch.next;
     }
     return dstFor;
@@ -484,29 +695,29 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
   if (src.kind == NodeKind.ForIn) {
     let dstFi = newNode(src.kind, src.line, src.col);
     copyAstNodeScalars(dstFi, src);
-    dstFi.left = cloneAstSubstScoped(src.left, bindings, shadows, depth + 1);
+    dstFi.left = cloneAstSubstWithPacks(src.left, bindings, shadows, packVals, depth + 1);
     let fiShadows = pushConstShadow(shadows, src.nameView()) if src.nameLen > 0 else shadows;
-    dstFi.right = cloneAstSubstScoped(src.right, bindings, fiShadows, depth + 1);
+    dstFi.right = cloneAstSubstWithPacks(src.right, bindings, fiShadows, packVals, depth + 1);
     return dstFi;
   }
   if (src.kind == NodeKind.Try) {
     let dstTry = newNode(src.kind, src.line, src.col);
     copyAstNodeScalars(dstTry, src);
-    dstTry.left = cloneAstSubstScoped(src.left, bindings, shadows, depth + 1);
+    dstTry.left = cloneAstSubstWithPacks(src.left, bindings, shadows, packVals, depth + 1);
     let tryShadows = shadows;
     if ((src.op == 1 || src.op == 3) && src.nameLen > 0) {
       tryShadows = pushConstShadow(tryShadows, src.nameView());
     }
-    dstTry.right = cloneAstSubstScoped(src.right, bindings, tryShadows, depth + 1);
+    dstTry.right = cloneAstSubstWithPacks(src.right, bindings, tryShadows, packVals, depth + 1);
     return dstTry;
   }
   if (src.kind == NodeKind.Comp) {
     let dstComp = newNode(src.kind, src.line, src.col);
     copyAstNodeScalars(dstComp, src);
-    dstComp.right = cloneAstSubstScoped(src.right, bindings, shadows, depth + 1);
+    dstComp.right = cloneAstSubstWithPacks(src.right, bindings, shadows, packVals, depth + 1);
     let cShadows = pushConstShadow(shadows, src.nameView()) if src.nameLen > 0 else shadows;
-    dstComp.left = cloneAstSubstScoped(src.left, bindings, cShadows, depth + 1);
-    dstComp.extra = cloneAstSubstScoped(src.extra, bindings, cShadows, depth + 1);
+    dstComp.left = cloneAstSubstWithPacks(src.left, bindings, cShadows, packVals, depth + 1);
+    dstComp.extra = cloneAstSubstWithPacks(src.extra, bindings, cShadows, packVals, depth + 1);
     return dstComp;
   }
   let dst = newNode(src.kind, src.line, src.col);
@@ -514,7 +725,7 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
   let tnTail2: AstNode? = null;
   let tnCur2 = src.typeNode;
   while (tnCur2 != null) {
-    let tnClone2 = cloneAstSubstScoped(tnCur2, bindings, null, depth + 1);
+    let tnClone2 = cloneAstSubstWithPacks(tnCur2, bindings, null, null, depth + 1);
     if (tnClone2 != null) {
       tnClone2.next = null;
       if (tnTail2 == null) dst.typeNode = tnClone2;
@@ -523,14 +734,35 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
     }
     tnCur2 = tnCur2.next;
   }
-  dst.throwsType = cloneAstSubstScoped(src.throwsType, bindings, null, depth + 1);
-  dst.left = cloneAstSubstScoped(src.left, bindings, shadows, depth + 1);
-  dst.right = cloneAstSubstScoped(src.right, bindings, shadows, depth + 1);
-  // `extra` can hold a list (explicit type arguments chained through `next`): clone the whole chain.
+  dst.throwsType = cloneAstSubstWithPacks(src.throwsType, bindings, null, null, depth + 1);
+  dst.left = cloneAstSubstWithPacks(src.left, bindings, shadows, packVals, depth + 1);
+  dst.right = cloneAstSubstWithPacks(src.right, bindings, shadows, packVals, depth + 1);
+  // `extra` can hold a list (explicit type arguments chained through `next`): clone the whole chain & expand packs.
   let exTail: AstNode? = null;
   let exCur = src.extra;
   while (exCur != null) {
-    let exClone = cloneAstSubstScoped(exCur, bindings, shadows, depth + 1);
+    if (exCur.kind == NodeKind.TypeNamed && exCur.firstChild == null) {
+      let exEntry = findTypeBindingEntry(bindings, exCur.nameView());
+      if (exEntry != null && exEntry.isPack) {
+        let pe = exEntry.typeNode;
+        while (pe != null) {
+          let peClone = cloneAstSubstWithPacks(pe, null, null, null, depth + 1);
+          if (peClone != null) {
+            peClone.next = null;
+            if (peClone.kind == NodeKind.TypeNamed) {
+              peClone.op = peClone.op & (~TYPE_ARG_FLAG_PACK);
+            }
+            if (exTail == null) dst.extra = peClone;
+            else exTail.next = peClone;
+            exTail = peClone;
+          }
+          pe = pe.next;
+        }
+        exCur = exCur.next;
+        continue;
+      }
+    }
+    let exClone = cloneAstSubstWithPacks(exCur, bindings, shadows, packVals, depth + 1);
     if (exClone != null) {
       exClone.next = null;
       if (exTail == null) dst.extra = exClone;
@@ -539,9 +771,22 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
     }
     exCur = exCur.next;
   }
+  let expandSpread = packVals != null && (src.kind == NodeKind.Call || src.kind == NodeKind.ArrayLit || src.kind == NodeKind.NewExpr);
   let ch = src.firstChild;
   while (ch != null) {
-    appendChild(dst, cloneAstSubstScoped(ch, bindings, shadows, depth + 1));
+    if (expandSpread && ch.kind == NodeKind.Spread && ch.left != null && ch.left.kind == NodeKind.Ident) {
+      let pv = findPackValBinding(packVals, ch.left.nameView());
+      if (pv != null) {
+        let an = pv.args;
+        while (an != null) {
+          appendChild(dst, makeIdentView(an.name, ch.line, ch.col));
+          an = an.next;
+        }
+        ch = ch.next;
+        continue;
+      }
+    }
+    appendChild(dst, cloneAstSubstWithPacks(ch, bindings, shadows, packVals, depth + 1));
     ch = ch.next;
   }
   let callee = dst.left;
@@ -561,7 +806,7 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
           arg0.namePtr = "usize" as usize;
           arg0.nameLen = 5;
         } else if (bfc != null && bt.hasName(String.fromCString("opt" as usize))) {
-          let optTy = cloneAstSubstScoped(bt, null, null, depth + 1);
+          let optTy = cloneAstSubstWithPacks(bt, null, null, null, depth + 1);
           if (optTy != null) {
             optTy.next = arg0.next;
             dst.firstChild = optTy;
@@ -579,20 +824,57 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
   return dst;
 }
 
-function cloneAstSubst(node: AstNode?, bindings: TypeBinding?, depth: i32): AstNode? {
-  return cloneAstSubstScoped(node, bindings, null, depth);
+function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: ConstShadow?, depth: i32): AstNode? {
+  return cloneAstSubstWithPacks(node, bindings, shadows, null, depth);
 }
 
-function buildBindings(paramHead: AstNode?, argHead: AstNode?): TypeBinding? {
+function cloneAstSubst(node: AstNode?, bindings: TypeBinding?, depth: i32): AstNode? {
+  return cloneAstSubstWithPacks(node, bindings, null, null, depth);
+}
+
+function buildBindingsForDecl(prog: AstNode?, paramHead: AstNode?, argHead: AstNode?, multiCand: bool): TypeBinding? {
   let head: TypeBinding? = null;
   let p = paramHead;
   let a = argHead;
-  while (p != null && a != null) {
-    head = TypeBinding { paramName: p.nameView(), typeNode: a, next: head };
+  let taTotal = countAstNodes(argHead);
+  let consumed = 0;
+  while (p != null) {
+    if (isTypeParamPack(p)) {
+      let suffixCount = countAstNodes(p.next);
+      let takeCount = taTotal - consumed - suffixCount;
+      if (takeCount < 0) takeCount = 0;
+      let pHead: AstNode? = null;
+      let pTail: AstNode? = null;
+      let k = 0;
+      while (k < takeCount && a != null) {
+        let cloned = cloneAstTree(a, 0);
+        if (cloned != null) {
+          cloned.next = null;
+          if (pTail == null) pHead = cloned;
+          else pTail.next = cloned;
+          pTail = cloned;
+        }
+        a = a.next;
+        consumed += 1;
+        k += 1;
+      }
+      head = TypeBinding { paramName: p.nameView(), typeNode: pHead, isPack: true, next: head };
+      p = p.next;
+      continue;
+    }
+    if (a == null) break;
+    if (!isConstIntNode(p) && !(multiCand && prog != null && isConcreteTypeSpecPattern(prog, p))) {
+      head = TypeBinding { paramName: p.nameView(), typeNode: a, isPack: false, next: head };
+    }
     p = p.next;
     a = a.next;
+    consumed += 1;
   }
   return head;
+}
+
+function buildBindings(paramHead: AstNode?, argHead: AstNode?): TypeBinding? {
+  return buildBindingsForDecl(null, paramHead, argHead, false);
 }
 
 const MONO_IDX_INIT_BUCKETS: i32 = 4096;
@@ -661,8 +943,12 @@ function monoIdxGrowNodes(): void {
   gMonoIdxNodeCap = newCap;
 }
 
-function monoIdxAdd(d: AstNode): void {
-  if (!gMonoIdxActive || d.nameLen <= 0 || d.namePtr == 0) return;
+export function monoIdxAdd(d: AstNode): void {
+  if (!gMonoIdxActive) return;
+  if (d.kind == NodeKind.Impl && isDeferredImplDecl(d)) {
+    gMonoHasAnyGenericDecl = true;
+  }
+  if (d.nameLen <= 0 || d.namePtr == 0) return;
   if (d.left != null) {
     if (d.kind == NodeKind.Fn || d.kind == NodeKind.Struct || d.kind == NodeKind.Class || d.kind == NodeKind.Enum) {
       gMonoHasAnyGenericDecl = true;
@@ -856,16 +1142,469 @@ function findGenericDecl(prog: AstNode, kindA: i32, kindB: i32, name: String): A
   return null;
 }
 
+class ReportedAmbigSpec {
+  name: String;
+  site: AstNode?;
+  next: ReportedAmbigSpec?;
+}
+
+let gReportedAmbigSpecs: ReportedAmbigSpec? = null;
+
+function isAmbigReported(name: String, site: AstNode?): bool {
+  let cur = gReportedAmbigSpecs;
+  while (cur != null) {
+    if (cur.site == site && cur.name.equals(name)) return true;
+    cur = cur.next;
+  }
+  return false;
+}
+
+function reportAmbiguousSpecialization(name: String, site: AstNode): void {
+  if (isAmbigReported(name, site)) return;
+  gReportedAmbigSpecs = ReportedAmbigSpec { name: name, site: site, next: gReportedAmbigSpecs };
+  let msg = new ByteBuffer(160);
+  msg.writeString("ambiguous generic specialization for '" as u8*);
+  msg.writeView(name);
+  msg.writeString("': multiple matching specializations have equal specificity." as u8*);
+  diagErrorAtFileIdSpan(site.fileId, site.line, site.col, site.getEndLine(), site.getEndCol(), msg.toView());
+}
+
+function isConcreteTypeName(prog: AstNode, name: String): bool {
+  if (isBuiltinPrimTypeName(name)) return true;
+  if (name.equals(String.fromCString("str" as usize))) return true;
+  if (name.equals(String.fromCString("i128" as usize))) return true;
+  if (name.equals(String.fromCString("u128" as usize))) return true;
+  if (name.equals(String.fromCString("f16" as usize))) return true;
+  if (name.equals(String.fromCString("bf16" as usize))) return true;
+  if (name.equals(String.fromCString("never" as usize))) return true;
+  if (findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, name.data as usize, name.len as i32) != null) return true;
+  if (findConcreteDecl(prog, NodeKind.Enum, NodeKind.Newtype, name.data as usize, name.len as i32) != null) return true;
+  if (findConcreteDecl(prog, NodeKind.Trait, NodeKind.Trait, name.data as usize, name.len as i32) != null) return true;
+  return false;
+}
+
+function isConcreteTypeSpecPattern(prog: AstNode, tp: AstNode): bool {
+  if (isTypeParamPack(tp) || isConstIntNode(tp) || isConstParamDecl(prog, tp)) return false;
+  if (tp.kind == NodeKind.TypeNamed) return true;
+  if (tp.kind == NodeKind.Param && tp.typeNode == null && tp.op == 0 && tp.nameLen > 0) {
+    return isConcreteTypeName(prog, tp.nameView());
+  }
+  return false;
+}
+
+function countGenericDeclCandidates(prog: AstNode, kindA: i32, kindB: i32, name: String): i32 {
+  let nLen = name.len as i32;
+  let count = 0;
+  if (gMonoIdxActive && gMonoIdxProg == prog && nLen > 0) {
+    let bucket = (fnv1a32Mono(name.data as usize, nLen) as i32) & gMonoIdxBucketMask;
+    unsafe { let slots = gMonoIdxSlots as i32*;
+    let nodes = gMonoIdxNodes as usize*;
+    let nexts = gMonoIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let d = nodes[idx] as AstNode;
+      if ((d.kind == kindA || d.kind == kindB) && d.left != null && d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, name.data as usize, nLen)) {
+        count += 1;
+      }
+      idx = nexts[idx];
+    } }
+    return count;
+  }
+  let cur = prog.firstChild;
+  while (cur != null) {
+    let d = cur;
+    if ((d.kind == kindA || d.kind == kindB) && d.left != null && d.hasName(name)) {
+      count += 1;
+    }
+    cur = d.next;
+  }
+  return count;
+}
+
+function specPatternMatchesArg(prog: AstNode, tp: AstNode, ta: AstNode, depth: i32): i32 {
+  if (depth > 32) return -1;
+  if (isConstIntNode(tp)) {
+    if (isConstIntNode(ta) && constIntValue(tp) == constIntValue(ta)) return 2;
+    return -1;
+  }
+  if (isConcreteTypeSpecPattern(prog, tp)) {
+    if (ta.kind != NodeKind.TypeNamed) return -1;
+    if (!tp.nameView().equals(ta.nameView())) return -1;
+    let tc = tp.firstChild;
+    let ac = ta.firstChild;
+    while (tc != null && ac != null) {
+      if (specPatternMatchesArg(prog, tc, ac, depth + 1) < 0) return -1;
+      tc = tc.next;
+      ac = ac.next;
+    }
+    if (tc != null || ac != null) return -1;
+    return 2;
+  }
+  if (isConstParamDecl(prog, tp)) {
+    if (isConstIntNode(ta)) return 0;
+    if (ta.kind == NodeKind.TypeNamed && ta.firstChild == null && !isConcreteTypeName(prog, ta.nameView())) return 0;
+    return -1;
+  }
+  if (tp.kind == NodeKind.Param && tp.typeNode != null) return 1;
+  return 0;
+}
+
+// Lexicographic specificity score: (concreteCount << 16) | (exactNonPack << 8) | boundCount, or -1 if no match.
+function computeSpecScore(prog: AstNode, tpHead: AstNode?, taHead: AstNode?): i32 {
+  let tpCount = countAstNodes(tpHead);
+  let taCount = countAstNodes(taHead);
+  let packIdx = -1;
+  let idx = 0;
+  let tp = tpHead;
+  while (tp != null) {
+    if (isTypeParamPack(tp)) {
+      if (packIdx >= 0) return -1; // at most one pack parameter per declaration
+      packIdx = idx;
+    }
+    tp = tp.next;
+    idx += 1;
+  }
+  let concreteCount = 0;
+  let boundCount = 0;
+  if (packIdx < 0) {
+    if (tpCount != taCount) return -1;
+    let p = tpHead;
+    let a = taHead;
+    while (p != null && a != null) {
+      let m = specPatternMatchesArg(prog, p, a, 0);
+      if (m < 0) return -1;
+      if (m == 2) concreteCount += 1;
+      else if (m == 1) boundCount += 1;
+      p = p.next;
+      a = a.next;
+    }
+    return (concreteCount << 16) | (1 << 8) | boundCount;
+  }
+  let suffixCount = tpCount - packIdx - 1;
+  if (taCount < packIdx + suffixCount) return -1;
+  let p = tpHead;
+  let a = taHead;
+  let i = 0;
+  while (i < packIdx && p != null && a != null) {
+    let m = specPatternMatchesArg(prog, p, a, 0);
+    if (m < 0) return -1;
+    if (m == 2) concreteCount += 1;
+    else if (m == 1) boundCount += 1;
+    p = p.next;
+    a = a.next;
+    i += 1;
+  }
+  // Skip pack param and the captured args
+  if (p != null) p = p.next;
+  let skipArgs = taCount - packIdx - suffixCount;
+  let s = 0;
+  while (s < skipArgs && a != null) {
+    a = a.next;
+    s += 1;
+  }
+  while (p != null && a != null) {
+    let m = specPatternMatchesArg(prog, p, a, 0);
+    if (m < 0) return -1;
+    if (m == 2) concreteCount += 1;
+    else if (m == 1) boundCount += 1;
+    p = p.next;
+    a = a.next;
+  }
+  return (concreteCount << 16) | boundCount;
+}
+
+function selectGenericDecl(
+  prog: AstNode,
+  kindA: i32,
+  kindB: i32,
+  name: String,
+  typeArgs: AstNode?,
+  siteNode: AstNode?,
+  reportAmbig: bool
+): AstNode? {
+  if (typeArgs != null) foldConstTypeArgsInPlace(prog, typeArgs);
+  let nLen = name.len as i32;
+  let candCount = 0;
+  let firstCand: AstNode? = null;
+  let bestDecl: AstNode? = null;
+  let bestScore = -1;
+  let tieCount = 0;
+  if (gMonoIdxActive && gMonoIdxProg == prog && nLen > 0) {
+    let bucket = (fnv1a32Mono(name.data as usize, nLen) as i32) & gMonoIdxBucketMask;
+    unsafe { let slots = gMonoIdxSlots as i32*;
+    let nodes = gMonoIdxNodes as usize*;
+    let nexts = gMonoIdxNext as i32*;
+    let idx = slots[bucket];
+    while (idx >= 0) {
+      let d = nodes[idx] as AstNode;
+      if ((d.kind == kindA || d.kind == kindB) && d.left != null && d.nameLen == nLen && bytesSliceEqual(d.namePtr, nLen, name.data as usize, nLen)) {
+        if (candCount == 0) firstCand = d;
+        candCount += 1;
+        if (typeArgs != null) {
+          let sc = computeSpecScore(prog, d.left, typeArgs);
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestDecl = d;
+            tieCount = 1;
+          } else if (sc >= 0 && sc == bestScore) {
+            tieCount += 1;
+          }
+        }
+      }
+      idx = nexts[idx];
+    } }
+  } else {
+    let cur = prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      if ((d.kind == kindA || d.kind == kindB) && d.left != null && d.hasName(name)) {
+        if (candCount == 0) firstCand = d;
+        candCount += 1;
+        if (typeArgs != null) {
+          let sc = computeSpecScore(prog, d.left, typeArgs);
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestDecl = d;
+            tieCount = 1;
+          } else if (sc >= 0 && sc == bestScore) {
+            tieCount += 1;
+          }
+        }
+      }
+      cur = d.next;
+    }
+  }
+  if (candCount == 0) return null;
+  if (candCount == 1 || typeArgs == null) return firstCand;
+  if (bestDecl != null) {
+    if (tieCount > 1 && reportAmbig && siteNode != null) {
+      reportAmbiguousSpecialization(name, siteNode);
+    }
+    return bestDecl;
+  }
+  return firstCand;
+}
+
 function rewriteReceiverType(f: AstNode, newName: String): void {
   let p = f.firstChild;
   if (p != null) {
     let tn = p.typeNode;
-    if (p.hasName(String.fromCString("self" as usize)) && tn != null) {
+    if ((p.hasName(String.fromCString("self" as usize)) || p.hasName(String.fromCString("this" as usize))) && tn != null) {
       tn.namePtr = newName.data as usize;
       tn.nameLen = newName.len as i32;
       tn.firstChild = null;
     }
   }
+}
+
+function findTypeParamByName(tpHead: AstNode?, name: String): AstNode? {
+  let tp = tpHead;
+  while (tp != null) {
+    if (tp.hasName(name)) return tp;
+    tp = tp.next;
+  }
+  return null;
+}
+
+function matchImplPatternArg(
+  prog: AstNode,
+  implTpHead: AstNode?,
+  pat: AstNode,
+  ta: AstNode,
+  score: ImplScore,
+  depth: i32
+): bool {
+  if (depth > 32) return false;
+  if (isConstIntNode(pat)) {
+    if (isConstIntNode(ta) && constIntValue(pat) == constIntValue(ta)) {
+      score.concrete += 1;
+      return true;
+    }
+    return false;
+  }
+  if (pat.kind == NodeKind.TypeNamed && pat.firstChild == null) {
+    let tp = findTypeParamByName(implTpHead, pat.nameView());
+    if (tp != null) {
+      if (isConstParamDecl(prog, tp)) {
+        if (isConstIntNode(ta)) return true;
+        if (ta.kind == NodeKind.TypeNamed && ta.firstChild == null && !isConcreteTypeName(prog, ta.nameView())) {
+          return true;
+        }
+        return false;
+      }
+      if (tp.kind == NodeKind.Param && tp.typeNode != null) {
+        score.bound += 1;
+      }
+      return true;
+    }
+    if (ta.kind != NodeKind.TypeNamed || ta.firstChild != null) return false;
+    if (!pat.nameView().equals(ta.nameView())) return false;
+    score.concrete += 1;
+    return true;
+  }
+  if (pat.kind == NodeKind.TypeNamed && pat.firstChild != null) {
+    if (ta.kind != NodeKind.TypeNamed || ta.firstChild == null) return false;
+    if (!pat.nameView().equals(ta.nameView())) return false;
+    score.concrete += 1;
+    let pc = pat.firstChild;
+    let ac = ta.firstChild;
+    while (pc != null && ac != null) {
+      if (!matchImplPatternArg(prog, implTpHead, pc, ac, score, depth + 1)) return false;
+      pc = pc.next;
+      ac = ac.next;
+    }
+    if (pc != null || ac != null) return false;
+    return true;
+  }
+  return false;
+}
+
+function checkImplPatternConsistency(
+  implTpHead: AstNode?,
+  pat: AstNode,
+  ta: AstNode,
+  bindings: TypeBinding?,
+  depth: i32
+): bool {
+  if (depth > 32) return false;
+  if (pat.kind == NodeKind.TypeNamed && pat.firstChild == null) {
+    let tp = findTypeParamByName(implTpHead, pat.nameView());
+    if (tp != null) {
+      let existing = findTypeBindingEntry(bindings, pat.nameView());
+      if (existing != null && existing.typeNode != null) {
+        let ev = existing.typeNode;
+        if (isConstIntNode(ev) && isConstIntNode(ta)) {
+          return constIntValue(ev) == constIntValue(ta);
+        }
+        return canonicalAstTypeKey(ev).equals(canonicalAstTypeKey(ta));
+      }
+      return true;
+    }
+    return true;
+  }
+  if (pat.kind == NodeKind.TypeNamed && pat.firstChild != null && ta.kind == NodeKind.TypeNamed && ta.firstChild != null) {
+    let pc: AstNode? = pat.firstChild;
+    let ac: AstNode? = ta.firstChild;
+    while (pc != null && ac != null) {
+      if (!checkImplPatternConsistency(implTpHead, pc, ac, bindings, depth + 1)) return false;
+      pc = pc.next;
+      ac = ac.next;
+    }
+  }
+  return true;
+}
+
+function bindImplPatternArg(
+  implTpHead: AstNode?,
+  pat: AstNode,
+  ta: AstNode,
+  bindings: TypeBinding?,
+  depth: i32
+): TypeBinding? {
+  if (depth > 32) return bindings;
+  if (pat.kind == NodeKind.TypeNamed && pat.firstChild == null) {
+    let tp = findTypeParamByName(implTpHead, pat.nameView());
+    if (tp != null) {
+      let existing = findTypeBindingEntry(bindings, pat.nameView());
+      if (existing == null) {
+        return TypeBinding { paramName: pat.nameView(), typeNode: ta, isPack: false, next: bindings };
+      }
+      return bindings;
+    }
+    return bindings;
+  }
+  if (pat.kind == NodeKind.TypeNamed && pat.firstChild != null && ta.kind == NodeKind.TypeNamed && ta.firstChild != null) {
+    let cur = bindings;
+    let pc: AstNode? = pat.firstChild;
+    let ac: AstNode? = ta.firstChild;
+    while (pc != null && ac != null) {
+      cur = bindImplPatternArg(implTpHead, pc, ac, cur, depth + 1);
+      pc = pc.next;
+      ac = ac.next;
+    }
+    return cur;
+  }
+  return bindings;
+}
+
+function computeImplSpecScore(prog: AstNode, im: AstNode, typeArgs: AstNode?): i32 {
+  let target = im.typeNode;
+  if (target == null || target.kind != NodeKind.TypeNamed) return -1;
+  let patHead = target.firstChild;
+  if (patHead == null || typeArgs == null) return -1;
+  foldConstTypeArgsInPlace(prog, patHead);
+  if (countAstNodes(patHead) != countAstNodes(typeArgs)) return -1;
+  let score = new ImplScore();
+  let p: AstNode? = patHead;
+  let a: AstNode? = typeArgs;
+  while (p != null && a != null) {
+    if (!matchImplPatternArg(prog, im.left, p, a, score, 0)) return -1;
+    p = p.next;
+    a = a.next;
+  }
+  let binds: TypeBinding? = null;
+  p = patHead;
+  a = typeArgs;
+  while (p != null && a != null) {
+    if (!checkImplPatternConsistency(im.left, p, a, binds, 0)) return -1;
+    binds = bindImplPatternArg(im.left, p, a, binds, 0);
+    p = p.next;
+    a = a.next;
+  }
+  return (score.concrete << 16) | (1 << 8) | score.bound;
+}
+
+function buildImplBindings(im: AstNode, typeArgs: AstNode?): TypeBinding? {
+  let target = im.typeNode;
+  if (target == null || target.kind != NodeKind.TypeNamed) return null;
+  let binds: TypeBinding? = null;
+  let p: AstNode? = target.firstChild;
+  let a: AstNode? = typeArgs;
+  while (p != null && a != null) {
+    binds = bindImplPatternArg(im.left, p, a, binds, 0);
+    p = p.next;
+    a = a.next;
+  }
+  return binds;
+}
+
+function makeImplMethodKey(im: AstNode, substTraitRef: AstNode?, fnNode: AstNode): String {
+  let buf = new ByteBuffer(128);
+  if (im.nameLen == 0) {
+    buf.writeString("__inherent__" as u8*);
+  } else if (substTraitRef != null && substTraitRef.firstChild != null) {
+    let traitKey = mangleSpecName(im.nameView(), substTraitRef.firstChild);
+    buf.writeView(traitKey);
+  } else {
+    buf.writeView(im.nameView());
+  }
+  if ((fnNode.op & DECL_FLAG_GETTER) != 0) {
+    buf.writeString("__get__" as u8*);
+  } else if ((fnNode.op & DECL_FLAG_SETTER) != 0) {
+    buf.writeString("__set__" as u8*);
+  } else {
+    buf.writeString("__m__" as u8*);
+  }
+  buf.writeView(fnNode.nameView());
+  return buf.toView();
+}
+
+function hasEmittedImplEntry(head: EmittedImplEntry?, im: AstNode, spec: String): bool {
+  let cur = head;
+  while (cur != null) {
+    if (cur.implDecl == im && cur.specName.equals(spec)) return true;
+    cur = cur.next;
+  }
+  return false;
+}
+
+function lastChildOfNode(parent: AstNode): AstNode? {
+  let cur = parent.firstChild;
+  if (cur == null) return null;
+  while (cur.next != null) {
+    cur = cur.next;
+  }
+  return cur;
 }
 
 function isReceiverParamNode(p: AstNode): bool {
@@ -1095,6 +1834,7 @@ function verifyTraitBoundForType(prog: AstNode, bn: AstNode, tan: AstNode, siteN
   let bindings: TypeBinding? = TypeBinding {
     paramName: String.fromCString("Self" as usize),
     typeNode: tan,
+    isPack: false,
     next: null,
   };
   if (ifaceNode.left != null && bn.firstChild != null) {
@@ -1154,7 +1894,10 @@ function verifyTraitBounds(prog: AstNode, tpHead: AstNode?, typeArgs: AstNode?, 
   while (tp != null && ta != null) {
     let tpn = tp;
     let tan = ta;
-    if (isConstParamDecl(prog, tpn)) {
+    if (isTypeParamPack(tpn)) {
+      break;
+    }
+    if (isConstParamDecl(prog, tpn) || isConstIntNode(tpn) || isConcreteTypeSpecPattern(prog, tpn)) {
       tp = tpn.next;
       ta = tan.next;
       continue;
@@ -1341,24 +2084,504 @@ function letOrParamType(prog: AstNode?, curFn: AstNode?, n: AstNode, depth: i32)
   return null;
 }
 
+const FN_NODE_INIT_CAP: i32 = 1024;
+const FN_VAR_BUCKETS: i32 = 256;
+const FN_VAR_BUCKET_MASK: i32 = 255;
+const FN_VAR_INIT_CAP: i32 = 128;
+const FN_PATCH_INIT_CAP: i32 = 128;
+
+let gFnScopeCurFn: AstNode? = null;
+let gFnScopeBindGen: i32 = -1;
+let gFnScopeBindEpoch: i32 = -1;
+let gFnScopeBindLogIdx: i32 = 0;
+let gFnScopeBuildSeq: i32 = 0;
+let gFnNodeKeys: usize = 0;
+let gFnNodeTins: usize = 0;
+let gFnNodeDirtyIdx: usize = 0;
+let gFnNodeCap: i32 = 0;
+let gFnNodeCount: i32 = 0;
+let gFnDfsTimer: i32 = 0;
+
+let gFnVarSlots: usize = 0;
+let gFnVarDirtyBuckets: usize = 0;
+let gFnVarDirtyCount: i32 = 0;
+let gFnVarNode: usize = 0;
+let gFnVarScopeStart: usize = 0;
+let gFnVarScopeEnd: usize = 0;
+let gFnVarKind: usize = 0;
+let gFnVarNext: usize = 0;
+let gFnVarCachedTy: usize = 0;
+let gFnVarCachedRhs: usize = 0;
+let gFnVarCachedState: usize = 0;
+let gFnVarCount: i32 = 0;
+let gFnVarCap: i32 = 0;
+
+let gFnPatchIdx: usize = 0;
+let gFnPatchCount: i32 = 0;
+let gFnPatchCap: i32 = 0;
+
+function fnScopeInit(): void {
+  gFnNodeCap = FN_NODE_INIT_CAP;
+  gFnNodeKeys = alloc((FN_NODE_INIT_CAP * 8) as usize);
+  gFnNodeTins = alloc((FN_NODE_INIT_CAP * 4) as usize);
+  gFnNodeDirtyIdx = alloc((FN_NODE_INIT_CAP * 4) as usize);
+  unsafe {
+    let keys = gFnNodeKeys as usize*;
+    let i = 0;
+    while (i < FN_NODE_INIT_CAP) {
+      keys[i] = 0;
+      i += 1;
+    }
+  }
+  gFnVarSlots = alloc((FN_VAR_BUCKETS * 4) as usize);
+  gFnVarDirtyBuckets = alloc((FN_VAR_BUCKETS * 4) as usize);
+  unsafe {
+    let slots = gFnVarSlots as i32*;
+    let j = 0;
+    while (j < FN_VAR_BUCKETS) {
+      slots[j] = -1;
+      j += 1;
+    }
+  }
+  gFnVarCap = FN_VAR_INIT_CAP;
+  gFnVarNode = alloc((FN_VAR_INIT_CAP * 8) as usize);
+  gFnVarScopeStart = alloc((FN_VAR_INIT_CAP * 4) as usize);
+  gFnVarScopeEnd = alloc((FN_VAR_INIT_CAP * 4) as usize);
+  gFnVarKind = alloc(FN_VAR_INIT_CAP as usize);
+  gFnVarNext = alloc((FN_VAR_INIT_CAP * 4) as usize);
+  gFnVarCachedTy = alloc((FN_VAR_INIT_CAP * 8) as usize);
+  gFnVarCachedRhs = alloc((FN_VAR_INIT_CAP * 8) as usize);
+  gFnVarCachedState = alloc(FN_VAR_INIT_CAP as usize);
+
+  gFnPatchCap = FN_PATCH_INIT_CAP;
+  gFnPatchIdx = alloc((FN_PATCH_INIT_CAP * 4) as usize);
+}
+
+function fnScopeGrowNodes(): void {
+  let oldCap = gFnNodeCap;
+  let newCap = oldCap * 2;
+  let newMask = newCap - 1;
+  let newKeys = alloc((newCap * 8) as usize);
+  let newTins = alloc((newCap * 4) as usize);
+  let newDirty = alloc((newCap * 4) as usize);
+  unsafe {
+    let nk = newKeys as usize*;
+    let nt = newTins as i32*;
+    let nd = newDirty as i32*;
+    let z = 0;
+    while (z < newCap) {
+      nk[z] = 0;
+      z += 1;
+    }
+    let ok = gFnNodeKeys as usize*;
+    let ot = gFnNodeTins as i32*;
+    let od = gFnNodeDirtyIdx as i32*;
+    let i = 0;
+    while (i < gFnNodeCount) {
+      let oldSlot = od[i];
+      let k = ok[oldSlot];
+      let tin = ot[oldSlot];
+      let h = (((k >> 4) ^ (k >> 13)) as i32) & newMask;
+      while (nk[h] != 0) {
+        h = (h + 1) & newMask;
+      }
+      nk[h] = k;
+      nt[h] = tin;
+      nd[i] = h;
+      i += 1;
+    }
+  }
+  gFnNodeKeys = newKeys;
+  gFnNodeTins = newTins;
+  gFnNodeDirtyIdx = newDirty;
+  gFnNodeCap = newCap;
+}
+
+function fnScopeGrowVars(): void {
+  let oldCap = gFnVarCap;
+  let newCap = oldCap * 2;
+  let newNode = alloc((newCap * 8) as usize);
+  let newStart = alloc((newCap * 4) as usize);
+  let newEnd = alloc((newCap * 4) as usize);
+  let newKind = alloc(newCap as usize);
+  let newNext = alloc((newCap * 4) as usize);
+  let newCachedTy = alloc((newCap * 8) as usize);
+  let newCachedRhs = alloc((newCap * 8) as usize);
+  let newCachedState = alloc(newCap as usize);
+  unsafe {
+    let on = gFnVarNode as usize*;
+    let os = gFnVarScopeStart as i32*;
+    let oe = gFnVarScopeEnd as i32*;
+    let ok = gFnVarKind as u8*;
+    let ox = gFnVarNext as i32*;
+    let oct = gFnVarCachedTy as usize*;
+    let ocr = gFnVarCachedRhs as usize*;
+    let ocs = gFnVarCachedState as u8*;
+    let nn = newNode as usize*;
+    let ns = newStart as i32*;
+    let ne = newEnd as i32*;
+    let nk = newKind as u8*;
+    let nx = newNext as i32*;
+    let nct = newCachedTy as usize*;
+    let ncr = newCachedRhs as usize*;
+    let ncs = newCachedState as u8*;
+    let i = 0;
+    while (i < gFnVarCount) {
+      nn[i] = on[i];
+      ns[i] = os[i];
+      ne[i] = oe[i];
+      nk[i] = ok[i];
+      nx[i] = ox[i];
+      nct[i] = oct[i];
+      ncr[i] = ocr[i];
+      ncs[i] = ocs[i];
+      i += 1;
+    }
+  }
+  gFnVarNode = newNode;
+  gFnVarScopeStart = newStart;
+  gFnVarScopeEnd = newEnd;
+  gFnVarKind = newKind;
+  gFnVarNext = newNext;
+  gFnVarCachedTy = newCachedTy;
+  gFnVarCachedRhs = newCachedRhs;
+  gFnVarCachedState = newCachedState;
+  gFnVarCap = newCap;
+}
+
+function fnScopePushPatch(vi: i32): void {
+  if (vi < 0) return;
+  if (gFnPatchCount >= gFnPatchCap) {
+    let oldCap = gFnPatchCap;
+    let newCap = oldCap * 2;
+    let newBuf = alloc((newCap * 4) as usize);
+    unsafe {
+      let ob = gFnPatchIdx as i32*;
+      let nb = newBuf as i32*;
+      let i = 0;
+      while (i < gFnPatchCount) {
+        nb[i] = ob[i];
+        i += 1;
+      }
+    }
+    gFnPatchIdx = newBuf;
+    gFnPatchCap = newCap;
+  }
+  unsafe {
+    let patches = gFnPatchIdx as i32*;
+    patches[gFnPatchCount] = vi;
+  }
+  gFnPatchCount += 1;
+}
+
+function fnScopeInsertNode(key: usize, tin: i32): bool {
+  if (key == 0) return false;
+  if (gFnNodeCount * 2 >= gFnNodeCap) {
+    fnScopeGrowNodes();
+  }
+  let mask = gFnNodeCap - 1;
+  let h = (((key >> 4) ^ (key >> 13)) as i32) & mask;
+  unsafe {
+    let keys = gFnNodeKeys as usize*;
+    let tins = gFnNodeTins as i32*;
+    let dirty = gFnNodeDirtyIdx as i32*;
+    while (true) {
+      let k = keys[h];
+      if (k == key) return false;
+      if (k == 0) {
+        keys[h] = key;
+        tins[h] = tin;
+        dirty[gFnNodeCount] = h;
+        gFnNodeCount += 1;
+        return true;
+      }
+      h = (h + 1) & mask;
+    }
+  }
+  return false;
+}
+
+function fnScopeLookupNodeTin(key: usize): i32 {
+  if (key == 0 || gFnNodeCap <= 0) return 0;
+  let mask = gFnNodeCap - 1;
+  let h = (((key >> 4) ^ (key >> 13)) as i32) & mask;
+  unsafe {
+    let keys = gFnNodeKeys as usize*;
+    let tins = gFnNodeTins as i32*;
+    while (true) {
+      let k = keys[h];
+      if (k == key) return tins[h];
+      if (k == 0) return 0;
+      h = (h + 1) & mask;
+    }
+  }
+  return 0;
+}
+
+function fnScopeAddVar(vNode: AstNode, scopeStart: i32, scopeEnd: i32, kind: i32): i32 {
+  if (vNode.nameLen <= 0 || vNode.namePtr == 0) return -1;
+  if (gFnVarCount >= gFnVarCap) {
+    fnScopeGrowVars();
+  }
+  let idx = gFnVarCount;
+  gFnVarCount += 1;
+  let bucket = (fnv1a32Mono(vNode.namePtr, vNode.nameLen) as i32) & FN_VAR_BUCKET_MASK;
+  unsafe {
+    let vn = gFnVarNode as usize*;
+    let vs = gFnVarScopeStart as i32*;
+    let ve = gFnVarScopeEnd as i32*;
+    let vk = gFnVarKind as u8*;
+    let vx = gFnVarNext as i32*;
+    let ct = gFnVarCachedTy as usize*;
+    let cr = gFnVarCachedRhs as usize*;
+    let cs = gFnVarCachedState as u8*;
+    let slots = gFnVarSlots as i32*;
+    let dirtyB = gFnVarDirtyBuckets as i32*;
+    vn[idx] = vNode as usize;
+    vs[idx] = scopeStart;
+    ve[idx] = scopeEnd;
+    vk[idx] = kind as u8;
+    vx[idx] = -1;
+    ct[idx] = 0;
+    cr[idx] = 0;
+    cs[idx] = 0u8;
+    let head = slots[bucket];
+    if (head < 0) {
+      dirtyB[gFnVarDirtyCount] = bucket;
+      gFnVarDirtyCount += 1;
+      slots[bucket] = idx;
+      return idx;
+    }
+    let cur = head;
+    while (vx[cur] >= 0) cur = vx[cur];
+    vx[cur] = idx;
+  }
+  return idx;
+}
+
+function fnScopeVisit(node: AstNode?, depth: i32): void {
+  if (node == null || depth > 200) return;
+  let n = node;
+  let k = n.kind;
+  if (
+    k == NodeKind.Int ||
+    k == NodeKind.Float ||
+    k == NodeKind.Bool ||
+    k == NodeKind.Str ||
+    k == NodeKind.Null ||
+    k == NodeKind.Break ||
+    k == NodeKind.Continue ||
+    k == NodeKind.TypeNamed
+  ) {
+    return;
+  }
+  gFnDfsTimer += 1;
+  let tin = gFnDfsTimer;
+  if (!fnScopeInsertNode(n as usize, tin)) return;
+  if (k == NodeKind.Fn) {
+    if (n.right != null) fnScopeVisit(n.right, depth + 1);
+    let pc = n.firstChild;
+    while (pc != null) {
+      fnScopeVisit(pc, depth + 1);
+      pc = pc.next;
+    }
+    let tout = gFnDfsTimer;
+    let p = n.firstChild;
+    while (p != null) {
+      if (p.kind == NodeKind.Param && p.nameLen > 0) {
+        fnScopeAddVar(p, tin, tout, 0);
+      }
+      p = p.next;
+    }
+    return;
+  }
+  if (k == NodeKind.Block) {
+    let patchMark = gFnPatchCount;
+    let c = n.firstChild;
+    while (c != null) {
+      fnScopeVisit(c, depth + 1);
+      if (c.kind == NodeKind.Let && c.nameLen > 0) {
+        let vi = fnScopeAddVar(c, gFnDfsTimer + 1, 0, 0);
+        fnScopePushPatch(vi);
+      }
+      c = c.next;
+    }
+    let blockTout = gFnDfsTimer;
+    unsafe {
+      let patches = gFnPatchIdx as i32*;
+      let ends = gFnVarScopeEnd as i32*;
+      while (gFnPatchCount > patchMark) {
+        gFnPatchCount -= 1;
+        let vi = patches[gFnPatchCount];
+        ends[vi] = blockTout;
+      }
+    }
+    return;
+  }
+  if (k == NodeKind.For) {
+    if (n.firstChild != null) fnScopeVisit(n.firstChild, depth + 1);
+    if (n.left != null) fnScopeVisit(n.left, depth + 1);
+    if (n.right != null) fnScopeVisit(n.right, depth + 1);
+    let ex = n.extra;
+    if (ex != null) fnScopeVisit(ex, depth + 1);
+    let tout = gFnDfsTimer;
+    if (ex != null && ex.kind == NodeKind.Let && ex.nameLen > 0) {
+      fnScopeAddVar(ex, tin, tout, 0);
+    }
+    return;
+  }
+  if (k == NodeKind.Try) {
+    if (n.left != null) fnScopeVisit(n.left, depth + 1);
+    if (n.right != null) {
+      let catchStart = gFnDfsTimer + 1;
+      fnScopeVisit(n.right, depth + 1);
+      let catchEnd = gFnDfsTimer;
+      if ((n.op == 1 || n.op == 3) && n.nameLen > 0) {
+        fnScopeAddVar(n, catchStart, catchEnd, 1);
+      }
+    }
+    return;
+  }
+  let lch = n.left;
+  if (lch != null && nodeHasLeftChild(k)) {
+    if (k == NodeKind.Struct || k == NodeKind.Class || k == NodeKind.Trait || k == NodeKind.Enum) {
+      while (lch != null) {
+        fnScopeVisit(lch, depth + 1);
+        lch = lch.next;
+      }
+    } else {
+      fnScopeVisit(lch, depth + 1);
+    }
+  }
+  let tch = n.typeNode;
+  if (tch != null && nodeHasTypeNode(k)) {
+    if (k == NodeKind.Struct || k == NodeKind.Class || k == NodeKind.Trait) {
+      while (tch != null) {
+        fnScopeVisit(tch, depth + 1);
+        tch = tch.next;
+      }
+    } else {
+      fnScopeVisit(tch, depth + 1);
+    }
+  }
+  let rch = n.right;
+  if (rch != null && nodeHasRightChild(k)) {
+    fnScopeVisit(rch, depth + 1);
+  }
+  let ech = n.extra;
+  if (ech != null && nodeHasExtraChild(k)) {
+    if (
+      k == NodeKind.Call ||
+      k == NodeKind.GlobalLet ||
+      k == NodeKind.Struct ||
+      k == NodeKind.Class ||
+      k == NodeKind.Trait ||
+      k == NodeKind.Enum
+    ) {
+      while (ech != null) {
+        fnScopeVisit(ech, depth + 1);
+        ech = ech.next;
+      }
+    } else {
+      fnScopeVisit(ech, depth + 1);
+    }
+  }
+  if (k == NodeKind.Lambda && n.throwsType != null) {
+    fnScopeVisit(n.throwsType, depth + 1);
+  }
+  let fch = n.firstChild;
+  if (fch != null && nodeHasFirstChildList(k)) {
+    while (fch != null) {
+      fnScopeVisit(fch, depth + 1);
+      fch = fch.next;
+    }
+  }
+}
+
+function fnScopeBuild(curFn: AstNode): void {
+  if (gFnNodeCap == 0) {
+    fnScopeInit();
+  } else {
+    unsafe {
+      let keys = gFnNodeKeys as usize*;
+      let dirtyN = gFnNodeDirtyIdx as i32*;
+      let i = 0;
+      while (i < gFnNodeCount) {
+        keys[dirtyN[i]] = 0;
+        i += 1;
+      }
+      let slots = gFnVarSlots as i32*;
+      let dirtyB = gFnVarDirtyBuckets as i32*;
+      let j = 0;
+      while (j < gFnVarDirtyCount) {
+        slots[dirtyB[j]] = -1;
+        j += 1;
+      }
+    }
+  }
+  gFnNodeCount = 0;
+  gFnVarCount = 0;
+  gFnVarDirtyCount = 0;
+  gFnDfsTimer = 0;
+  gFnPatchCount = 0;
+  gFnScopeCurFn = curFn;
+  gFnScopeBindGen = getAstBindingGen();
+  gFnScopeBindEpoch = getAstBindEpoch();
+  gFnScopeBindLogIdx = getAstBindLogCount();
+  gFnScopeBuildSeq += 1;
+  fnScopeVisit(curFn, 0);
+}
+
+export function fnScopePrewarm(curFn: AstNode): void {
+  if (gFnScopeCurFn == curFn && gFnScopeBindGen == getAstBindingGen()) return;
+  fnScopeBuild(curFn);
+}
+
+function fnScopeNeedsRebuildForName(curFn: AstNode, namePtr: usize, nameLen: i32): bool {
+  if (gFnScopeCurFn != curFn) return true;
+  if (gFnScopeBindGen == getAstBindingGen()) return false;
+  if (gFnScopeBindEpoch != getAstBindEpoch()) return true;
+  let curLogCount = getAstBindLogCount();
+  if (curLogCount < gFnScopeBindLogIdx) return true;
+  if (curLogCount - gFnScopeBindLogIdx > 256) return true;
+  let logPtr = getAstBindLog();
+  if (logPtr == 0 && curLogCount > gFnScopeBindLogIdx) return true;
+  unsafe {
+    let arr = logPtr as usize*;
+    let i = gFnScopeBindLogIdx;
+    while (i < curLogCount) {
+      let bPtr = arr[i];
+      if (bPtr != 0) {
+        let b = bPtr as AstNode;
+        if (b.nameLen == nameLen && bytesSliceEqual(b.namePtr, nameLen, namePtr, nameLen)) {
+          return true;
+        }
+      }
+      i += 1;
+    }
+  }
+  return false;
+}
+
 function findScopedVarType(
   prog: AstNode?,
   curFn: AstNode?,
   node: AstNode?,
   target: AstNode,
-  name: String,
+  namePtr: usize,
+  nameLen: i32,
   depth: i32
 ): AstNode? {
   if (node == null || depth > 64) return null;
   let n = node;
   if (n.kind == NodeKind.Fn) {
     if (n.right != null && containsAstNode(n.right, target, 0)) {
-      let inner = findScopedVarType(prog, curFn, n.right, target, name, depth + 1);
+      let inner = findScopedVarType(prog, curFn, n.right, target, namePtr, nameLen, depth + 1);
       if (inner != null) return inner;
     }
     let p = n.firstChild;
     while (p != null) {
-      if (p.kind == NodeKind.Param && p.hasName(name)) {
+      if (p.kind == NodeKind.Param && p.nameLen == nameLen && bytesSliceEqual(p.namePtr, p.nameLen, namePtr, nameLen)) {
         let pt = letOrParamType(prog, curFn, p, depth);
         if (pt != null) return pt;
       }
@@ -1372,12 +2595,12 @@ function findScopedVarType(
     while (ch != null) {
       let c = ch;
       if (containsAstNode(c, target, 0)) {
-        let inner = findScopedVarType(prog, curFn, c, target, name, depth + 1);
+        let inner = findScopedVarType(prog, curFn, c, target, namePtr, nameLen, depth + 1);
         if (inner != null) return inner;
         if (lastMatch != null) return letOrParamType(prog, curFn, lastMatch, depth);
         return null;
       }
-      if (c.kind == NodeKind.Let && c.hasName(name)) {
+      if (c.kind == NodeKind.Let && c.nameLen == nameLen && bytesSliceEqual(c.namePtr, c.nameLen, namePtr, nameLen)) {
         lastMatch = c;
       }
       ch = c.next;
@@ -1387,56 +2610,56 @@ function findScopedVarType(
   }
   if (n.kind == NodeKind.For) {
     if (n.firstChild != null && containsAstNode(n.firstChild, target, 0)) {
-      let inner = findScopedVarType(prog, curFn, n.firstChild, target, name, depth + 1);
+      let inner = findScopedVarType(prog, curFn, n.firstChild, target, namePtr, nameLen, depth + 1);
       if (inner != null) return inner;
     }
     if (n.left != null && containsAstNode(n.left, target, 0)) {
-      let lInner = findScopedVarType(prog, curFn, n.left, target, name, depth + 1);
+      let lInner = findScopedVarType(prog, curFn, n.left, target, namePtr, nameLen, depth + 1);
       if (lInner != null) return lInner;
     }
     if (n.right != null && containsAstNode(n.right, target, 0)) {
-      let rInner = findScopedVarType(prog, curFn, n.right, target, name, depth + 1);
+      let rInner = findScopedVarType(prog, curFn, n.right, target, namePtr, nameLen, depth + 1);
       if (rInner != null) return rInner;
     }
     let ex = n.extra;
-    if (ex != null && ex.kind == NodeKind.Let && ex.hasName(name)) {
+    if (ex != null && ex.kind == NodeKind.Let && ex.nameLen == nameLen && bytesSliceEqual(ex.namePtr, ex.nameLen, namePtr, nameLen)) {
       let et = letOrParamType(prog, curFn, ex, depth);
       if (et != null) return et;
     }
     if (ex != null && containsAstNode(ex, target, 0)) {
-      return findScopedVarType(prog, curFn, ex, target, name, depth + 1);
+      return findScopedVarType(prog, curFn, ex, target, namePtr, nameLen, depth + 1);
     }
     return null;
   }
   if (n.kind == NodeKind.While) {
     if (n.left != null && containsAstNode(n.left, target, 0)) {
-      return findScopedVarType(prog, curFn, n.left, target, name, depth + 1);
+      return findScopedVarType(prog, curFn, n.left, target, namePtr, nameLen, depth + 1);
     }
     if (n.right != null && containsAstNode(n.right, target, 0)) {
-      return findScopedVarType(prog, curFn, n.right, target, name, depth + 1);
+      return findScopedVarType(prog, curFn, n.right, target, namePtr, nameLen, depth + 1);
     }
     return null;
   }
   if (n.kind == NodeKind.If) {
     if (n.left != null && containsAstNode(n.left, target, 0)) {
-      return findScopedVarType(prog, curFn, n.left, target, name, depth + 1);
+      return findScopedVarType(prog, curFn, n.left, target, namePtr, nameLen, depth + 1);
     }
     if (n.right != null && containsAstNode(n.right, target, 0)) {
-      return findScopedVarType(prog, curFn, n.right, target, name, depth + 1);
+      return findScopedVarType(prog, curFn, n.right, target, namePtr, nameLen, depth + 1);
     }
     if (n.extra != null && containsAstNode(n.extra, target, 0)) {
-      return findScopedVarType(prog, curFn, n.extra, target, name, depth + 1);
+      return findScopedVarType(prog, curFn, n.extra, target, namePtr, nameLen, depth + 1);
     }
     return null;
   }
   if (n.kind == NodeKind.Try) {
     if (n.left != null && containsAstNode(n.left, target, 0)) {
-      return findScopedVarType(prog, curFn, n.left, target, name, depth + 1);
+      return findScopedVarType(prog, curFn, n.left, target, namePtr, nameLen, depth + 1);
     }
     if (n.right != null && containsAstNode(n.right, target, 0)) {
-      let rInner = findScopedVarType(prog, curFn, n.right, target, name, depth + 1);
+      let rInner = findScopedVarType(prog, curFn, n.right, target, namePtr, nameLen, depth + 1);
       if (rInner != null) return rInner;
-      if ((n.op == 1 || n.op == 3) && n.nameLen > 0 && n.hasName(name)) {
+      if ((n.op == 1 || n.op == 3) && n.nameLen == nameLen && bytesSliceEqual(n.namePtr, n.nameLen, namePtr, nameLen)) {
         if (n.throwsType != null) return n.throwsType;
         if (prog != null && depth < 48) {
           let errTy = findExprThrowingErrType(prog, n.left, curFn, depth + 1);
@@ -1448,21 +2671,21 @@ function findScopedVarType(
     return null;
   }
   if (n.left != null && containsAstNode(n.left, target, 0)) {
-    let lres = findScopedVarType(prog, curFn, n.left, target, name, depth + 1);
+    let lres = findScopedVarType(prog, curFn, n.left, target, namePtr, nameLen, depth + 1);
     if (lres != null) return lres;
   }
   if (n.right != null && containsAstNode(n.right, target, 0)) {
-    let rres = findScopedVarType(prog, curFn, n.right, target, name, depth + 1);
+    let rres = findScopedVarType(prog, curFn, n.right, target, namePtr, nameLen, depth + 1);
     if (rres != null) return rres;
   }
   if (n.extra != null && n.kind == NodeKind.Ternary && containsAstNode(n.extra, target, 0)) {
-    let eres = findScopedVarType(prog, curFn, n.extra, target, name, depth + 1);
+    let eres = findScopedVarType(prog, curFn, n.extra, target, namePtr, nameLen, depth + 1);
     if (eres != null) return eres;
   }
   let ch2 = n.firstChild;
   while (ch2 != null) {
     if (containsAstNode(ch2, target, 0)) {
-      let cres = findScopedVarType(prog, curFn, ch2, target, name, depth + 1);
+      let cres = findScopedVarType(prog, curFn, ch2, target, namePtr, nameLen, depth + 1);
       if (cres != null) return cres;
     }
     ch2 = ch2.next;
@@ -1470,26 +2693,233 @@ function findScopedVarType(
   return null;
 }
 
-function findVarType(prog: AstNode?, curFn: AstNode?, node: AstNode?, name: String, depth: i32): AstNode? {
+function findVarType(prog: AstNode?, curFn: AstNode?, node: AstNode?, namePtr: usize, nameLen: i32, depth: i32): AstNode? {
   if (node == null || depth > 48) return null;
   let n = node;
-  if ((n.kind == NodeKind.Param || n.kind == NodeKind.Let) && n.hasName(name)) {
+  if ((n.kind == NodeKind.Param || n.kind == NodeKind.Let) && n.nameLen == nameLen && bytesSliceEqual(n.namePtr, n.nameLen, namePtr, nameLen)) {
     let tn = n.typeNode;
     if (tn != null) return tn;
     let nr = n.right;
     if (n.kind == NodeKind.Let && nr != null) return inferExprTypeNodeRef(prog, curFn, nr, depth + 8);
   }
   if (n.kind == NodeKind.For && n.extra != null) {
-    let er = findVarType(prog, curFn, n.extra, name, depth + 1);
+    let er = findVarType(prog, curFn, n.extra, namePtr, nameLen, depth + 1);
     if (er != null) return er;
   }
-  let r = findVarType(prog, curFn, n.right, name, depth + 1);
+  let r = findVarType(prog, curFn, n.right, namePtr, nameLen, depth + 1);
   if (r != null) return r;
   let ch = n.firstChild;
   while (ch != null) {
-    let cr = findVarType(prog, curFn, ch, name, depth + 1);
+    let cr = findVarType(prog, curFn, ch, namePtr, nameLen, depth + 1);
     if (cr != null) return cr;
     ch = ch.next;
+  }
+  return null;
+}
+
+function fnScopeResolveBinding(prog: AstNode?, curFn: AstNode, vi: i32, depth: i32): AstNode? {
+  let vNodePtr: usize = 0;
+  let kind = 0;
+  let prevState = 0;
+  let cachedPtr: usize = 0;
+  unsafe {
+    let vn = gFnVarNode as usize*;
+    let vk = gFnVarKind as u8*;
+    let st = gFnVarCachedState as u8*;
+    let ct = gFnVarCachedTy as usize*;
+    let cr = gFnVarCachedRhs as usize*;
+    vNodePtr = vn[vi];
+    kind = vk[vi] as i32;
+    prevState = st[vi] as i32;
+    cachedPtr = ct[vi];
+    let vNode = vNodePtr as AstNode;
+    if (kind == 0 && vNode.typeNode != null) return vNode.typeNode;
+    let curRhsPtr = (vNode.right as usize) if kind == 0 else (vNode.left as usize);
+    if (prevState == 1 && cr[vi] == curRhsPtr) {
+      if (cachedPtr != 0) return cachedPtr as AstNode;
+      return null;
+    }
+    if (prevState == 2) return null;
+    if (depth == 0) {
+      st[vi] = 2u8;
+    }
+  }
+  let vNode2Opt: AstNode? = null;
+  unsafe { vNode2Opt = vNodePtr as AstNode; }
+  if (vNode2Opt == null) return null;
+  let vNode2 = vNode2Opt;
+  let res: AstNode? = null;
+  if (kind == 0) {
+    res = letOrParamType(prog, curFn, vNode2, depth);
+  } else {
+    if (vNode2.throwsType != null) {
+      res = vNode2.throwsType;
+    } else if (prog != null && depth < 48) {
+      res = findExprThrowingErrType(prog, vNode2.left, curFn, depth + 1);
+    }
+  }
+  if (depth == 0 && gFnScopeCurFn == curFn && vi < gFnVarCount) {
+    unsafe {
+      let vn3 = gFnVarNode as usize*;
+      let st3 = gFnVarCachedState as u8*;
+      let ct3 = gFnVarCachedTy as usize*;
+      let cr3 = gFnVarCachedRhs as usize*;
+      if (st3[vi] == 2u8 && vn3[vi] == vNodePtr) {
+        ct3[vi] = (res as usize) if res != null else 0;
+        cr3[vi] = (vNode2.right as usize) if kind == 0 else (vNode2.left as usize);
+        st3[vi] = 1u8;
+      }
+    }
+  }
+  return res;
+}
+
+function fnScopeFindAnyVarType(prog: AstNode?, curFn: AstNode, targetOpt: AstNode?, namePtr: usize, nameLen: i32): AstNode? {
+  if (nameLen <= 0 || namePtr == 0) return null;
+  if (fnScopeNeedsRebuildForName(curFn, namePtr, nameLen)) {
+    fnScopeBuild(curFn);
+  } else if (targetOpt != null && fnScopeLookupNodeTin(targetOpt as usize) == 0) {
+    fnScopeBuild(curFn);
+  }
+  let bucket = (fnv1a32Mono(namePtr, nameLen) as i32) & FN_VAR_BUCKET_MASK;
+  let vi = -1;
+  unsafe {
+    let slots = gFnVarSlots as i32*;
+    vi = slots[bucket];
+  }
+  while (vi >= 0) {
+    let vNodePtr: usize = 0;
+    let kind = 0;
+    let nextVi = -1;
+    unsafe {
+      let vn = gFnVarNode as usize*;
+      let vk = gFnVarKind as u8*;
+      let vx = gFnVarNext as i32*;
+      vNodePtr = vn[vi];
+      kind = vk[vi] as i32;
+      nextVi = vx[vi];
+    }
+    if (kind == 0) {
+      let nameMatch = false;
+      unsafe {
+        let vNode = vNodePtr as AstNode;
+        nameMatch = vNode.nameLen == nameLen && bytesSliceEqual(vNode.namePtr, vNode.nameLen, namePtr, nameLen);
+      }
+      if (nameMatch) {
+        let savedSeq = gFnScopeBuildSeq;
+        let ty = fnScopeResolveBinding(prog, curFn, vi, 0);
+        if (ty != null) return ty;
+        if (gFnScopeCurFn != curFn || gFnScopeBuildSeq != savedSeq) {
+          if (gFnScopeCurFn != curFn) fnScopeBuild(curFn);
+          return null;
+        }
+      }
+    }
+    vi = nextVi;
+  }
+  return null;
+}
+
+function fnScopeLookupVarType(
+  prog: AstNode?,
+  curFn: AstNode,
+  target: AstNode,
+  namePtr: usize,
+  nameLen: i32,
+  depth: i32
+): AstNode? {
+  if (nameLen <= 0 || namePtr == 0) return null;
+  if (fnScopeNeedsRebuildForName(curFn, namePtr, nameLen)) {
+    fnScopeBuild(curFn);
+  }
+  let t = fnScopeLookupNodeTin(target as usize);
+  if (t == 0) {
+    fnScopeBuild(curFn);
+    t = fnScopeLookupNodeTin(target as usize);
+    if (t == 0) {
+      return fnScopeFindAnyVarType(prog, curFn, null, namePtr, nameLen);
+    }
+  }
+  let bucket = (fnv1a32Mono(namePtr, nameLen) as i32) & FN_VAR_BUCKET_MASK;
+  let head = -1;
+  unsafe {
+    let slots = gFnVarSlots as i32*;
+    head = slots[bucket];
+  }
+  if (head < 0) return null;
+
+  let minSpan = -1;
+  while (true) {
+    let bestIdx = -1;
+    let bestSpan = 2147483647;
+    unsafe {
+      let vn = gFnVarNode as usize*;
+      let vs = gFnVarScopeStart as i32*;
+      let ve = gFnVarScopeEnd as i32*;
+      let vx = gFnVarNext as i32*;
+      let vi = head;
+      while (vi >= 0) {
+        let vNode = vn[vi] as AstNode;
+        if (vNode.nameLen == nameLen && bytesSliceEqual(vNode.namePtr, vNode.nameLen, namePtr, nameLen)) {
+          let s0 = vs[vi];
+          let e0 = ve[vi];
+          if (t >= s0 && t <= e0) {
+            let span = e0 - s0;
+            if (span > minSpan && span < bestSpan) {
+              bestSpan = span;
+              bestIdx = vi;
+            }
+          }
+        }
+        vi = vx[vi];
+      }
+    }
+    if (bestIdx < 0) break;
+    let savedSeq = gFnScopeBuildSeq;
+    let ty = fnScopeResolveBinding(prog, curFn, bestIdx, depth);
+    if (ty != null) return ty;
+    if (gFnScopeCurFn != curFn || gFnScopeBuildSeq != savedSeq) {
+      if (gFnScopeCurFn != curFn) fnScopeBuild(curFn);
+      t = fnScopeLookupNodeTin(target as usize);
+      unsafe {
+        let slots2 = gFnVarSlots as i32*;
+        head = slots2[bucket];
+      }
+      if (head < 0) return null;
+    }
+    minSpan = bestSpan;
+  }
+
+  let vi2 = head;
+  while (vi2 >= 0) {
+    let vNodePtr2: usize = 0;
+    let kind2 = 0;
+    let nextVi2 = -1;
+    unsafe {
+      let vn2 = gFnVarNode as usize*;
+      let vk2 = gFnVarKind as u8*;
+      let vx2 = gFnVarNext as i32*;
+      vNodePtr2 = vn2[vi2];
+      kind2 = vk2[vi2] as i32;
+      nextVi2 = vx2[vi2];
+    }
+    if (kind2 == 0) {
+      let nameMatch2 = false;
+      unsafe {
+        let vNode2 = vNodePtr2 as AstNode;
+        nameMatch2 = vNode2.nameLen == nameLen && bytesSliceEqual(vNode2.namePtr, vNode2.nameLen, namePtr, nameLen);
+      }
+      if (nameMatch2) {
+        let savedSeq2 = gFnScopeBuildSeq;
+        let ty2 = fnScopeResolveBinding(prog, curFn, vi2, 0);
+        if (ty2 != null) return ty2;
+        if (gFnScopeCurFn != curFn || gFnScopeBuildSeq != savedSeq2) {
+          if (gFnScopeCurFn != curFn) fnScopeBuild(curFn);
+          return null;
+        }
+      }
+    }
+    vi2 = nextVi2;
   }
   return null;
 }
@@ -1505,10 +2935,12 @@ function memberTypeByNameRef(prog: AstNode?, typeName: String, name: String, isM
       let f = findConcreteMethodDecl(prog, curTyName, name);
       if (f != null) return f.extra;
     } else {
+      let nPtr = name.data as usize;
+      let nLen = name.len as i32;
       let m = d.firstChild;
       while (m != null) {
         let mn = m;
-        if (mn.kind == NodeKind.Field && mn.hasName(name)) return mn.typeNode;
+        if (mn.kind == NodeKind.Field && mn.nameLen == nLen && bytesSliceEqual(mn.namePtr, nLen, nPtr, nLen)) return mn.typeNode;
         m = mn.next;
       }
     }
@@ -1531,13 +2963,14 @@ function memberTypeRef(prog: AstNode?, baseTy: AstNode?, name: String, isMethod:
   let bfc = bt.firstChild;
   if ((bt.hasName(String.fromCString("ptr" as usize)) || bt.hasName(String.fromCString("opt" as usize))) && bfc != null) return memberTypeRef(prog, bfc, name, isMethod);
   if (bfc != null) {
-    let g = findGenericDecl(prog, NodeKind.Struct, NodeKind.Class, bt.nameView());
+    let g = selectGenericDecl(prog, NodeKind.Struct, NodeKind.Class, bt.nameView(), bfc, null, false);
     if (g == null) {
-      let ge = findGenericDecl(prog, NodeKind.Enum, NodeKind.Enum, bt.nameView());
+      let ge = selectGenericDecl(prog, NodeKind.Enum, NodeKind.Enum, bt.nameView(), bfc, null, false);
       if (ge != null) return bt;
       return null;
     }
-    let bindings = buildBindings(g.left, bfc);
+    let multiCand = countGenericDeclCandidates(prog, NodeKind.Struct, NodeKind.Class, bt.nameView()) > 1;
+    let bindings = buildBindingsForDecl(prog, g.left, bfc, multiCand);
     let m = g.firstChild;
     while (m != null) {
       let mn = m;
@@ -1697,6 +3130,19 @@ function evalComptimeTypeTrait(prog: AstNode, kind: i32, tyArg: AstNode?): i32 {
       while (m != null) {
         if (m.kind == NodeKind.Fn && (m.hasName(dtorMethodName) || hasDeclAnnotationNamed(m, closesAnnName))) return 1;
         m = m.next;
+      }
+      let implTn = curDecl.typeNode;
+      while (implTn != null) {
+        if (implTn.kind == NodeKind.TypeNamed && (
+          implTn.hasName(String.fromCString("Closeable" as usize)) ||
+          implTn.hasName(String.fromCString("MustClose" as usize)) ||
+          implTn.hasName(String.fromCString("ThrowingCloseable" as usize)) ||
+          implTn.hasName(String.fromCString("Close" as usize)) ||
+          implTn.hasName(String.fromCString("AutoCloseable" as usize))
+        )) {
+          return 1;
+        }
+        implTn = implTn.next;
       }
       if (curDecl.kind != NodeKind.Class) break;
       let baseTy = curDecl.right;
@@ -2118,31 +3564,44 @@ function detectLocalVarCallbackThrowsType(
   prog: AstNode,
   curFn: AstNode?,
   node: AstNode?,
-  name: String,
+  namePtr: usize,
+  nameLen: i32,
   depth: i32,
   hops: i32
 ): AstNode? {
   if (node == null || depth > 48 || hops > 8) return null;
   let n = node;
-  if (n.kind == NodeKind.Let && n.hasName(name) && n.right != null) {
+  let k = n.kind;
+  if (
+    k == NodeKind.TypeNamed ||
+    k == NodeKind.Ident ||
+    k == NodeKind.Int ||
+    k == NodeKind.Float ||
+    k == NodeKind.Str ||
+    k == NodeKind.Bool ||
+    k == NodeKind.Null
+  ) {
+    return null;
+  }
+  if (k == NodeKind.Let && n.nameLen == nameLen && bytesSliceEqual(n.namePtr, nameLen, namePtr, nameLen) && n.right != null) {
     let errTy = detectCallbackArgThrowsTypeDepth(prog, curFn, n.right, hops + 1);
     if (errTy != null) return errTy;
-  } else if (n.kind == NodeKind.Assign && n.right != null) {
+  } else if (k == NodeKind.Assign && n.right != null) {
     let al = n.left;
-    if (al != null && al.kind == NodeKind.Ident && al.hasName(name)) {
+    if (al != null && al.kind == NodeKind.Ident && al.nameLen == nameLen && bytesSliceEqual(al.namePtr, nameLen, namePtr, nameLen)) {
       let errTy = detectCallbackArgThrowsTypeDepth(prog, curFn, n.right, hops + 1);
       if (errTy != null) return errTy;
     }
   }
-  let l = detectLocalVarCallbackThrowsType(prog, curFn, n.left, name, depth + 1, hops);
+  let l = detectLocalVarCallbackThrowsType(prog, curFn, n.left, namePtr, nameLen, depth + 1, hops);
   if (l != null) return l;
-  let r = detectLocalVarCallbackThrowsType(prog, curFn, n.right, name, depth + 1, hops);
+  let r = detectLocalVarCallbackThrowsType(prog, curFn, n.right, namePtr, nameLen, depth + 1, hops);
   if (r != null) return r;
-  let ex = detectLocalVarCallbackThrowsType(prog, curFn, n.extra, name, depth + 1, hops);
+  let ex = detectLocalVarCallbackThrowsType(prog, curFn, n.extra, namePtr, nameLen, depth + 1, hops);
   if (ex != null) return ex;
   let ch = n.firstChild;
   while (ch != null) {
-    let cr = detectLocalVarCallbackThrowsType(prog, curFn, ch, name, depth + 1, hops);
+    let cr = detectLocalVarCallbackThrowsType(prog, curFn, ch, namePtr, nameLen, depth + 1, hops);
     if (cr != null) return cr;
     ch = ch.next;
   }
@@ -2163,29 +3622,26 @@ function detectCallbackArgThrowsTypeDepth(prog: AstNode, curFn: AstNode?, arg: A
   } else if (a.kind == NodeKind.Cast && a.left != null) {
     return detectCallbackArgThrowsTypeDepth(prog, curFn, a.left, hops + 1);
   } else if (a.kind == NodeKind.Ident) {
-    let name = a.nameView();
-    if (name.startsWith(String.fromCString("_clb_" as usize)) && curFn != null) {
-      let boxFn = findClbBoxFnInNode(prog, curFn.right, name, 0);
+    let aPtr = a.namePtr;
+    let aLen = a.nameLen;
+    if (aLen >= 5 && bytesSliceEqual(aPtr, 5, "_clb_" as usize, 5) && curFn != null) {
+      let boxFn = findClbBoxFnInNode(prog, curFn.right, a.nameView(), 0);
       if (boxFn != null && boxFn.right != null) {
         targetFn = findBoxTrampolineTargetFn(prog, boxFn.right, 0);
       }
     }
     if (targetFn == null) {
-      targetFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, a.namePtr, a.nameLen);
+      targetFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, aPtr, aLen);
     }
     if (targetFn == null) {
       if (curFn != null) {
-        let locErr = detectLocalVarCallbackThrowsType(prog, curFn, curFn.right, name, 0, hops);
+        let locErr = detectLocalVarCallbackThrowsType(prog, curFn, curFn.right, aPtr, aLen, 0, hops);
         if (locErr != null) return locErr;
       }
-      let gc = prog.firstChild;
-      while (gc != null) {
-        let gd = gc;
-        if (gd.kind == NodeKind.GlobalLet && gd.hasName(name) && gd.right != null) {
-          let gErr = detectCallbackArgThrowsTypeDepth(prog, null, gd.right, hops + 1);
-          if (gErr != null) return gErr;
-        }
-        gc = gd.next;
+      let gd = findConcreteDecl(prog, NodeKind.GlobalLet, NodeKind.GlobalLet, aPtr, aLen);
+      if (gd != null && gd.right != null) {
+        let gErr = detectCallbackArgThrowsTypeDepth(prog, null, gd.right, hops + 1);
+        if (gErr != null) return gErr;
       }
       return null;
     }
@@ -2194,7 +3650,7 @@ function detectCallbackArgThrowsTypeDepth(prog: AstNode, curFn: AstNode?, arg: A
   if (targetFn.throwsType != null) {
     return cloneAstTree(targetFn.throwsType, 0);
   }
-  if (targetFn.nameView().startsWith(String.fromCString("_lam_" as usize)) && targetFn.right != null) {
+  if (targetFn.nameLen >= 5 && bytesSliceEqual(targetFn.namePtr, 5, "_lam_" as usize, 5) && targetFn.right != null) {
     let inferredErr = findExprThrowingErrType(prog, targetFn.right, targetFn, 0);
     if (inferredErr != null) {
       targetFn.throwsType = cloneAstTree(inferredErr, 0);
@@ -2228,6 +3684,7 @@ class MonomorphPass {
   private prog: AstNode;
   private elab: Elaborator;
   private firstMonomorphSpec: MonomorphSpec?;
+  private firstDeferredImplSpec: MonomorphSpec?;
   private monoCount: i32;
   private finalRound: bool;
   private fastNoGenerics: bool;
@@ -2247,6 +3704,7 @@ class MonomorphPass {
     this.elab.withTempCounter = 100000;
     this.elab.matchTempCounter = 100000;
     this.firstMonomorphSpec = null;
+    this.firstDeferredImplSpec = null;
     this.monoCount = 0;
     this.finalRound = false;
     this.fastNoGenerics = false;
@@ -2312,7 +3770,11 @@ class MonomorphPass {
   }
 
   private bindTypeParam(paramName: String, ty: AstNode?): void {
-    this.bindHead = TypeBinding { paramName: paramName, typeNode: ty, next: this.bindHead };
+    this.bindHead = TypeBinding { paramName: paramName, typeNode: ty, isPack: false, next: this.bindHead };
+  }
+
+  private bindPackTypeParam(paramName: String, tyHead: AstNode?): void {
+    this.bindHead = TypeBinding { paramName: paramName, typeNode: tyHead, isPack: true, next: this.bindHead };
   }
 
   // Binds the type parameters of `tpHead` that occur in `pattern` by matching it against `actual`.
@@ -2350,10 +3812,40 @@ class MonomorphPass {
       if (!a.nameView().equals(fnName)) return;
       let pc: AstNode? = pfc;
       let ac: AstNode? = a.firstChild;
-      while (pc != null && ac != null) {
+      let aTotal = countAstNodes(a.firstChild);
+      let aConsumed = 0;
+      while (pc != null) {
+        let isPackArg = pc.kind == NodeKind.TypeNamed && pc.firstChild == null && (((pc.op & TYPE_ARG_FLAG_PACK) != 0) || isTypeParamPackByName(tpHead, pc.nameView()));
+        if (isPackArg) {
+          let suffixCount = countAstNodes(pc.next);
+          let takeCount = aTotal - aConsumed - suffixCount;
+          if (takeCount < 0) takeCount = 0;
+          let pHead: AstNode? = null;
+          let pTail: AstNode? = null;
+          let k = 0;
+          while (k < takeCount && ac != null) {
+            let cloned = cloneAstTree(ac, 0);
+            if (cloned != null) {
+              cloned.next = null;
+              if (pTail == null) pHead = cloned;
+              else pTail.next = cloned;
+              pTail = cloned;
+            }
+            ac = ac.next;
+            aConsumed += 1;
+            k += 1;
+          }
+          if (this.findBinding(pc.nameView()) == null) {
+            this.bindPackTypeParam(pc.nameView(), pHead);
+          }
+          pc = pc.next;
+          continue;
+        }
+        if (ac == null) break;
         this.unifyType(pc, ac, tpHead);
         pc = pc.next;
         ac = ac.next;
+        aConsumed += 1;
       }
       if (p.right != null && a.right != null) {
         this.unifyType(p.right, a.right, tpHead);
@@ -2426,6 +3918,36 @@ class MonomorphPass {
     let argCur = call.firstChild;
     while (pCur != null && argCur != null) {
       let pn = pCur;
+      if (pn.kind == NodeKind.Param && (pn.op & PARAM_FLAG_PACK) != 0) {
+        let pTy = pn.typeNode;
+        let packTyName = pTy.nameView() if (pTy != null && pTy.kind == NodeKind.TypeNamed && pTy.nameLen > 0) else pn.nameView();
+        let trailingParams = countAstNodes(pn.next);
+        let remainingArgs = countAstNodes(argCur);
+        let takeCount = remainingArgs - trailingParams;
+        if (takeCount < 0) takeCount = 0;
+        let packHead: AstNode? = null;
+        let packTail: AstNode? = null;
+        let k = 0;
+        while (k < takeCount && argCur != null) {
+          let at = inferExprTypeNodeRef(this.prog, curFn, argCur, 0);
+          if (at != null) {
+            let cloned = cloneAstTree(at, 0);
+            if (cloned != null) {
+              cloned.next = null;
+              if (packTail == null) packHead = cloned;
+              else packTail.next = cloned;
+              packTail = cloned;
+            }
+          }
+          argCur = argCur.next;
+          k += 1;
+        }
+        if (this.findBinding(packTyName) == null) {
+          this.bindPackTypeParam(packTyName, packHead);
+        }
+        pCur = pn.next;
+        continue;
+      }
       let ptn = pn.typeNode;
       if (ptn != null) {
         let at = inferExprTypeNodeRef(this.prog, curFn, argCur, 0);
@@ -2433,6 +3955,18 @@ class MonomorphPass {
       }
       pCur = pn.next;
       argCur = argCur.next;
+    }
+    // Handle zero-argument pack parameter when all preceding args were consumed.
+    while (pCur != null) {
+      let pn = pCur;
+      if (pn.kind == NodeKind.Param && (pn.op & PARAM_FLAG_PACK) != 0) {
+        let pTy = pn.typeNode;
+        let packTyName = pTy.nameView() if (pTy != null && pTy.kind == NodeKind.TypeNamed && pTy.nameLen > 0) else pn.nameView();
+        if (this.findBinding(packTyName) == null) {
+          this.bindPackTypeParam(packTyName, null);
+        }
+      }
+      pCur = pn.next;
     }
     let gex = g.extra;
     if (expected != null && gex != null) this.unifyType(gex, expected, g.left);
@@ -2448,7 +3982,23 @@ class MonomorphPass {
       let t = tp;
       let b = this.findBinding(t.nameView());
       if (b == null) {
-        complete = false;
+        if (isTypeParamPack(t)) {
+          // Empty pack is valid.
+        } else {
+          complete = false;
+        }
+      } else if (b.isPack) {
+        let pe = b.typeNode;
+        while (pe != null) {
+          let pClone = cloneAstTree(pe, 0);
+          if (pClone != null) {
+            pClone.next = null;
+            if (tail == null) head = pClone;
+            else tail.next = pClone;
+            tail = pClone;
+          }
+          pe = pe.next;
+        }
       } else {
         let node = cloneAstTree(b.typeNode, 0);
         if (node != null) {
@@ -2501,8 +4051,189 @@ class MonomorphPass {
     this.bindHead = saved;
   }
 
+  private findDeferredImplSpec(spec: String): bool {
+    let cur = this.firstDeferredImplSpec;
+    while (cur != null) {
+      if (cur.name.equals(spec)) return true;
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  private addDeferredImplSpec(spec: String): void {
+    this.firstDeferredImplSpec = MonomorphSpec { name: spec, next: this.firstDeferredImplSpec };
+  }
+
+  private verifyImplTraitBounds(im: AstNode, bindings: TypeBinding?, siteNode: AstNode): bool {
+    let ok = true;
+    let tp = im.left;
+    while (tp != null) {
+      if (!isTypeParamPack(tp) && !isConstParamDecl(this.prog, tp)) {
+        let bCur = tp.typeNode;
+        if (bCur != null) {
+          let boundTy = findTypeBinding(bindings, tp.nameView());
+          if (boundTy != null && boundTy.nameLen > 0) {
+            while (bCur != null) {
+              if (bCur.nameLen > 0 && !verifyTraitBoundForType(this.prog, bCur, boundTy, siteNode)) {
+                ok = false;
+              }
+              bCur = bCur.next;
+            }
+          }
+        }
+      }
+      tp = tp.next;
+    }
+    return ok;
+  }
+
+  private specializeDeferredImplsForType(baseName: String, typeArgs: AstNode?, spec: String, siteNode: AstNode): void {
+    if (typeArgs == null || this.findDeferredImplSpec(spec)) return;
+    foldConstTypeArgsInPlace(this.prog, typeArgs);
+    this.addDeferredImplSpec(spec);
+
+    let candHead: ImplMethodCandidate? = null;
+    let candTail: ImplMethodCandidate? = null;
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      if (d.kind == NodeKind.Impl && isDeferredImplDecl(d)) {
+        let tyNode = d.typeNode;
+        if (tyNode != null && tyNode.kind == NodeKind.TypeNamed && tyNode.nameView().equals(baseName)) {
+          let score = computeImplSpecScore(this.prog, d, typeArgs);
+          if (score >= 0) {
+            let binds = buildImplBindings(d, typeArgs);
+            let substTrait: AstNode? = null;
+            if (d.nameLen > 0 && d.extra != null) {
+              substTrait = cloneAstSubst(d.extra, binds, 0);
+              if (substTrait != null && substTrait.firstChild != null) {
+                foldConstTypeArgsInPlace(this.prog, substTrait.firstChild);
+              }
+            }
+            let ch = d.firstChild;
+            while (ch != null) {
+              if (ch.kind == NodeKind.Fn) {
+                let key = makeImplMethodKey(d, substTrait, ch);
+                let found: ImplMethodCandidate? = null;
+                let ec = candHead;
+                while (ec != null) {
+                  if (ec.key.equals(key)) {
+                    found = ec;
+                    break;
+                  }
+                  ec = ec.next;
+                }
+                if (found == null) {
+                  let node = ImplMethodCandidate {
+                    implDecl: d,
+                    fnNode: ch,
+                    bindings: binds,
+                    traitRef: substTrait,
+                    key: key,
+                    score: score,
+                    tieCount: 1,
+                    next: null,
+                  };
+                  if (candTail == null) candHead = node;
+                  else candTail.next = node;
+                  candTail = node;
+                } else if (score > found.score) {
+                  found.implDecl = d;
+                  found.fnNode = ch;
+                  found.bindings = binds;
+                  found.traitRef = substTrait;
+                  found.score = score;
+                  found.tieCount = 1;
+                } else if (score == found.score) {
+                  // Deterministic tie-breaking: preserve the first matching candidate in source order.
+                  found.tieCount += 1;
+                }
+              }
+              ch = ch.next;
+            }
+          }
+        }
+      }
+      cur = d.next;
+    }
+
+    let emittedHead: EmittedImplEntry? = null;
+    let c = candHead;
+    while (c != null) {
+      if (c.tieCount > 1) {
+        reportAmbiguousSpecialization(baseName, siteNode);
+      }
+      if (!this.verifyImplTraitBounds(c.implDecl, c.bindings, siteNode)) {
+        c = c.next;
+        continue;
+      }
+      if (!hasEmittedImplEntry(emittedHead, c.implDecl, spec)) {
+        emittedHead = EmittedImplEntry { implDecl: c.implDecl, specName: spec, next: emittedHead };
+        let marker = newNode(NodeKind.Impl, c.implDecl.line, c.implDecl.col);
+        marker.op = c.implDecl.op;
+        marker.namePtr = c.implDecl.namePtr;
+        marker.nameLen = c.implDecl.nameLen;
+        marker.typeNode = makeTypeView(spec, c.implDecl.line, c.implDecl.col);
+        if (c.traitRef != null) {
+          marker.extra = cloneAstTree(c.traitRef, 0);
+        }
+        appendChild(this.prog, marker);
+        monoIdxAdd(marker);
+      }
+      let cloned = cloneAstSubst(c.fnNode, c.bindings, 0);
+      if (cloned != null) {
+        cloned.left = null;
+        cloned.next = null;
+        rewriteReceiverType(cloned, spec);
+        fixGenericClosureCalls(cloned.right);
+
+        let tmpIm = newNode(NodeKind.Impl, c.implDecl.line, c.implDecl.col);
+        tmpIm.op = c.implDecl.op;
+        tmpIm.namePtr = c.implDecl.namePtr;
+        tmpIm.nameLen = c.implDecl.nameLen;
+        tmpIm.typeNode = makeTypeView(spec, c.implDecl.line, c.implDecl.col);
+        if (c.traitRef != null) {
+          tmpIm.extra = cloneAstTree(c.traitRef, 0);
+        }
+        tmpIm.firstChild = cloned;
+
+        let prevTail = lastChildOfNode(this.prog);
+        lowerImplDecl(this.prog, tmpIm);
+        this.monoCount += 1;
+
+        let mCur: AstNode? = prevTail.next if prevTail != null else this.prog.firstChild;
+        while (mCur != null) {
+          let m = mCur;
+          let nxtM = m.next;
+          monoIdxAdd(m);
+          if (m.kind == NodeKind.Fn && m.left == null) {
+            this.elab.lowerTupleTypesInDecl(m);
+            if (m.right != null) {
+              this.elab.curFn = m;
+              this.elab.lamHead = null;
+              this.elab.localHead = null;
+              let pCur: AstNode? = m.firstChild;
+              while (pCur != null) {
+                let pn = pCur;
+                this.elab.recordElabLocal(pn.nameView(), pn.typeNode, null);
+                pCur = pn.next;
+              }
+              this.elab.lowerFnContracts(m);
+              this.elab.boxMutCapturedInFn(m);
+              this.elab.lowerStmtNode(m.right);
+              this.elab.curFn = null;
+            }
+          }
+          mCur = nxtM;
+        }
+      }
+      c = c.next;
+    }
+  }
+
   private specializeGenericEnum(genDecl: AstNode, typeArgs: AstNode?, siteNode: AstNode): String {
     let g = genDecl;
+    foldConstTypeArgsInPlace(this.prog, typeArgs);
     let spec = mangleSpecName(g.nameView(), typeArgs);
     if (!this.findSpec(spec)) {
       if (!verifyTraitBounds(this.prog, g.left, typeArgs, siteNode)) {
@@ -2511,7 +4242,8 @@ class MonomorphPass {
       }
       this.addSpec(spec);
       this.monoCount += 1;
-      let bindings = buildBindings(g.left, typeArgs);
+      let multiCand = countGenericDeclCandidates(this.prog, NodeKind.Enum, NodeKind.Enum, g.nameView()) > 1;
+      let bindings = buildBindingsForDecl(this.prog, g.left, typeArgs, multiCand);
       let cloned = cloneAstSubst(g, bindings, 0);
       if (cloned != null) {
         let cn = cloned;
@@ -2522,6 +4254,7 @@ class MonomorphPass {
         appendChild(this.prog, cn);
         monoIdxAdd(cn);
         this.elab.lowerEnumDecl(cn);
+        this.specializeDeferredImplsForType(g.nameView(), typeArgs, spec, siteNode);
       }
     }
     return spec;
@@ -2529,6 +4262,7 @@ class MonomorphPass {
 
   private specializeGenericStruct(genDecl: AstNode, typeArgs: AstNode?, siteNode: AstNode): String {
     let g = genDecl;
+    foldConstTypeArgsInPlace(this.prog, typeArgs);
     let spec = mangleSpecName(g.nameView(), typeArgs);
     if (!this.findSpec(spec)) {
       if (!verifyTraitBounds(this.prog, g.left, typeArgs, siteNode)) {
@@ -2537,7 +4271,8 @@ class MonomorphPass {
       }
       this.addSpec(spec);
       this.monoCount += 1;
-      let bindings = buildBindings(g.left, typeArgs);
+      let multiCand = countGenericDeclCandidates(this.prog, NodeKind.Struct, NodeKind.Class, g.nameView()) > 1;
+      let bindings = buildBindingsForDecl(this.prog, g.left, typeArgs, multiCand);
       let cloned = cloneAstSubst(g, bindings, 0);
       if (cloned != null) {
         let cn = cloned;
@@ -2587,6 +4322,7 @@ class MonomorphPass {
           }
           mCur = nxtM;
         }
+        this.specializeDeferredImplsForType(g.nameView(), typeArgs, spec, siteNode);
       }
     }
     return spec;
@@ -2594,6 +4330,7 @@ class MonomorphPass {
 
   private specializeGenericFn(genDecl: AstNode, typeArgs: AstNode?, rethrowsErrTy: AstNode?, siteNode: AstNode): String {
     let g = genDecl;
+    foldConstTypeArgsInPlace(this.prog, typeArgs);
     let spec = mangleSpecName(g.nameView(), typeArgs);
     if (rethrowsErrTy != null) {
       spec = mangleThrowsSuffix(spec, rethrowsErrTy);
@@ -2605,7 +4342,8 @@ class MonomorphPass {
       }
       this.addSpec(spec);
       this.monoCount += 1;
-      let bindings = buildBindings(g.left, typeArgs);
+      let multiCand = countGenericDeclCandidates(this.prog, NodeKind.Fn, NodeKind.Fn, g.nameView()) > 1;
+      let bindings = buildBindingsForDecl(this.prog, g.left, typeArgs, multiCand);
       let cloned = cloneAstSubst(g, bindings, 0);
       if (cloned != null) {
         let cn = cloned;
@@ -2619,8 +4357,18 @@ class MonomorphPass {
         fixGenericClosureCalls(cn.right);
         appendChild(this.prog, cn);
         monoIdxAdd(cn);
-        // Elaborate specialized hoisted methods (`cn.extLen > 0`) now that both class and method type params are concrete.
-        if (cn.extLen > 0) {
+        // Elaborate specialized hoisted methods (`cn.extLen > 0`) and variadic-pack functions
+        // now that type parameters and pack spreads are concrete.
+        let hasPackTp = false;
+        let tpChk = g.left;
+        while (tpChk != null) {
+          if (isTypeParamPack(tpChk)) {
+            hasPackTp = true;
+            break;
+          }
+          tpChk = tpChk.next;
+        }
+        if (cn.extLen > 0 || hasPackTp) {
           this.elab.lowerTupleTypesInDecl(cn);
           if (cn.right != null) {
             this.elab.curFn = cn;
@@ -2884,9 +4632,155 @@ class MonomorphPass {
     return spec;
   }
 
+  private extractFieldsOfTypeArg(stmt: AstNode): AstNode? {
+    if (stmt.kind != NodeKind.ForIn || stmt.nameLen <= 0) return null;
+    let iter = stmt.left;
+    if (iter == null || iter.kind != NodeKind.Call) return null;
+    let cal = iter.left;
+    if (cal == null || cal.kind != NodeKind.Ident) return null;
+    if (!stripModPrefixMono(cal.nameView()).equals(String.fromCString("fieldsOf" as usize))) return null;
+    return iter.extra;
+  }
+
+  private rewriteFieldsOfBody(node: AstNode?, loopVar: String, fieldPtr: usize, fieldLen: i32, depth: i32): void {
+    if (node == null || depth > 96) return;
+    let n = node;
+    let k = n.kind;
+    if (k == NodeKind.ForIn && n.hasName(loopVar)) {
+      // Only rewrite the iter expression; inner loop variable shadows `loopVar` in body.
+      this.rewriteFieldsOfBody(n.left, loopVar, fieldPtr, fieldLen, depth + 1);
+      return;
+    }
+    if (k == NodeKind.Call) {
+      let cal = n.left;
+      if (cal != null && cal.kind == NodeKind.Member) {
+        let base = cal.left;
+        if (base != null && base.kind == NodeKind.Ident && base.hasName(loopVar)) {
+          let mName = cal.nameView();
+          if (mName.equals(String.fromCString("get" as usize))) {
+            let obj = n.firstChild;
+            if (obj != null && obj.next == null) {
+              this.rewriteFieldsOfBody(obj, loopVar, fieldPtr, fieldLen, depth + 1);
+              obj.next = null;
+              n.kind = NodeKind.Member;
+              n.left = obj;
+              n.right = null;
+              n.extra = null;
+              n.firstChild = null;
+              n.op = 0;
+              n.namePtr = fieldPtr;
+              n.nameLen = fieldLen;
+              return;
+            }
+          } else if (mName.equals(String.fromCString("set" as usize))) {
+            let obj = n.firstChild;
+            if (obj != null) {
+              let val = obj.next;
+              if (val != null) {
+                obj.next = null;
+                val.next = null;
+                this.rewriteFieldsOfBody(obj, loopVar, fieldPtr, fieldLen, depth + 1);
+                this.rewriteFieldsOfBody(val, loopVar, fieldPtr, fieldLen, depth + 1);
+                let mem = newNode(NodeKind.Member, n.line, n.col);
+                mem.fileId = n.fileId;
+                mem.left = obj;
+                mem.namePtr = fieldPtr;
+                mem.nameLen = fieldLen;
+                n.kind = NodeKind.Assign;
+                n.op = TK_EQ;
+                n.left = mem;
+                n.right = val;
+                n.extra = null;
+                n.firstChild = null;
+                n.namePtr = 0;
+                n.nameLen = 0;
+                return;
+              }
+            }
+          }
+        }
+      }
+    } else if (k == NodeKind.Member) {
+      let base = n.left;
+      if (base != null && base.kind == NodeKind.Ident && base.hasName(loopVar) && n.hasName(String.fromCString("name" as usize))) {
+        n.kind = NodeKind.Str;
+        n.op = 0;
+        n.left = null;
+        n.right = null;
+        n.extra = null;
+        n.firstChild = null;
+        n.namePtr = fieldPtr;
+        n.nameLen = fieldLen;
+        return;
+      }
+    }
+    this.rewriteFieldsOfBody(n.left, loopVar, fieldPtr, fieldLen, depth + 1);
+    this.rewriteFieldsOfBody(n.right, loopVar, fieldPtr, fieldLen, depth + 1);
+    this.rewriteFieldsOfBody(n.extra, loopVar, fieldPtr, fieldLen, depth + 1);
+    let ch = n.firstChild;
+    while (ch != null) {
+      let nxt = ch.next;
+      this.rewriteFieldsOfBody(ch, loopVar, fieldPtr, fieldLen, depth + 1);
+      ch = nxt;
+    }
+  }
+
+  private tryUnrollFieldsOf(curFn: AstNode?, stmt: AstNode): bool {
+    let tyArg = this.extractFieldsOfTypeArg(stmt);
+    if (tyArg == null) return false;
+    if (!this.fastNoGenerics) {
+      this.visitAndSpecialize(curFn, tyArg, 0);
+    }
+    if (tyArg.kind != NodeKind.TypeNamed) return false;
+    let targetTy = unwrapPtrOrOptType(tyArg);
+    if (targetTy.kind != NodeKind.TypeNamed) return false;
+    let tyName = mangledOrPlainTypeName(targetTy);
+    if (tyName.len <= 0) return false;
+    let decl = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, tyName.data as usize, tyName.len as i32);
+    if (decl == null) return false;
+    let loopVar = stmt.nameView();
+    let bodySrc = stmt.right;
+    let newFirst: AstNode? = null;
+    let newTail: AstNode? = null;
+    let fCur = decl.firstChild;
+    while (fCur != null) {
+      if (fCur.kind == NodeKind.Field && fCur.nameLen > 0 && bodySrc != null) {
+        let cloned = cloneAstTree(bodySrc, 0);
+        if (cloned != null) {
+          let iterBlk = cloned;
+          if (iterBlk.kind != NodeKind.Block) {
+            let wrap = newNode(NodeKind.Block, iterBlk.line, iterBlk.col);
+            wrap.fileId = iterBlk.fileId;
+            appendChild(wrap, iterBlk);
+            iterBlk = wrap;
+          }
+          iterBlk.next = null;
+          this.rewriteFieldsOfBody(iterBlk, loopVar, fCur.namePtr, fCur.nameLen, 0);
+          if (newTail == null) newFirst = iterBlk;
+          else newTail.next = iterBlk;
+          newTail = iterBlk;
+        }
+      }
+      fCur = fCur.next;
+    }
+    stmt.kind = NodeKind.Block;
+    stmt.op = 0;
+    stmt.namePtr = 0;
+    stmt.nameLen = 0;
+    stmt.left = null;
+    stmt.right = null;
+    stmt.extra = null;
+    stmt.firstChild = newFirst;
+    this.monoCount += 1;
+    return true;
+  }
+
   private visitAndSpecialize(curFn: AstNode?, node: AstNode?, depth: i32): void {
     if (node == null || depth > 96) return;
     let n = node;
+    if (n.kind == NodeKind.ForIn) {
+      this.tryUnrollFieldsOf(curFn, n);
+    }
     if (n.kind == NodeKind.Let || n.kind == NodeKind.GlobalLet) {
       let ntn = n.typeNode;
       let nr = n.right;
@@ -2938,14 +4832,14 @@ class MonomorphPass {
     if (n.kind == NodeKind.TypeNamed) {
       let nfc = n.firstChild;
       if (nfc != null) {
-        let genSt = findGenericDecl(this.prog, NodeKind.Struct, NodeKind.Class, n.nameView());
+        let genSt = selectGenericDecl(this.prog, NodeKind.Struct, NodeKind.Class, n.nameView(), nfc, n, true);
         if (genSt != null) {
           let s = this.specializeGenericStruct(genSt, nfc, n);
           n.namePtr = s.data as usize;
           n.nameLen = s.len as i32;
           n.firstChild = null;
         } else {
-          let genEn = findGenericDecl(this.prog, NodeKind.Enum, NodeKind.Enum, n.nameView());
+          let genEn = selectGenericDecl(this.prog, NodeKind.Enum, NodeKind.Enum, n.nameView(), nfc, n, true);
           if (genEn != null) {
             let s = this.specializeGenericEnum(genEn, nfc, n);
             n.namePtr = s.data as usize;
@@ -2963,7 +4857,7 @@ class MonomorphPass {
       let idNode = n.left;
       let nex = n.extra;
       if (idNode != null && nex != null && idNode.kind == NodeKind.Ident) {
-        let genSt = findGenericDecl(this.prog, NodeKind.Struct, NodeKind.Class, idNode.nameView());
+        let genSt = selectGenericDecl(this.prog, NodeKind.Struct, NodeKind.Class, idNode.nameView(), nex, n, true);
         if (genSt != null) {
           let s = this.specializeGenericStruct(genSt, nex, n);
           idNode.namePtr = s.data as usize;
@@ -3017,7 +4911,7 @@ class MonomorphPass {
             n.firstChild = null;
             return;
           }
-          let genFn = findGenericDecl(this.prog, NodeKind.Fn, NodeKind.Fn, callee.nameView());
+          let genFn = selectGenericDecl(this.prog, NodeKind.Fn, NodeKind.Fn, callee.nameView(), n.extra, n, n.extra != null);
           if (genFn != null) {
             if (!this.specializeGenericCall(curFn, n, genFn, null)) {
               if (this.finalRound) reportCannotInfer(callee, n.line, n.col);
@@ -3134,14 +5028,14 @@ class MonomorphPass {
             }
           } else if (cLeft != null && cExtra != null) {
             if (cLeft.kind == NodeKind.Ident) {
-              let genSt = findGenericDecl(this.prog, NodeKind.Struct, NodeKind.Class, cLeft.nameView());
+              let genSt = selectGenericDecl(this.prog, NodeKind.Struct, NodeKind.Class, cLeft.nameView(), cExtra, n, true);
               if (genSt != null) {
                 let s = this.specializeGenericStruct(genSt, cExtra, n);
                 cLeft.namePtr = s.data as usize;
                 cLeft.nameLen = s.len as i32;
                 callee.extra = null;
               } else {
-                let genEn = findGenericDecl(this.prog, NodeKind.Enum, NodeKind.Enum, cLeft.nameView());
+                let genEn = selectGenericDecl(this.prog, NodeKind.Enum, NodeKind.Enum, cLeft.nameView(), cExtra, n, true);
                 if (genEn != null) {
                   let s = this.specializeGenericEnum(genEn, cExtra, n);
                   cLeft.namePtr = s.data as usize;
@@ -3157,14 +5051,14 @@ class MonomorphPass {
       let baseTy = n.left;
       let nex = n.extra;
       if (baseTy != null && nex != null && baseTy.kind == NodeKind.Ident) {
-        let genSt = findGenericDecl(this.prog, NodeKind.Struct, NodeKind.Class, baseTy.nameView());
+        let genSt = selectGenericDecl(this.prog, NodeKind.Struct, NodeKind.Class, baseTy.nameView(), nex, n, true);
         if (genSt != null) {
           let s = this.specializeGenericStruct(genSt, nex, n);
           baseTy.namePtr = s.data as usize;
           baseTy.nameLen = s.len as i32;
           n.extra = null;
         } else {
-          let genEn = findGenericDecl(this.prog, NodeKind.Enum, NodeKind.Enum, baseTy.nameView());
+          let genEn = selectGenericDecl(this.prog, NodeKind.Enum, NodeKind.Enum, baseTy.nameView(), nex, n, true);
           if (genEn != null) {
             let s = this.specializeGenericEnum(genEn, nex, n);
             baseTy.namePtr = s.data as usize;
@@ -3345,6 +5239,10 @@ class MonomorphPass {
     if (node == null || depth > 96) return;
     let n = node;
     let k = n.kind;
+    if (k == NodeKind.ForIn) {
+      this.tryUnrollFieldsOf(curFn, n);
+      k = n.kind;
+    }
     if (k == NodeKind.TypeNamed) {
       let nfc = n.firstChild;
       if (nfc != null && n.hasName(String.fromCString("Slice" as usize))) {
@@ -3405,7 +5303,9 @@ class MonomorphPass {
   }
 
   public run(): i32 {
+    gReportedAmbigSpecs = null;
     monoIdxBuild(this.prog);
+    beginElabDeclIndex(this.prog);
     this.fastNoGenerics =
       !gMonoHasAnyGenericDecl &&
       !gMonoHasAnyGenericMethod &&
@@ -3423,6 +5323,7 @@ class MonomorphPass {
       if (this.monoCount > 0) {
         this.lowerDeferredMatches();
       }
+      endElabDeclIndex();
       monoIdxClear();
       return this.monoCount;
     }
@@ -3439,7 +5340,7 @@ class MonomorphPass {
         let cur = this.prog.firstChild;
         while (cur != null) {
           let d = cur;
-          if (!((d.kind == NodeKind.Fn || d.kind == NodeKind.Struct || d.kind == NodeKind.Class || d.kind == NodeKind.Enum) && d.left != null)) {
+          if (!((d.kind == NodeKind.Fn || d.kind == NodeKind.Struct || d.kind == NodeKind.Class || d.kind == NodeKind.Enum) && d.left != null) && !isDeferredImplDecl(d)) {
             let isLam = d.kind == NodeKind.Fn && d.nameView().startsWith(lamPrefix);
             if ((passPhase == 0 && isLam) || (passPhase == 1 && !isLam)) {
               let fnCtx: AstNode? = null;
@@ -3458,7 +5359,7 @@ class MonomorphPass {
       let fcur = this.prog.firstChild;
       while (fcur != null) {
         let fd = fcur;
-        if (!((fd.kind == NodeKind.Fn || fd.kind == NodeKind.Struct || fd.kind == NodeKind.Class || fd.kind == NodeKind.Enum) && fd.left != null)) {
+        if (!((fd.kind == NodeKind.Fn || fd.kind == NodeKind.Struct || fd.kind == NodeKind.Class || fd.kind == NodeKind.Enum) && fd.left != null) && !isDeferredImplDecl(fd)) {
           let fnCtx: AstNode? = null;
           if (fd.kind == NodeKind.Fn) fnCtx = fd;
           this.visitAndSpecialize(fnCtx, fd, 0);
@@ -3476,7 +5377,11 @@ class MonomorphPass {
       while (cur != null) {
         let d = cur;
         let next = d.next;
-        if ((d.kind == NodeKind.Fn || d.kind == NodeKind.Struct || d.kind == NodeKind.Class || d.kind == NodeKind.Enum) && d.left != null) {
+        if (
+          ((d.kind == NodeKind.Fn || d.kind == NodeKind.Struct || d.kind == NodeKind.Class || d.kind == NodeKind.Enum) && d.left != null) ||
+          isDeferredImplDecl(d)
+        ) {
+          d.next = null;
           if (prev == null) prog.firstChild = next;
           else prev.next = next;
         } else {
@@ -3484,12 +5389,17 @@ class MonomorphPass {
         }
         cur = next;
       }
+      invalidateAppendChildCache();
     }
 
     // Lower any deferred `switch`/`match` nodes that targeted generic enums
     if (gMonoHasAnyGenericDecl || gMonoHasAnyGenericMethod || this.monoCount > 0) {
+      if (gMonoHasAnyGenericDecl) {
+        rebuildElabDeclIndex(this.prog);
+      }
       this.lowerDeferredMatches();
     }
+    endElabDeclIndex();
     monoIdxClear();
     return this.monoCount;
   }
@@ -3587,7 +5497,7 @@ export function inferExprTypeNodeRef(prog: AstNode?, curFn: AstNode?, expr: AstN
       let ll = last.left;
       if (last.kind == NodeKind.ExprStmt && ll != null) resNode = ll;
       if (resNode.kind == NodeKind.Ident) {
-        let bty = findVarType(prog, curFn, e, resNode.nameView(), 0);
+        let bty = findVarType(prog, curFn, e, resNode.namePtr, resNode.nameLen, 0);
         if (bty != null) return bty;
       }
       return inferExprTypeNodeRef(prog, curFn, resNode, depth + 1);
@@ -3616,30 +5526,23 @@ export function inferExprTypeNodeRef(prog: AstNode?, curFn: AstNode?, expr: AstN
     if (tl != null) return inferExprTypeNodeRef(prog, curFn, tl, depth + 1);
   }
   if (e.kind == NodeKind.Ident) {
-    let eName = e.nameView();
     if (curFn != null) {
-      let thisName = String.fromCString("this" as usize);
-      if (e.hasName(thisName)) {
+      if (e.nameLen == 4 && bytesSliceEqual(e.namePtr, 4, "this" as usize, 4)) {
         let first = curFn.firstChild;
-        if (first != null && first.hasName(thisName)) {
+        if (first != null && first.nameLen == 4 && bytesSliceEqual(first.namePtr, 4, "this" as usize, 4)) {
           let ftn = first.typeNode;
           if (ftn != null) return ftn;
         }
       }
-      let localTy = findScopedVarType(prog, curFn, curFn, e, eName, 0);
-      if (localTy == null) localTy = findVarType(prog, curFn, curFn, eName, 0);
+      let localTy = fnScopeLookupVarType(prog, curFn, e, e.namePtr, e.nameLen, 0);
       if (localTy != null) return localTy;
     }
-    let gc = prog.firstChild;
-    while (gc != null) {
-      let gd = gc;
-      if (gd.kind == NodeKind.GlobalLet && gd.hasName(eName)) {
-        let gtn = gd.typeNode;
-        if (gtn != null) return gtn;
-        let gr = gd.right;
-        if (gr != null) return inferExprTypeNodeRef(prog, null, gr, depth + 4);
-      }
-      gc = gd.next;
+    let gd = findConcreteDecl(prog, NodeKind.GlobalLet, NodeKind.GlobalLet, e.namePtr, e.nameLen);
+    if (gd != null) {
+      let gtn = gd.typeNode;
+      if (gtn != null) return gtn;
+      let gr = gd.right;
+      if (gr != null) return inferExprTypeNodeRef(prog, null, gr, depth + 4);
     }
     return null;
   }
@@ -3682,7 +5585,20 @@ export function inferExprTypeNodeRef(prog: AstNode?, curFn: AstNode?, expr: AstN
         if (comptimeTypeTraitKind(callee.nameView()) != 0) {
           return getPrimBool();
         }
-        let genFn = findGenericDecl(prog, NodeKind.Fn, NodeKind.Fn, callee.nameView());
+        if (bytesSliceEqual(callee.namePtr, callee.nameLen, "__qty" as usize, 5)) {
+          let valNode = e.firstChild;
+          let unitNode = valNode?.next;
+          if (valNode != null && unitNode != null && unitNode.kind == NodeKind.Str) {
+            let baseName = String.fromCString("f64" as usize);
+            if (valNode.kind == NodeKind.Float && valNode.op == 1) {
+              baseName = String.fromCString("f32" as usize);
+            }
+            let qtyTy = makePrimTypeNode(baseName, e.line, e.col);
+            qtyTy.firstChild = makePrimTypeNode(unitNode.nameView(), unitNode.line, unitNode.col);
+            return qtyTy;
+          }
+        }
+        let genFn = selectGenericDecl(prog, NodeKind.Fn, NodeKind.Fn, callee.nameView(), e.extra, e, false);
         if (genFn != null) {
           let g = genFn;
           let typeArgs = e.extra;
@@ -3692,7 +5608,8 @@ export function inferExprTypeNodeRef(prog: AstNode?, curFn: AstNode?, expr: AstN
           }
           let gex = g.extra;
           if (typeArgs == null || gex == null) return null;
-          return cloneAstSubst(gex, buildBindings(g.left, typeArgs), 0);
+          let multiFn = countGenericDeclCandidates(prog, NodeKind.Fn, NodeKind.Fn, callee.nameView()) > 1;
+          return cloneAstSubst(gex, buildBindingsForDecl(prog, g.left, typeArgs, multiFn), 0);
         }
         let fn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, callee.namePtr, callee.nameLen);
         if (fn == null) return null;
@@ -3701,7 +5618,7 @@ export function inferExprTypeNodeRef(prog: AstNode?, curFn: AstNode?, expr: AstN
       let baseNode = callee.left;
       if (callee.kind == NodeKind.Member && baseNode != null) {
         // `Type.method(...)` / `Type<A>.method(...)`: the base is a type name, not a value.
-        if (baseNode.kind == NodeKind.Ident && (curFn == null || findVarType(prog, curFn, curFn, baseNode.nameView(), 0) == null)) {
+        if (baseNode.kind == NodeKind.Ident && (curFn == null || fnScopeFindAnyVarType(prog, curFn, baseNode, baseNode.namePtr, baseNode.nameLen) == null)) {
           let cex = callee.extra;
           if (cex == null) {
             let bName = baseNode.nameView();
@@ -3781,8 +5698,9 @@ export function inferExprTypeNodeRef(prog: AstNode?, curFn: AstNode?, expr: AstN
           }
         }
         if (base != null && base.kind == NodeKind.TypeNamed && base.firstChild != null) {
-          let genSt = findGenericDecl(prog, NodeKind.Struct, NodeKind.Class, base.nameView());
+          let genSt = selectGenericDecl(prog, NodeKind.Struct, NodeKind.Class, base.nameView(), base.firstChild, null, false);
           if (genSt != null) {
+            let multiSt = countGenericDeclCandidates(prog, NodeKind.Struct, NodeKind.Class, base.nameView()) > 1;
             let mCur = genSt.firstChild;
             while (mCur != null) {
               let mn = mCur;
@@ -3795,8 +5713,8 @@ export function inferExprTypeNodeRef(prog: AstNode?, curFn: AstNode?, expr: AstN
                   mTypeArgs = pass.inferTypeArgsWithRecv(curFn, e, mn, null, baseNode if hasRecvParam else null, hasRecvParam);
                 }
                 if (mTypeArgs != null) {
-                  let classBinds = buildBindings(genSt.left, base.firstChild);
-                  let combinedBinds = buildBindings(mn.left, mTypeArgs);
+                  let classBinds = buildBindingsForDecl(prog, genSt.left, base.firstChild, multiSt);
+                  let combinedBinds = buildBindingsForDecl(prog, mn.left, mTypeArgs, false);
                   // Chain class bindings behind method bindings.
                   let tail = combinedBinds;
                   if (tail == null) {

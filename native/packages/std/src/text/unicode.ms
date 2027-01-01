@@ -2,6 +2,15 @@
 // Unicode character properties and simple case folding (`@modelscript/std/text/unicode`).
 // Reuses strict RFC 3629 UTF-8 primitives from `@modelscript/std/text/string` with zero duplication and zero allocator cycles.
 import { ByteBuffer } from "./byte-buffer";
+import {
+  ucdCombiningClass,
+  ucdComposePair,
+  ucdDecomposeFull,
+  ucdDecomposePair,
+  ucdIsAlphabetic,
+  ucdIsCombiningMark,
+  ucdIsNumeric,
+} from "./ucd-tables";
 import { String, utf8DecodeAt, utf8EncodeChar, utf8SeqLen } from "@modelscript/std/text/string";
 
 // Decodes one UTF-8 scalar value at `pos`, writing the next byte offset into `outNextPos[0]` when non-null.
@@ -83,53 +92,16 @@ export function isUnicodeLowercase(cp: i32): bool {
 }
 
 export function isUnicodeAlphabetic(cp: i32): bool {
-  if (isUnicodeUppercase(cp) || isUnicodeLowercase(cp)) return true;
-  // Greek and Coptic letters (U+0370..U+03FF, excluding non-letter punctuation/reserved slots)
-  if (cp >= 0x0370 && cp <= 0x03FF) {
-    if (
-      cp == 0x0374 ||
-      cp == 0x0375 ||
-      cp == 0x0378 ||
-      cp == 0x0379 ||
-      cp == 0x037E ||
-      (cp >= 0x0380 && cp <= 0x0385) ||
-      cp == 0x0387 ||
-      cp == 0x038B ||
-      cp == 0x038D ||
-      cp == 0x03A2 ||
-      cp == 0x03F6
-    ) {
-      return false;
-    }
-    return true;
-  }
-  // Cyrillic letters (U+0400..U+04FF, excluding combining/numeric signs 0x0482..0x0489)
-  if ((cp >= 0x0400 && cp <= 0x0481) || (cp >= 0x048A && cp <= 0x04FF)) return true;
-  // Arabic letters (U+0600..U+06FF)
-  if (
-    (cp >= 0x0620 && cp <= 0x064A) ||
-    (cp >= 0x066E && cp <= 0x06D3) ||
-    cp == 0x06D5 ||
-    cp == 0x06EE ||
-    cp == 0x06EF ||
-    (cp >= 0x06FA && cp <= 0x06FC) ||
-    cp == 0x06FF
-  ) {
-    return true;
-  }
-  // CJK Unified Ideographs (U+4E00..U+9FFF)
-  if (cp >= 0x4E00 && cp <= 0x9FFF) return true;
-  return false;
+  if ((cp >= 0x41 && cp <= 0x5A) || (cp >= 0x61 && cp <= 0x7A)) return true;
+  if (cp < 0x80) return false;
+  return ucdIsAlphabetic(cp);
 }
 
 export function isUnicodeNumeric(cp: i32): bool {
   // ASCII digits 0..9
   if (cp >= 0x30 && cp <= 0x39) return true;
-  // Arabic-Indic digits (U+0660..U+0669)
-  if (cp >= 0x0660 && cp <= 0x0669) return true;
-  // Extended Arabic-Indic digits (U+06F0..U+06F9)
-  if (cp >= 0x06F0 && cp <= 0x06F9) return true;
-  return false;
+  if (cp < 0x80) return false;
+  return ucdIsNumeric(cp);
 }
 
 export function isUnicodeAlphanumeric(cp: i32): bool {
@@ -268,15 +240,12 @@ export function equalsIgnoreCaseUtf8(a: String, b: String): bool {
   return posA == aLen && posB == bLen;
 }
 
-// Combining marks, Arabic harakat, emoji skin tone modifiers, and variation selectors.
+// Combining marks (full BMP UCD Mn/Mc/Me), variation selectors, and emoji skin tone modifiers.
 export function isCombiningMark(cp: i32): bool {
-  if (cp >= 0x0300 && cp <= 0x036F) return true; // Combining Diacritical Marks
-  if (cp >= 0x064B && cp <= 0x065F) return true; // Arabic Combining Marks
-  if (cp >= 0x1AB0 && cp <= 0x1AFF) return true; // Combining Diacritical Marks Extended
-  if (cp >= 0x1DC0 && cp <= 0x1DFF) return true; // Combining Diacritical Marks Supplement
-  if (cp >= 0x20D0 && cp <= 0x20FF) return true; // Combining Diacritical Marks for Symbols
+  if (cp < 0x300) return false;
+  if (ucdIsCombiningMark(cp)) return true;
   if (cp >= 0xFE00 && cp <= 0xFE0F) return true; // Variation Selectors
-  if (cp >= 0xFE20 && cp <= 0xFE2F) return true; // Combining Half Marks
+  if (cp >= 0xE0100 && cp <= 0xE01EF) return true; // Variation Selectors Supplement
   if (cp >= 0x1F3FB && cp <= 0x1F3FF) return true; // Emoji Fitzpatrick skin tone modifiers
   return false;
 }
@@ -320,24 +289,9 @@ function hangulPairs(prev: i32, cur: i32): bool {
   return false;
 }
 
-// Canonical combining class (CCC) for Latin/European/Cyrillic/Arabic/Greek combining marks.
-function combiningClass(cp: i32): i32 {
-  if (cp == 0x0327) return 202; // Combining Cedilla
-  if (cp == 0x0655) return 220; // Arabic Hamza Below
-  if (
-    cp == 0x0300 ||
-    cp == 0x0301 ||
-    cp == 0x0302 ||
-    cp == 0x0303 ||
-    cp == 0x0306 ||
-    cp == 0x0308 ||
-    cp == 0x030A ||
-    cp == 0x0653 ||
-    cp == 0x0654
-  ) {
-    return 230; // Above
-  }
-  return 0;
+// Canonical combining class (CCC, 0..254) from full BMP Unicode Character Database.
+export function combiningClass(cp: i32): i32 {
+  return ucdCombiningClass(cp);
 }
 
 // Returns the byte offset immediately after the extended grapheme cluster starting at `start`.
@@ -416,208 +370,17 @@ export function graphemeCount(s: String): isize {
   return graphemeClusterCount(s);
 }
 
-// Canonical decomposition for common precomposed Latin-1 / European letters.
-// Writes `(base, combining)` into `outBase[0]` / `outComb[0]` and returns `true` when decomposable.
+// Canonical decomposition for BMP Unicode scalar values (UAX #15).
+// Writes `(base, combining)` into `outBase[0]` / `outComb[0]` and returns `true` for 2-cp decompositions.
 export function decomposeCanonical(cp: i32, outBase: i32*, outComb: i32*): bool {
-  let base: i32 = 0;
-  let comb: i32 = 0;
-  if (cp == 0x00C0) { base = 0x0041; comb = 0x0300; } // À
-  else if (cp == 0x00C1) { base = 0x0041; comb = 0x0301; } // Á
-  else if (cp == 0x00C2) { base = 0x0041; comb = 0x0302; } // Â
-  else if (cp == 0x00C3) { base = 0x0041; comb = 0x0303; } // Ã
-  else if (cp == 0x00C4) { base = 0x0041; comb = 0x0308; } // Ä
-  else if (cp == 0x00C5) { base = 0x0041; comb = 0x030A; } // Å
-  else if (cp == 0x00C7) { base = 0x0043; comb = 0x0327; } // Ç
-  else if (cp == 0x00C8) { base = 0x0045; comb = 0x0300; } // È
-  else if (cp == 0x00C9) { base = 0x0045; comb = 0x0301; } // É
-  else if (cp == 0x00CA) { base = 0x0045; comb = 0x0302; } // Ê
-  else if (cp == 0x00CB) { base = 0x0045; comb = 0x0308; } // Ë
-  else if (cp == 0x00CC) { base = 0x0049; comb = 0x0300; } // Ì
-  else if (cp == 0x00CD) { base = 0x0049; comb = 0x0301; } // Í
-  else if (cp == 0x00CE) { base = 0x0049; comb = 0x0302; } // Î
-  else if (cp == 0x00CF) { base = 0x0049; comb = 0x0308; } // Ï
-  else if (cp == 0x00D1) { base = 0x004E; comb = 0x0303; } // Ñ
-  else if (cp == 0x00D2) { base = 0x004F; comb = 0x0300; } // Ò
-  else if (cp == 0x00D3) { base = 0x004F; comb = 0x0301; } // Ó
-  else if (cp == 0x00D4) { base = 0x004F; comb = 0x0302; } // Ô
-  else if (cp == 0x00D5) { base = 0x004F; comb = 0x0303; } // Õ
-  else if (cp == 0x00D6) { base = 0x004F; comb = 0x0308; } // Ö
-  else if (cp == 0x00D9) { base = 0x0055; comb = 0x0300; } // Ù
-  else if (cp == 0x00DA) { base = 0x0055; comb = 0x0301; } // Ú
-  else if (cp == 0x00DB) { base = 0x0055; comb = 0x0302; } // Û
-  else if (cp == 0x00DC) { base = 0x0055; comb = 0x0308; } // Ü
-  else if (cp == 0x00DD) { base = 0x0059; comb = 0x0301; } // Ý
-  else if (cp == 0x00E0) { base = 0x0061; comb = 0x0300; } // à
-  else if (cp == 0x00E1) { base = 0x0061; comb = 0x0301; } // á
-  else if (cp == 0x00E2) { base = 0x0061; comb = 0x0302; } // â
-  else if (cp == 0x00E3) { base = 0x0061; comb = 0x0303; } // ã
-  else if (cp == 0x00E4) { base = 0x0061; comb = 0x0308; } // ä
-  else if (cp == 0x00E5) { base = 0x0061; comb = 0x030A; } // å
-  else if (cp == 0x00E7) { base = 0x0063; comb = 0x0327; } // ç
-  else if (cp == 0x00E8) { base = 0x0065; comb = 0x0300; } // è
-  else if (cp == 0x00E9) { base = 0x0065; comb = 0x0301; } // é
-  else if (cp == 0x00EA) { base = 0x0065; comb = 0x0302; } // ê
-  else if (cp == 0x00EB) { base = 0x0065; comb = 0x0308; } // ë
-  else if (cp == 0x00EC) { base = 0x0069; comb = 0x0300; } // ì
-  else if (cp == 0x00ED) { base = 0x0069; comb = 0x0301; } // í
-  else if (cp == 0x00EE) { base = 0x0069; comb = 0x0302; } // î
-  else if (cp == 0x00EF) { base = 0x0069; comb = 0x0308; } // ï
-  else if (cp == 0x00F1) { base = 0x006E; comb = 0x0303; } // ñ
-  else if (cp == 0x00F2) { base = 0x006F; comb = 0x0300; } // ò
-  else if (cp == 0x00F3) { base = 0x006F; comb = 0x0301; } // ó
-  else if (cp == 0x00F4) { base = 0x006F; comb = 0x0302; } // ô
-  else if (cp == 0x00F5) { base = 0x006F; comb = 0x0303; } // õ
-  else if (cp == 0x00F6) { base = 0x006F; comb = 0x0308; } // ö
-  else if (cp == 0x00F9) { base = 0x0075; comb = 0x0300; } // ù
-  else if (cp == 0x00FA) { base = 0x0075; comb = 0x0301; } // ú
-  else if (cp == 0x00FB) { base = 0x0075; comb = 0x0302; } // û
-  else if (cp == 0x00FC) { base = 0x0075; comb = 0x0308; } // ü
-  else if (cp == 0x00FD) { base = 0x0079; comb = 0x0301; } // ý
-  else if (cp == 0x00FF) { base = 0x0079; comb = 0x0308; } // ÿ
-  // Cyrillic
-  else if (cp == 0x0401) { base = 0x0415; comb = 0x0308; } // Ё
-  else if (cp == 0x0451) { base = 0x0435; comb = 0x0308; } // ё
-  else if (cp == 0x0407) { base = 0x0406; comb = 0x0308; } // Ї
-  else if (cp == 0x0457) { base = 0x0456; comb = 0x0308; } // ї
-  else if (cp == 0x0419) { base = 0x0418; comb = 0x0306; } // Й
-  else if (cp == 0x0439) { base = 0x0438; comb = 0x0306; } // й
-  // Arabic
-  else if (cp == 0x0622) { base = 0x0627; comb = 0x0653; } // آ
-  else if (cp == 0x0623) { base = 0x0627; comb = 0x0654; } // أ
-  else if (cp == 0x0625) { base = 0x0627; comb = 0x0655; } // إ
-  else if (cp == 0x0624) { base = 0x0648; comb = 0x0654; } // ؤ
-  else if (cp == 0x0626) { base = 0x064A; comb = 0x0654; } // ئ
-  else if (cp == 0x06C0) { base = 0x06D5; comb = 0x0654; } // ۀ
-  // Greek
-  else if (cp == 0x03AC) { base = 0x03B1; comb = 0x0301; } // ά
-  else if (cp == 0x03AD) { base = 0x03B5; comb = 0x0301; } // έ
-  else if (cp == 0x03AE) { base = 0x03B7; comb = 0x0301; } // ή
-  else if (cp == 0x03AF) { base = 0x03B9; comb = 0x0301; } // ί
-  else if (cp == 0x03CC) { base = 0x03BF; comb = 0x0301; } // ό
-  else if (cp == 0x03CD) { base = 0x03C5; comb = 0x0301; } // ύ
-  else if (cp == 0x03CE) { base = 0x03C9; comb = 0x0301; } // ώ
-  else {
-    return false;
-  }
-  unsafe {
-    if ((outBase as usize) != 0) outBase[0] = base;
-    if ((outComb as usize) != 0) outComb[0] = comb;
-  }
-  return true;
+  return ucdDecomposePair(cp, outBase, outComb);
 }
 
-// Canonical composition for common Latin-1 / European letters.
+// Canonical composition for BMP Unicode scalar values + algorithmic Hangul Jamo (§3.12).
 // Returns the composed scalar value, or `-1` when no canonical composition exists.
 export function composeCanonical(base: i32, comb: i32): i32 {
-  if (base == 0x0041) {
-    if (comb == 0x0300) return 0x00C0; // À
-    if (comb == 0x0301) return 0x00C1; // Á
-    if (comb == 0x0302) return 0x00C2; // Â
-    if (comb == 0x0303) return 0x00C3; // Ã
-    if (comb == 0x0308) return 0x00C4; // Ä
-    if (comb == 0x030A) return 0x00C5; // Å
-  } else if (base == 0x0043) {
-    if (comb == 0x0327) return 0x00C7; // Ç
-  } else if (base == 0x0045) {
-    if (comb == 0x0300) return 0x00C8; // È
-    if (comb == 0x0301) return 0x00C9; // É
-    if (comb == 0x0302) return 0x00CA; // Ê
-    if (comb == 0x0308) return 0x00CB; // Ë
-  } else if (base == 0x0049) {
-    if (comb == 0x0300) return 0x00CC; // Ì
-    if (comb == 0x0301) return 0x00CD; // Í
-    if (comb == 0x0302) return 0x00CE; // Î
-    if (comb == 0x0308) return 0x00CF; // Ï
-  } else if (base == 0x004E) {
-    if (comb == 0x0303) return 0x00D1; // Ñ
-  } else if (base == 0x004F) {
-    if (comb == 0x0300) return 0x00D2; // Ò
-    if (comb == 0x0301) return 0x00D3; // Ó
-    if (comb == 0x0302) return 0x00D4; // Ô
-    if (comb == 0x0303) return 0x00D5; // Õ
-    if (comb == 0x0308) return 0x00D6; // Ö
-  } else if (base == 0x0055) {
-    if (comb == 0x0300) return 0x00D9; // Ù
-    if (comb == 0x0301) return 0x00DA; // Ú
-    if (comb == 0x0302) return 0x00DB; // Û
-    if (comb == 0x0308) return 0x00DC; // Ü
-  } else if (base == 0x0059) {
-    if (comb == 0x0301) return 0x00DD; // Ý
-  } else if (base == 0x0061) {
-    if (comb == 0x0300) return 0x00E0; // à
-    if (comb == 0x0301) return 0x00E1; // á
-    if (comb == 0x0302) return 0x00E2; // â
-    if (comb == 0x0303) return 0x00E3; // ã
-    if (comb == 0x0308) return 0x00E4; // ä
-    if (comb == 0x030A) return 0x00E5; // å
-  } else if (base == 0x0063) {
-    if (comb == 0x0327) return 0x00E7; // ç
-  } else if (base == 0x0065) {
-    if (comb == 0x0300) return 0x00E8; // è
-    if (comb == 0x0301) return 0x00E9; // é
-    if (comb == 0x0302) return 0x00EA; // ê
-    if (comb == 0x0308) return 0x00EB; // ë
-  } else if (base == 0x0069) {
-    if (comb == 0x0300) return 0x00EC; // ì
-    if (comb == 0x0301) return 0x00ED; // í
-    if (comb == 0x0302) return 0x00EE; // î
-    if (comb == 0x0308) return 0x00EF; // ï
-  } else if (base == 0x006E) {
-    if (comb == 0x0303) return 0x00F1; // ñ
-  } else if (base == 0x006F) {
-    if (comb == 0x0300) return 0x00F2; // ò
-    if (comb == 0x0301) return 0x00F3; // ó
-    if (comb == 0x0302) return 0x00F4; // ô
-    if (comb == 0x0303) return 0x00F5; // õ
-    if (comb == 0x0308) return 0x00F6; // ö
-  } else if (base == 0x0075) {
-    if (comb == 0x0300) return 0x00F9; // ù
-    if (comb == 0x0301) return 0x00FA; // ú
-    if (comb == 0x0302) return 0x00FB; // û
-    if (comb == 0x0308) return 0x00FC; // ü
-  } else if (base == 0x0079) {
-    if (comb == 0x0301) return 0x00FD; // ý
-    if (comb == 0x0308) return 0x00FF; // ÿ
-  // Cyrillic
-  } else if (base == 0x0415 && comb == 0x0308) {
-    return 0x0401; // Ё
-  } else if (base == 0x0435 && comb == 0x0308) {
-    return 0x0451; // ё
-  } else if (base == 0x0406 && comb == 0x0308) {
-    return 0x0407; // Ї
-  } else if (base == 0x0456 && comb == 0x0308) {
-    return 0x0457; // ї
-  } else if (base == 0x0418 && comb == 0x0306) {
-    return 0x0419; // Й
-  } else if (base == 0x0438 && comb == 0x0306) {
-    return 0x0439; // й
-  // Arabic
-  } else if (base == 0x0627) {
-    if (comb == 0x0653) return 0x0622; // آ
-    if (comb == 0x0654) return 0x0623; // أ
-    if (comb == 0x0655) return 0x0625; // إ
-  } else if (base == 0x0648 && comb == 0x0654) {
-    return 0x0624; // ؤ
-  } else if (base == 0x064A && comb == 0x0654) {
-    return 0x0626; // ئ
-  } else if (base == 0x06D5 && comb == 0x0654) {
-    return 0x06C0; // ۀ
-  // Greek
-  } else if (base == 0x03B1 && comb == 0x0301) {
-    return 0x03AC; // ά
-  } else if (base == 0x03B5 && comb == 0x0301) {
-    return 0x03AD; // έ
-  } else if (base == 0x03B7 && comb == 0x0301) {
-    return 0x03AE; // ή
-  } else if (base == 0x03B9 && comb == 0x0301) {
-    return 0x03AF; // ί
-  } else if (base == 0x03BF && comb == 0x0301) {
-    return 0x03CC; // ό
-  } else if (base == 0x03C5 && comb == 0x0301) {
-    return 0x03CD; // ύ
-  } else if (base == 0x03C9 && comb == 0x0301) {
-    return 0x03CE; // ώ
-  }
+  let composed = ucdComposePair(base, comb);
+  if (composed >= 0) return composed;
   // Algorithmic Hangul Jamo composition (Unicode §3.12).
   if (base >= HANGUL_L_BASE && base < HANGUL_L_BASE + HANGUL_L_COUNT &&
       comb >= HANGUL_V_BASE && comb < HANGUL_V_BASE + HANGUL_V_COUNT) {
@@ -648,15 +411,75 @@ function sortCombiningRun(cps: i32*, start: isize, end: isize): void {
   }
 }
 
-// Canonical Decomposition (NFD) for UTF-8 strings covering common Latin-1 / European letters.
+// Recursively decomposes `cp` (UAX #15 canonical decomposition + Hangul §3.12) into `cpBuf`.
+function emitCanonicalDecomposition(cp: i32, cpBuf: ByteBuffer, stack: i32*, pair: i32*): isize {
+  let emitted: isize = 0;
+  let sp: isize = 0;
+  unsafe {
+    stack[0] = cp;
+    sp = 1;
+  }
+  while (sp > 0) {
+    let cur: i32 = 0;
+    unsafe {
+      sp -= 1;
+      cur = stack[sp];
+    }
+    if (cur >= HANGUL_S_BASE && cur < HANGUL_S_BASE + HANGUL_S_COUNT) {
+      let sIdx = cur - HANGUL_S_BASE;
+      let l = HANGUL_L_BASE + sIdx / HANGUL_N_COUNT;
+      let v = HANGUL_V_BASE + (sIdx % HANGUL_N_COUNT) / HANGUL_T_COUNT;
+      let t = HANGUL_T_BASE + (sIdx % HANGUL_T_COUNT);
+      cpBuf.writeU32(l);
+      cpBuf.writeU32(v);
+      emitted += 2;
+      if (t != HANGUL_T_BASE) {
+        cpBuf.writeU32(t);
+        emitted += 1;
+      }
+    } else {
+      let kind = 0;
+      let p0: i32 = 0;
+      let p1: i32 = 0;
+      unsafe {
+        kind = ucdDecomposeFull(cur, &pair[0], &pair[1]);
+        if (kind > 0) {
+          p0 = pair[0];
+          p1 = pair[1];
+        }
+      }
+      if (kind == 2 && sp + 2 <= 8) {
+        unsafe {
+          stack[sp] = p1;
+          stack[sp + 1] = p0;
+          sp += 2;
+        }
+      } else if (kind == 1 && sp + 1 <= 8) {
+        unsafe {
+          stack[sp] = p0;
+          sp += 1;
+        }
+      } else {
+        cpBuf.writeU32(cur);
+        emitted += 1;
+      }
+    }
+  }
+  return emitted;
+}
+
+// Canonical Decomposition (NFD) for UTF-8 strings using full BMP UCD tables + Hangul §3.12.
 export function normalizeNfdUtf8(s: String): String {
   if (s.len <= 0 || (s.data as usize) == 0) return String.new(0, 0);
   // Store decoded code points (or negative sentinel for invalid raw byte as -256 - byte).
   let cpBuf = new ByteBuffer(s.len * 8);
   let pairBuf = new ByteBuffer(8);
+  let stackBuf = new ByteBuffer(32);
   let pair: i32* = 0 as i32*;
+  let stack: i32* = 0 as i32*;
   unsafe {
     pair = pairBuf.data as i32*;
+    stack = stackBuf.data as i32*;
   }
   let cpCount: isize = 0;
   let pos: isize = 0;
@@ -670,41 +493,9 @@ export function normalizeNfdUtf8(s: String): String {
       }
       cpCount += 1;
       pos += 1;
-    } else if (cp >= HANGUL_S_BASE && cp < HANGUL_S_BASE + HANGUL_S_COUNT) {
-      // Algorithmic Hangul Syllable decomposition (Unicode §3.12).
-      let sIdx = cp - HANGUL_S_BASE;
-      let l = HANGUL_L_BASE + sIdx / HANGUL_N_COUNT;
-      let v = HANGUL_V_BASE + (sIdx % HANGUL_N_COUNT) / HANGUL_T_COUNT;
-      let t = HANGUL_T_BASE + (sIdx % HANGUL_T_COUNT);
-      cpBuf.writeU32(l);
-      cpBuf.writeU32(v);
-      cpCount += 2;
-      if (t != HANGUL_T_BASE) {
-        cpBuf.writeU32(t);
-        cpCount += 1;
-      }
-      pos += step if step > 0 else 1;
     } else {
-      let dec = false;
-      let p0: i32 = 0;
-      let p1: i32 = 0;
-      unsafe {
-        dec = decomposeCanonical(cp, &pair[0], &pair[1]);
-        if (dec) {
-          p0 = pair[0];
-          p1 = pair[1];
-        }
-      }
-      if (dec) {
-        cpBuf.writeU32(p0);
-        cpBuf.writeU32(p1);
-        cpCount += 2;
-        pos += step if step > 0 else 1;
-      } else {
-        cpBuf.writeU32(cp);
-        cpCount += 1;
-        pos += step if step > 0 else 1;
-      }
+      cpCount += emitCanonicalDecomposition(cp, cpBuf, stack, pair);
+      pos += step if step > 0 else 1;
     }
   }
 

@@ -5,6 +5,7 @@
 // `String`, `Duration`, `DateTime`, or any user type implementing `Ord<T>`).
 // Supports both arena allocation (`new BTreeSet<T>()`) and zero-arena TLSF heap allocation
 // (`BTreeSet<T>.withHeap()`, reclaimed via `destructor()`).
+import { Closeable } from "@modelscript/std/core/closeable";
 import { alloc } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
 import { BTREE_ORDER } from "@modelscript/std/coll/btree-map";
@@ -49,12 +50,14 @@ function allocSetNode<T>(isLeaf: bool, backingHeap: bool): BTreeSetNode<T> {
   let kSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
   let cSz: isize = sizeof(usize) as isize;
   if (backingHeap) {
-    let n = new<Heap> BTreeSetNode<T>(isLeaf);
     unsafe {
+      let n = Heap.allocate(sizeof(BTreeSetNode<T>)) as BTreeSetNode<T>;
       n.keys = Heap.allocate((MAX_KEYS * kSz) as usize) as T*;
       n.children = Heap.allocate((MAX_CHILDREN * cSz) as usize) as usize*;
+      n.numKeys = 0;
+      n.isLeaf = isLeaf;
+      return n;
     }
-    return n;
   }
   let n = new BTreeSetNode<T>(isLeaf);
   unsafe {
@@ -70,7 +73,7 @@ function freeSetNodeHeader<T>(node: BTreeSetNode<T>): void {
   Heap.deallocate(node as usize);
 }
 
-export class BTreeSet<T> {
+export class BTreeSet<T> implements Closeable {
   private root: BTreeSetNode<T>?;
   private count: isize;
   private backingHeap: bool;
@@ -84,12 +87,15 @@ export class BTreeSet<T> {
   // Construct a set whose header and B-tree nodes live on the TLSF `Heap` (0 arena bytes).
   // `destructor()` recursively reclaims every node and returns all blocks to TLSF free lists.
   static withHeap(): BTreeSet<T> {
-    let s = new<Heap> BTreeSet<T>();
+    let s = new BTreeSet<T>();
     s.backingHeap = true;
     return s;
   }
 
-  @closes
+  close(): void {
+    this.free();
+  }
+
   free(): void {
     this.clear();
   }

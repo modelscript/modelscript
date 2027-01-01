@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Unified linear-memory bump allocator (persistent arena + resettable scratch pool).
+import { Closeable } from "@modelscript/std/core/closeable";
 import { fillBytes, zeroBytes } from "@modelscript/std/mem/bytes";
 import { exitProcess, writeStderr } from "@modelscript/std/sys/pal";
 
@@ -693,10 +694,130 @@ export function allocAligned(bytes: usize, align: usize): usize {
   return (raw + mask) & ~mask;
 }
 
-// Static allocator policies for `new<Arena> T(...)` and `new<Scratch> T(...)`.
-export class Arena {
+// Static allocator policy for `new<Arena> T(...)` plus an owned, closeable arena instance.
+export class Arena implements Closeable {
+  private poolPtr: usize;
+  private baseOffset: usize;
+  private closed: bool;
+
+  constructor(initPages: i32) {
+    let p = poolCreate(initPages, 16);
+    this.poolPtr = p;
+    this.baseOffset = (p + (sizeof(BumpPool) as usize) + 7) & ~7;
+    this.closed = false;
+  }
+
   static allocate(bytes: usize): usize {
     return alloc(bytes);
+  }
+
+  allocBytes(bytes: usize): usize {
+    if (this.closed || this.poolPtr == 0) return 0;
+    if (bytes > 0) {
+      unsafe {
+        let pool = this.poolPtr as BumpPool;
+        let aligned = (pool.offset + 7) & ~7;
+        let next = aligned + bytes;
+        if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
+          pool.offset = next;
+          pool.totalAllocated = pool.totalAllocated + bytes;
+          let p = aligned;
+          while (next - p >= 8) {
+            (p as u64*)[0] = 0 as u64;
+            p += 8;
+          }
+          while (p < next) {
+            (p as u8*)[0] = 0u8;
+            p += 1;
+          }
+          return aligned;
+        }
+      }
+    }
+    return poolAllocSlow(this.poolPtr, bytes, true);
+  }
+
+  allocBytesUninit(bytes: usize): usize {
+    if (this.closed || this.poolPtr == 0) return 0;
+    if (bytes > 0) {
+      unsafe {
+        let pool = this.poolPtr as BumpPool;
+        let aligned = (pool.offset + 7) & ~7;
+        let next = aligned + bytes;
+        if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
+          pool.offset = next;
+          pool.totalAllocated = pool.totalAllocated + bytes;
+          return aligned;
+        }
+      }
+    }
+    return poolAllocSlow(this.poolPtr, bytes, false);
+  }
+
+  allocBytesAligned(bytes: usize, align: usize): usize {
+    if (this.closed || this.poolPtr == 0) return 0;
+    let a = align if align > 8 else 8;
+    if ((a & (a - 1)) != 0) {
+      let p: usize = 8;
+      while (p < a) {
+        let doubled = p << 1;
+        if (doubled <= p) return 0;
+        p = doubled;
+      }
+      a = p;
+    }
+    let total = bytes + a;
+    if (total < bytes) return 0;
+    let raw = this.allocBytes(total);
+    if (raw == 0) return 0;
+    let mask = a - 1;
+    return (raw + mask) & ~mask;
+  }
+
+  mark(): usize {
+    if (this.closed || this.poolPtr == 0) return 0;
+    unsafe {
+      return (this.poolPtr as BumpPool).offset;
+    }
+  }
+
+  reset(savedOffset: usize): void {
+    if (this.closed || this.poolPtr == 0) return;
+    poolReset(this.poolPtr, savedOffset);
+  }
+
+  resetAll(): void {
+    if (this.closed || this.poolPtr == 0) return;
+    poolReset(this.poolPtr, this.baseOffset);
+  }
+
+  allocatedBytes(): usize {
+    if (this.poolPtr == 0) return 0;
+    unsafe {
+      return (this.poolPtr as BumpPool).totalAllocated;
+    }
+  }
+
+  isClosed(): bool {
+    return this.closed;
+  }
+
+  // Idempotent close: resets owned chunks (poisoning when enabled) and detaches the pool handle.
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    let p = this.poolPtr;
+    this.poolPtr = 0;
+    if (p == 0) return;
+    poolReset(p, this.baseOffset);
+    unsafe {
+      let pool = p as BumpPool;
+      pool.chunkBase = 0;
+      pool.offset = 0;
+      pool.limit = 0;
+      pool.freeChunk = 0;
+      pool.totalAllocated = 0;
+    }
   }
 }
 
@@ -707,26 +828,25 @@ export class Scratch {
 }
 
 // RAII scope guard that snapshots a scratch pool mark on construction and rewinds it on scope exit.
-@local
-@resource
-export class ScratchGuard {
+export class ScratchGuard implements Closeable {
   private poolId: i32;
   private mark: usize;
   private active: bool;
 
-  @alloc(ManualScratch)
   constructor(poolId: i32) {
     this.poolId = poolId;
     this.mark = scratchMarkPool(poolId);
     this.active = true;
   }
 
-  @closes
-  @alloc(ManualScratch)
   reset(): void {
     if (this.active) {
       this.active = false;
       scratchResetPool(this.poolId, this.mark);
     }
+  }
+
+  close(): void {
+    this.reset();
   }
 }

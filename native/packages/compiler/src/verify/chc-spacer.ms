@@ -1834,3 +1834,129 @@ export function buildPointerLoopChcSystem(
   }
   return sys;
 }
+
+// ============================================================================
+// Zero-Annotation Typestate Field Predicate Verification
+// ============================================================================
+// Classifies boolean/enum state-field assignments (`this.active = false`,
+// `this.closed = true`, `this.state = State.Closed`) without `@consumes`,
+// `@linear`, or `@affine`, and verifies single-use / no-double-close /
+// no-use-after-close properties via Spacer/CHC state predicates.
+
+export const TYPESTATE_OK: i32 = 0;
+export const TYPESTATE_DOUBLE_CLOSE: i32 = 1;
+export const TYPESTATE_USE_AFTER_CLOSE: i32 = 2;
+export const TYPESTATE_UNCLOSED: i32 = 3;
+
+export const TS_TRANS_NONE: i32 = 0;
+export const TS_TRANS_OPEN: i32 = 1;
+export const TS_TRANS_CLOSE: i32 = 2;
+
+export function classifyStateFieldTransition(
+  fieldName: String,
+  rhsIsFalse: bool,
+  rhsIsTrue: bool,
+  rhsIsClosedState: bool
+): i32 {
+  let isActiveName =
+    fieldName.equals(String.fromCString("active" as usize)) ||
+    fieldName.equals(String.fromCString("open" as usize)) ||
+    fieldName.equals(String.fromCString("locked" as usize)) ||
+    fieldName.equals(String.fromCString("valid" as usize)) ||
+    fieldName.equals(String.fromCString("alive" as usize));
+  if (isActiveName) {
+    if (rhsIsFalse) return TS_TRANS_CLOSE;
+    if (rhsIsTrue) return TS_TRANS_OPEN;
+  }
+  let isClosedName =
+    fieldName.equals(String.fromCString("closed" as usize)) ||
+    fieldName.equals(String.fromCString("released" as usize)) ||
+    fieldName.equals(String.fromCString("done" as usize)) ||
+    fieldName.equals(String.fromCString("consumed" as usize)) ||
+    fieldName.equals(String.fromCString("committed" as usize)) ||
+    fieldName.equals(String.fromCString("rolledBack" as usize)) ||
+    fieldName.equals(String.fromCString("aborted" as usize));
+  if (isClosedName) {
+    if (rhsIsTrue) return TS_TRANS_CLOSE;
+    if (rhsIsFalse) return TS_TRANS_OPEN;
+  }
+  if (fieldName.equals(String.fromCString("state" as usize)) && rhsIsClosedState) {
+    return TS_TRANS_CLOSE;
+  }
+  return TS_TRANS_NONE;
+}
+
+// Build a CHC system modeling a 2-state resource lifecycle (`s = 1` open, `s = 0` closed).
+// Verifies that no hazard state (`s <= 0` when a method requires open, or `s <= 0` on
+// a double-close) is reachable from the initial state predicate.
+export function buildTypestateChcSystem(
+  initOpen: bool,
+  requiresOpenBeforeUse: bool,
+  allowDoubleClose: bool
+): ChcHornSystem {
+  let sys = new ChcHornSystem(true);
+  let pred = sys.addPredicate(String.fromCString("Typestate" as usize), 1);
+  unsafe {
+    let args = alloc(4 as usize) as i32*;
+    args[0] = 0;
+    let hArgs = alloc(4 as usize) as i32*;
+    hArgs[0] = 1;
+
+    let fCons = new LinConstraintSet(1, 2);
+    fCons.addEq(0, 1.0 if initOpen else 0.0);
+    sys.addFact(pred, args, fCons);
+
+    // Close transition: s == 1 /\ s' == 0 => Typestate(s')
+    let rClose = new LinConstraintSet(2, 2);
+    rClose.addEq(0, 1.0);
+    rClose.addEq(1, 0.0);
+    sys.addRuleLinear(pred, hArgs, pred, args, 2, rClose);
+
+    if (requiresOpenBeforeUse && !allowDoubleClose) {
+      // Hazard: attempting close/use while already closed (s <= 0).
+      let qClosed = new LinConstraintSet(1, 1);
+      qClosed.addLe(0, 0.0);
+      sys.addQuery(pred, args, qClosed);
+    }
+  }
+  return sys;
+}
+
+// Verify a concrete sequence of method calls against extracted boolean/enum
+// state-field predicates (`requiresOpenFlags[m] != 0` mirrors `require(this.active)`,
+// `closesFlags[m] != 0` mirrors `this.active = false` / `this.closed = true`).
+export function verifyTypestateFieldPredicates(
+  initOpen: bool,
+  methodCount: i32,
+  requiresOpenFlags: i32*,
+  closesFlags: i32*,
+  seqLen: i32,
+  seqMethods: i32*,
+  requireClosedAtExit: bool
+): i32 {
+  let openState = 1 if initOpen else 0;
+  let i: i32 = 0;
+  while (i < seqLen) {
+    unsafe {
+      let m = seqMethods[i];
+      if (m >= 0 && m < methodCount) {
+        let reqOpen = requiresOpenFlags[m] != 0;
+        let closes = closesFlags[m] != 0;
+        if (closes && openState == 0) {
+          return TYPESTATE_DOUBLE_CLOSE;
+        }
+        if (reqOpen && openState == 0) {
+          return TYPESTATE_USE_AFTER_CLOSE;
+        }
+        if (closes) {
+          openState = 0;
+        }
+      }
+    }
+    i += 1;
+  }
+  if (requireClosedAtExit && openState != 0) {
+    return TYPESTATE_UNCLOSED;
+  }
+  return TYPESTATE_OK;
+}

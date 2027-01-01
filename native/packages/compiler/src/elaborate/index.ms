@@ -39,10 +39,12 @@ import {
   findMethodFnByName,
   findTypeDeclByName,
   hoistMethods,
+  isDeferredImplDecl,
   isEqOrConnectName,
   joinMethodName,
   lowerImplDecl,
   lowerMmioDecl,
+  elaborateStructBitfields,
   makeTempName,
   rebuildElabDeclIndex,
   setElabEnumVars,
@@ -2696,6 +2698,18 @@ export extend Elaborator {
     }
 
     if (k == NodeKind.ForIn) {
+      let fiLeft = stmt.left;
+      let fiCallee: AstNode? = fiLeft.left if fiLeft != null else null;
+      if (
+        fiLeft != null &&
+        fiLeft.kind == NodeKind.Call &&
+        fiCallee != null &&
+        fiCallee.kind == NodeKind.Ident &&
+        fiCallee.hasName(String.fromCString("fieldsOf" as usize))
+      ) {
+        if (stmt.right != null) this.lowerStmtNode(stmt.right);
+        return;
+      }
       this.lowerStmtForIn(stmt);
       return;
     }
@@ -2992,6 +3006,9 @@ export extend Elaborator {
         if (cur.kind == NodeKind.Metaclass || cur.kind == NodeKind.Entity) {
           elaborateEntity(prog, cur, 0);
         }
+        if (cur.kind == NodeKind.Struct) {
+          elaborateStructBitfields(cur);
+        }
         if ((cur.kind == NodeKind.Struct || cur.kind == NodeKind.Class) && cur.left != null) {
           // Generic types defer `hoistMethods` until monomorphization; inject constructor invariants here.
           injectTypeInvariants(cur);
@@ -3010,7 +3027,9 @@ export extend Elaborator {
           }
         }
       } else if (cur.kind == NodeKind.Impl) {
-        lowerImplDecl(prog, cur);
+        if (!isDeferredImplDecl(cur)) {
+          lowerImplDecl(prog, cur);
+        }
       } else if (cur.kind == NodeKind.Trait) {
         // Trait declarations are static interface contracts; no runtime emission
       }

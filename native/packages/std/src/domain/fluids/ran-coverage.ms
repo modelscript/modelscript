@@ -267,7 +267,6 @@ export function ranSolveSectorKernel(
   };
 }
 
-@alloc(ManualScratch)
 export function ranSolveMultiSectorSinr(
   r: RanCoverageSolver,
   numSectors: i32,

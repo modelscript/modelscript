@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --check-threads --shared-memory
+// msc-flags: --shared-memory
 // Phase 1 Sync 2.0 tests: 3-state Mutex, writer-fair RwLock, sharded ConcurrentHashMap,
 // bounded Channel + split Sender/Receiver RAII auto-close + recvAsync, Parker, and Future.blockOn/registerWaker.
 import { arenaInit } from "@modelscript/std/mem/arena";

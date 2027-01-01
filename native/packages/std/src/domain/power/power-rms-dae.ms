@@ -2403,7 +2403,6 @@ function rmsDaeEvalTrapResNorm(
   return true;
 }
 
-@alloc(ManualScratch)
 export function rmsDaeStepTrap(sys: RmsDaeSystem, dt: f64): bool {
   if (dt <= 0.0) return true;
   let ns: i32 = sys.nStates;
@@ -2562,7 +2561,6 @@ export function rmsDaeStepTrap(sys: RmsDaeSystem, dt: f64): bool {
   return converged;
 }
 
-@alloc(ManualScratch)
 function rmsDaeApplyEventSpec(
   sys: RmsDaeSystem,
   evKind: i32,

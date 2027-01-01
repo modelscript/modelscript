@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// msc-flags: --check-threads --shared-memory
+// msc-flags: --shared-memory
 // Phase 5 tests: Atomic memory orders, Chase-Lev WorkStealingDeque,
 // futex-parked WorkStealingPool, and AMP shared-SRAM AmpMailbox.
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";

@@ -91,3 +91,14 @@ export const TOK_TMPL_NO_SUB: i32 = 91; // `plain`
 export const TOK_TMPL_HEAD: i32 = 92;   // `...${
 export const TOK_TMPL_MID: i32 = 93;    // }...${
 export const TOK_TMPL_TAIL: i32 = 94;   // }...`
+
+// Julia-parity broadcast-assign, linear-solve, postfix prime, and macro splice tokens.
+export const TK_DOTEQ: i32 = 42;        // .=
+export const TK_DOTPLUSEQ: i32 = 49;    // .+=
+export const TK_DOTMINUSEQ: i32 = 95;   // .-=
+export const TK_DOTSTAREQ: i32 = 96;    // .*=
+export const TK_DOTSLASHEQ: i32 = 97;   // ./=
+export const TK_BACKSLASH: i32 = 98;    // \
+export const TK_PRIME: i32 = 99;        // '
+export const TK_DOLLAR: i32 = 8;        // $
+export const TK_DOLLAR_DOTS: i32 = 9;   // $...

@@ -362,7 +362,6 @@ struct CombPackResult {
   valPtr: usize;   // i32[combLen]
 }
 
-@alloc(ManualScratch)
 function packMatrixComb(
   numStates: i32,
   numCols: i32,
@@ -546,7 +545,6 @@ function packMatrixComb(
 }
 
 // Serialize comb-compressed CORE section payload (no TBLB header).
-@alloc(ManualScratch)
 export function glrSerializeCoreComb(
   tblPtr: usize,
   numProds: i32,
@@ -922,7 +920,6 @@ function loadCoreV2Comb(blobPtr: usize, secOff: i32, secLen: i32, outTermMap: us
 }
 
 // Loads TBLB v2 CORE directly as compact `GlrCombTable` (no ~3.4 MB dense expansion).
-@alloc(ManualScratch)
 export function glrLoadTablesBlobComb(blob: String, outTermMap: usize*): usize {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
@@ -1156,7 +1153,6 @@ function decodeLextRecords(blob: String, startPos: i32, endPos: i32, lex: DslLex
   return count;
 }
 
-@alloc(ManualScratch)
 export function glrLoadTablesBlobLexer(blob: String, lex: DslLexer): i32 {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
@@ -1208,7 +1204,6 @@ function decodePrecPayload(b: u8*, startPos: i32, endPos: i32): usize {
   return pt;
 }
 
-@alloc(ManualScratch)
 export function glrLoadTablesBlobPrec(blob: String): usize {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
@@ -1256,7 +1251,6 @@ export function glrLoadTablesBlobPrec(blob: String): usize {
 }
 
 // Reads TBLB v2 FLDS section: returns pointer to `GlrFieldEntry[count]`, entry `i` is fieldId `i + 1`.
-@alloc(ManualScratch)
 export function glrLoadTablesBlobFields(blob: String, outCount: i32*): usize {
   unsafe { if ((outCount as usize) != 0) outCount[0] = 0; }
   let blobPtr = blob.data as usize;
@@ -1291,7 +1285,6 @@ export function glrLoadTablesBlobFields(blob: String, outCount: i32*): usize {
 
 // Reads TBLB v2 FLDS `(prodId, childIndex) -> fieldId` mapping tail.
 // Returns null (0) cleanly on legacy v2 blobs that only carry field names.
-@alloc(ManualScratch)
 export function glrLoadTablesBlobFieldMap(blob: String, outCount: i32*): usize {
   unsafe { if ((outCount as usize) != 0) outCount[0] = 0; }
   let blobPtr = blob.data as usize;
@@ -1333,7 +1326,6 @@ export function glrLoadTablesBlobFieldMap(blob: String, outCount: i32*): usize {
 }
 
 // Reads TBLB v2 SYMN section: returns pointer to `GlrSymNameEntry[count]`.
-@alloc(ManualScratch)
 export function glrLoadTablesBlobSymNames(blob: String, outCount: i32*): usize {
   unsafe { if ((outCount as usize) != 0) outCount[0] = 0; }
   let blobPtr = blob.data as usize;
@@ -1371,7 +1363,6 @@ export function glrLoadTablesBlobSymNames(blob: String, outCount: i32*): usize {
 }
 
 // Reads TBLB v2 SEMT section: returns pointer to `GlrSemtEntry[count]`.
-@alloc(ManualScratch)
 export function glrLoadTablesBlobSemt(blob: String, outCount: i32*): usize {
   unsafe { if ((outCount as usize) != 0) outCount[0] = 0; }
   let blobPtr = blob.data as usize;
@@ -1403,7 +1394,6 @@ export function glrLoadTablesBlobSemt(blob: String, outCount: i32*): usize {
 }
 
 // Reads TBLB v2 RECV section: returns pointer to `GlrRecvTable`.
-@alloc(ManualScratch)
 export function glrLoadTablesBlobRecv(blob: String): usize {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;
@@ -1468,7 +1458,6 @@ export function glrLoadTablesBlobRecv(blob: String): usize {
 }
 
 // Reads TBLB v2 LSPT section: returns pointer to `GlrLsptTable`.
-@alloc(ManualScratch)
 export function glrLoadTablesBlobLspt(blob: String): usize {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len as i32;

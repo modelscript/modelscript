@@ -227,7 +227,6 @@ function applyPrecondDispatch(
 
 // Preconditioned Conjugate Gradient (PCG) for SPD systems A * x = b.
 // Uses scratch arena for workspace (zero persistent allocation beyond preconditioner setup).
-@alloc(ManualScratch)
 export function solvePcg(
   a: CsrMatrix,
   b: f64*,
@@ -318,7 +317,6 @@ export function solvePcg(
 }
 
 // Preconditioned BiCGSTAB (right preconditioning) for general non-symmetric systems A * x = b.
-@alloc(ManualScratch)
 export function solvePBiCgStab(
   a: CsrMatrix,
   b: f64*,
@@ -444,7 +442,6 @@ export function solvePBiCgStab(
 
 // Restarted right-preconditioned GMRES(m) with twice-orthogonalized Modified Gram-Schmidt
 // and Givens rotations. Returns true residual norm `‖b - A*x‖_2`.
-@alloc(ManualScratch)
 export function solveGmres(
   a: CsrMatrix,
   b: f64*,

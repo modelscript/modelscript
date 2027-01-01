@@ -28,6 +28,7 @@ import {
   diagRecordGetSeverity,
   diagSetFormat,
 } from "../diag";
+import { collectInferParamCodeActionsForDoc } from "./code-actions-infer";
 import {
   LSP_DIAG_ERROR,
   LSP_DIAG_INFO,

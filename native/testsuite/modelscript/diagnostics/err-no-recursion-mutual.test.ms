@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // expect-error: may transitively recurse
+@module(no_recursion)
 function even(n: i32): i32 {
   if (n == 0) {
     return 1;
@@ -14,7 +15,6 @@ function odd(n: i32): i32 {
   return even(n - 1);
 }
 
-@effects(no_recursion)
 function entry(): i32 {
   return even(4);
 }

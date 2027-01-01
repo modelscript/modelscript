@@ -58,7 +58,7 @@ import {
   TERM_JMP,
   TERM_UNREACHABLE,
 } from "../../ir/mir-types";
-import { mirInitValMap, mirInsertInstBeforeEnd, mirReplaceAllUses } from "./mir-opt-util";
+import { mirInitValMap, mirInsertInstBeforeEnd, mirReplaceAllUses, mirResolveVal } from "./mir-opt-util";
 
 const IFCONV_MAX_ARM_INSTS: i32 = 6;
 const IFCONV_MAX_ITERS: i32 = 4;
@@ -177,7 +177,6 @@ function hoistBlockInsts(fn: MirFunc, srcBlk: i32, dstBlk: i32): void {
   }
 }
 
-@alloc(ManualScratch)
 export function mirRunIfConvert(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount < 3) return 0;
   let totalConverted = 0;
@@ -189,6 +188,8 @@ export function mirRunIfConvert(mod: MirModule, fn: MirFunc): i32 {
     if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
     let nb = fn.blkCount;
     let iterConverted = 0;
+    let mapCap = 0;
+    let valMap: i32* = 0 as i32*;
 
     unsafe {
       let touched = scratchAlloc((nb + 1) as usize) as u8*;
@@ -202,6 +203,7 @@ export function mirRunIfConvert(mod: MirModule, fn: MirFunc): i32 {
         let s0 = fn.blkSucc0[head];
         let s1 = fn.blkSucc1[head];
         let cond = fn.blkCondVal[head];
+        if (mapCap > 0) cond = mirResolveVal(valMap, cond, fn.valCount);
         if (s0 < 0 || s1 < 0 || s0 >= nb || s1 >= nb) continue;
         if (s0 == s1 || s0 == head || s1 == head) continue;
         if (fn.rpoPos[s0] < 0 || fn.rpoPos[s1] < 0) continue;
@@ -318,6 +320,10 @@ export function mirRunIfConvert(mod: MirModule, fn: MirFunc): i32 {
           let pv = fn.argPool[pStart + k];
           let tv = fn.argPool[thenArgStart + k];
           let fv = fn.argPool[elseArgStart + k];
+          if (mapCap > 0) {
+            tv = mirResolveVal(valMap, tv, fn.valCount);
+            fv = mirResolveVal(valMap, fv, fn.valCount);
+          }
           if (pv < 0 || pv >= fn.valCount || tv < 0 || tv >= fn.valCount || fv < 0 || fv >= fn.valCount) {
             typesOk = false;
             break;
@@ -387,12 +393,21 @@ export function mirRunIfConvert(mod: MirModule, fn: MirFunc): i32 {
         touched[merge] = 1u8;
         touched[head] = 1u8;
 
-        // Build replacement map AFTER all selects are allocated (so valCount covers new vals).
-        let valMap = mirInitValMap(fn.valCount);
+        // Accumulate replacement map across all diamonds in this iteration and apply once after the RPO sweep.
+        if (mapCap == 0) {
+          mapCap = fn.valCount * 2 + 64;
+          valMap = mirInitValMap(mapCap);
+        } else if (fn.valCount >= mapCap) {
+          let newCap = fn.valCount * 2 + 64;
+          let newMap = scratchAlloc(((newCap + 1) as usize) * 4) as i32*;
+          for (let mi = 0; mi <= mapCap; mi += 1) newMap[mi] = valMap[mi];
+          for (let mi = mapCap + 1; mi <= newCap; mi += 1) newMap[mi] = mi;
+          valMap = newMap;
+          mapCap = newCap;
+        }
         for (let k = 0; k < pCnt; k += 1) {
           valMap[mParams[k]] = selVals[k];
         }
-        mirReplaceAllUses(fn, valMap);
 
         fn.cfgDirty = 1;
         iterConverted += 1;
@@ -400,6 +415,10 @@ export function mirRunIfConvert(mod: MirModule, fn: MirFunc): i32 {
         if (isFull) {
           // Keeps variable live for readability / diagnostics.
         }
+      }
+
+      if (iterConverted > 0) {
+        mirReplaceAllUses(fn, valMap);
       }
     }
 

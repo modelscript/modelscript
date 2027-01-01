@@ -36,90 +36,74 @@ export const SQLITE_OPEN_MEMORY: i32 = 0x80;
 // `((sqlite3_destructor_type)-1)`: tells SQLite to make its own private copy immediately.
 export const SQLITE_TRANSIENT: usize = (0 as usize) - (1 as usize);
 
-// Dynamic loader imports (`libdl`), matching `gpu/vulkan-ffi.ms`.
-@external("dl", "dlopen")
-@alloc(NoRetain)
-declare function sqlDlopenRaw(path: usize, flags: i32): usize;
+import { palDlclose, palDlopen, palDlsym } from "@modelscript/std/sys/pal/dynlib";
 
-@external("dl", "dlsym")
-@alloc(NoRetain)
-declare function sqlDlsymRaw(handle: usize, symbol: usize): usize;
+// Dynamic loader routed through `@modelscript/std/sys/pal/dynlib`.
+function sqlDlopenRaw(path: usize, flags: i32): usize {
+  return palDlopen(path, flags);
+}
 
-@external("dl", "dlclose")
-@alloc(NoRetain)
-declare function sqlDlcloseRaw(handle: usize): i32;
+function sqlDlsymRaw(handle: usize, symbol: usize): usize {
+  return palDlsym(handle, symbol);
+}
+
+function sqlDlcloseRaw(handle: usize): i32 {
+  return palDlclose(handle);
+}
 
 // Typed SQLite3 C-ABI imports (`libsqlite3`).
 @external("sqlite3", "sqlite3_open_v2")
-@alloc(NoRetain)
 declare function sqlite3OpenV2Raw(filename: usize, ppDb: usize, flags: i32, zVfs: usize): i32;
 
 @external("sqlite3", "sqlite3_close_v2")
-@alloc(NoRetain)
 declare function sqlite3CloseV2Raw(db: usize): i32;
 
 @external("sqlite3", "sqlite3_exec")
-@alloc(NoRetain)
 declare function sqlite3ExecRaw(db: usize, sql: usize, callback: usize, arg: usize, errmsg: usize): i32;
 
 @external("sqlite3", "sqlite3_prepare_v2")
-@alloc(NoRetain)
 declare function sqlite3PrepareV2Raw(db: usize, zSql: usize, nByte: i32, ppStmt: usize, pzTail: usize): i32;
 
 @external("sqlite3", "sqlite3_step")
-@alloc(NoRetain)
 declare function sqlite3StepRaw(stmt: usize): i32;
 
 @external("sqlite3", "sqlite3_reset")
-@alloc(NoRetain)
 declare function sqlite3ResetRaw(stmt: usize): i32;
 
 @external("sqlite3", "sqlite3_finalize")
-@alloc(NoRetain)
 declare function sqlite3FinalizeRaw(stmt: usize): i32;
 
 @external("sqlite3", "sqlite3_bind_int64")
-@alloc(NoRetain)
 declare function sqlite3BindInt64Raw(stmt: usize, idx: i32, value: i64): i32;
 
 @external("sqlite3", "sqlite3_bind_double")
-@alloc(NoRetain)
 declare function sqlite3BindDoubleRaw(stmt: usize, idx: i32, value: f64): i32;
 
 @external("sqlite3", "sqlite3_bind_text")
-@alloc(NoRetain)
 declare function sqlite3BindTextRaw(stmt: usize, idx: i32, value: usize, nBytes: i32, destructor: usize): i32;
 
 @external("sqlite3", "sqlite3_bind_null")
-@alloc(NoRetain)
 declare function sqlite3BindNullRaw(stmt: usize, idx: i32): i32;
 
 @external("sqlite3", "sqlite3_column_count")
-@alloc(NoRetain)
 declare function sqlite3ColumnCountRaw(stmt: usize): i32;
 
 @external("sqlite3", "sqlite3_column_type")
-@alloc(NoRetain)
 declare function sqlite3ColumnTypeRaw(stmt: usize, col: i32): i32;
 
 @external("sqlite3", "sqlite3_column_int64")
-@alloc(NoRetain)
 declare function sqlite3ColumnInt64Raw(stmt: usize, col: i32): i64;
 
 @external("sqlite3", "sqlite3_column_double")
-@alloc(NoRetain)
 declare function sqlite3ColumnDoubleRaw(stmt: usize, col: i32): f64;
 
 @external("sqlite3", "sqlite3_column_text")
-@alloc(NoRetain)
 declare function sqlite3ColumnTextRaw(stmt: usize, col: i32): usize;
 
 @external("sqlite3", "sqlite3_errmsg")
-@alloc(NoRetain)
 declare function sqlite3ErrmsgRaw(db: usize): usize;
 
 @external("sqlite3", "sqlite3_changes")
-@alloc(NoRetain)
 declare function sqlite3ChangesRaw(db: usize): i32;
 
 // Dynamically resolved SQLite3 symbol table returned by `loadSqliteFfi()`.

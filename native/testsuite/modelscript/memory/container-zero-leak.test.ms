@@ -2,6 +2,7 @@
 // Wave 2C: Compile-time type traits (`comptimeIsClass`, `comptimeIsRefType`, `comptimeHasDestructor`)
 // and zero-leak Heap-backed containers (`Vector.withHeap`, `HashMap.withHeap`, `HashSet.withHeap`,
 // `Deque.withHeap`, `StringBuffer.withHeap`).
+import { Closeable } from "@modelscript/std/core/closeable";
 import { arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
 import { rcAlloc, rcRelease, rcStrongCount } from "@modelscript/std/mem/rc";
@@ -16,8 +17,7 @@ struct ValuePoint {
   y: i32;
 }
 
-@reference
-struct RefBox {
+class RefBox {
   val: i32;
 }
 
@@ -29,14 +29,13 @@ class PlainClass {
   }
 }
 
-class DtorClass {
+class DtorClass implements Closeable {
   id: i32;
 
   constructor(id: i32) {
     this.id = id;
   }
 
-  @closes
   close(): void {
     let _ = this.id;
   }
@@ -78,7 +77,7 @@ export function test_comptime_type_traits(): i32 {
   if (comptimeIsRefType<ValuePoint>()) return 5;
   if (comptimeHasDestructor<ValuePoint>()) return 6;
 
-  if (comptimeIsClass<RefBox>()) return 7;
+  if (!comptimeIsClass<RefBox>()) return 7;
   if (!comptimeIsRefType<RefBox>()) return 8;
   if (comptimeHasDestructor<RefBox>()) return 9;
 
@@ -107,7 +106,7 @@ export function test_comptime_type_traits(): i32 {
   if (isRefHelper<ValuePoint>()) return 26;
   if (hasDtorHelper<ValuePoint>()) return 27;
 
-  if (isClassHelper<RefBox>()) return 28;
+  if (!isClassHelper<RefBox>()) return 28;
   if (!isRefHelper<RefBox>()) return 29;
   if (hasDtorHelper<RefBox>()) return 30;
 

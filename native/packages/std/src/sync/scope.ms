@@ -2,6 +2,7 @@
 // Structured concurrency scopes (`Scope`, `syncScope`, `syncJoin`, `ScopedJoinHandle<T>`)
 // and deadlock-free address-ordered multi-lock execution (`syncWhen2`).
 import { Vector } from "@modelscript/std/coll/vector";
+import { Closeable } from "@modelscript/std/core/closeable";
 import { Send } from "@modelscript/std/core/ops";
 import { CancellationSource, CancellationToken, Future, Promise } from "./future";
 import { Locked } from "./mutex";
@@ -92,8 +93,7 @@ export class ScopedJoinHandle<T> {
   }
 }
 
-@resource
-export class Scope {
+export class Scope implements Closeable {
   private tids: Vector<i32>;
   private cancelSrc: CancellationSource;
   private closed: bool;
@@ -139,7 +139,6 @@ export class Scope {
     return new ScopedJoinHandle<T>(p.future(), -1);
   }
 
-  @closes
   close(): void {
     if (this.closed) return;
     this.closed = true;

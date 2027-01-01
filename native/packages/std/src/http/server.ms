@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Single-request and keep-alive HTTP/1.1 server wrapper over `TcpListener` (`@modelscript/std/http/server`).
+import { ThrowingCloseable } from "@modelscript/std/core/throwing-closeable";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { moveBytes } from "@modelscript/std/mem/bytes";
 import { regionEnter, regionExit } from "@modelscript/std/mem/region";
+import { rcRelease, rcRetain } from "@modelscript/std/mem/rc";
 import { SocketAddress } from "@modelscript/std/net/address";
 import { TcpListener, TcpStream } from "@modelscript/std/net/tcp";
+import { Atomic } from "@modelscript/std/sync/atomic";
+import { TaskPool } from "@modelscript/std/sync/pool";
+import { Descriptor } from "@modelscript/std/sys/pal";
+import { acceptConnection } from "@modelscript/std/sys/pal/net";
 import { POLL_READ, pollFdReadiness } from "@modelscript/std/sys/pal/poll";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { parseI64 } from "@modelscript/std/text/parse";
@@ -143,14 +149,59 @@ function shouldKeepAlive(req: HttpRequest, res: HttpResponse): bool {
   return asciiEqualIgnoreCase(req.version, String.fromCString("HTTP/1.1" as usize));
 }
 
-@resource
-export class HttpServer {
+class PoolConnJob {
+  server: HttpServer;
+  streamFd: i32;
+  handler: (HttpRequest) => HttpResponse;
+  errors: Atomic<i32>;
+
+  constructor(
+    server: HttpServer,
+    streamFd: i32,
+    handler: (HttpRequest) => HttpResponse,
+    errors: Atomic<i32>
+  ) {
+    this.server = server;
+    this.streamFd = streamFd;
+    this.handler = handler;
+    this.errors = errors;
+  }
+}
+
+function poolConnTrampoline(ctx: usize): void {
+  let job: PoolConnJob;
+  unsafe {
+    job = ctx as PoolConnJob;
+  }
+  let stream = new TcpStream(job.streamFd as Descriptor);
+  try {
+    job.server.handleAcceptedStream(stream, job.handler) catch (_e) {
+      job.errors.fetchAdd(1);
+    };
+  } finally {
+    unsafe {
+      rcRelease(ctx);
+    }
+  }
+}
+
+export class HttpServer implements ThrowingCloseable {
   listener: TcpListener;
   private readTimeoutMs: i32;
+  private shutdownFlag: Atomic<i32>;
 
   constructor(listener: TcpListener) {
     this.listener = listener;
     this.readTimeoutMs = 0;
+    this.shutdownFlag = new Atomic<i32>(0);
+  }
+
+  requestShutdown(): void {
+    this.shutdownFlag.store(1);
+  }
+
+  isShutdownRequested(): bool {
+    return this.shutdownFlag.load() != 0;
   }
 
   setReadTimeoutMs(timeoutMs: i32): void {
@@ -174,7 +225,6 @@ export class HttpServer {
     return stream.read(chunk, chunkCap);
   }
 
-  @closes("default")
   dispose(): void {
     this.listener.dispose();
   }
@@ -188,9 +238,7 @@ export class HttpServer {
     return this.listener.localPort();
   }
 
-  @alloc(ManualScratch)
-  serveOnce(handler: (HttpRequest) => HttpResponse): void throws Error {
-    let stream: TcpStream = this.listener.accept();
+  handleAcceptedStream(stream: TcpStream, handler: (HttpRequest) => HttpResponse): void throws Error {
     let reqRegion = regionEnter();
     let mark = scratchMark();
     try {
@@ -217,14 +265,64 @@ export class HttpServer {
     }
   }
 
-  @alloc(ManualScratch)
+  serveOnce(handler: (HttpRequest) => HttpResponse): void throws Error {
+    let stream: TcpStream = this.listener.accept();
+    this.handleAcceptedStream(stream, handler);
+  }
+
+  servePool(workerCount: i32, maxRequests: i32, handler: (HttpRequest) => HttpResponse): i32 throws Error {
+    if (maxRequests == 0 || this.isShutdownRequested()) return 0;
+    let served: i32 = 0;
+
+    if (workerCount <= 1) {
+      while ((maxRequests < 0 || served < maxRequests) && !this.isShutdownRequested()) {
+        let stream: TcpStream = this.listener.accept();
+        this.handleAcceptedStream(stream, handler);
+        served += 1;
+      }
+      return served;
+    }
+
+    let pool = new TaskPool(workerCount);
+    let _started = pool.startWorkers();
+    let errors = new Atomic<i32>(0);
+    try {
+      while ((maxRequests < 0 || served < maxRequests) && !this.isShutdownRequested()) {
+        let fd = acceptConnection(this.listener.fd());
+        if (fd < 0) {
+          if (this.isShutdownRequested()) break;
+          throw Error.fromNegativeErrno(fd);
+        }
+        let job = new PoolConnJob(this, fd, handler, errors);
+        let jobPtr: usize = 0;
+        unsafe {
+          jobPtr = job as usize;
+        }
+        rcRetain(jobPtr);
+        let ok = pool.submit(poolConnTrampoline, jobPtr);
+        if (!ok) {
+          unsafe {
+            rcRelease(jobPtr);
+          }
+          let s = new TcpStream(fd as Descriptor);
+          s.close() catch (_ce) {};
+          break;
+        }
+        served += 1;
+      }
+    } finally {
+      pool.joinWorkers();
+    }
+    return served;
+  }
+
   serveLoop(maxRequests: i32, handler: (HttpRequest) => HttpResponse): i32 throws Error {
     let served: i32 = 0;
-    while (maxRequests < 0 || served < maxRequests) {
+    while ((maxRequests < 0 || served < maxRequests) && !this.isShutdownRequested()) {
       let stream: TcpStream = this.listener.accept();
       try {
         let connBuf = new ByteBuffer(4096);
-        while (maxRequests < 0 || served < maxRequests) {
+        while ((maxRequests < 0 || served < maxRequests) && !this.isShutdownRequested()) {
           let reqRegion = regionEnter();
           let mark = scratchMark();
           let keepAlive = false;
@@ -280,7 +378,6 @@ export class HttpServer {
     return served;
   }
 
-  @closes
   close(): void throws Error {
     this.listener.close();
   }
