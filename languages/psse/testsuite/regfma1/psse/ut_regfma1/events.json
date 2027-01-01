@@ -1,0 +1,46 @@
+{
+ "events": [
+  {
+   "t": 2.0,
+   "do": "branch_trip",
+   "i": 2,
+   "j": 3,
+   "ckt": "1"
+  },
+  {
+   "t": 5.0,
+   "do": "branch_close",
+   "i": 2,
+   "j": 3,
+   "ckt": "1"
+  },
+  {
+   "t": 8.0,
+   "do": "bus_fault",
+   "bus": 22,
+   "R": 0.0001,
+   "X": 0.001
+  },
+  {
+   "t": 8.05,
+   "do": "clear_fault"
+  }
+ ],
+ "twin": {
+  "modifiers": [
+   "Pstep(height=0)",
+   "Vstep(height=0)"
+  ],
+  "windows": {
+   "pwLine1": [
+    0,
+    1
+   ],
+   "pwFault": [
+    2,
+    3
+   ]
+  }
+ },
+ "note": "the events of the REGFMA1 SMIB study (Claude-tools/experiments/regfma1_405/run_psse_smib.py): line 2-3 open 2 to 5 s, a fault at bus 22 (R = 1e-4, X = 1e-3 pu on 100 MVA) from 8 to 8.05 s; the library twin runs the same through pwLine1 and pwFault at PSS/E's step times, with its own reference steps Pstep and Vstep set to zero (REGFMA1 has no electrical-control model in PSS/E, so no reference step exists there)"
+}

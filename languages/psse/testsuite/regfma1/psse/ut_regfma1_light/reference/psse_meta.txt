@@ -1,0 +1,27 @@
+machine: desktop
+psse: 36.2.1
+model library: the built-in models of PSS/E 36.2.1
+test: fault
+delt: 0.00025
+tend: 10.0
+netfrq: 0
+network tolerance: PSS/E default
+channel interval: 0.001 s = 4 step(s)
+conl: P 100 % constant current, 0 % constant admittance; Q 0 % constant current, 100 % constant admittance
+raw: OP_0.raw
+dyr: ut_regfma1_light.dyr
+raw version: 36
+fn: 60.0
+solve: {"start": "case voltages", "tolerance": 1e-09, "max_iterations": 50, "status": 0, "max_bus_mismatch_mva": 1.862645149230957e-07}
+polished: yes
+psse_mismatch_pu: 1.6113102925541245e-07
+polished_mismatch_pu: 3.774758283725532e-15
+max_voltage_move_pu: 1.1065348664055348e-08
+dyr check: 2 of 2 records as written
+channel file: classic format (set_chnfil_type 0)
+events: [{"t": 2.0, "do": "branch_trip", "i": 2, "j": 3, "ckt": "1"}, {"t": 5.0, "do": "branch_close", "i": 2, "j": 3, "ckt": "1"}, {"t": 8.0, "do": "bus_fault", "bus": 22, "R": 0.0001, "X": 0.001, "admittance": [9900.990099009901, -99009.900990099]}, {"t": 8.05, "do": "clear_fault"}]
+channels: 22
+angles: rad (PSS/E writes degrees; converted in read_channels)
+seconds: 50.83
+stored grid: 0.001 s (10012 of 10012 rows of the run kept)
+stored label: the record reference (fault, nominal point)
